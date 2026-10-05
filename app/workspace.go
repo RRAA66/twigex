@@ -6056,7 +6056,7 @@ type pendingFileMeta struct {
 	MimeType string `json:"mime_type"`
 }
 
-func (a *App) CreateForm(workspaceID, tableID string, form model.WorkspaceForm, fields []model.WorkspaceFormField, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+func (a *App) CreateForm(ctx context.Context, workspaceID, tableID string, form model.WorkspaceForm, fields []model.WorkspaceFormField, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionCreateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -6087,6 +6087,14 @@ func (a *App) CreateForm(workspaceID, tableID string, form model.WorkspaceForm, 
 		tlog.Errorw("Failed to create form", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.form_create_failed", http.StatusInternalServerError)
 	}
+
+	a.publishViewChange(ctx, view.ID, projectChange{
+		kind:        "VIEW_CREATED",
+		workspaceID: workspaceID,
+		tableID:     tableID,
+		data:        map[string]any{"data": view},
+	})
+
 	return result, nil
 }
 

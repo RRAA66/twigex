@@ -2388,7 +2388,7 @@ func (a *API) createForm(w http.ResponseWriter, r *http.Request) {
 	body.Form.TableID = params["tid"]
 	body.Form.CreatedBy = user.ID
 
-	created, appErr := a.app.CreateForm(params["id"], params["tid"], body.Form, body.Fields, *user)
+	created, appErr := a.app.CreateForm(r.Context(), params["id"], params["tid"], body.Form, body.Fields, *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
