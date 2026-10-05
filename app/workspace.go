@@ -6049,3 +6049,571 @@ func collectLinkedTableIDs(headers []model.WorkspaceHeaders) []string {
 
 	return ids
 }
+
+type pendingFileMeta struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	MimeType string `json:"mime_type"`
+}
+
+func (a *App) CreateForm(workspaceID, tableID string, form model.WorkspaceForm, fields []model.WorkspaceFormField, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionCreateTask) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	view, err := a.Store.Workspace.CreateView(workspaceID, tableID, "", form.Name, "form", user.ID, "", model.NewID())
+	if err != nil {
+		tlog.Errorw("Failed to create view for form", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.form_create_failed", http.StatusInternalServerError)
+	}
+
+	now := time.Now().Unix()
+	form.ID = view.ID
+	form.WorkspaceID = workspaceID
+	form.TableID = tableID
+	form.PublicToken = model.NewID()
+	form.Active = true
+	form.CreatedBy = user.ID
+	form.CreatedAt = now
+	form.UpdatedAt = now
+
+	for i := range fields {
+		fields[i].ID = model.NewID()
+		fields[i].FormID = form.ID
+	}
+
+	result, err := a.Store.Workspace.CreateForm(form, fields)
+	if err != nil {
+		tlog.Errorw("Failed to create form", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.form_create_failed", http.StatusInternalServerError)
+	}
+	return result, nil
+}
+
+func (a *App) GetForm(formID, workspaceID string, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+	form, err := a.Store.Workspace.GetForm(formID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve form", "form_id", formID, "error", err)
+		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
+	}
+	if form == nil {
+		return nil, model.NewAppError("workspace.form_not_found", http.StatusNotFound)
+	}
+	return form, nil
+}
+
+func (a *App) GetFormByToken(token string) (*model.WorkspaceFormWithFields, *model.AppError) {
+	form, err := a.Store.Workspace.GetFormByToken(token)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve form by token", "error", err)
+		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
+	}
+	if form == nil {
+		return nil, model.NewAppError("workspace.form_not_found", http.StatusNotFound)
+	}
+
+	if members, err := a.Store.Workspace.GetMembers(form.WorkspaceID); err == nil {
+		for _, m := range members {
+			user, err := a.Store.User.Get(m.UserID)
+			if err != nil || user == nil {
+				continue
+			}
+			form.Members = append(form.Members, model.FormMember{
+				ID:       user.ID,
+				Name:     user.Name,
+				Lastname: user.LastName,
+				Photo:    user.Photo,
+			})
+		}
+	}
+
+	if tables, err := a.Store.Workspace.GetLinkTables(form.WorkspaceID, form.TableID); err == nil {
+		form.LinkTables = tables
+	}
+
+	return form, nil
+}
+
+func (a *App) GetPublicLinkedItems(token, linkedTableID string) ([]map[string]interface{}, *model.AppError) {
+	tableName, singleSelect, err := a.Store.Workspace.GetLinkedTableInfo(token, linkedTableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve linked table info", "table_id", linkedTableID, "error", err)
+		return nil, model.NewAppError("workspace.form_linked_failed", http.StatusInternalServerError)
+	}
+	if tableName == "" {
+		return nil, model.NewAppError("workspace.form_linked_not_found", http.StatusNotFound)
+	}
+
+	items, err := a.Store.Workspace.GetLinkedTableRows(tableName, singleSelect)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve linked table rows", "table_name", tableName, "error", err)
+		return nil, model.NewAppError("workspace.form_linked_failed", http.StatusInternalServerError)
+	}
+	if items == nil {
+		return []map[string]interface{}{}, nil
+	}
+	return items, nil
+}
+
+func (a *App) GetFormsByTable(workspaceID, tableID string, user model.User) ([]model.WorkspaceFormWithFields, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+	forms, err := a.Store.Workspace.GetFormsByTable(workspaceID, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve forms for table", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
+	}
+	return forms, nil
+}
+
+func (a *App) UpdateForm(workspaceID string, form model.WorkspaceForm, fields []model.WorkspaceFormField, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	form.UpdatedAt = time.Now().Unix()
+	for i := range fields {
+		if fields[i].ID == "" {
+			fields[i].ID = model.NewID()
+		}
+		fields[i].FormID = form.ID
+	}
+
+	result, err := a.Store.Workspace.UpdateForm(form, fields)
+	if err != nil {
+		tlog.Errorw("Failed to update form", "form_id", form.ID, "error", err)
+		return nil, model.NewAppError("workspace.form_update_failed", http.StatusInternalServerError)
+	}
+
+	if _, err := a.Store.Workspace.UpdateView(form.ID, workspaceID, form.TableID, "", form.Name, "form"); err != nil {
+		tlog.Errorw("Failed to sync view name for form", "form_id", form.ID, "error", err)
+	}
+
+	return result, nil
+}
+
+func (a *App) DeleteForm(workspaceID, formID string, user model.User) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	form, err := a.Store.Workspace.GetForm(formID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve form for deletion", "form_id", formID, "error", err)
+		return model.NewAppError("workspace.form_delete_failed", http.StatusInternalServerError)
+	}
+	if form == nil {
+		return model.NewAppError("workspace.form_not_found", http.StatusNotFound)
+	}
+
+	if err := a.Store.Workspace.DeleteForm(formID); err != nil {
+		tlog.Errorw("Failed to delete form", "form_id", formID, "error", err)
+		return model.NewAppError("workspace.form_delete_failed", http.StatusInternalServerError)
+	}
+
+	if _, err := a.Store.Workspace.DeleteTableView(workspaceID, form.TableID, formID); err != nil {
+		tlog.Errorw("Failed to delete view for form", "form_id", formID, "error", err)
+	}
+
+	return nil
+}
+
+func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submittedBy, clientIP string) (*map[string]interface{}, *model.AppError) {
+	allowed, err := a.formSubmitLimiter().Allow(clientIP, token)
+	if err != nil {
+		tlog.Errorw("Failed to check form submit rate limit", "error", err)
+		return nil, model.NewAppError("server.error", http.StatusInternalServerError)
+	}
+	if !allowed {
+		return nil, model.NewAppError("link.rate_limited", http.StatusTooManyRequests)
+	}
+
+	form, appErr := a.GetFormByToken(token)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if form.RequiresLogin && submittedBy == "" {
+		return nil, model.NewAppError("workspace.form_login_required", http.StatusUnauthorized)
+	}
+
+	fieldMeta := make(map[string]model.WorkspaceFormField, len(form.Fields))
+	for _, f := range form.Fields {
+		fieldMeta[f.HeaderName] = f
+	}
+
+	enriched := make([]model.WorkspaceHeaders, 0, len(formData))
+	for _, h := range formData {
+		meta, ok := fieldMeta[h.Name]
+		if !ok {
+			continue
+		}
+		if meta.LinkedID != "" {
+			h.LinkedID = meta.LinkedID
+			h.SingleSelect = meta.SingleSelect
+			h.ParentTableID = meta.LinkedID
+			if !meta.SingleSelect {
+				if s, ok := h.Value.(string); ok && s != "" {
+					parts := strings.Split(s, ",")
+					ids := make([]interface{}, 0, len(parts))
+					for _, p := range parts {
+						p = strings.TrimSpace(p)
+						if p != "" {
+							ids = append(ids, p)
+						}
+					}
+					h.Value = ids
+				}
+			}
+		}
+		enriched = append(enriched, h)
+	}
+
+	systemColumns := map[string]bool{
+		"id": true, "created_at": true, "updated_at": true,
+		"deleted_at": true, "created_by": true,
+	}
+	formData = make([]model.WorkspaceHeaders, 0, len(enriched))
+	for _, h := range enriched {
+		if h.Name == "" || systemColumns[h.Name] {
+			continue
+		}
+		meta := fieldMeta[h.Name]
+		if meta.FieldType == "link" && h.LinkedID == "" {
+			continue
+		}
+		switch meta.FieldType {
+		case "default_date":
+			if s, ok := h.Value.(string); ok {
+				if s == "" {
+					h.Value = nil
+				} else if t, err := time.Parse("2006-01-02", s); err == nil {
+					h.Value = t.Unix()
+				}
+			}
+		case "date":
+			if s, ok := h.Value.(string); ok && s == "" {
+				h.Value = nil
+			}
+		case "number", "decimal":
+			if s, ok := h.Value.(string); ok && s == "" {
+				h.Value = nil
+			}
+		case "bool", "checkbox":
+			switch v := h.Value.(type) {
+			case string:
+				if v == "" || v == "false" || v == "0" {
+					h.Value = 0
+				} else {
+					h.Value = 1
+				}
+			case bool:
+				if v {
+					h.Value = 1
+				} else {
+					h.Value = 0
+				}
+			case nil:
+				h.Value = 0
+			}
+		}
+		formData = append(formData, h)
+	}
+
+	var insertHeaders []model.WorkspaceHeaders
+	for _, header := range formData {
+		if (header.LinkedID != "" && !header.SingleSelect && !header.ChildTable) || header.ChildTable {
+			continue
+		}
+		if meta := fieldMeta[header.Name]; meta.FieldType == "file" {
+			continue
+		}
+		insertHeaders = append(insertHeaders, header)
+	}
+
+	taskID := model.NewID()
+	task, err := a.Store.Workspace.InsertFormTask(form.WorkspaceID, form.TableID, taskID, insertHeaders, submittedBy)
+	if err != nil {
+		tlog.Errorw("Failed to insert form task",
+			"workspace_id", form.WorkspaceID,
+			"table_id", form.TableID,
+			"form_id", form.ID,
+			"error", err,
+		)
+		return nil, model.NewAppError("workspace.form_submit_failed", http.StatusInternalServerError)
+	}
+
+	if task != nil {
+		hasLinks := false
+		for _, header := range formData {
+			if (header.LinkedID != "" && !header.SingleSelect && !header.ChildTable) || header.ChildTable {
+				hasLinks = true
+				break
+			}
+		}
+		if hasLinks {
+			for i := range formData {
+				if formData[i].ChildTable {
+					if items, ok := formData[i].NewValues.([]interface{}); ok {
+						for j := range items {
+							if itemMap, ok := items[j].(map[string]interface{}); ok {
+								if _, hasID := itemMap["new_id"]; !hasID {
+									itemMap["new_id"] = model.NewID()
+									items[j] = itemMap
+								}
+							}
+						}
+					}
+				}
+			}
+			if err := a.Store.Workspace.UpdateFormTaskLinks(form.WorkspaceID, form.TableID, taskID, formData); err != nil {
+				tlog.Errorw("Failed to update form task links",
+					"workspace_id", form.WorkspaceID,
+					"table_id", form.TableID,
+					"task_id", taskID,
+					"error", err,
+				)
+			}
+		}
+
+		singleSelectSections := map[string]string{}
+		for _, header := range formData {
+			if header.LinkedID != "" && header.SingleSelect {
+				if v, ok := header.Value.(string); ok && v != "" {
+					singleSelectSections[header.Name] = v
+				}
+			}
+		}
+		if err := a.Store.Workspace.SyncFormTaskKanban(form.WorkspaceID, form.TableID, *task, singleSelectSections); err != nil {
+			tlog.Errorw("Failed to sync form task kanban",
+				"workspace_id", form.WorkspaceID,
+				"table_id", form.TableID,
+				"task_id", taskID,
+				"error", err,
+			)
+		}
+	}
+
+	if taskID != "" {
+		pendingDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, "pending")
+		taskDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, taskID)
+		now := time.Now().Unix()
+		for _, h := range formData {
+			meta := fieldMeta[h.Name]
+			if meta.FieldType != "file" {
+				continue
+			}
+			val, _ := h.Value.(string)
+			if val == "" {
+				continue
+			}
+			for _, fileID := range strings.Split(val, ",") {
+				fileID = filepath.Base(strings.TrimSpace(fileID))
+				if fileID == "" || fileID == "." {
+					continue
+				}
+				globPattern := filepath.Join(pendingDir, fileID+".*")
+				matches, _ := filepath.Glob(globPattern)
+				var srcPath, ext string
+				for _, m := range matches {
+					if filepath.Ext(m) != ".json" {
+						srcPath = m
+						ext = filepath.Ext(m)
+						break
+					}
+				}
+				if srcPath == "" {
+					continue
+				}
+				var fmeta pendingFileMeta
+				if b, rerr := os.ReadFile(path.Join(pendingDir, fileID+".json")); rerr == nil {
+					_ = json.Unmarshal(b, &fmeta)
+				}
+				if err := os.MkdirAll(taskDir, 0700); err != nil {
+					continue
+				}
+				dstPath := path.Join(taskDir, fileID+ext)
+				if err := os.Rename(srcPath, dstPath); err != nil {
+					continue
+				}
+				os.Remove(path.Join(pendingDir, fileID+".json"))
+				attachment := &model.WorkspaceAttachment{
+					ID:          fileID,
+					WorkspaceID: form.WorkspaceID,
+					TableID:     form.TableID,
+					FieldID:     meta.HeaderID,
+					TaskID:      taskID,
+					UserID:      "",
+					Name:        fmeta.Name,
+					Size:        fmeta.Size,
+					MimeType:    fmeta.MimeType,
+					CreatedAt:   now,
+					UpdatedAt:   now,
+				}
+				if err := a.Store.Workspace.UpdateAttachment(attachment); err != nil {
+					tlog.Errorw("failed to save form file attachment", "file_id", fileID, "error", err)
+				}
+			}
+		}
+	}
+
+	submission := model.WorkspaceFormSubmission{
+		ID:          model.NewID(),
+		FormID:      form.ID,
+		TaskID:      taskID,
+		SubmittedBy: submittedBy,
+		SubmittedAt: time.Now().Unix(),
+	}
+	if err := a.Store.Workspace.CreateFormSubmission(submission); err != nil {
+		tlog.Errorw("Failed to record form submission", "form_id", form.ID, "error", err)
+	}
+
+	return task, nil
+}
+
+func (a *App) GetFormSubmissions(workspaceID, formID string, user model.User) ([]model.WorkspaceFormSubmission, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+	submissions, err := a.Store.Workspace.GetFormSubmissions(formID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve form submissions", "form_id", formID, "error", err)
+		return nil, model.NewAppError("workspace.form_submissions_failed", http.StatusInternalServerError)
+	}
+
+	memberMap := map[string]model.FormMember{}
+	if members, err := a.Store.Workspace.GetMembers(workspaceID); err == nil {
+		for _, m := range members {
+			u, err := a.Store.User.Get(m.UserID)
+			if err != nil || u == nil {
+				continue
+			}
+			memberMap[u.ID] = model.FormMember{
+				ID:       u.ID,
+				Name:     u.Name,
+				Lastname: u.LastName,
+				Photo:    u.Photo,
+			}
+		}
+	}
+
+	for i, sub := range submissions {
+		if sub.SubmittedBy != "" {
+			if info, ok := memberMap[sub.SubmittedBy]; ok {
+				submissions[i].SubmitterInfo = &info
+			}
+		}
+	}
+
+	return submissions, nil
+}
+
+func (a *App) UpdateTableIcon(workspaceID, tableID, icon string, user model.User) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspaceTable) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if err := a.Store.Workspace.UpdateTableIcon(workspaceID, tableID, icon); err != nil {
+		tlog.Errorw("Failed to update table icon",
+			"workspace_id", workspaceID,
+			"table_id", tableID,
+			"error", err,
+		)
+		return model.NewAppError("workspace.table_icon_update_failed", http.StatusInternalServerError)
+	}
+
+	return nil
+}
+
+func (a *App) UploadPublicFormFiles(token string, r *http.Request) ([]model.ProjectFileMetadata, *model.AppError) {
+	form, err := a.Store.Workspace.GetFormByToken(token)
+	if err != nil || form == nil {
+		return nil, model.NewAppError("workspace.form_not_found", http.StatusNotFound)
+	}
+
+	files := r.MultipartForm.File["files"]
+	if len(files) == 0 {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
+	targetDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, "pending")
+	if err := os.MkdirAll(targetDir, 0700); err != nil {
+		tlog.Errorw("Failed to create pending upload directory", "dir", targetDir, "error", err)
+		return nil, model.NewAppError("server.error", http.StatusInternalServerError)
+	}
+
+	uploaded := make([]model.ProjectFileMetadata, 0, len(files))
+	for _, fh := range files {
+		f, err := fh.Open()
+		if err != nil {
+			continue
+		}
+		defer f.Close()
+
+		fileID := model.NewID()
+		ext := filepath.Ext(fh.Filename)
+		filePath := filepath.Join(targetDir, fileID+ext)
+		dst, err := os.Create(filePath)
+		if err != nil {
+			continue
+		}
+		defer dst.Close()
+		if _, err = io.Copy(dst, f); err != nil {
+			continue
+		}
+
+		mimeType := fh.Header.Get("Content-Type")
+		meta := pendingFileMeta{Name: fh.Filename, Size: fh.Size, MimeType: mimeType}
+		if b, jerr := json.Marshal(meta); jerr == nil {
+			_ = os.WriteFile(filepath.Join(targetDir, fileID+".json"), b, 0600)
+		}
+
+		uploaded = append(uploaded, model.ProjectFileMetadata{
+			ID:   fileID,
+			Name: fh.Filename,
+			Size: fh.Size,
+			Type: mimeType,
+		})
+	}
+
+	if len(uploaded) == 0 {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+	return uploaded, nil
+}
+
+func (a *App) UploadFormImage(r *http.Request) (string, *model.AppError) {
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		return "", model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
+	file, handler, err := r.FormFile("file")
+	if err != nil {
+		return "", model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+	defer file.Close()
+
+	dir := *a.ConfigStore.Config.FileSettings.Directory
+	if err = os.MkdirAll(dir, 0755); err != nil {
+		tlog.Errorw("Failed to create form image directory", "dir", dir, "error", err)
+		return "", model.NewAppError("server.error", http.StatusInternalServerError)
+	}
+
+	filename := model.NewID() + filepath.Ext(handler.Filename)
+	dest, err := os.Create(filepath.Join(dir, filename))
+	if err != nil {
+		tlog.Errorw("Failed to create form image file", "filename", filename, "error", err)
+		return "", model.NewAppError("server.error", http.StatusInternalServerError)
+	}
+	defer dest.Close()
+
+	if _, err = io.Copy(dest, file); err != nil {
+		tlog.Errorw("Failed to write form image file", "filename", filename, "error", err)
+		return "", model.NewAppError("server.error", http.StatusInternalServerError)
+	}
+	return filename, nil
+}

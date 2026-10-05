@@ -160,6 +160,8 @@ type WorkspaceTable struct {
 	Filters           []SavedFilterWithPayload `json:"filters,omitempty"`
 	Total             int                      `json:"total,omitempty"`
 	RootTotal         int                      `json:"root_total,omitempty"`
+	Icon              string                   `json:"icon,omitempty"`
+	CreatedAt         int64                    `json:"created_at,omitempty"`
 }
 
 // AllWorkspaceTasksPage is one page of the task report. Total and RootTotal
@@ -580,4 +582,72 @@ type KanbanStatusOption struct {
 	Name       string
 	Color      string
 	StatusType string
+}
+
+type WorkspaceForm struct {
+	ID            string `json:"id"`
+	WorkspaceID   string `json:"workspace_id"`
+	TableID       string `json:"table_id"`
+	Name          string `json:"name"`
+	Title         string `json:"title"`
+	Description   string `json:"description"`
+	CoverImage    string `json:"cover_image"`
+	CoverPosition int    `json:"cover_position"`
+	Logo          string `json:"logo"`
+	AccentColor   string `json:"accent_color"`
+	PublicToken   string `json:"public_token"`
+	RequiresLogin bool   `json:"requires_login"`
+	Active        bool   `json:"active"`
+	CreatedBy     string `json:"created_by"`
+	CreatedAt     int64  `json:"created_at"`
+	UpdatedAt     int64  `json:"updated_at"`
+}
+
+type WorkspaceFormField struct {
+	ID             string `json:"id"`
+	FormID         string `json:"form_id"`
+	HeaderID       string `json:"header_id"`
+	HeaderName     string `json:"header_name"`
+	Label          string `json:"label"`
+	Placeholder    string `json:"placeholder"`
+	Description    string `json:"description"`
+	Required       bool   `json:"required"`
+	Visible        bool   `json:"visible"`
+	SortOrder      int    `json:"sort_order"`
+	ColumnPosition string `json:"column_position,omitempty"`
+	// Enriched at read time from workspace_fields, not stored.
+	FieldType     string `json:"field_type,omitempty"`
+	LinkedID      string `json:"linked_id,omitempty"`
+	SingleSelect  bool   `json:"single_select,omitempty"`
+	ParentTableID string `json:"parent_table_id,omitempty"`
+	DisplayName   string `json:"display_name,omitempty"`
+}
+
+type WorkspaceFormSubmission struct {
+	ID            string      `json:"id"`
+	FormID        string      `json:"form_id"`
+	TaskID        string      `json:"task_id"`
+	SubmittedBy   string      `json:"submitted_by"`
+	SubmittedAt   int64       `json:"submitted_at"`
+	SubmitterInfo *FormMember `json:"submitter_info,omitempty"`
+}
+
+type FormMember struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Lastname string `json:"lastname"`
+	Photo    string `json:"photo"`
+}
+
+type FormLinkTable struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+type WorkspaceFormWithFields struct {
+	WorkspaceForm
+	Fields     []WorkspaceFormField `json:"fields"`
+	Members    []FormMember         `json:"members"`
+	LinkTables []FormLinkTable      `json:"link_tables,omitempty"`
 }

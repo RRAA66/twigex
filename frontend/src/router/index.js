@@ -76,6 +76,8 @@ import DetailedTaskReport from "@/components/Projects/Reports/DetailedTaskReport
 import CreateRole from "@/components/Projects/Members/CreateRole.vue";
 import GanttView from "@/components/Projects/GanttView.vue";
 import CalendarView from "@/components/Projects/CalendarView.vue";
+import FormView from "@/components/Projects/FormView.vue";
+import PublicForm from "@/views/PublicForm.vue";
 
 const routes = [
     {
@@ -687,6 +689,30 @@ const routes = [
                         component: CalendarView,
                     },
                     {
+                        path: ":id/form/:tid",
+                        name: "form-view-create",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: FormView,
+                    },
+                    {
+                        path: ":id/form/:tid/view/:fid",
+                        name: "form-view",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: FormView,
+                    },
+                    {
+                        path: ":id/form/:tid/preview/:fid",
+                        name: "form-preview",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: FormView,
+                    },
+                    {
                         path: "assigned-to-me",
                         name: "assigned-to-me",
                         meta: {
@@ -742,6 +768,12 @@ const routes = [
         meta: {
             requireAuth: false,
         },
+    },
+    {
+        path: "/forms/public/:token",
+        name: "public-form",
+        component: PublicForm,
+        meta: { requireAuth: false },
     },
     {
         path: "/:catchAll(.*)",

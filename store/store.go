@@ -699,6 +699,24 @@ type WorkspaceStore interface {
 	UpdateGroupRoles(ctx context.Context, workspaceID, groupID string, roles []string) error
 	SearchMembers(ctx context.Context, workspaceIDs []string, query string, limit, offset int) ([]model.User, error)
 	GetGroupRolesForUser(userID, workspaceID string) ([]string, error)
+
+	// Form view
+	CreateForm(form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
+	GetForm(formID string) (*model.WorkspaceFormWithFields, error)
+	GetFormByToken(token string) (*model.WorkspaceFormWithFields, error)
+	GetLinkedTableInfo(token, linkedTableID string) (tableName string, singleSelect bool, err error)
+	GetLinkedTableRows(tableName string, singleSelect bool) ([]map[string]interface{}, error)
+	GetLinkTables(workspaceID, excludeTableID string) ([]model.FormLinkTable, error)
+	GetFormsByTable(workspaceID, tableID string) ([]model.WorkspaceFormWithFields, error)
+	UpdateForm(form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
+	DeleteForm(formID string) error
+	CreateFormSubmission(submission model.WorkspaceFormSubmission) error
+	GetFormSubmissions(formID string) ([]model.WorkspaceFormSubmission, error)
+	GetItemsForTableByID(tableID string) ([]map[string]interface{}, []model.WorkspaceHeaders, error)
+	UpdateTableIcon(workspaceID, tableID, icon string) error
+	InsertFormTask(workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders, userID string) (*map[string]interface{}, error)
+	UpdateFormTaskLinks(workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders) error
+	SyncFormTaskKanban(workspaceID, tableID string, task map[string]interface{}, singleSelectSections map[string]string) error
 }
 
 type UploadSessionStore interface {

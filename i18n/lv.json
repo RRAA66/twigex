@@ -1528,10 +1528,6 @@
     "translation": "Neizdevās dzēst pielikumu. Lūdzu, mēģiniet vēlreiz."
   },
   {
-    "id": "workspace.attachment_retrieval_failed",
-    "translation": "Neizdevās iegūt pielikumu. Lūdzu, mēģiniet vēlreiz."
-  },
-  {
     "id": "workspace.grid_sort_save_failed",
     "translation": "Neizdevās saglabāt kārtošanas iestatījumus. Lūdzu, mēģiniet vēlreiz."
   },
@@ -1929,6 +1925,55 @@
   },
   {
     "id": "channel.role_invalid",
-    "translation": "Šī nav derīga kanāla loma."
+    "translation": "Šī nav derīga kanāla loma.",
+    "translation": ""
+  },
+  {
+    "id": "server.error",
+    "translation": "Server error. Please try again."
+  },
+  {
+    "id": "workspace.form_create_failed",
+    "translation": "Failed to create form"
+  },
+  {
+    "id": "workspace.form_delete_failed",
+    "translation": "Failed to delete form"
+  },
+  {
+    "id": "workspace.form_get_failed",
+    "translation": "Failed to load form"
+  },
+  {
+    "id": "workspace.form_linked_failed",
+    "translation": "Failed to load linked items"
+  },
+  {
+    "id": "workspace.form_linked_not_found",
+    "translation": "Linked table not found"
+  },
+  {
+    "id": "workspace.form_login_required",
+    "translation": "You must be logged in to submit this form"
+  },
+  {
+    "id": "workspace.form_not_found",
+    "translation": "Form not found"
+  },
+  {
+    "id": "workspace.form_submissions_failed",
+    "translation": "Failed to load submissions"
+  },
+  {
+    "id": "workspace.form_submit_failed",
+    "translation": "Failed to submit form"
+  },
+  {
+    "id": "workspace.form_update_failed",
+    "translation": "Failed to update form"
+  },
+  {
+    "id": "workspace.table_icon_update_failed",
+    "translation": "Failed to update table icon"
   }
 ]
