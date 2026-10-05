@@ -297,7 +297,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getUserIDFromCookie } from "@/utils/utils";
+import { hasSessionCookie } from "@/utils/utils";
 import formService from "@/services/formService";
 import { extractErrorMessage } from "@/utils/errors";
 import { t } from "@/i18n/index.js";
@@ -351,7 +351,7 @@ onMounted(async () => {
     try {
         const res = await formService.getPublicForm(route.params.token);
         const data = res.data;
-        if (data.requires_login && !getUserIDFromCookie()) {
+        if (data.requires_login && !hasSessionCookie()) {
             router.replace({ name: "login", query: { redirect: route.fullPath } });
             return;
         }
