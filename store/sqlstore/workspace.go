@@ -1976,15 +1976,12 @@ func attachFilterAndSort(tableID string, views []model.WorkspaceView, filters ma
 	return views
 }
 
-// The ORDER BY is the order the (table_id, view_type) index returned views in
-// when they were read one table at a time. Form views were removed but their
-// rows were kept, so they are left out here.
 func (w *workspaceRepository) viewsByTable(workspaceID string, tableIDs []string) (map[string][]model.WorkspaceView, error) {
 	args := append([]any{workspaceID}, toInterfaceSlice(tableIDs)...)
 	rows, err := w.Db.Query(`
 		SELECT id, workspace_id, table_id, view_type, parent_table_id, name, item_order, created_by, created_at, updated_at, deleted_at, COALESCE(is_public, 1)
 		FROM workspace_view
-		WHERE workspace_id = ? AND table_id IN (`+sqlPlaceholders(len(tableIDs))+`) AND main_view = 0 AND view_type <> 'form'
+		WHERE workspace_id = ? AND table_id IN (`+sqlPlaceholders(len(tableIDs))+`) AND main_view = 0
 		ORDER BY table_id, view_type, id
 	`, args...)
 	if err != nil {
