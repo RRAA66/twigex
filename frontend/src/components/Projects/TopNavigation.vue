@@ -66,7 +66,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </BaseButton>
 
                 <BaseButton
-                    v-if="route.name !== 'gantt-view' && route.name !== 'calendar-view'"
+                    v-if="
+                        route.name !== 'gantt-view' &&
+                        route.name !== 'calendar-view' &&
+                        route.name !== 'form-view' &&
+                        route.name !== 'form-view-create' &&
+                        route.name !== 'form-preview'
+                    "
                     type="button"
                     size="small"
                     variant="secondary"

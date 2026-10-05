@@ -160,7 +160,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <svg
                                         class="fv-chevron"
                                         :class="{
-                                            'fv-chevron--open': expandedField === element.header_id,
+                                            'fv-chevron--open':
+                                                expandedField === element.header_name,
                                         }"
                                         xmlns="http://www.w3.org/2000/svg"
                                         fill="none"

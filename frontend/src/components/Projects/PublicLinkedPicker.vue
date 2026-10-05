@@ -141,7 +141,7 @@ function toggle() {
 
 function select(item) {
     if (props.singleSelect) {
-        emit("update:modelValue", item);
+        emit("update:modelValue", props.modelValue?.id === item.id ? null : item);
         open.value = false;
     } else {
         const current = Array.isArray(props.modelValue) ? [...props.modelValue] : [];
