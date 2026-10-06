@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <div class="flp-wrap" ref="wrapRef">
-        <div class="flp-display" @click="open = !open">
+        <div class="flp-display" @click="toggleOpen">
             <template v-if="singleSelect">
                 <span
                     v-if="displaySingle"
@@ -49,7 +49,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </svg>
         </div>
 
-        <div v-if="open" class="flp-dropdown">
+        <div v-if="open" class="flp-dropdown" :class="{ 'flp-dropdown--up': openUpward }">
             <input
                 v-model="search"
                 class="flp-search"
@@ -82,11 +82,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 import { t } from "@/i18n/index.js";
 import { useAlertStore } from "@/store/alerts";
+import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
+import { normalizeLinkedSelection } from "@/utils/projects/forms";
 
 const props = defineProps({
     // header object from allHeaders. Needs .linked_id and .parent_table_id.
@@ -106,6 +109,8 @@ const open = ref(false);
 const search = ref("");
 const options = ref([]);
 const wrapRef = ref(null);
+
+const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 260);
 
 // Resolve the linked table ID. For single-select: linked_id, for link fields: parent_table_id.
 const linkedTableId = computed(() => {
@@ -148,13 +153,7 @@ const filtered = computed(() => {
 });
 
 // Normalise current value to an array of IDs for easy lookup
-const selectedIds = computed(() => {
-    const v = props.modelValue;
-    if (!v) return [];
-    if (Array.isArray(v)) return v.map((i) => (typeof i === "object" ? i.id : i));
-    if (typeof v === "object") return [v.id];
-    return [v];
-});
+const selectedIds = computed(() => normalizeLinkedSelection(props.modelValue).ids);
 
 const displaySingle = computed(() =>
     selectedIds.value.length > 0
@@ -185,19 +184,17 @@ function toggle(item) {
     }
 }
 
-function onOutsideClick(e) {
-    if (wrapRef.value && !wrapRef.value.contains(e.target)) {
-        open.value = false;
-    }
+function toggleOpen() {
+    open.value = !open.value;
+    if (open.value) updatePlacement();
 }
 
-onMounted(() => {
-    document.addEventListener("mousedown", onOutsideClick);
-    loadOptions();
+useClickOutside(wrapRef, () => {
+    open.value = false;
 });
 
-onBeforeUnmount(() => {
-    document.removeEventListener("mousedown", onOutsideClick);
+onMounted(() => {
+    loadOptions();
 });
 
 watch(() => props.header, loadOptions);
@@ -250,6 +247,7 @@ watch(() => props.header, loadOptions);
 .flp-dropdown {
     position: absolute;
     top: calc(100% + 4px);
+    bottom: auto;
     left: 0;
     z-index: 100;
     background: #fff;
@@ -259,6 +257,11 @@ watch(() => props.header, loadOptions);
     min-width: 200px;
     max-width: 340px;
     width: 100%;
+}
+
+.flp-dropdown--up {
+    top: auto;
+    bottom: calc(100% + 4px);
 }
 
 .flp-search {

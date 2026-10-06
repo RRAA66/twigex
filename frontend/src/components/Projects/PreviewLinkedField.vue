@@ -84,6 +84,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { ref, computed } from "vue";
 import { t } from "@/i18n/index.js";
 import LinkedTableDialog from "@/components/Projects/LinkedTableDialog.vue";
+import { getStatusStyle } from "@/utils/projects/cells";
+import { normalizeLinkedSelection } from "@/utils/projects/forms";
 
 const props = defineProps({
     header: { type: Object, default: null },
@@ -96,35 +98,17 @@ const emit = defineEmits(["update:modelValue"]);
 
 const open = ref(false);
 
-const hasValue = computed(() => {
-    if (!props.modelValue) return false;
-    if (Array.isArray(props.modelValue)) return props.modelValue.length > 0;
-    return true;
-});
+const hasValue = computed(() => !normalizeLinkedSelection(props.modelValue).isEmpty);
 
-const singleItem = computed(() => {
-    if (!props.modelValue) return null;
-    if (Array.isArray(props.modelValue)) return props.modelValue[0] || null;
-    return props.modelValue;
-});
+const singleItem = computed(() => normalizeLinkedSelection(props.modelValue).single);
 
-const multiItems = computed(() => {
-    if (!props.modelValue) return [];
-    if (Array.isArray(props.modelValue)) return props.modelValue.filter(Boolean);
-    return [props.modelValue];
-});
+const multiItems = computed(() => normalizeLinkedSelection(props.modelValue).multiple);
 
-// Same logic as GridView getStatusStyle. Supports bg-* Tailwind classes or raw hex colors.
+// Same logic as GridView getStatusStyle, but this field's own default color
+// (getStatusStyle's default is a different shade) when there is no color.
 function chipStyle(item) {
-    const color = item?.color || "";
-    if (!color) return { class: "bg-blue-500", style: {} };
-    if (typeof color === "string" && color.startsWith("bg-")) {
-        return { class: color, style: {} };
-    }
-    return {
-        class: "focus:outline-none focus:ring-1 focus:ring-offset-0",
-        style: { backgroundColor: color, "--tw-ring-color": color },
-    };
+    if (!item?.color) return { class: "bg-blue-500", style: {} };
+    return getStatusStyle(item);
 }
 
 function onSelect(linkedItem) {

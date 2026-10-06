@@ -63,6 +63,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
 import DatePicker from "@/components/DatePicker/DatePicker.vue";
 import { t } from "@/i18n/index.js";
+import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 
 const props = defineProps({
     modelValue: { type: String, default: "" },
@@ -72,10 +74,11 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const open = ref(false);
-const openUpward = ref(false);
 const draft = ref(props.modelValue || null);
 const wrapEl = ref(null);
 const contentEl = ref(null);
+
+const { openUpward, updatePlacement } = usePopoverPlacement(wrapEl, 340);
 
 const targetW = 300;
 const targetH = 300;
@@ -118,27 +121,22 @@ function measureAndScale() {
 watch(open, async (v) => {
     if (v) {
         await nextTick();
-        const rect = wrapEl.value?.getBoundingClientRect();
-        openUpward.value = rect ? rect.bottom + 340 > window.innerHeight : false;
+        updatePlacement();
         measureAndScale();
     }
 });
 
-function onClickOutside(e) {
-    if (open.value && wrapEl.value && !wrapEl.value.contains(e.target)) {
-        open.value = false;
-    }
-}
+useClickOutside(wrapEl, () => {
+    open.value = false;
+});
 
 let ro;
 onMounted(() => {
-    document.addEventListener("mousedown", onClickOutside);
     ro = new ResizeObserver(() => {
         if (open.value) measureAndScale();
     });
 });
 onBeforeUnmount(() => {
-    document.removeEventListener("mousedown", onClickOutside);
     if (ro) ro.disconnect();
 });
 </script>

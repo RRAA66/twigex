@@ -421,241 +421,34 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ field.description }}
                     </p>
 
-                    <!-- checkbox -->
-                    <div v-if="fieldInputType(field) === 'checkbox'" class="preview-input-wrap">
-                        <label class="preview-checkbox-label">
-                            <input
-                                type="checkbox"
-                                v-model="previewValues[index]"
-                                class="preview-checkbox"
-                            />
-                            <span>{{
-                                field.placeholder || t("projects.form_view.placeholder.yes")
-                            }}</span>
-                        </label>
-                    </div>
+                    <FormMasterLinkPicker
+                        v-if="fieldInputType(field) === 'master-link'"
+                        v-model="previewValues[field.header_name]"
+                        :tables="masterLinkTables"
+                        :placeholder="
+                            field.placeholder || t('projects.form_view.placeholder.select_table')
+                        "
+                    />
+                    <FormFieldInput
+                        v-else
+                        :type="fieldInputType(field)"
+                        :field="field"
+                        v-model="previewValues[field.header_name]"
+                        :token="formData.public_token"
+                        :linkedId="field.linked_id || getHeaderByField(field)?.linked_id || ''"
+                        :parentTableId="
+                            field.parent_table_id ||
+                            getHeaderByField(field)?.parent_table_id ||
+                            field.linked_id ||
+                            getHeaderByField(field)?.linked_id ||
+                            ''
+                        "
+                        :workspaceId="route.params.id"
+                        @files-selected="(files) => handlePreviewFileChange(field, files)"
+                    />
 
-                    <!-- date -->
-                    <div v-else-if="fieldInputType(field) === 'date'" class="preview-input-wrap">
-                        <FormDatePicker
-                            :modelValue="previewValues[index]"
-                            :placeholder="
-                                field.placeholder || t('projects.form_view.placeholder.pick_date')
-                            "
-                            confirmLabel="Add"
-                            @update:modelValue="previewValues[index] = $event"
-                        />
-                    </div>
-
-                    <!-- color -->
-                    <div v-else-if="fieldInputType(field) === 'color'" class="preview-input-wrap">
-                        <input
-                            type="color"
-                            v-model="previewValues[index]"
-                            class="preview-color-input"
-                        />
-                    </div>
-
-                    <!-- number -->
-                    <div v-else-if="fieldInputType(field) === 'number'" class="preview-input-wrap">
-                        <input
-                            type="number"
-                            v-model="previewValues[index]"
-                            class="preview-answer-input"
-                            :placeholder="
-                                field.placeholder || t('projects.form_view.placeholder.number')
-                            "
-                        />
-                        <div class="preview-input-line"></div>
-                    </div>
-
-                    <!-- decimal -->
-                    <div v-else-if="fieldInputType(field) === 'decimal'" class="preview-input-wrap">
-                        <input
-                            type="number"
-                            step="0.01"
-                            v-model="previewValues[index]"
-                            class="preview-answer-input"
-                            :placeholder="
-                                field.placeholder || t('projects.form_view.placeholder.decimal')
-                            "
-                        />
-                        <div class="preview-input-line"></div>
-                    </div>
-
-                    <!-- url -->
-                    <div v-else-if="fieldInputType(field) === 'url'" class="preview-input-wrap">
-                        <input
-                            type="url"
-                            v-model="previewValues[index]"
-                            class="preview-answer-input"
-                            :placeholder="
-                                field.placeholder || t('projects.form_view.placeholder.url')
-                            "
-                        />
-                        <div class="preview-input-line"></div>
-                    </div>
-
-                    <!-- single-select linked -->
-                    <div
-                        v-else-if="fieldInputType(field) === 'single-select'"
-                        class="preview-input-wrap"
-                    >
-                        <PublicLinkedPicker
-                            :token="formData.public_token"
-                            :linkedId="field.linked_id || getHeaderByField(field)?.linked_id || ''"
-                            :singleSelect="true"
-                            :modelValue="previewValues[index]"
-                            @update:modelValue="previewValues[index] = $event"
-                        />
-                        <div class="preview-input-line"></div>
-                    </div>
-
-                    <!-- multi-select linked -->
-                    <div
-                        v-else-if="fieldInputType(field) === 'multi-select'"
-                        class="preview-input-wrap"
-                    >
-                        <PublicLinkedPicker
-                            :token="formData.public_token"
-                            :linkedId="
-                                field.parent_table_id ||
-                                getHeaderByField(field)?.parent_table_id ||
-                                field.linked_id ||
-                                getHeaderByField(field)?.linked_id ||
-                                ''
-                            "
-                            :singleSelect="false"
-                            :modelValue="previewValues[index]"
-                            @update:modelValue="previewValues[index] = $event"
-                        />
-                        <div class="preview-input-line"></div>
-                    </div>
-
-                    <!-- master link: pick a workspace table -->
-                    <div
-                        v-else-if="fieldInputType(field) === 'master-link'"
-                        class="preview-input-wrap"
-                    >
-                        <div
-                            class="ml-display"
-                            @click="masterLinkOpen[index] = !masterLinkOpen[index]"
-                        >
-                            <span v-if="previewValues[index]" class="ml-tag">
-                                {{
-                                    masterLinkTables.find((t) => t.id === previewValues[index])
-                                        ?.display_name?.Valid &&
-                                    masterLinkTables
-                                        .find((t) => t.id === previewValues[index])
-                                        ?.display_name?.String?.trim()
-                                        ? masterLinkTables.find(
-                                              (t) => t.id === previewValues[index],
-                                          ).display_name.String
-                                        : masterLinkTables.find(
-                                              (t) => t.id === previewValues[index],
-                                          )?.name || previewValues[index]
-                                }}
-                            </span>
-                            <span v-else class="ml-placeholder">{{
-                                field.placeholder ||
-                                t("projects.form_view.placeholder.select_table")
-                            }}</span>
-                            <svg
-                                class="ml-chevron"
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke-width="1.5"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    d="m19.5 8.25-7.5 7.5-7.5-7.5"
-                                />
-                            </svg>
-                        </div>
-                        <div v-if="masterLinkOpen[index]" class="ml-dropdown">
-                            <div
-                                v-for="tbl in masterLinkTables"
-                                :key="tbl.id"
-                                class="ml-option"
-                                :class="{ 'ml-option--selected': previewValues[index] === tbl.id }"
-                                @click="
-                                    previewValues[index] = tbl.id;
-                                    masterLinkOpen[index] = false;
-                                "
-                            >
-                                {{
-                                    tbl.display_name?.Valid && tbl.display_name?.String?.trim()
-                                        ? tbl.display_name.String
-                                        : tbl.name
-                                }}
-                                <span v-if="previewValues[index] === tbl.id" class="ml-check"
-                                    >v</span
-                                >
-                            </div>
-                            <div v-if="masterLinkTables.length === 0" class="ml-empty">
-                                {{ t("projects.form_view.no_tables_available") }}
-                            </div>
-                        </div>
-                        <div class="preview-input-line"></div>
-                    </div>
-
-                    <!-- assignee -->
-                    <div
-                        v-else-if="fieldInputType(field) === 'assignee'"
-                        class="preview-input-wrap"
-                    >
-                        <FormMemberPicker
-                            :workspaceId="route.params.id"
-                            :modelValue="previewValues[index] || ''"
-                            :placeholder="
-                                field.placeholder ||
-                                t('projects.form_view.placeholder.select_person')
-                            "
-                            @update:modelValue="previewValues[index] = $event"
-                        />
-                    </div>
-
-                    <!-- file -->
-                    <div v-else-if="fieldInputType(field) === 'file'" class="preview-input-wrap">
-                        <label class="preview-file-label">
-                            <input
-                                type="file"
-                                multiple
-                                class="preview-file-input"
-                                @change="handlePreviewFileChange(field, index, $event)"
-                            />
-                            <span class="preview-file-btn">{{
-                                t("projects.form_view.action.choose_files")
-                            }}</span>
-                        </label>
-                        <div v-if="previewFileSelections[index]?.length" class="preview-file-list">
-                            <span
-                                v-for="(f, fi) in previewFileSelections[index]"
-                                :key="fi"
-                                class="preview-file-tag"
-                                >{{ f.name }}</span
-                            >
-                        </div>
-                    </div>
-
-                    <!-- text / default -->
-                    <div v-else class="preview-input-wrap">
-                        <input
-                            type="text"
-                            v-model="previewValues[index]"
-                            class="preview-answer-input"
-                            :placeholder="
-                                field.placeholder || t('projects.form_view.placeholder.your_answer')
-                            "
-                        />
-                        <div class="preview-input-line"></div>
-                    </div>
-
-                    <p v-if="previewFieldErrors[index]" class="preview-field-error">
-                        {{ previewFieldErrors[index] }}
+                    <p v-if="previewFieldErrors[field.header_name]" class="preview-field-error">
+                        {{ previewFieldErrors[field.header_name] }}
                     </p>
                 </div>
             </div>
@@ -859,9 +652,18 @@ import { extractErrorMessage } from "@/utils/errors";
 import { useSettingsStore } from "@/store/settings";
 import LicensePurchase from "@/components/Settings/LicensePurchase.vue";
 import { t } from "@/i18n/index.js";
-import PublicLinkedPicker from "@/components/Projects/PublicLinkedPicker.vue";
-import FormMemberPicker from "@/components/Projects/FormMemberPicker.vue";
-import FormDatePicker from "@/components/Projects/FormDatePicker.vue";
+import { usePublicFormSubmit } from "@/composables/usePublicFormSubmit";
+import FormFieldInput from "@/components/Projects/FormFieldInput.vue";
+import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue";
+import { formatDate } from "@/utils/projects/dates";
+import {
+    getHeaderName as resolveHeaderName,
+    getHeaderByField as resolveHeaderByField,
+    fieldInputType as resolveFieldInputType,
+    emptyFormData,
+    normalizeFormData,
+    mergeFormFields,
+} from "@/utils/projects/forms";
 
 const route = useRoute();
 
@@ -869,6 +671,12 @@ const alertStore = useAlertStore();
 const workspaceStore = useWorkspaceStore();
 const userStore = useUserStore();
 const settingsStore = useSettingsStore();
+const {
+    submitting: previewSubmitting,
+    submitError: previewSubmitError,
+    fieldErrors: previewFieldErrors,
+    submitForm: submitPublicForm,
+} = usePublicFormSubmit();
 
 const saving = ref(false);
 const activeTab = ref("build");
@@ -880,31 +688,12 @@ function toggleExpanded(headerId) {
 }
 const submissions = ref([]);
 const previewValues = ref({});
-const masterLinkOpen = ref({});
-const previewSubmitting = ref(false);
 const previewSubmitted = ref(false);
 const previewFileSelections = ref({});
-const previewSubmitError = ref(null);
-const previewFieldErrors = ref({});
 const allHeaders = ref([]);
 const isLoading = ref(true);
 
-const formData = ref({
-    id: "",
-    workspace_id: route.params.id,
-    table_id: route.params.tid,
-    name: "",
-    title: "",
-    description: "",
-    cover_image: "",
-    cover_position: 50,
-    logo: "",
-    accent_color: "#4f46e5",
-    public_token: "",
-    requires_login: false,
-    active: true,
-    created_by: "",
-});
+const formData = ref(emptyFormData(route));
 
 // Form fields (WorkspaceFormField objects)
 const formFields = ref([]);
@@ -943,65 +732,16 @@ const publicFormUrl = computed(() => {
     return `${base}/forms/public/${formData.value.public_token}`;
 });
 
-const DEFAULT_FIELD_NAMES = {
-    id: "projects.grid_view.id",
-    name: "projects.grid_view.name",
-    status: "projects.grid_view.status",
-    assignee: "projects.grid_view.assignee",
-    description: "projects.grid_view.description",
-    start_date: "projects.grid_view.start_date",
-    due_date: "projects.grid_view.due_date",
-    created_at: "projects.grid_view.created_at",
-    updated_at: "projects.grid_view.updated_at",
-    created_by: "projects.grid_view.created_by",
-};
-
-function resolveDisplayName(h) {
-    if (!h) return "";
-    if (DEFAULT_FIELD_NAMES[h.name]) return t.value(DEFAULT_FIELD_NAMES[h.name]);
-    return h.display_name || h.name;
-}
-
 function getHeaderName(headerId) {
-    const h = allHeaders.value.find((h) => h.id === headerId);
-    return h ? resolveDisplayName(h) : headerId;
+    return resolveHeaderName(allHeaders.value, headerId);
 }
 
-function getHeader(headerId) {
-    return allHeaders.value.find((h) => h.id === headerId) || null;
-}
-
-// Look up header by field object. Falls back to header_name if header_id is empty (Go omitempty).
 function getHeaderByField(field) {
-    if (!field) return null;
-    if (field.header_id) {
-        const h = allHeaders.value.find((h) => h.id === field.header_id);
-        if (h) return h;
-    }
-    if (field.header_name) {
-        return allHeaders.value.find((h) => h.name === field.header_name) || null;
-    }
-    return null;
+    return resolveHeaderByField(allHeaders.value, field);
 }
 
 function fieldInputType(field) {
-    const h = typeof field === "string" ? getHeader(field) : getHeaderByField(field);
-    if (!h) return "text";
-    if (h.header_type === "TINYINT") return "checkbox";
-    if (h.header_type === "DATE") return "date";
-    if (h.header_usage === "default_date" || ["start_date", "due_date"].includes(h.header_name))
-        return "date";
-    if (h.header_usage === "assignee" || h.header_usage === "default_assignee") return "assignee";
-    if (h.header_usage === "url") return "url";
-    if (h.header_usage === "color" || h.header_name === "color") return "color";
-    if (h.header_usage === "master link") return "master-link";
-    if (h.linked_id && h.linked_id !== "" && h.single_select) return "single-select";
-    if (h.linked_id && h.linked_id !== "" && !h.single_select) return "multi-select";
-    if (h.header_usage === "number" || h.header_type === "INT" || h.header_type === "BIGINT")
-        return "number";
-    if (h.header_usage === "decimal" || h.header_type === "DECIMAL") return "decimal";
-    if (h.header_usage === "file") return "file";
-    return "text";
+    return resolveFieldInputType(allHeaders.value, field);
 }
 
 function reorderFields() {
@@ -1169,22 +909,7 @@ async function doSave() {
 
         const saved = response.data;
         const wasNew = !formData.value.id;
-        formData.value = {
-            id: saved.id || "",
-            workspace_id: saved.workspace_id || route.params.id,
-            table_id: saved.table_id || route.params.tid,
-            name: saved.name || "",
-            title: saved.title || "",
-            description: saved.description || "",
-            cover_image: saved.cover_image || "",
-            cover_position: saved.cover_position ?? 50,
-            logo: saved.logo || "",
-            accent_color: saved.accent_color || "#4f46e5",
-            public_token: saved.public_token || "",
-            requires_login: saved.requires_login || false,
-            active: saved.active !== undefined ? saved.active : true,
-            created_by: saved.created_by || "",
-        };
+        formData.value = normalizeFormData(saved, route);
         if (Array.isArray(saved.fields) && saved.fields.length > 0) {
             formFields.value = saved.fields;
         }
@@ -1251,87 +976,46 @@ async function loadSubmissions() {
 }
 
 async function submitPreview() {
-    previewSubmitError.value = null;
-    previewFieldErrors.value = {};
     previewSubmitted.value = false;
 
     const visibleFields = formFields.value.filter((f) => f.visible !== false);
+    // submitForm resolves each field's type via field_type/linked_id (the
+    // shape PublicForm's field defs carry natively); FormView's own fields
+    // only carry header_id/header_name, so attach the header's own usage
+    // token for the duration of this call.
+    const fieldsForSubmit = visibleFields.map((f) => ({
+        ...f,
+        field_type: getHeaderByField(f)?.header_usage || "",
+        linked_id: f.linked_id || getHeaderByField(f)?.linked_id || "",
+    }));
 
-    // Validate required
-    for (const field of visibleFields) {
-        const idx = formFields.value.indexOf(field);
-        const val = previewValues.value[idx];
-        const empty =
-            val === undefined ||
-            val === null ||
-            val === "" ||
-            (Array.isArray(val) && val.length === 0);
-        if (field.required && empty) {
-            previewFieldErrors.value[idx] = t.value("common.error.required_field");
-        }
-    }
-    if (Object.keys(previewFieldErrors.value).length > 0) return;
+    const task = await submitPublicForm(
+        formData.value.public_token,
+        fieldsForSubmit,
+        previewValues.value,
+        previewFileSelections.value,
+        userStore.user?.id || "",
+    );
+    if (!task) return;
 
-    const fields = visibleFields.map((field) => {
-        const index = formFields.value.indexOf(field);
-        let val = previewValues.value[index];
-        if (val && typeof val === "object" && !Array.isArray(val)) {
-            val = val.id || val.name || "";
-        }
-        if (Array.isArray(val)) {
-            val = val.map((v) => (v && typeof v === "object" ? v.id || v.name : v)).join(",");
-        }
-        return { id: field.header_id, name: field.header_name, value: val ?? "" };
-    });
+    previewSubmitted.value = true;
+    previewValues.value = {};
+    previewFileSelections.value = {};
 
-    previewSubmitting.value = true;
-    try {
-        // Upload files first, then replace value with returned file IDs
-        for (const field of visibleFields) {
-            if (fieldInputType(field) !== "file") continue;
-            const index = formFields.value.indexOf(field);
-            const files = previewFileSelections.value[index];
-            if (!files?.length) continue;
-            const res = await formService.uploadPublicFormFiles(formData.value.public_token, files);
-            const fieldEntry = fields.find((x) => x.name === field.header_name);
-            if (fieldEntry && res.data?.length) {
-                fieldEntry.value = res.data.map((m) => m.id).join(",");
-            }
-        }
-
-        const response = await formService.submitPublicForm(
-            formData.value.public_token,
-            fields,
-            userStore.user?.id || "",
-        );
-        previewSubmitted.value = true;
-        previewValues.value = {};
-        previewFileSelections.value = {};
-
-        const ws = workspaceStore.getWebSocket;
-        if (ws && response?.data) {
-            ws.send(
-                JSON.stringify({
-                    properties: JSON.stringify({
-                        type: "NEW_TASK",
-                        client_id: "",
-                        task: response.data,
-                        workspace_id: formData.value.workspace_id,
-                        table_id: formData.value.table_id,
-                    }),
+    const ws = workspaceStore.getWebSocket;
+    if (ws && task && typeof task === "object") {
+        ws.send(
+            JSON.stringify({
+                properties: JSON.stringify({
+                    type: "NEW_TASK",
+                    client_id: "",
+                    task,
+                    workspace_id: formData.value.workspace_id,
+                    table_id: formData.value.table_id,
                 }),
-            );
-        }
-    } catch (e) {
-        previewSubmitError.value = extractErrorMessage(e);
-    } finally {
-        previewSubmitting.value = false;
+            }),
+        );
     }
-}
-
-function formatDate(ts) {
-    if (!ts) return "-";
-    return new Date(ts * 1000).toLocaleString();
 }
 
 function copyLink() {
@@ -1342,22 +1026,7 @@ function copyLink() {
 async function loadFormData() {
     isLoading.value = true;
     // Always reset before loading so switching between forms never shows stale data
-    formData.value = {
-        id: "",
-        workspace_id: route.params.id,
-        table_id: route.params.tid,
-        name: "",
-        title: "",
-        description: "",
-        cover_image: "",
-        cover_position: 50,
-        logo: "",
-        accent_color: "#4f46e5",
-        public_token: "",
-        requires_login: false,
-        active: true,
-        created_by: "",
-    };
+    formData.value = emptyFormData(route);
     formFields.value = [];
 
     // Load table headers and populate workspace store so LinkedTableDialog can find tables
@@ -1387,22 +1056,7 @@ async function loadFormData() {
             );
             const data = res.data;
             if (data && data.id) {
-                formData.value = {
-                    id: data.id,
-                    workspace_id: data.workspace_id || route.params.id,
-                    table_id: data.table_id || route.params.tid,
-                    name: data.name || "",
-                    title: data.title || "",
-                    description: data.description || "",
-                    cover_image: data.cover_image || "",
-                    cover_position: data.cover_position ?? 50,
-                    logo: data.logo || "",
-                    accent_color: data.accent_color || "#4f46e5",
-                    public_token: data.public_token || "",
-                    requires_login: data.requires_login || false,
-                    active: data.active !== undefined ? data.active : true,
-                    created_by: data.created_by || "",
-                };
+                formData.value = normalizeFormData(data, route);
                 formFields.value = (data.fields || []).map((f) => ({
                     ...f,
                     header_name:
@@ -1422,48 +1076,11 @@ async function loadFormData() {
 }
 
 function syncAllFields() {
-    const SYSTEM_SKIP = new Set(["id", "created_by", "created_at", "updated_at", "deleted_at"]);
-    const savedMap = new Map(formFields.value.map((f) => [f.header_name, f]));
-
-    const merged = allHeaders.value
-        .filter(
-            (h) =>
-                !SYSTEM_SKIP.has(h.name) && (h.header_usage || "").toLowerCase() !== "calculations",
-        )
-        .map((h, i) => {
-            const saved = savedMap.get(h.name);
-            if (saved) return saved;
-            // New field added to table after form was created — toggle off by default.
-            return {
-                id: "",
-                form_id: formData.value.id || "",
-                header_id: h.id || h.name,
-                header_name: h.name,
-                label: resolveDisplayName(h),
-                placeholder: "",
-                description: "",
-                required: h.name === "name",
-                visible: h.name === "name",
-                sort_order: 9000 + i,
-                column_position: "full",
-            };
-        });
-
-    // Sort saved fields by their stored sort_order, new ones go last.
-    merged.sort((a, b) => a.sort_order - b.sort_order);
-
-    // Always enforce name: required + visible.
-    const nameField = merged.find((f) => f.header_name === "name");
-    if (nameField) {
-        nameField.required = true;
-        nameField.visible = true;
-    }
-
-    formFields.value = merged;
+    formFields.value = mergeFormFields(allHeaders.value, formFields.value, formData.value.id);
 }
 
-function handlePreviewFileChange(_field, index, event) {
-    previewFileSelections.value[index] = Array.from(event.target.files || []);
+function handlePreviewFileChange(field, files) {
+    previewFileSelections.value[field.header_name] = files;
 }
 
 onMounted(loadFormData);
@@ -2215,77 +1832,6 @@ watch(allHeaders, () => {
     line-height: 1.4;
 }
 
-.preview-input-wrap {
-    position: relative;
-    margin-top: 4px;
-}
-
-.preview-answer-input {
-    width: 100%;
-    border: 1px solid #d1d5db;
-    border-radius: 6px;
-    padding: 6px 10px;
-    font-size: 0.875rem;
-    outline: none;
-    color: #111827;
-    font-family: inherit;
-    background: #fff;
-    box-sizing: border-box;
-}
-
-.preview-answer-input::placeholder {
-    color: #9ca3af;
-}
-
-.preview-answer-input:focus {
-    border-color: #6366f1;
-    box-shadow: 0 0 0 1px #6366f1;
-}
-
-.preview-file-label {
-    display: inline-flex;
-    align-items: center;
-    cursor: default;
-}
-
-.preview-file-input {
-    display: none;
-}
-
-.preview-file-btn {
-    padding: 6px 16px;
-    border: 1px solid #dadce0;
-    border-radius: 6px;
-    font-size: 0.875rem;
-    color: #374151;
-    background: #f9fafb;
-    cursor: pointer;
-    transition: background 0.15s;
-}
-
-.preview-file-btn:hover {
-    background: #f3f4f6;
-}
-
-.preview-file-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-.preview-file-tag {
-    padding: 2px 10px;
-    background: #ede9fe;
-    color: #4f46e5;
-    border-radius: 12px;
-    font-size: 0.8rem;
-}
-
-.preview-input-line {
-    display: none;
-}
-
 .preview-submit-card {
     width: 100%;
     max-width: 640px;
@@ -2335,37 +1881,6 @@ watch(allHeaders, () => {
     font-size: 0.9rem;
     color: #065f46;
     font-weight: 500;
-}
-
-.preview-checkbox-label {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 0.9rem;
-    color: #202124;
-    cursor: pointer;
-    padding: 6px 4px;
-}
-
-.preview-checkbox {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--accent, #4f46e5);
-    cursor: pointer;
-}
-
-.preview-input-line {
-    height: 2px;
-}
-
-.preview-color-input {
-    width: 48px;
-    height: 36px;
-    border: 1px solid #dadce0;
-    border-radius: 6px;
-    padding: 2px;
-    cursor: pointer;
-    margin-top: 8px;
 }
 
 /* SUBMISSIONS TAB */
@@ -2468,80 +1983,6 @@ watch(allHeaders, () => {
     width: 13px;
     height: 13px;
     flex-shrink: 0;
-}
-
-/* MASTER LINK PICKER, matches FormLinkedPicker style */
-.ml-display {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    padding: 6px 4px;
-    border-bottom: 1px solid #dadce0;
-    cursor: pointer;
-    min-height: 36px;
-}
-.ml-display:hover {
-    border-bottom-color: #9ca3af;
-}
-.ml-placeholder {
-    font-size: 0.9rem;
-    color: #9aa0a6;
-    flex: 1;
-}
-.ml-tag {
-    font-size: 0.8rem;
-    background: #e0e7ff;
-    color: #3730a3;
-    padding: 2px 10px;
-    border-radius: 12px;
-    font-weight: 500;
-}
-.ml-chevron {
-    width: 14px;
-    height: 14px;
-    color: #9ca3af;
-    margin-left: auto;
-    flex-shrink: 0;
-}
-.ml-dropdown {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    z-index: 100;
-    background: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 8px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
-    min-width: 200px;
-    width: 100%;
-    max-height: 220px;
-    overflow-y: auto;
-    padding: 4px 0;
-}
-.ml-option {
-    display: flex;
-    align-items: center;
-    padding: 7px 12px;
-    cursor: pointer;
-    font-size: 0.875rem;
-    color: #374151;
-}
-.ml-option:hover {
-    background: #f9fafb;
-}
-.ml-option--selected {
-    background: #eff6ff;
-}
-.ml-check {
-    margin-left: auto;
-    color: #3b82f6;
-    font-size: 0.8rem;
-}
-.ml-empty {
-    padding: 10px 12px;
-    font-size: 0.85rem;
-    color: #9ca3af;
 }
 
 /* SHARE MODAL */

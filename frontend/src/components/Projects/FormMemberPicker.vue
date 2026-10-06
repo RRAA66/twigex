@@ -69,11 +69,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useUserStore } from "@/store/user";
 import workspaceService from "@/services/workspaceService";
 import { t } from "@/i18n/index.js";
 import { useAlertStore } from "@/store/alerts";
+import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 
 const props = defineProps({
     modelValue: { type: String, default: "" },
@@ -88,10 +90,11 @@ const emit = defineEmits(["update:modelValue"]);
 const userStore = useUserStore();
 const alertStore = useAlertStore();
 const open = ref(false);
-const openUpward = ref(false);
 const search = ref("");
 const loadedMembers = ref([]);
 const wrapRef = ref(null);
+
+const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 260);
 
 const memberList = computed(() => props.members ?? loadedMembers.value);
 
@@ -116,8 +119,7 @@ function initials(u) {
 function toggle() {
     open.value = !open.value;
     if (open.value) {
-        const rect = wrapRef.value?.getBoundingClientRect();
-        openUpward.value = rect ? rect.bottom + 260 > window.innerHeight : false;
+        updatePlacement();
     }
 }
 
@@ -131,14 +133,11 @@ function clear() {
     emit("update:modelValue", "");
 }
 
-function onOutsideClick(e) {
-    if (wrapRef.value && !wrapRef.value.contains(e.target)) {
-        open.value = false;
-    }
-}
+useClickOutside(wrapRef, () => {
+    open.value = false;
+});
 
 onMounted(async () => {
-    document.addEventListener("mousedown", onOutsideClick);
     // If caller passed members prop, no need to load
     if (props.members !== null) return;
     if (!props.workspaceId) return;
@@ -148,10 +147,6 @@ onMounted(async () => {
     } catch {
         alertStore.showError(t.value("projects.form_view.error.members_load_failed"));
     }
-});
-
-onBeforeUnmount(() => {
-    document.removeEventListener("mousedown", onOutsideClick);
 });
 </script>
 

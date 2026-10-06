@@ -5,6 +5,7 @@ import { ref } from "vue";
 import { t } from "@/i18n/index.js";
 import formService from "@/services/formService";
 import { extractErrorMessage } from "@/utils/errors";
+import { resolveFieldType } from "@/utils/projects/forms";
 
 export function usePublicFormSubmit() {
     const submitting = ref(false);
@@ -12,25 +13,15 @@ export function usePublicFormSubmit() {
     const fieldErrors = ref({});
 
     function fieldType(field) {
-        const ft = field.field_type || "";
-        if (ft === "default_date" || ft === "date") return "date";
-        if (ft === "assignee" || ft === "default_assignee") return "assignee";
-        if (ft === "url") return "url";
-        if (ft === "bool" || ft === "checkbox") return "checkbox";
-        if (ft === "number") return "number";
-        if (ft === "decimal") return "decimal";
-        if (ft === "single select" || ft === "status") {
-            if (field.linked_id) return "single-select";
-        }
-        if (ft === "master link") return "master-link";
-        if (ft === "link") return "multi-select";
-        if (ft === "file") return "file";
-        return "text";
+        return resolveFieldType(field.field_type, field.linked_id);
     }
 
-    // Returns true on success. visibleFields, values and fileSelections are
-    // the plain (unwrapped) current state from the caller.
-    async function submitForm(token, visibleFields, values, fileSelections) {
+    // Returns the created task on success (or `true` if the backend response
+    // carries no body), null on validation or submit failure. visibleFields,
+    // values and fileSelections are the plain (unwrapped) current state from
+    // the caller. submittedBy is the workspace member testing the form via
+    // FormView's preview tab; public submitters pass none.
+    async function submitForm(token, visibleFields, values, fileSelections, submittedBy = "") {
         submitError.value = null;
         fieldErrors.value = {};
 
@@ -46,7 +37,7 @@ export function usePublicFormSubmit() {
                 fieldErrors.value[field.header_name] = t.value("common.error.required_field");
             }
         }
-        if (Object.keys(fieldErrors.value).length > 0) return false;
+        if (Object.keys(fieldErrors.value).length > 0) return null;
 
         // Build WorkspaceHeaders-shaped array: name = column name, value = chosen value
         const fields = visibleFields.map((f) => {
@@ -81,11 +72,11 @@ export function usePublicFormSubmit() {
                 }
             }
 
-            await formService.submitPublicForm(token, fields, "");
-            return true;
+            const response = await formService.submitPublicForm(token, fields, submittedBy);
+            return response.data ?? true;
         } catch (e) {
             submitError.value = extractErrorMessage(e);
-            return false;
+            return null;
         } finally {
             submitting.value = false;
         }

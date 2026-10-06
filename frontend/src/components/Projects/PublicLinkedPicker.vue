@@ -81,9 +81,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from "vue";
+import { ref, computed } from "vue";
 import formService from "@/services/formService";
 import { t } from "@/i18n/index.js";
+import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
+import { normalizeLinkedSelection } from "@/utils/projects/forms";
 
 const props = defineProps({
     token: { type: String, required: true },
@@ -95,27 +98,24 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const open = ref(false);
-const openUpward = ref(false);
 const search = ref("");
 const loading = ref(false);
 const loadError = ref(false);
 const items = ref([]);
 const root = ref(null);
 
+const { openUpward, updatePlacement } = usePopoverPlacement(root, 280);
+
 const filtered = computed(() => {
     const q = search.value.toLowerCase();
     return q ? items.value.filter((i) => i.name.toLowerCase().includes(q)) : items.value;
 });
 
-const selectedItems = computed(() => {
-    if (!props.modelValue) return [];
-    if (Array.isArray(props.modelValue)) return props.modelValue.filter(Boolean);
-    return [props.modelValue];
-});
+const selectedItems = computed(() => normalizeLinkedSelection(props.modelValue).multiple);
 
-const hasValue = computed(() => selectedItems.value.length > 0);
+const hasValue = computed(() => !normalizeLinkedSelection(props.modelValue).isEmpty);
 
-const singleLabel = computed(() => selectedItems.value[0]?.name || "");
+const singleLabel = computed(() => normalizeLinkedSelection(props.modelValue).single?.name || "");
 
 function isSelected(id) {
     return selectedItems.value.some((i) => i.id === id);
@@ -139,8 +139,7 @@ async function load() {
 function toggle() {
     open.value = !open.value;
     if (open.value) {
-        const rect = root.value?.getBoundingClientRect();
-        openUpward.value = rect ? rect.bottom + 280 > window.innerHeight : false;
+        updatePlacement();
         load();
     }
 }
@@ -161,12 +160,9 @@ function select(item) {
     }
 }
 
-function onClickOutside(e) {
-    if (root.value && !root.value.contains(e.target)) open.value = false;
-}
-
-onMounted(() => document.addEventListener("mousedown", onClickOutside));
-onUnmounted(() => document.removeEventListener("mousedown", onClickOutside));
+useClickOutside(root, () => {
+    open.value = false;
+});
 </script>
 
 <style scoped>
