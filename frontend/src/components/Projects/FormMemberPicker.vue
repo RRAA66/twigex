@@ -95,6 +95,9 @@ const loadedMembers = ref([]);
 const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 260);
+useClickOutside(wrapRef, () => {
+    open.value = false;
+});
 
 const memberList = computed(() => props.members ?? loadedMembers.value);
 
@@ -133,17 +136,13 @@ function clear() {
     emit("update:modelValue", "");
 }
 
-useClickOutside(wrapRef, () => {
-    open.value = false;
-});
-
 onMounted(async () => {
     // If caller passed members prop, no need to load
     if (props.members !== null) return;
     if (!props.workspaceId) return;
     try {
-        const res = await workspaceService.getWorkspaceMembers(props.workspaceId);
-        loadedMembers.value = (res.data || []).map((m) => m.user_info || m.user || m);
+        const res = await workspaceService.searchWorkspaceMembers(props.workspaceId, "", 100, 0);
+        loadedMembers.value = res.data || [];
     } catch {
         alertStore.showError(t.value("projects.form_view.error.members_load_failed"));
     }

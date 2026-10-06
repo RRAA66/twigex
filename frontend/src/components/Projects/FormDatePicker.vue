@@ -51,7 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ t("projects.form_view.action.cancel") }}
                     </button>
                     <button type="button" class="fdp-btn fdp-btn--primary" @click="save">
-                        {{ confirmLabel }}
+                        {{ confirmLabel || t("common.button.save") }}
                     </button>
                 </div>
             </div>
@@ -69,7 +69,7 @@ import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement"
 const props = defineProps({
     modelValue: { type: String, default: "" },
     placeholder: { type: String, default: "" },
-    confirmLabel: { type: String, default: "Save" },
+    confirmLabel: { type: String, default: "" },
 });
 const emit = defineEmits(["update:modelValue"]);
 
@@ -79,6 +79,9 @@ const wrapEl = ref(null);
 const contentEl = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapEl, 340);
+useClickOutside(wrapEl, () => {
+    open.value = false;
+});
 
 const targetW = 300;
 const targetH = 300;
@@ -124,10 +127,6 @@ watch(open, async (v) => {
         updatePlacement();
         measureAndScale();
     }
-});
-
-useClickOutside(wrapEl, () => {
-    open.value = false;
 });
 
 let ro;

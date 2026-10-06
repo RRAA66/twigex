@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-else-if="type === 'date'"
             v-model="localValue"
             :placeholder="field.placeholder || t('projects.form_view.placeholder.pick_date')"
-            confirmLabel="Add"
+            :confirmLabel="t('common.button.add')"
         />
 
         <!-- color -->
@@ -127,19 +127,19 @@ const props = defineProps({
     members: { type: Array, default: null },
 });
 
-const emit = defineEmits(["update:modelValue", "files-selected"]);
+const emit = defineEmits(["update:modelValue", "filesSelected"]);
+
+const fileNames = ref([]);
 
 const localValue = computed({
     get: () => props.modelValue,
     set: (v) => emit("update:modelValue", v),
 });
 
-const fileNames = ref([]);
-
 function handleFileChange(event) {
     const files = Array.from(event.target.files || []);
     fileNames.value = files.map((f) => f.name);
-    emit("files-selected", files);
+    emit("filesSelected", files);
 }
 </script>
 

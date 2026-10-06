@@ -63,6 +63,9 @@ const open = ref(false);
 const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 220);
+useClickOutside(wrapRef, () => {
+    open.value = false;
+});
 
 const tableNames = computed(() => tableDisplayNames(props.tables));
 
@@ -75,10 +78,6 @@ function select(id) {
     emit("update:modelValue", id);
     open.value = false;
 }
-
-useClickOutside(wrapRef, () => {
-    open.value = false;
-});
 </script>
 
 <style scoped>

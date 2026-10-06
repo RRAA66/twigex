@@ -105,6 +105,9 @@ const items = ref([]);
 const root = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(root, 280);
+useClickOutside(root, () => {
+    open.value = false;
+});
 
 const filtered = computed(() => {
     const q = search.value.toLowerCase();
@@ -159,10 +162,6 @@ function select(item) {
         }
     }
 }
-
-useClickOutside(root, () => {
-    open.value = false;
-});
 </script>
 
 <style scoped>

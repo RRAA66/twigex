@@ -111,6 +111,9 @@ const options = ref([]);
 const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 260);
+useClickOutside(wrapRef, () => {
+    open.value = false;
+});
 
 // Resolve the linked table ID. For single-select: linked_id, for link fields: parent_table_id.
 const linkedTableId = computed(() => {
@@ -188,10 +191,6 @@ function toggleOpen() {
     open.value = !open.value;
     if (open.value) updatePlacement();
 }
-
-useClickOutside(wrapRef, () => {
-    open.value = false;
-});
 
 onMounted(() => {
     loadOptions();
