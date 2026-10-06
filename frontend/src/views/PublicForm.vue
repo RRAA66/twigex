@@ -299,26 +299,30 @@ import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { hasSessionCookie } from "@/utils/utils";
 import formService from "@/services/formService";
-import { extractErrorMessage } from "@/utils/errors";
 import { t } from "@/i18n/index.js";
+import { usePublicFormSubmit } from "@/composables/usePublicFormSubmit";
 import PublicLinkedPicker from "@/components/Projects/PublicLinkedPicker.vue";
 import FormMemberPicker from "@/components/Projects/FormMemberPicker.vue";
 import FormDatePicker from "@/components/Projects/FormDatePicker.vue";
 
 const route = useRoute();
 const router = useRouter();
+const {
+    submitting,
+    submitError,
+    fieldErrors,
+    fieldType,
+    submitForm: submitPublicForm,
+} = usePublicFormSubmit();
 
 const loading = ref(true);
 const error = ref(null);
 const form = ref(null);
 const values = ref({});
-const submitting = ref(false);
 const submitted = ref(false);
-const submitError = ref(null);
 const formMembers = ref([]);
 const fileSelections = ref({}); // header_name -> File[]
 const masterLinkOpen = ref({}); // header_name -> bool
-const fieldErrors = ref({}); // header_name -> error string
 
 function handleFileChange(field, event) {
     fileSelections.value[field.header_name] = Array.from(event.target.files || []);
@@ -329,23 +333,6 @@ const accentStyle = computed(() => ({
 }));
 
 const visibleFields = computed(() => (form.value?.fields || []).filter((f) => f.visible !== false));
-
-function fieldType(field) {
-    const ft = field.field_type || "";
-    if (ft === "default_date" || ft === "date") return "date";
-    if (ft === "assignee" || ft === "default_assignee") return "assignee";
-    if (ft === "url") return "url";
-    if (ft === "bool" || ft === "checkbox") return "checkbox";
-    if (ft === "number") return "number";
-    if (ft === "decimal") return "decimal";
-    if (ft === "single select" || ft === "status") {
-        if (field.linked_id) return "single-select";
-    }
-    if (ft === "master link") return "master-link";
-    if (ft === "link") return "multi-select";
-    if (ft === "file") return "file";
-    return "text";
-}
 
 onMounted(async () => {
     try {
@@ -368,63 +355,13 @@ onMounted(async () => {
 });
 
 async function submitForm() {
-    submitError.value = null;
-    fieldErrors.value = {};
-
-    // Validate required fields. Collect per-field errors.
-    for (const field of visibleFields.value) {
-        const val = values.value[field.header_name];
-        const empty =
-            val === undefined ||
-            val === null ||
-            val === "" ||
-            (Array.isArray(val) && val.length === 0);
-        if (field.required && empty) {
-            fieldErrors.value[field.header_name] = t.value("common.error.required_field");
-        }
-    }
-    if (Object.keys(fieldErrors.value).length > 0) return;
-
-    // Build WorkspaceHeaders-shaped array: name = column name, value = chosen value
-    const fields = visibleFields.value.map((f) => {
-        let val = values.value[f.header_name];
-        // Linked field returns an object {id, name}. Send the id string.
-        if (val && typeof val === "object" && !Array.isArray(val)) {
-            val = val.id || val.name || "";
-        }
-        // Multi-select returns array. Join as comma string for now.
-        if (Array.isArray(val)) {
-            val = val.map((v) => (v && typeof v === "object" ? v.id || v.name : v)).join(",");
-        }
-        return {
-            id: f.header_id,
-            name: f.header_name,
-            value: val ?? "",
-        };
-    });
-
-    submitting.value = true;
-    try {
-        // Upload files for file fields first
-        for (const f of visibleFields.value) {
-            if (fieldType(f) !== "file") continue;
-            const files = fileSelections.value[f.header_name];
-            if (!files?.length) continue;
-            const res = await formService.uploadPublicFormFiles(route.params.token, files);
-            const meta = res.data; // []{ id, name, size, type }
-            const fieldEntry = fields.find((x) => x.name === f.header_name);
-            if (fieldEntry) {
-                fieldEntry.value = meta.map((m) => m.id).join(",");
-            }
-        }
-
-        await formService.submitPublicForm(route.params.token, fields, "");
-        submitted.value = true;
-    } catch (e) {
-        submitError.value = extractErrorMessage(e);
-    } finally {
-        submitting.value = false;
-    }
+    const ok = await submitPublicForm(
+        route.params.token,
+        visibleFields.value,
+        values.value,
+        fileSelections.value,
+    );
+    if (ok) submitted.value = true;
 }
 </script>
 

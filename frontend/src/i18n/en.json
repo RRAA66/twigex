@@ -2471,5 +2471,13 @@
     "projects.form_view.tab.preview": "Preview",
     "projects.form_view.tab.submissions": "Submissions",
     "projects.form_view.test_submitted": "Test submission recorded",
-    "projects.form_view.untitled_form": "Untitled form"
+    "projects.form_view.untitled_form": "Untitled form",
+    "projects.form_view.error.fields_load_failed": "Failed to load form fields.",
+    "projects.form_view.error.linked_options_load_failed": "Failed to load options.",
+    "projects.form_view.error.members_load_failed": "Failed to load members.",
+    "projects.form_view.preview_linked.select_option_placeholder": "Select an option…",
+    "projects.form_view.preview_linked.select_options_placeholder": "Select options…",
+    "projects.form_view.preview_linked.unnamed_item": "Unnamed",
+    "projects.form_view.success.link_copied": "Link copied!",
+    "projects.form_view.success.saved": "Form saved successfully"
 }

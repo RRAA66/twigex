@@ -2343,7 +2343,7 @@ func (a *API) updateTableIcon(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := mux.Vars(r)
-	if appErr := a.app.UpdateTableIcon(params["id"], params["tid"], s.Icon, *user); appErr != nil {
+	if appErr := a.app.UpdateTableIcon(r.Context(), params["id"], params["tid"], s.Icon, *user); appErr != nil {
 		respondAppError(w, r, appErr)
 		return
 	}
@@ -2359,7 +2359,7 @@ func (a *API) getForms(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := mux.Vars(r)
-	forms, appErr := a.app.GetFormsByTable(params["id"], params["tid"], *user)
+	forms, appErr := a.app.GetFormsByTable(r.Context(), params["id"], params["tid"], *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2405,7 +2405,7 @@ func (a *API) getFormByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := mux.Vars(r)
-	form, appErr := a.app.GetForm(params["fid"], params["id"], *user)
+	form, appErr := a.app.GetForm(r.Context(), params["fid"], params["id"], *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2434,7 +2434,7 @@ func (a *API) updateForm(w http.ResponseWriter, r *http.Request) {
 	body.Form.WorkspaceID = params["id"]
 	body.Form.TableID = params["tid"]
 
-	updated, appErr := a.app.UpdateForm(params["id"], body.Form, body.Fields, *user)
+	updated, appErr := a.app.UpdateForm(r.Context(), params["id"], body.Form, body.Fields, *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2444,13 +2444,14 @@ func (a *API) updateForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) uploadFormImage(w http.ResponseWriter, r *http.Request) {
-	_, appErr := a.app.GetCurrentUser(r)
+	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
 	}
 
-	filename, appErr := a.app.UploadFormImage(r)
+	params := mux.Vars(r)
+	filename, appErr := a.app.UploadFormImage(params["id"], *user, r)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2467,7 +2468,7 @@ func (a *API) deleteForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := mux.Vars(r)
-	appErr = a.app.DeleteForm(params["id"], params["fid"], *user)
+	appErr = a.app.DeleteForm(r.Context(), params["id"], params["fid"], *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2484,7 +2485,7 @@ func (a *API) getFormSubmissions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	params := mux.Vars(r)
-	submissions, appErr := a.app.GetFormSubmissions(params["id"], params["fid"], *user)
+	submissions, appErr := a.app.GetFormSubmissions(r.Context(), params["id"], params["fid"], *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2495,7 +2496,7 @@ func (a *API) getFormSubmissions(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) getPublicForm(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
-	form, appErr := a.app.GetFormByToken(params["token"])
+	form, appErr := a.app.GetFormByToken(r.Context(), params["token"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2506,7 +2507,7 @@ func (a *API) getPublicForm(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) getPublicLinkedItems(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
-	items, appErr := a.app.GetPublicLinkedItems(params["token"], params["tableId"])
+	items, appErr := a.app.GetPublicLinkedItems(r.Context(), params["token"], params["tableId"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2529,7 +2530,7 @@ func (a *API) submitPublicForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	submission, appErr := a.app.SubmitForm(params["token"], body.Fields, submittedBy, a.app.ClientIP(r))
+	submission, appErr := a.app.SubmitForm(r.Context(), params["token"], body.Fields, submittedBy, a.app.ClientIP(r))
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

@@ -6082,7 +6082,7 @@ func (a *App) CreateForm(ctx context.Context, workspaceID, tableID string, form 
 		fields[i].FormID = form.ID
 	}
 
-	result, err := a.Store.Workspace.CreateForm(form, fields)
+	result, err := a.Store.Workspace.CreateForm(ctx, form, fields)
 	if err != nil {
 		tlog.Errorw("Failed to create form", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.form_create_failed", http.StatusInternalServerError)
@@ -6098,11 +6098,13 @@ func (a *App) CreateForm(ctx context.Context, workspaceID, tableID string, form 
 	return result, nil
 }
 
-func (a *App) GetForm(formID, workspaceID string, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+func (a *App) GetForm(ctx context.Context, formID, workspaceID string, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
-	form, err := a.Store.Workspace.GetForm(formID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+	form, err := a.Store.Workspace.GetForm(ctx, formID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve form", "form_id", formID, "error", err)
 		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
@@ -6113,8 +6115,10 @@ func (a *App) GetForm(formID, workspaceID string, user model.User) (*model.Works
 	return form, nil
 }
 
-func (a *App) GetFormByToken(token string) (*model.WorkspaceFormWithFields, *model.AppError) {
-	form, err := a.Store.Workspace.GetFormByToken(token)
+func (a *App) GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+	form, err := a.Store.Workspace.GetFormByToken(ctx, token)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve form by token", "error", err)
 		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
@@ -6138,15 +6142,17 @@ func (a *App) GetFormByToken(token string) (*model.WorkspaceFormWithFields, *mod
 		}
 	}
 
-	if tables, err := a.Store.Workspace.GetLinkTables(form.WorkspaceID, form.TableID); err == nil {
+	if tables, err := a.Store.Workspace.GetLinkTables(ctx, form.WorkspaceID, form.TableID); err == nil {
 		form.LinkTables = tables
 	}
 
 	return form, nil
 }
 
-func (a *App) GetPublicLinkedItems(token, linkedTableID string) ([]map[string]interface{}, *model.AppError) {
-	tableName, singleSelect, err := a.Store.Workspace.GetLinkedTableInfo(token, linkedTableID)
+func (a *App) GetPublicLinkedItems(ctx context.Context, token, linkedTableID string) ([]map[string]interface{}, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+	tableName, singleSelect, err := a.Store.Workspace.GetLinkedTableInfo(ctx, token, linkedTableID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked table info", "table_id", linkedTableID, "error", err)
 		return nil, model.NewAppError("workspace.form_linked_failed", http.StatusInternalServerError)
@@ -6155,7 +6161,7 @@ func (a *App) GetPublicLinkedItems(token, linkedTableID string) ([]map[string]in
 		return nil, model.NewAppError("workspace.form_linked_not_found", http.StatusNotFound)
 	}
 
-	items, err := a.Store.Workspace.GetLinkedTableRows(tableName, singleSelect)
+	items, err := a.Store.Workspace.GetLinkedTableRows(ctx, tableName, singleSelect)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked table rows", "table_name", tableName, "error", err)
 		return nil, model.NewAppError("workspace.form_linked_failed", http.StatusInternalServerError)
@@ -6166,11 +6172,13 @@ func (a *App) GetPublicLinkedItems(token, linkedTableID string) ([]map[string]in
 	return items, nil
 }
 
-func (a *App) GetFormsByTable(workspaceID, tableID string, user model.User) ([]model.WorkspaceFormWithFields, *model.AppError) {
+func (a *App) GetFormsByTable(ctx context.Context, workspaceID, tableID string, user model.User) ([]model.WorkspaceFormWithFields, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
-	forms, err := a.Store.Workspace.GetFormsByTable(workspaceID, tableID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+	forms, err := a.Store.Workspace.GetFormsByTable(ctx, workspaceID, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve forms for table", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
@@ -6178,10 +6186,13 @@ func (a *App) GetFormsByTable(workspaceID, tableID string, user model.User) ([]m
 	return forms, nil
 }
 
-func (a *App) UpdateForm(workspaceID string, form model.WorkspaceForm, fields []model.WorkspaceFormField, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+func (a *App) UpdateForm(ctx context.Context, workspaceID string, form model.WorkspaceForm, fields []model.WorkspaceFormField, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
 
 	form.UpdatedAt = time.Now().Unix()
 	for i := range fields {
@@ -6191,25 +6202,28 @@ func (a *App) UpdateForm(workspaceID string, form model.WorkspaceForm, fields []
 		fields[i].FormID = form.ID
 	}
 
-	result, err := a.Store.Workspace.UpdateForm(form, fields)
+	result, err := a.Store.Workspace.UpdateForm(ctx, form, fields)
 	if err != nil {
 		tlog.Errorw("Failed to update form", "form_id", form.ID, "error", err)
 		return nil, model.NewAppError("workspace.form_update_failed", http.StatusInternalServerError)
 	}
 
 	if _, err := a.Store.Workspace.UpdateView(form.ID, workspaceID, form.TableID, "", form.Name, "form"); err != nil {
-		tlog.Errorw("Failed to sync view name for form", "form_id", form.ID, "error", err)
+		tlog.Warnw("Failed to sync view name for form", "form_id", form.ID, "error", err)
 	}
 
 	return result, nil
 }
 
-func (a *App) DeleteForm(workspaceID, formID string, user model.User) *model.AppError {
+func (a *App) DeleteForm(ctx context.Context, workspaceID, formID string, user model.User) *model.AppError {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	form, err := a.Store.Workspace.GetForm(formID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	form, err := a.Store.Workspace.GetForm(ctx, formID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve form for deletion", "form_id", formID, "error", err)
 		return model.NewAppError("workspace.form_delete_failed", http.StatusInternalServerError)
@@ -6218,19 +6232,19 @@ func (a *App) DeleteForm(workspaceID, formID string, user model.User) *model.App
 		return model.NewAppError("workspace.form_not_found", http.StatusNotFound)
 	}
 
-	if err := a.Store.Workspace.DeleteForm(formID); err != nil {
+	if err := a.Store.Workspace.DeleteForm(ctx, formID); err != nil {
 		tlog.Errorw("Failed to delete form", "form_id", formID, "error", err)
 		return model.NewAppError("workspace.form_delete_failed", http.StatusInternalServerError)
 	}
 
 	if _, err := a.Store.Workspace.DeleteTableView(workspaceID, form.TableID, formID); err != nil {
-		tlog.Errorw("Failed to delete view for form", "form_id", formID, "error", err)
+		tlog.Warnw("Failed to delete view for form", "form_id", formID, "error", err)
 	}
 
 	return nil
 }
 
-func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submittedBy, clientIP string) (*map[string]interface{}, *model.AppError) {
+func (a *App) SubmitForm(ctx context.Context, token string, formData []model.WorkspaceHeaders, submittedBy, clientIP string) (*map[string]interface{}, *model.AppError) {
 	allowed, err := a.formSubmitLimiter().Allow(clientIP, token)
 	if err != nil {
 		tlog.Errorw("Failed to check form submit rate limit", "error", err)
@@ -6240,7 +6254,10 @@ func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submit
 		return nil, model.NewAppError("link.rate_limited", http.StatusTooManyRequests)
 	}
 
-	form, appErr := a.GetFormByToken(token)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	form, appErr := a.GetFormByToken(ctx, token)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -6344,7 +6361,7 @@ func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submit
 	}
 
 	taskID := model.NewID()
-	task, err := a.Store.Workspace.InsertFormTask(form.WorkspaceID, form.TableID, taskID, insertHeaders, submittedBy)
+	task, err := a.Store.Workspace.InsertFormTask(ctx, form.WorkspaceID, form.TableID, taskID, insertHeaders, submittedBy)
 	if err != nil {
 		tlog.Errorw("Failed to insert form task",
 			"workspace_id", form.WorkspaceID,
@@ -6378,8 +6395,8 @@ func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submit
 					}
 				}
 			}
-			if err := a.Store.Workspace.UpdateFormTaskLinks(form.WorkspaceID, form.TableID, taskID, formData); err != nil {
-				tlog.Errorw("Failed to update form task links",
+			if err := a.Store.Workspace.UpdateFormTaskLinks(ctx, form.WorkspaceID, form.TableID, taskID, formData); err != nil {
+				tlog.Warnw("Failed to update form task links",
 					"workspace_id", form.WorkspaceID,
 					"table_id", form.TableID,
 					"task_id", taskID,
@@ -6396,8 +6413,8 @@ func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submit
 				}
 			}
 		}
-		if err := a.Store.Workspace.SyncFormTaskKanban(form.WorkspaceID, form.TableID, *task, singleSelectSections); err != nil {
-			tlog.Errorw("Failed to sync form task kanban",
+		if err := a.Store.Workspace.SyncFormTaskKanban(ctx, form.WorkspaceID, form.TableID, *task, singleSelectSections); err != nil {
+			tlog.Warnw("Failed to sync form task kanban",
 				"workspace_id", form.WorkspaceID,
 				"table_id", form.TableID,
 				"task_id", taskID,
@@ -6463,7 +6480,7 @@ func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submit
 					UpdatedAt:   now,
 				}
 				if err := a.Store.Workspace.UpdateAttachment(attachment); err != nil {
-					tlog.Errorw("failed to save form file attachment", "file_id", fileID, "error", err)
+					tlog.Warnw("Failed to save form file attachment", "file_id", fileID, "error", err)
 				}
 			}
 		}
@@ -6476,18 +6493,20 @@ func (a *App) SubmitForm(token string, formData []model.WorkspaceHeaders, submit
 		SubmittedBy: submittedBy,
 		SubmittedAt: time.Now().Unix(),
 	}
-	if err := a.Store.Workspace.CreateFormSubmission(submission); err != nil {
-		tlog.Errorw("Failed to record form submission", "form_id", form.ID, "error", err)
+	if err := a.Store.Workspace.CreateFormSubmission(ctx, submission); err != nil {
+		tlog.Warnw("Failed to record form submission", "form_id", form.ID, "error", err)
 	}
 
 	return task, nil
 }
 
-func (a *App) GetFormSubmissions(workspaceID, formID string, user model.User) ([]model.WorkspaceFormSubmission, *model.AppError) {
+func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, formID string, user model.User) ([]model.WorkspaceFormSubmission, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
-	submissions, err := a.Store.Workspace.GetFormSubmissions(formID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+	submissions, err := a.Store.Workspace.GetFormSubmissions(ctx, formID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve form submissions", "form_id", formID, "error", err)
 		return nil, model.NewAppError("workspace.form_submissions_failed", http.StatusInternalServerError)
@@ -6520,12 +6539,14 @@ func (a *App) GetFormSubmissions(workspaceID, formID string, user model.User) ([
 	return submissions, nil
 }
 
-func (a *App) UpdateTableIcon(workspaceID, tableID, icon string, user model.User) *model.AppError {
+func (a *App) UpdateTableIcon(ctx context.Context, workspaceID, tableID, icon string, user model.User) *model.AppError {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspaceTable) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	if err := a.Store.Workspace.UpdateTableIcon(workspaceID, tableID, icon); err != nil {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+	if err := a.Store.Workspace.UpdateTableIcon(ctx, workspaceID, tableID, icon); err != nil {
 		tlog.Errorw("Failed to update table icon",
 			"workspace_id", workspaceID,
 			"table_id", tableID,
@@ -6538,7 +6559,7 @@ func (a *App) UpdateTableIcon(workspaceID, tableID, icon string, user model.User
 }
 
 func (a *App) UploadPublicFormFiles(token string, r *http.Request) ([]model.ProjectFileMetadata, *model.AppError) {
-	form, err := a.Store.Workspace.GetFormByToken(token)
+	form, err := a.Store.Workspace.GetFormByToken(r.Context(), token)
 	if err != nil || form == nil {
 		return nil, model.NewAppError("workspace.form_not_found", http.StatusNotFound)
 	}
@@ -6594,7 +6615,11 @@ func (a *App) UploadPublicFormFiles(token string, r *http.Request) ([]model.Proj
 	return uploaded, nil
 }
 
-func (a *App) UploadFormImage(r *http.Request) (string, *model.AppError) {
+func (a *App) UploadFormImage(workspaceID string, user model.User, r *http.Request) (string, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+		return "", model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		return "", model.NewAppError("request.invalid", http.StatusBadRequest)
 	}

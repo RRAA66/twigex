@@ -41,7 +41,7 @@ const props = defineProps({
     },
     editItemLink: {
         type: Object,
-        default: {},
+        default: () => ({}),
     },
     singleSelect: {
         type: Boolean,
@@ -81,11 +81,12 @@ const props = defineProps({
     },
 });
 
+const emit = defineEmits(["close", "create", "updateSelectedItem"]);
+
 const route = useRoute();
 const workspaceStore = useWorkspaceStore();
 const selectedItems = ref([]);
 const isDialogOpen = ref(props.open);
-const emit = defineEmits(["close", "create", "updateSelectedItem"]);
 
 const dialogTableID = computed({
     get() {

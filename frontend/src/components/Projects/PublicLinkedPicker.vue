@@ -46,6 +46,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @click.stop
             />
             <div v-if="loading" class="plp-state">{{ t("projects.form_view.loading") }}</div>
+            <div v-else-if="loadError" class="plp-state">
+                {{ t("projects.form_view.error.linked_options_load_failed") }}
+            </div>
             <div v-else-if="filtered.length === 0" class="plp-state">
                 {{ t("projects.form_view.no_options") }}
             </div>
@@ -86,7 +89,7 @@ const props = defineProps({
     token: { type: String, required: true },
     linkedId: { type: String, required: true },
     singleSelect: { type: Boolean, default: true },
-    modelValue: { default: null },
+    modelValue: { type: [Object, Array], default: null },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -95,6 +98,7 @@ const open = ref(false);
 const openUpward = ref(false);
 const search = ref("");
 const loading = ref(false);
+const loadError = ref(false);
 const items = ref([]);
 const root = ref(null);
 
@@ -120,11 +124,13 @@ function isSelected(id) {
 async function load() {
     if (items.value.length || !props.linkedId) return;
     loading.value = true;
+    loadError.value = false;
     try {
         const res = await formService.getPublicLinkedItems(props.token, props.linkedId);
         items.value = res.data || [];
     } catch {
         items.value = [];
+        loadError.value = true;
     } finally {
         loading.value = false;
     }

@@ -1228,7 +1228,7 @@ async function doSave() {
         }
 
         workspaceStore.setSelectedView(formData.value.name);
-        alertStore.showSuccess("Form saved successfully");
+        alertStore.showSuccess(t.value("projects.form_view.success.saved"));
     } catch (err) {
         alertStore.showError(extractErrorMessage(err));
     } finally {
@@ -1267,7 +1267,7 @@ async function submitPreview() {
             val === "" ||
             (Array.isArray(val) && val.length === 0);
         if (field.required && empty) {
-            previewFieldErrors.value[idx] = "This field is required.";
+            previewFieldErrors.value[idx] = t.value("common.error.required_field");
         }
     }
     if (Object.keys(previewFieldErrors.value).length > 0) return;
@@ -1336,7 +1336,7 @@ function formatDate(ts) {
 
 function copyLink() {
     navigator.clipboard.writeText(publicFormUrl.value);
-    alertStore.showSuccess("Link copied!");
+    alertStore.showSuccess(t.value("projects.form_view.success.link_copied"));
 }
 
 async function loadFormData() {
@@ -1371,8 +1371,8 @@ async function loadFormData() {
         workspaceStore.setWorkspaceTables(allTables);
         const table = allTables.find((t) => t.id === route.params.tid);
         allHeaders.value = table?.headers || [];
-    } catch (e) {
-        // non-fatal
+    } catch {
+        alertStore.showError(t.value("projects.form_view.error.fields_load_failed"));
     }
 
     // Load existing form if editing

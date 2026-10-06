@@ -25,12 +25,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                         :key="i"
                         class="linked-chip flex items-center px-1.5 py-0.5 text-xs rounded-full shadow bg-custom-gray text-gray-600"
                     >
-                        <span class="mx-1">{{ item?.name || "Unnamed" }}</span>
+                        <span class="mx-1">{{
+                            item?.name || t("projects.form_view.preview_linked.unnamed_item")
+                        }}</span>
                     </div>
                 </template>
             </template>
             <span v-else class="preview-linked-placeholder">
-                {{ singleSelect ? "Select an option…" : "Select options…" }}
+                {{
+                    singleSelect
+                        ? t("projects.form_view.preview_linked.select_option_placeholder")
+                        : t("projects.form_view.preview_linked.select_options_placeholder")
+                }}
             </span>
             <svg
                 class="preview-linked-chevron"
@@ -76,12 +82,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { ref, computed } from "vue";
+import { t } from "@/i18n/index.js";
 import LinkedTableDialog from "@/components/Projects/LinkedTableDialog.vue";
 
 const props = defineProps({
     header: { type: Object, default: null },
     singleSelect: { type: Boolean, default: true },
-    modelValue: { default: null },
+    modelValue: { type: [Object, Array], default: null },
     formMode: { type: Boolean, default: false },
 });
 

@@ -7699,8 +7699,8 @@ func (w *workspaceRepository) GetTablePermissionsForRoles(roleIDs []string, work
 	return perms, rows.Err()
 }
 
-func (w *workspaceRepository) UpdateTableIcon(workspaceID, tableID, icon string) error {
-	_, err := w.Db.Exec(`
+func (w *workspaceRepository) UpdateTableIcon(ctx context.Context, workspaceID, tableID, icon string) error {
+	_, err := w.Db.ExecContext(ctx, `
 		UPDATE workspace_tables SET icon = ? WHERE workspace_id = ? AND id = ?
 	`, icon, workspaceID, tableID)
 	return err
@@ -7715,16 +7715,16 @@ func escapeIdentifier(identifier string) string {
 	return fmt.Sprintf("`%s`", identifier)
 }
 
-func (w *workspaceRepository) singleSelectTable(tableID string) bool {
+func (w *workspaceRepository) singleSelectTable(ctx context.Context, tableID string) bool {
 	var singleSelect bool
-	err := w.Db.QueryRow(`SELECT single_select FROM workspace_tables WHERE id = ?`, tableID).Scan(&singleSelect)
+	err := w.Db.QueryRowContext(ctx, `SELECT single_select FROM workspace_tables WHERE id = ?`, tableID).Scan(&singleSelect)
 	if err != nil {
 		return false
 	}
 	return singleSelect
 }
 
-func (w *workspaceRepository) getWorkspaceTableFieldStore(tableID, fieldName string) (*model.WorkspaceFieldData, error) {
+func (w *workspaceRepository) getWorkspaceTableFieldStore(ctx context.Context, tableID, fieldName string) (*model.WorkspaceFieldData, error) {
 	if sys := model.SystemFieldData(tableID, fieldName); sys != nil {
 		return sys, nil
 	}
@@ -7741,7 +7741,7 @@ func (w *workspaceRepository) getWorkspaceTableFieldStore(tableID, fieldName str
 		rawFormula sql.NullString
 	)
 
-	if err := w.Db.QueryRow(q, tableID, fieldName).Scan(
+	if err := w.Db.QueryRowContext(ctx, q, tableID, fieldName).Scan(
 		&wf.ID, &wf.WorkspaceID, &wf.TableID, &wf.Name, &wf.DisplayName, &wf.FieldType,
 		&rawFormula, &wf.CreatedAt, &wf.UpdatedAt, &wf.DeletedAt,
 	); err != nil {
@@ -7761,7 +7761,7 @@ func (w *workspaceRepository) getWorkspaceTableFieldStore(tableID, fieldName str
 	return &wf, nil
 }
 
-func (w *workspaceRepository) CreateForm(form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error) {
+func (w *workspaceRepository) CreateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error) {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return nil, err
@@ -7772,7 +7772,7 @@ func (w *workspaceRepository) CreateForm(form model.WorkspaceForm, fields []mode
 		}
 	}()
 
-	_, err = tx.Exec(`
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO workspace_forms
 		(id, workspace_id, table_id, name, title, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, created_by, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -7785,7 +7785,7 @@ func (w *workspaceRepository) CreateForm(form model.WorkspaceForm, fields []mode
 	}
 
 	for _, f := range fields {
-		_, err = tx.Exec(`
+		_, err = tx.ExecContext(ctx, `
 			INSERT INTO workspace_form_fields (id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, column_position)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			f.ID, form.ID, f.HeaderID, f.HeaderName, f.Label, f.Placeholder, f.Description, f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
@@ -7802,21 +7802,21 @@ func (w *workspaceRepository) CreateForm(form model.WorkspaceForm, fields []mode
 	return &model.WorkspaceFormWithFields{WorkspaceForm: form, Fields: fields}, nil
 }
 
-func (w *workspaceRepository) GetForm(formID string) (*model.WorkspaceFormWithFields, error) {
-	return w.scanFormWithFields(`SELECT id, workspace_id, table_id, name, title, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, created_by, created_at, updated_at FROM workspace_forms WHERE id = ?`, formID)
+func (w *workspaceRepository) GetForm(ctx context.Context, formID string) (*model.WorkspaceFormWithFields, error) {
+	return w.scanFormWithFields(ctx, `SELECT id, workspace_id, table_id, name, title, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, created_by, created_at, updated_at FROM workspace_forms WHERE id = ?`, formID)
 }
 
-func (w *workspaceRepository) GetFormByToken(token string) (*model.WorkspaceFormWithFields, error) {
-	return w.scanFormWithFields(`SELECT id, workspace_id, table_id, name, title, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, created_by, created_at, updated_at FROM workspace_forms WHERE public_token = ? AND active = 1`, token)
+func (w *workspaceRepository) GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, error) {
+	return w.scanFormWithFields(ctx, `SELECT id, workspace_id, table_id, name, title, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, created_by, created_at, updated_at FROM workspace_forms WHERE public_token = ? AND active = 1`, token)
 }
 
 // GetLinkedTableInfo verifies that linkedTableID belongs to the same workspace
 // as the active form identified by token, and returns the table's physical name
 // and single_select flag. Returns ("", false, nil) if the scope check fails.
-func (w *workspaceRepository) GetLinkedTableInfo(token, linkedTableID string) (string, bool, error) {
+func (w *workspaceRepository) GetLinkedTableInfo(ctx context.Context, token, linkedTableID string) (string, bool, error) {
 	var tableName string
 	var singleSelect bool
-	err := w.Db.QueryRow(`
+	err := w.Db.QueryRowContext(ctx, `
 		SELECT wt.name, wt.single_select
 		FROM workspace_tables wt
 		INNER JOIN workspace_forms wf ON wf.workspace_id = wt.workspace_id
@@ -7834,20 +7834,20 @@ func (w *workspaceRepository) GetLinkedTableInfo(token, linkedTableID string) (s
 
 // GetLinkedTableRows fetches id+name rows from a physical table. For
 // single-select tables the deleted_at column does not exist.
-func (w *workspaceRepository) GetLinkedTableRows(tableName string, singleSelect bool) ([]map[string]interface{}, error) {
+func (w *workspaceRepository) GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool) ([]map[string]interface{}, error) {
 	var selectQuery string
 	if singleSelect {
 		selectQuery = fmt.Sprintf("SELECT id, name FROM %s ORDER BY name ASC", escapeIdentifier(tableName))
 	} else {
 		selectQuery = fmt.Sprintf("SELECT id, name FROM %s WHERE deleted_at = 0 OR deleted_at IS NULL ORDER BY name ASC", escapeIdentifier(tableName))
 	}
-	rows, err := w.Db.Query(selectQuery)
+	rows, err := w.Db.QueryContext(ctx, selectQuery)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var items []map[string]interface{}
+	items := make([]map[string]interface{}, 0)
 	for rows.Next() {
 		var id, name string
 		if err := rows.Scan(&id, &name); err != nil {
@@ -7858,8 +7858,8 @@ func (w *workspaceRepository) GetLinkedTableRows(tableName string, singleSelect 
 	return items, rows.Err()
 }
 
-func (w *workspaceRepository) GetLinkTables(workspaceID, excludeTableID string) ([]model.FormLinkTable, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) GetLinkTables(ctx context.Context, workspaceID, excludeTableID string) ([]model.FormLinkTable, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, name, COALESCE(display_name, '')
 		FROM workspace_tables
 		WHERE workspace_id = ?
@@ -7873,7 +7873,7 @@ func (w *workspaceRepository) GetLinkTables(workspaceID, excludeTableID string) 
 		return nil, err
 	}
 	defer rows.Close()
-	var tables []model.FormLinkTable
+	tables := make([]model.FormLinkTable, 0)
 	for rows.Next() {
 		var t model.FormLinkTable
 		if err := rows.Scan(&t.ID, &t.Name, &t.DisplayName); err != nil {
@@ -7884,9 +7884,9 @@ func (w *workspaceRepository) GetLinkTables(workspaceID, excludeTableID string) 
 	return tables, rows.Err()
 }
 
-func (w *workspaceRepository) scanFormWithFields(query string, arg interface{}) (*model.WorkspaceFormWithFields, error) {
+func (w *workspaceRepository) scanFormWithFields(ctx context.Context, query string, arg interface{}) (*model.WorkspaceFormWithFields, error) {
 	var form model.WorkspaceForm
-	err := w.Db.QueryRow(query, arg).Scan(
+	err := w.Db.QueryRowContext(ctx, query, arg).Scan(
 		&form.ID, &form.WorkspaceID, &form.TableID, &form.Name, &form.Title, &form.Description,
 		&form.CoverImage, &form.CoverPosition, &form.Logo, &form.AccentColor, &form.PublicToken,
 		&form.RequiresLogin, &form.Active, &form.CreatedBy, &form.CreatedAt, &form.UpdatedAt,
@@ -7898,7 +7898,7 @@ func (w *workspaceRepository) scanFormWithFields(query string, arg interface{}) 
 		return nil, err
 	}
 
-	fields, err := w.getFormFields(form.ID, form.TableID)
+	fields, err := w.getFormFields(ctx, form.ID, form.TableID)
 	if err != nil {
 		return nil, err
 	}
@@ -7906,8 +7906,8 @@ func (w *workspaceRepository) scanFormWithFields(query string, arg interface{}) 
 	return &model.WorkspaceFormWithFields{WorkspaceForm: form, Fields: fields}, nil
 }
 
-func (w *workspaceRepository) getFormFields(formID, tableID string) ([]model.WorkspaceFormField, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) getFormFields(ctx context.Context, formID, tableID string) ([]model.WorkspaceFormField, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, COALESCE(column_position, 'full')
 		FROM workspace_form_fields WHERE form_id = ? ORDER BY sort_order ASC`, formID)
 	if err != nil {
@@ -7915,7 +7915,7 @@ func (w *workspaceRepository) getFormFields(formID, tableID string) ([]model.Wor
 	}
 	defer rows.Close()
 
-	var fields []model.WorkspaceFormField
+	fields := make([]model.WorkspaceFormField, 0)
 	for rows.Next() {
 		var f model.WorkspaceFormField
 		if err := rows.Scan(&f.ID, &f.FormID, &f.HeaderID, &f.HeaderName, &f.Label, &f.Placeholder, &f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition); err != nil {
@@ -7930,7 +7930,7 @@ func (w *workspaceRepository) getFormFields(formID, tableID string) ([]model.Wor
 	for i, f := range fields {
 		if f.HeaderName == "" && f.HeaderID != "" {
 			var fieldName string
-			if err := w.Db.QueryRow(`SELECT field_name FROM workspace_fields WHERE id = ? AND deleted_at = 0`, f.HeaderID).Scan(&fieldName); err == nil {
+			if err := w.Db.QueryRowContext(ctx, `SELECT field_name FROM workspace_fields WHERE id = ? AND deleted_at = 0`, f.HeaderID).Scan(&fieldName); err == nil {
 				fields[i].HeaderName = fieldName
 				f.HeaderName = fieldName
 			}
@@ -7939,7 +7939,7 @@ func (w *workspaceRepository) getFormFields(formID, tableID string) ([]model.Wor
 			continue
 		}
 
-		fieldData, err := w.getWorkspaceTableFieldStore(tableID, f.HeaderName)
+		fieldData, err := w.getWorkspaceTableFieldStore(ctx, tableID, f.HeaderName)
 		if err != nil || fieldData == nil {
 			continue
 		}
@@ -7949,7 +7949,7 @@ func (w *workspaceRepository) getFormFields(formID, tableID string) ([]model.Wor
 		linkedID := w.linkTable(tableID, f.HeaderName)
 		if linkedID != "" {
 			fields[i].LinkedID = linkedID
-			fields[i].SingleSelect = w.singleSelectTable(linkedID)
+			fields[i].SingleSelect = w.singleSelectTable(ctx, linkedID)
 			fields[i].ParentTableID = w.parentTableID(linkedID)
 		}
 	}
@@ -7957,8 +7957,8 @@ func (w *workspaceRepository) getFormFields(formID, tableID string) ([]model.Wor
 	return fields, nil
 }
 
-func (w *workspaceRepository) GetFormsByTable(workspaceID, tableID string) ([]model.WorkspaceFormWithFields, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) GetFormsByTable(ctx context.Context, workspaceID, tableID string) ([]model.WorkspaceFormWithFields, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, workspace_id, table_id, name, title, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, created_by, created_at, updated_at
 		FROM workspace_forms WHERE workspace_id = ? AND table_id = ?`, workspaceID, tableID)
 	if err != nil {
@@ -7966,7 +7966,7 @@ func (w *workspaceRepository) GetFormsByTable(workspaceID, tableID string) ([]mo
 	}
 	defer rows.Close()
 
-	var result []model.WorkspaceFormWithFields
+	result := make([]model.WorkspaceFormWithFields, 0)
 	for rows.Next() {
 		var form model.WorkspaceForm
 		if err := rows.Scan(
@@ -7976,7 +7976,7 @@ func (w *workspaceRepository) GetFormsByTable(workspaceID, tableID string) ([]mo
 		); err != nil {
 			return nil, err
 		}
-		fields, err := w.getFormFields(form.ID, form.TableID)
+		fields, err := w.getFormFields(ctx, form.ID, form.TableID)
 		if err != nil {
 			return nil, err
 		}
@@ -7985,7 +7985,7 @@ func (w *workspaceRepository) GetFormsByTable(workspaceID, tableID string) ([]mo
 	return result, rows.Err()
 }
 
-func (w *workspaceRepository) UpdateForm(form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error) {
+func (w *workspaceRepository) UpdateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error) {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return nil, err
@@ -7996,7 +7996,7 @@ func (w *workspaceRepository) UpdateForm(form model.WorkspaceForm, fields []mode
 		}
 	}()
 
-	_, err = tx.Exec(`
+	_, err = tx.ExecContext(ctx, `
 		UPDATE workspace_forms SET name=?, title=?, description=?, cover_image=?, cover_position=?, logo=?, accent_color=?,
 		requires_login=?, active=?, updated_at=? WHERE id=?`,
 		form.Name, form.Title, form.Description, form.CoverImage, form.CoverPosition, form.Logo, form.AccentColor,
@@ -8006,12 +8006,12 @@ func (w *workspaceRepository) UpdateForm(form model.WorkspaceForm, fields []mode
 		return nil, err
 	}
 
-	if _, err = tx.Exec(`DELETE FROM workspace_form_fields WHERE form_id = ?`, form.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_form_fields WHERE form_id = ?`, form.ID); err != nil {
 		return nil, err
 	}
 
 	for _, f := range fields {
-		_, err = tx.Exec(`
+		_, err = tx.ExecContext(ctx, `
 			INSERT INTO workspace_form_fields (id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, column_position)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			f.ID, form.ID, f.HeaderID, f.HeaderName, f.Label, f.Placeholder, f.Description, f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
@@ -8028,13 +8028,13 @@ func (w *workspaceRepository) UpdateForm(form model.WorkspaceForm, fields []mode
 	return &model.WorkspaceFormWithFields{WorkspaceForm: form, Fields: fields}, nil
 }
 
-func (w *workspaceRepository) DeleteForm(formID string) error {
-	_, err := w.Db.Exec(`DELETE FROM workspace_forms WHERE id = ?`, formID)
+func (w *workspaceRepository) DeleteForm(ctx context.Context, formID string) error {
+	_, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_forms WHERE id = ?`, formID)
 	return err
 }
 
-func (w *workspaceRepository) CreateFormSubmission(submission model.WorkspaceFormSubmission) error {
-	_, err := w.Db.Exec(`
+func (w *workspaceRepository) CreateFormSubmission(ctx context.Context, submission model.WorkspaceFormSubmission) error {
+	_, err := w.Db.ExecContext(ctx, `
 		INSERT INTO workspace_form_submissions (id, form_id, task_id, submitted_by, submitted_at)
 		VALUES (?, ?, ?, ?, ?)`,
 		submission.ID, submission.FormID, submission.TaskID, submission.SubmittedBy, submission.SubmittedAt,
@@ -8042,8 +8042,8 @@ func (w *workspaceRepository) CreateFormSubmission(submission model.WorkspaceFor
 	return err
 }
 
-func (w *workspaceRepository) GetFormSubmissions(formID string) ([]model.WorkspaceFormSubmission, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) GetFormSubmissions(ctx context.Context, formID string) ([]model.WorkspaceFormSubmission, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, form_id, task_id, submitted_by, submitted_at
 		FROM workspace_form_submissions WHERE form_id = ? ORDER BY submitted_at DESC`, formID)
 	if err != nil {
@@ -8051,7 +8051,7 @@ func (w *workspaceRepository) GetFormSubmissions(formID string) ([]model.Workspa
 	}
 	defer rows.Close()
 
-	var submissions []model.WorkspaceFormSubmission
+	submissions := make([]model.WorkspaceFormSubmission, 0)
 	for rows.Next() {
 		var s model.WorkspaceFormSubmission
 		if err := rows.Scan(&s.ID, &s.FormID, &s.TaskID, &s.SubmittedBy, &s.SubmittedAt); err != nil {
@@ -8062,16 +8062,16 @@ func (w *workspaceRepository) GetFormSubmissions(formID string) ([]model.Workspa
 	return submissions, rows.Err()
 }
 
-func (w *workspaceRepository) GetItemsForTableByID(tableID string) ([]map[string]interface{}, []model.WorkspaceHeaders, error) {
+func (w *workspaceRepository) GetItemsForTableByID(ctx context.Context, tableID string) ([]map[string]interface{}, []model.WorkspaceHeaders, error) {
 	var tableName string
-	if err := w.Db.QueryRow(`SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&tableName); err != nil {
+	if err := w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&tableName); err != nil {
 		return nil, nil, err
 	}
 	if !isValidIdentifier(tableName) {
 		return nil, nil, sql.ErrNoRows
 	}
 
-	fieldRows, err := w.Db.Query(`
+	fieldRows, err := w.Db.QueryContext(ctx, `
 		SELECT id, field_name, COALESCE(field_display_name,''), field_type
 		FROM workspace_fields
 		WHERE table_id = ? AND deleted_at = 0
@@ -8158,9 +8158,9 @@ func reconcileLinkedItems(desired, current []string) (toAdd, toDelete []string) 
 	return
 }
 
-func (w *workspaceRepository) getColumnsFromParentTableTx(tx *sql.Tx, parentTableID string) ([]string, string, string, error) {
+func (w *workspaceRepository) getColumnsFromParentTableTx(ctx context.Context, tx *sql.Tx, parentTableID string) ([]string, string, string, error) {
 	var tableName, tableID string
-	err := tx.QueryRow(`SELECT id, name FROM workspace_tables WHERE id = ?`, parentTableID).Scan(&tableID, &tableName)
+	err := tx.QueryRowContext(ctx, `SELECT id, name FROM workspace_tables WHERE id = ?`, parentTableID).Scan(&tableID, &tableName)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, "", "", nil
@@ -8168,7 +8168,7 @@ func (w *workspaceRepository) getColumnsFromParentTableTx(tx *sql.Tx, parentTabl
 		return nil, "", "", err
 	}
 
-	rows, err := tx.Query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ?`, tableName)
+	rows, err := tx.QueryContext(ctx, `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ?`, tableName)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -8185,9 +8185,9 @@ func (w *workspaceRepository) getColumnsFromParentTableTx(tx *sql.Tx, parentTabl
 	return columns, tableName, tableID, rows.Err()
 }
 
-func (w *workspaceRepository) createLinkedItemTx(tx *sql.Tx, header model.WorkspaceHeaders, stringSlice []string, workspaceID string) ([][]string, error) {
+func (w *workspaceRepository) createLinkedItemTx(ctx context.Context, tx *sql.Tx, header model.WorkspaceHeaders, stringSlice []string, workspaceID string) ([][]string, error) {
 	var table model.WorkspaceTable
-	err := tx.QueryRow(`
+	err := tx.QueryRowContext(ctx, `
 		SELECT id, name, linked, parent_table_id, second_table_id
 		FROM workspace_tables
 		WHERE workspace_id = ? AND id = ?
@@ -8200,7 +8200,7 @@ func (w *workspaceRepository) createLinkedItemTx(tx *sql.Tx, header model.Worksp
 	}
 
 	var valuesLinked [][]string
-	columns, tableName, parentTableID, err := w.getColumnsFromParentTableTx(tx, table.ParentTableID)
+	columns, tableName, parentTableID, err := w.getColumnsFromParentTableTx(ctx, tx, table.ParentTableID)
 	if err != nil {
 		return nil, err
 	}
@@ -8234,7 +8234,7 @@ func (w *workspaceRepository) createLinkedItemTx(tx *sql.Tx, header model.Worksp
 			placeholders := makePlaceholders(len(insertValues))
 			insertTaskQuery := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", escapeIdentifier(tableName), columnsJoined, placeholders)
 
-			_, err = tx.Exec(insertTaskQuery, insertValues...)
+			_, err = tx.ExecContext(ctx, insertTaskQuery, insertValues...)
 			if err != nil {
 				return nil, err
 			}
@@ -8278,7 +8278,7 @@ func (w *workspaceRepository) createLinkedItemTx(tx *sql.Tx, header model.Worksp
 			}
 
 			for linkedID, associatedIDs := range linkedIDToAssociatedIDs {
-				_, err := w.UpdateWorkspaceTaskLinkTx(tx, workspaceID, parentTableID, fmt.Sprint(newID), associatedIDs, linkedID)
+				_, err := w.UpdateWorkspaceTaskLinkTx(ctx, tx, workspaceID, parentTableID, fmt.Sprint(newID), associatedIDs, linkedID)
 				if err != nil {
 					return nil, err
 				}
@@ -8293,14 +8293,14 @@ func (w *workspaceRepository) createLinkedItemTx(tx *sql.Tx, header model.Worksp
 	return [][]string{flatValuesLinked}, nil
 }
 
-func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(tx *sql.Tx, workspaceID string, tableID string, taskID string, linkedItemIDs []string, parentTableID string) (*map[string]interface{}, error) {
+func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(ctx context.Context, tx *sql.Tx, workspaceID string, tableID string, taskID string, linkedItemIDs []string, parentTableID string) (*map[string]interface{}, error) {
 	var tableName, secondTableID, secondTableName string
 	var bothDirectionLink bool
 
 	secondLinkedItemsToAdd := []map[string]string{}
 	secondLinkedItemsToDelete := []map[string]string{}
 
-	err := tx.QueryRow(`
+	err := tx.QueryRowContext(ctx, `
 		SELECT name, both_direction_link, second_table_id
 		FROM workspace_tables
 		WHERE id = ?
@@ -8315,10 +8315,10 @@ func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(tx *sql.Tx, workspaceID 
 	var secondTableFieldName string
 	var secondParentTableID string
 	if bothDirectionLink {
-		if err = tx.QueryRow(`SELECT name FROM workspace_tables WHERE id = ?`, secondTableID).Scan(&secondTableName); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, secondTableID).Scan(&secondTableName); err != nil {
 			return nil, err
 		}
-		if err = tx.QueryRow(`SELECT parent_table_id FROM workspace_tables WHERE id = ?`, parentTableID).Scan(&secondParentTableID); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT parent_table_id FROM workspace_tables WHERE id = ?`, parentTableID).Scan(&secondParentTableID); err != nil {
 			return nil, err
 		}
 		added, fieldName, err := w.reconcileBidirectionalLinksTx(tx, workspaceID, tableID, taskID, secondParentTableID, secondTableID, secondTableName, linkedItemIDs)
@@ -8338,7 +8338,7 @@ func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(tx *sql.Tx, workspaceID 
 
 	for _, linkedItemID := range itemsToAdd {
 		var count int
-		err := tx.QueryRow(`
+		err := tx.QueryRowContext(ctx, `
 			SELECT COUNT(1) FROM `+tableName+`
 			WHERE table_id = ? AND table_item_id = ? AND parent_table_id = ? AND parent_table_item_id = ?
 		`, tableID, taskID, parentTableID, linkedItemID).Scan(&count)
@@ -8348,7 +8348,7 @@ func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(tx *sql.Tx, workspaceID 
 		if count > 0 {
 			continue
 		}
-		_, err = tx.Exec(`
+		_, err = tx.ExecContext(ctx, `
 			INSERT INTO `+tableName+` (id, table_id, table_item_id, parent_table_id, parent_table_item_id)
 			VALUES (UUID(), ?, ?, ?, ?)
 		`, tableID, taskID, parentTableID, linkedItemID)
@@ -8360,7 +8360,7 @@ func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(tx *sql.Tx, workspaceID 
 	type deletedEntry struct{ taskID, linkedItemID string }
 	var deletedItems []deletedEntry
 	for _, linkedItemID := range itemsToDelete {
-		_, err := tx.Exec(`
+		_, err := tx.ExecContext(ctx, `
 			DELETE FROM `+tableName+`
 			WHERE table_id = ? AND table_item_id = ? AND parent_table_id = ? AND parent_table_item_id = ?
 		`, tableID, taskID, parentTableID, linkedItemID)
@@ -8372,7 +8372,7 @@ func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(tx *sql.Tx, workspaceID 
 
 	if bothDirectionLink {
 		for _, item := range deletedItems {
-			_, err := tx.Exec(`
+			_, err := tx.ExecContext(ctx, `
 				DELETE FROM `+secondTableName+`
 				WHERE parent_table_item_id = ? AND table_item_id = ?
 			`, item.taskID, item.linkedItemID)
@@ -8403,7 +8403,7 @@ func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(tx *sql.Tx, workspaceID 
 	return &response, nil
 }
 
-func (w *workspaceRepository) InsertFormTask(workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders, userID string) (*map[string]interface{}, error) {
+func (w *workspaceRepository) InsertFormTask(ctx context.Context, workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders, userID string) (*map[string]interface{}, error) {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return nil, err
@@ -8411,7 +8411,7 @@ func (w *workspaceRepository) InsertFormTask(workspaceID, tableID, taskID string
 	defer tx.Rollback()
 
 	var tableName string
-	err = tx.QueryRow(`SELECT name FROM workspace_tables WHERE workspace_id = ? AND id = ?`, workspaceID, tableID).Scan(&tableName)
+	err = tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE workspace_id = ? AND id = ?`, workspaceID, tableID).Scan(&tableName)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -8431,11 +8431,11 @@ func (w *workspaceRepository) InsertFormTask(workspaceID, tableID, taskID string
 	placeholders := makePlaceholders(len(values))
 	insertQuery := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", escapeIdentifier(tableName), columnsJoined, placeholders)
 
-	if _, err = tx.Exec(insertQuery, values...); err != nil {
+	if _, err = tx.ExecContext(ctx, insertQuery, values...); err != nil {
 		return nil, err
 	}
 
-	rows, err := tx.Query(fmt.Sprintf("SELECT * FROM %s WHERE id = ?", escapeIdentifier(tableName)), taskID)
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf("SELECT * FROM %s WHERE id = ?", escapeIdentifier(tableName)), taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -8471,7 +8471,7 @@ func (w *workspaceRepository) InsertFormTask(workspaceID, tableID, taskID string
 	return &task, nil
 }
 
-func (w *workspaceRepository) UpdateFormTaskLinks(workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders) error {
+func (w *workspaceRepository) UpdateFormTaskLinks(ctx context.Context, workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders) error {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return err
@@ -8489,12 +8489,12 @@ func (w *workspaceRepository) UpdateFormTaskLinks(workspaceID, tableID, taskID s
 					}
 					stringSlice = append(stringSlice, string(jsonItem))
 				}
-				ids, err := w.createLinkedItemTx(tx, header, stringSlice, workspaceID)
+				ids, err := w.createLinkedItemTx(ctx, tx, header, stringSlice, workspaceID)
 				if err != nil {
 					return err
 				}
 				for _, idSlice := range ids {
-					if _, err := w.UpdateWorkspaceTaskLinkTx(tx, workspaceID, tableID, taskID, idSlice, header.LinkedID); err != nil {
+					if _, err := w.UpdateWorkspaceTaskLinkTx(ctx, tx, workspaceID, tableID, taskID, idSlice, header.LinkedID); err != nil {
 						return err
 					}
 				}
@@ -8508,7 +8508,7 @@ func (w *workspaceRepository) UpdateFormTaskLinks(workspaceID, tableID, taskID s
 			} else {
 				linkIDs = []string{fmt.Sprint(header.Value)}
 			}
-			if _, err := w.UpdateWorkspaceTaskLinkTx(tx, workspaceID, tableID, taskID, linkIDs, header.ParentTableID); err != nil {
+			if _, err := w.UpdateWorkspaceTaskLinkTx(ctx, tx, workspaceID, tableID, taskID, linkIDs, header.ParentTableID); err != nil {
 				return err
 			}
 		}
@@ -8517,7 +8517,7 @@ func (w *workspaceRepository) UpdateFormTaskLinks(workspaceID, tableID, taskID s
 	return tx.Commit()
 }
 
-func (w *workspaceRepository) SyncFormTaskKanban(workspaceID, tableID string, task map[string]interface{}, singleSelectSections map[string]string) error {
+func (w *workspaceRepository) SyncFormTaskKanban(ctx context.Context, workspaceID, tableID string, task map[string]interface{}, singleSelectSections map[string]string) error {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return err

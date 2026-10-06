@@ -73,6 +73,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useUserStore } from "@/store/user";
 import workspaceService from "@/services/workspaceService";
 import { t } from "@/i18n/index.js";
+import { useAlertStore } from "@/store/alerts";
 
 const props = defineProps({
     modelValue: { type: String, default: "" },
@@ -85,6 +86,7 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const userStore = useUserStore();
+const alertStore = useAlertStore();
 const open = ref(false);
 const openUpward = ref(false);
 const search = ref("");
@@ -144,7 +146,7 @@ onMounted(async () => {
         const res = await workspaceService.getWorkspaceMembers(props.workspaceId);
         loadedMembers.value = (res.data || []).map((m) => m.user_info || m.user || m);
     } catch {
-        // non-fatal
+        alertStore.showError(t.value("projects.form_view.error.members_load_failed"));
     }
 });
 

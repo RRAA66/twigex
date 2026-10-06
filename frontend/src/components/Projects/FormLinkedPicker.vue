@@ -86,12 +86,13 @@ import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 import { t } from "@/i18n/index.js";
+import { useAlertStore } from "@/store/alerts";
 
 const props = defineProps({
     // header object from allHeaders. Needs .linked_id and .parent_table_id.
     header: { type: Object, default: null },
     singleSelect: { type: Boolean, default: true },
-    modelValue: { default: null },
+    modelValue: { type: [Object, Array], default: null },
     placeholder: { type: String, default: "" },
     // workspaceId needed if we have to load table data
     workspaceId: { type: String, default: "" },
@@ -100,6 +101,7 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const workspaceStore = useWorkspaceStore();
+const alertStore = useAlertStore();
 const open = ref(false);
 const search = ref("");
 const options = ref([]);
@@ -135,7 +137,7 @@ async function loadOptions() {
             color: row.color || null,
         }));
     } catch {
-        // non-fatal
+        alertStore.showError(t.value("projects.form_view.error.linked_options_load_failed"));
     }
 }
 

@@ -4,6 +4,7 @@
 import { defineStore } from "pinia";
 import { t } from "@/i18n/index.js";
 import workspaceService from "@/services/workspaceService";
+import { findTreeNode } from "@/utils/projects/tree";
 
 // Requests for a workspace's navigation still in flight, by workspace id.
 // Views that load together on one navigation share a single request; once it
@@ -420,6 +421,11 @@ export const useWorkspaceStore = defineStore("workspaces", {
 
         setWorkspaceFolders(workspaceFolders) {
             this.workspaceFolders = workspaceFolders;
+        },
+
+        updateFolderIcon(folderId, icon) {
+            const node = findTreeNode(this.workspaceFolders, folderId);
+            if (node) node.icon = icon;
         },
 
         setSelectedItem(selectedItem) {

@@ -701,22 +701,22 @@ type WorkspaceStore interface {
 	GetGroupRolesForUser(userID, workspaceID string) ([]string, error)
 
 	// Form view
-	CreateForm(form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
-	GetForm(formID string) (*model.WorkspaceFormWithFields, error)
-	GetFormByToken(token string) (*model.WorkspaceFormWithFields, error)
-	GetLinkedTableInfo(token, linkedTableID string) (tableName string, singleSelect bool, err error)
-	GetLinkedTableRows(tableName string, singleSelect bool) ([]map[string]interface{}, error)
-	GetLinkTables(workspaceID, excludeTableID string) ([]model.FormLinkTable, error)
-	GetFormsByTable(workspaceID, tableID string) ([]model.WorkspaceFormWithFields, error)
-	UpdateForm(form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
-	DeleteForm(formID string) error
-	CreateFormSubmission(submission model.WorkspaceFormSubmission) error
-	GetFormSubmissions(formID string) ([]model.WorkspaceFormSubmission, error)
-	GetItemsForTableByID(tableID string) ([]map[string]interface{}, []model.WorkspaceHeaders, error)
-	UpdateTableIcon(workspaceID, tableID, icon string) error
-	InsertFormTask(workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders, userID string) (*map[string]interface{}, error)
-	UpdateFormTaskLinks(workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders) error
-	SyncFormTaskKanban(workspaceID, tableID string, task map[string]interface{}, singleSelectSections map[string]string) error
+	CreateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
+	GetForm(ctx context.Context, formID string) (*model.WorkspaceFormWithFields, error)
+	GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, error)
+	GetLinkedTableInfo(ctx context.Context, token, linkedTableID string) (tableName string, singleSelect bool, err error)
+	GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool) ([]map[string]interface{}, error)
+	GetLinkTables(ctx context.Context, workspaceID, excludeTableID string) ([]model.FormLinkTable, error)
+	GetFormsByTable(ctx context.Context, workspaceID, tableID string) ([]model.WorkspaceFormWithFields, error)
+	UpdateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
+	DeleteForm(ctx context.Context, formID string) error
+	CreateFormSubmission(ctx context.Context, submission model.WorkspaceFormSubmission) error
+	GetFormSubmissions(ctx context.Context, formID string) ([]model.WorkspaceFormSubmission, error)
+	GetItemsForTableByID(ctx context.Context, tableID string) ([]map[string]interface{}, []model.WorkspaceHeaders, error)
+	UpdateTableIcon(ctx context.Context, workspaceID, tableID, icon string) error
+	InsertFormTask(ctx context.Context, workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders, userID string) (*map[string]interface{}, error)
+	UpdateFormTaskLinks(ctx context.Context, workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders) error
+	SyncFormTaskKanban(ctx context.Context, workspaceID, tableID string, task map[string]interface{}, singleSelectSections map[string]string) error
 }
 
 type UploadSessionStore interface {

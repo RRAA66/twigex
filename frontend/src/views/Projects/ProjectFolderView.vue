@@ -230,10 +230,12 @@ const iconPickerItemId = ref(null);
 async function pickIcon(item, workspaceId, iconName) {
     iconPickerItemId.value = null;
     if (item.icon === iconName) return;
-    item.icon = iconName;
+    const previousIcon = item.icon;
+    workspaceStore.updateFolderIcon(item.id, iconName);
     try {
         await workspaceService.updateTableIcon(workspaceId, item.id, iconName);
     } catch (err) {
+        workspaceStore.updateFolderIcon(item.id, previousIcon);
         alertStore.showError(extractErrorMessage(err));
     }
 }
