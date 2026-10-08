@@ -45,9 +45,11 @@ const formService = {
 
     uploadPublicFormFiles(token, files) {
         const fd = new FormData();
+
         for (const file of files) {
             fd.append("files", file);
         }
+
         return axios.post(`/public/forms/${token}/files`, fd, {
             headers: { "Content-Type": "multipart/form-data" },
         });
@@ -55,7 +57,9 @@ const formService = {
 
     uploadFormImage(workspaceId, tableId, formId, file) {
         const fd = new FormData();
+
         fd.append("file", file);
+
         return axios.post(
             `/workspaces/${workspaceId}/table/${tableId}/forms/${formId}/upload-image`,
             fd,

@@ -425,6 +425,7 @@ export const useWorkspaceStore = defineStore("workspaces", {
 
         updateFolderIcon(folderId, icon) {
             const node = findTreeNode(this.workspaceFolders, folderId);
+
             if (node) node.icon = icon;
         },
 

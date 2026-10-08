@@ -108,16 +108,19 @@ const multiItems = computed(() => normalizeLinkedSelection(props.modelValue).mul
 // (getStatusStyle's default is a different shade) when there is no color.
 function chipStyle(item) {
     if (!item?.color) return { class: "bg-blue-500", style: {} };
+
     return getStatusStyle(item);
 }
 
 function onSelect(linkedItem) {
     const selected = linkedItem.selectedItems?.filter(Boolean) || [];
+
     if (props.singleSelect) {
         emit("update:modelValue", selected[0] || null);
     } else {
         emit("update:modelValue", selected);
     }
+
     open.value = false;
 }
 </script>

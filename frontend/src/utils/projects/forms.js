@@ -23,6 +23,7 @@ export function resolveDisplayName(h) {
     if (!h) return "";
     if (DEFAULT_FIELD_NAMES[h.name]) return t.value(DEFAULT_FIELD_NAMES[h.name]);
     const display = typeof h.display_name === "string" ? h.display_name : h.display_name?.String;
+
     return display || h.name;
 }
 
@@ -32,6 +33,7 @@ export function getHeader(allHeaders, headerId) {
 
 export function getHeaderName(allHeaders, headerId) {
     const h = getHeader(allHeaders, headerId);
+
     return h ? resolveDisplayName(h) : headerId;
 }
 
@@ -41,11 +43,14 @@ export function getHeaderByField(allHeaders, field) {
     if (!field) return null;
     if (field.header_id) {
         const h = allHeaders.find((h) => h.id === field.header_id);
+
         if (h) return h;
     }
+
     if (field.header_name) {
         return allHeaders.find((h) => h.name === field.header_name) || null;
     }
+
     return null;
 }
 
@@ -55,6 +60,7 @@ export function getHeaderByField(allHeaders, field) {
 // that mean "linked to another table" between a single and a multi pick.
 export function resolveFieldType(usage, linkedId) {
     const value = (usage || "").toLowerCase();
+
     if (value === "bool" || value === "checkbox") return "checkbox";
     if (value === "date" || value === "default_date") return "date";
     if (value === "assignee" || value === "default_assignee") return "assignee";
@@ -65,6 +71,7 @@ export function resolveFieldType(usage, linkedId) {
     if (value === "number") return "number";
     if (value === "decimal") return "decimal";
     if (value === "file") return "file";
+
     return "text";
 }
 
@@ -77,6 +84,7 @@ export function fieldInputType(allHeaders, field) {
         typeof field === "string"
             ? getHeader(allHeaders, field)
             : getHeaderByField(allHeaders, field);
+
     if (!h) return "text";
     if (h.header_type === "TINYINT") return "checkbox";
     if (h.header_type === "DATE") return "date";
@@ -88,6 +96,7 @@ export function fieldInputType(allHeaders, field) {
         return h.single_select ? "single-select" : "multi-select";
     if (h.header_type === "INT" || h.header_type === "BIGINT") return "number";
     if (h.header_type === "DECIMAL") return "decimal";
+
     return resolveFieldType(h.header_usage);
 }
 
@@ -101,6 +110,7 @@ export function normalizeLinkedSelection(modelValue) {
           ? modelValue.filter(Boolean)
           : [modelValue];
     const ids = items.map((i) => (i && typeof i === "object" ? i.id : i));
+
     return {
         ids,
         items,
@@ -166,7 +176,9 @@ export function mergeFormFields(allHeaders, formFields, formId) {
         )
         .map((h, i) => {
             const saved = savedMap.get(h.name);
+
             if (saved) return { ...saved };
+
             // New field added to table after form was created — toggle off by default.
             return {
                 id: "",
@@ -188,6 +200,7 @@ export function mergeFormFields(allHeaders, formFields, formId) {
 
     // Always enforce name: required + visible.
     const nameField = merged.find((f) => f.header_name === "name");
+
     if (nameField) {
         nameField.required = true;
         nameField.visible = true;

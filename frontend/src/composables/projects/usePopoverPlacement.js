@@ -11,6 +11,7 @@ export function usePopoverPlacement(triggerRef, estimatedHeight) {
 
     function updatePlacement() {
         const rect = triggerRef.value?.getBoundingClientRect();
+
         openUpward.value = rect ? rect.bottom + estimatedHeight > window.innerHeight : false;
     }
 

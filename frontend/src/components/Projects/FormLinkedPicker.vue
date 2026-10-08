@@ -111,6 +111,7 @@ const options = ref([]);
 const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 260);
+
 useClickOutside(wrapRef, () => {
     open.value = false;
 });
@@ -118,6 +119,7 @@ useClickOutside(wrapRef, () => {
 // Resolve the linked table ID. For single-select: linked_id, for link fields: parent_table_id.
 const linkedTableId = computed(() => {
     if (!props.header) return "";
+
     return props.header.linked_id || props.header.parent_table_id || "";
 });
 
@@ -126,19 +128,23 @@ async function loadOptions() {
     if (!linkedTableId.value) return;
     const tables = workspaceStore.getWorkspaceTables || [];
     const table = tables.find((t) => t.id === linkedTableId.value);
+
     if (table?.data?.length > 0) {
         options.value = table.data.map((row) => ({
             id: row.id,
             name: row.name || row.id,
             color: row.color || null,
         }));
+
         return;
     }
+
     // Not in store, fetch from API.
     if (!props.workspaceId) return;
     try {
         const res = await workspaceService.getWorkspaceTables(props.workspaceId, "all");
         const fetched = (res.data || []).find((t) => t.id === linkedTableId.value);
+
         options.value = (fetched?.data || []).map((row) => ({
             id: row.id,
             name: row.name || row.id,
@@ -151,7 +157,9 @@ async function loadOptions() {
 
 const filtered = computed(() => {
     const q = search.value.toLowerCase();
+
     if (!q) return options.value;
+
     return options.value.filter((o) => o.name.toLowerCase().includes(q));
 });
 
@@ -178,11 +186,13 @@ function toggle(item) {
     } else {
         const current = Array.isArray(props.modelValue) ? [...props.modelValue] : [];
         const idx = current.findIndex((i) => (typeof i === "object" ? i.id : i) === item.id);
+
         if (idx >= 0) {
             current.splice(idx, 1);
         } else {
             current.push({ id: item.id, name: item.name });
         }
+
         emit("update:modelValue", current);
     }
 }

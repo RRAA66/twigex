@@ -56,9 +56,12 @@ export function useFormBuilder() {
         if (!formData.value.id) {
             pendingUpload.value = { type, file };
             saveForm();
+
             return;
         }
+
         const uploading = type === "cover" ? uploadingCover : uploadingLogo;
+
         uploading.value = true;
         try {
             const res = await formService.uploadFormImage(
@@ -67,11 +70,13 @@ export function useFormBuilder() {
                 formData.value.id,
                 file,
             );
+
             if (type === "cover") {
                 formData.value.cover_image = res.data.filename;
             } else {
                 formData.value.logo = res.data.filename;
             }
+
             // Auto-save so the image is immediately persisted to the DB
             await doSave();
         } catch (err) {
@@ -83,12 +88,14 @@ export function useFormBuilder() {
 
     function onCoverImagePick(e) {
         const file = e.target.files?.[0];
+
         if (file) uploadFormImage("cover", file);
         e.target.value = "";
     }
 
     function onLogoPick(e) {
         const file = e.target.files?.[0];
+
         if (file) uploadFormImage("logo", file);
         e.target.value = "";
     }
@@ -112,6 +119,7 @@ export function useFormBuilder() {
     function onReposDragStart(e) {
         if (!repositionMode.value) return;
         const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
         reposDragStart.value = { y: clientY, position: formData.value.cover_position ?? 50 };
         e.preventDefault();
     }
@@ -126,6 +134,7 @@ export function useFormBuilder() {
         const delta = clientY - reposDragStart.value.y;
         const percentDelta = (delta / containerH) * 100 * ratio;
         const newPos = Math.min(100, Math.max(0, reposDragStart.value.position - percentDelta));
+
         formData.value.cover_position = Math.round(newPos);
         e.preventDefault();
     }
@@ -141,8 +150,10 @@ export function useFormBuilder() {
             newFormName.value = "";
             nameDialogOpen.value = true;
             nextTick(() => nameInputRef.value?.focus());
+
             return;
         }
+
         doSave();
     }
 
@@ -179,6 +190,7 @@ export function useFormBuilder() {
             };
 
             let response;
+
             if (formData.value.id) {
                 response = await formService.updateForm(
                     route.params.id,
@@ -198,6 +210,7 @@ export function useFormBuilder() {
 
             const saved = response.data;
             const wasNew = !formData.value.id;
+
             formData.value = normalizeFormData(saved, route);
             if (Array.isArray(saved.fields) && saved.fields.length > 0) {
                 formFields.value = saved.fields;
@@ -209,6 +222,7 @@ export function useFormBuilder() {
                 window.history.replaceState({}, "", `${route.path}/view/${saved.id}`);
                 if (pendingUpload.value) {
                     const { type, file } = pendingUpload.value;
+
                     pendingUpload.value = null;
                     uploadFormImage(type, file);
                 }
@@ -221,17 +235,20 @@ export function useFormBuilder() {
                 const wsRes = await workspaceService.getWorkspaceNav(route.params.id);
                 const workspace = wsRes.data;
                 let table = workspace?.tables?.find((t) => t.id === route.params.tid);
+
                 if (!table && Array.isArray(workspace?.folders)) {
                     for (const folder of workspace.folders) {
                         table = folder.tables?.find((t) => t.id === route.params.tid);
                         if (table) break;
                     }
                 }
+
                 if (table) {
                     const gridView =
                         Array.isArray(table.options) && table.options.length > 0
                             ? { ...table.options[0], name: "Grid View" }
                             : null;
+
                     workspaceStore.setViewTypes([
                         ...(gridView ? [gridView] : []),
                         ...(table.views || []),
@@ -264,8 +281,10 @@ export function useFormBuilder() {
                 ...(ws?.tables || []),
                 ...(ws?.folders?.flatMap((f) => f.tables || []) || []),
             ];
+
             workspaceStore.setWorkspaceTables(allTables);
             const table = allTables.find((t) => t.id === route.params.tid);
+
             allHeaders.value = table?.headers || [];
         } catch {
             alertStore.showError(t.value("projects.form_view.error.fields_load_failed"));
@@ -282,6 +301,7 @@ export function useFormBuilder() {
                     route.params.fid,
                 );
                 const data = res.data;
+
                 if (data && data.id) {
                     formData.value = normalizeFormData(data, route);
                     formFields.value = (data.fields || []).map((f) => ({

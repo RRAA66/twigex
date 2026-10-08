@@ -138,6 +138,7 @@ const localValue = computed({
 
 function handleFileChange(event) {
     const files = Array.from(event.target.files || []);
+
     fileNames.value = files.map((f) => f.name);
     emit("filesSelected", files);
 }

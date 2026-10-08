@@ -141,10 +141,13 @@ onMounted(async () => {
     try {
         const res = await formService.getPublicForm(route.params.token);
         const data = res.data;
+
         if (data.requires_login && !hasSessionCookie()) {
             router.replace({ name: "login", query: { redirect: route.fullPath } });
+
             return;
         }
+
         form.value = data;
         formMembers.value = data.members || [];
         if (!data.active) {
@@ -164,6 +167,7 @@ async function submitForm() {
         values.value,
         fileSelections.value,
     );
+
     if (task) submitted.value = true;
 }
 </script>

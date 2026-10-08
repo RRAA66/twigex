@@ -33,23 +33,28 @@ export function usePublicFormSubmit() {
                 val === null ||
                 val === "" ||
                 (Array.isArray(val) && val.length === 0);
+
             if (field.required && empty) {
                 fieldErrors.value[field.header_name] = t.value("common.error.required_field");
             }
         }
+
         if (Object.keys(fieldErrors.value).length > 0) return null;
 
         // Build WorkspaceHeaders-shaped array: name = column name, value = chosen value
         const fields = visibleFields.map((f) => {
             let val = values[f.header_name];
+
             // Linked field returns an object {id, name}. Send the id string.
             if (val && typeof val === "object" && !Array.isArray(val)) {
                 val = val.id || val.name || "";
             }
+
             // Multi-select returns array. Join as comma string for now.
             if (Array.isArray(val)) {
                 val = val.map((v) => (v && typeof v === "object" ? v.id || v.name : v)).join(",");
             }
+
             return {
                 id: f.header_id,
                 name: f.header_name,
@@ -63,19 +68,23 @@ export function usePublicFormSubmit() {
             for (const f of visibleFields) {
                 if (fieldType(f) !== "file") continue;
                 const files = fileSelections[f.header_name];
+
                 if (!files?.length) continue;
                 const res = await formService.uploadPublicFormFiles(token, files);
                 const meta = res.data; // []{ id, name, size, type }
                 const fieldEntry = fields.find((x) => x.name === f.header_name);
+
                 if (fieldEntry) {
                     fieldEntry.value = meta.map((m) => m.id).join(",");
                 }
             }
 
             const response = await formService.submitPublicForm(token, fields, submittedBy);
+
             return response.data ?? true;
         } catch (e) {
             submitError.value = extractErrorMessage(e);
+
             return null;
         } finally {
             submitting.value = false;

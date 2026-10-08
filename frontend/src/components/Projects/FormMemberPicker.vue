@@ -95,6 +95,7 @@ const loadedMembers = ref([]);
 const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 260);
+
 useClickOutside(wrapRef, () => {
     open.value = false;
 });
@@ -107,7 +108,9 @@ const selectedUser = computed(() =>
 
 const filtered = computed(() => {
     const q = search.value.toLowerCase();
+
     if (!q) return memberList.value;
+
     return memberList.value.filter(
         (m) =>
             `${m.name} ${m.lastname}`.toLowerCase().includes(q) ||
@@ -142,6 +145,7 @@ onMounted(async () => {
     if (!props.workspaceId) return;
     try {
         const res = await workspaceService.searchWorkspaceMembers(props.workspaceId, "", 100, 0);
+
         loadedMembers.value = res.data || [];
     } catch {
         alertStore.showError(t.value("projects.form_view.error.members_load_failed"));

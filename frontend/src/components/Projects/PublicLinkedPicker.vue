@@ -105,12 +105,14 @@ const items = ref([]);
 const root = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(root, 280);
+
 useClickOutside(root, () => {
     open.value = false;
 });
 
 const filtered = computed(() => {
     const q = search.value.toLowerCase();
+
     return q ? items.value.filter((i) => i.name.toLowerCase().includes(q)) : items.value;
 });
 
@@ -130,6 +132,7 @@ async function load() {
     loadError.value = false;
     try {
         const res = await formService.getPublicLinkedItems(props.token, props.linkedId);
+
         items.value = res.data || [];
     } catch {
         items.value = [];
@@ -154,6 +157,7 @@ function select(item) {
     } else {
         const current = Array.isArray(props.modelValue) ? [...props.modelValue] : [];
         const idx = current.findIndex((i) => i.id === item.id);
+
         if (idx === -1) {
             emit("update:modelValue", [...current, item]);
         } else {

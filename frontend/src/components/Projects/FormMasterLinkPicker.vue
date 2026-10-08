@@ -63,6 +63,7 @@ const open = ref(false);
 const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 220);
+
 useClickOutside(wrapRef, () => {
     open.value = false;
 });

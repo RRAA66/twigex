@@ -5,5 +5,6 @@
 // or activity log shows it, in the viewer's own locale.
 export function formatDate(ts) {
     if (!ts) return "-";
+
     return new Date(ts * 1000).toLocaleString();
 }

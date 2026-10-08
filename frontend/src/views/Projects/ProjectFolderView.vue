@@ -231,6 +231,7 @@ async function pickIcon(item, workspaceId, iconName) {
     iconPickerItemId.value = null;
     if (item.icon === iconName) return;
     const previousIcon = item.icon;
+
     workspaceStore.updateFolderIcon(item.id, iconName);
     try {
         await workspaceService.updateTableIcon(workspaceId, item.id, iconName);

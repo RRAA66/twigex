@@ -79,6 +79,7 @@ const wrapEl = ref(null);
 const contentEl = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapEl, 340);
+
 useClickOutside(wrapEl, () => {
     open.value = false;
 });
@@ -112,11 +113,14 @@ function clear() {
 
 function measureAndScale() {
     const el = contentEl.value;
+
     if (!el) return;
     const prev = el.style.transform;
+
     el.style.transform = "scale(1)";
     const w = el.scrollWidth || el.getBoundingClientRect().width;
     const h = el.scrollHeight || el.getBoundingClientRect().height;
+
     scale.value = Math.min(targetW / w, targetH / h, 1);
     el.style.transform = prev;
 }
@@ -130,6 +134,7 @@ watch(open, async (v) => {
 });
 
 let ro;
+
 onMounted(() => {
     ro = new ResizeObserver(() => {
         if (open.value) measureAndScale();

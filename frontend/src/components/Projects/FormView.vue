@@ -726,6 +726,7 @@ const accentStyle = computed(() => ({
 const masterLinkTables = computed(() => {
     const tables = workspaceStore.getWorkspaceTables || [];
     const currentTableId = route.params.tid;
+
     return tables.filter(
         (t) =>
             t &&
@@ -741,6 +742,7 @@ const visibleFormFields = computed(() => formFields.value.filter((f) => !!f.visi
 const publicFormUrl = computed(() => {
     if (!formData.value.public_token) return "";
     const base = window.location.origin;
+
     return `${base}/forms/public/${formData.value.public_token}`;
 });
 
@@ -764,6 +766,7 @@ async function loadSubmissions() {
             route.params.tid,
             formData.value.id,
         );
+
         submissions.value = res.data || [];
     } catch (err) {
         alertStore.showError(extractErrorMessage(err));
@@ -791,6 +794,7 @@ async function submitPreview() {
         previewFileSelections.value,
         userStore.user?.id || "",
     );
+
     if (!task) return;
 
     previewSubmitted.value = true;
@@ -798,6 +802,7 @@ async function submitPreview() {
     previewFileSelections.value = {};
 
     const ws = workspaceStore.getWebSocket;
+
     if (ws && task && typeof task === "object") {
         ws.send(
             JSON.stringify({
