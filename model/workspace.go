@@ -603,6 +603,15 @@ type WorkspaceForm struct {
 	UpdatedAt     int64  `json:"updated_at"`
 }
 
+// VisibilityRule makes a field's own Required flag conditional on another
+// field in the same form. Operator is one of: equals, not_equals,
+// contains, is_empty, is_not_empty — Value is unused for the last two.
+type VisibilityRule struct {
+	TriggerField string `json:"trigger_field"`
+	Operator     string `json:"operator"`
+	Value        string `json:"value,omitempty"`
+}
+
 type WorkspaceFormField struct {
 	ID             string `json:"id"`
 	FormID         string `json:"form_id"`
@@ -615,6 +624,9 @@ type WorkspaceFormField struct {
 	Visible        bool   `json:"visible"`
 	SortOrder      int    `json:"sort_order"`
 	ColumnPosition string `json:"column_position,omitempty"`
+	// VisibilityRule makes Required conditional on another field in the
+	// same form. See the VisibilityRule type itself for operator details.
+	VisibilityRule *VisibilityRule `json:"visibility_rule,omitempty"`
 	// Enriched at read time from workspace_fields, not stored.
 	FieldType     string `json:"field_type,omitempty"`
 	LinkedID      string `json:"linked_id,omitempty"`

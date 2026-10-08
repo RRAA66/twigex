@@ -208,3 +208,29 @@ export function mergeFormFields(allHeaders, formFields, formId) {
 
     return merged;
 }
+
+// Mirrors app/workspace.go's visibilityRuleMet exactly, so the live
+// builder/preview/public-page show-hide matches what the backend will
+// actually enforce for a required field's conditional requirement.
+export function isFieldVisible(field, row) {
+    const rule = field?.visibility_rule;
+
+    if (!rule) return true;
+    const raw = row?.[rule.trigger_field];
+    const val = raw == null ? "" : String(raw);
+
+    switch (rule.operator) {
+        case "equals":
+            return val === rule.value;
+        case "not_equals":
+            return val !== rule.value;
+        case "contains":
+            return val.includes(rule.value);
+        case "is_empty":
+            return val === "";
+        case "is_not_empty":
+            return val !== "";
+        default:
+            return true;
+    }
+}

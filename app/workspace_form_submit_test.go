@@ -160,3 +160,94 @@ func TestSubmitForm_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 		t.Errorf("expected no row to be created, got %d", len(ws.rows))
 	}
 }
+
+func TestVisibilityRuleMet(t *testing.T) {
+	cases := []struct {
+		name   string
+		rule   *model.VisibilityRule
+		fields map[string]interface{}
+		want   bool
+	}{
+		{name: "nil rule always holds", rule: nil, fields: map[string]interface{}{}, want: true},
+		{
+			name: "equals, matches", want: true,
+			rule:   &model.VisibilityRule{TriggerField: "status", Operator: "equals", Value: "approved"},
+			fields: map[string]interface{}{"status": "approved"},
+		},
+		{
+			name: "equals, does not match", want: false,
+			rule:   &model.VisibilityRule{TriggerField: "status", Operator: "equals", Value: "approved"},
+			fields: map[string]interface{}{"status": "pending"},
+		},
+		{
+			name: "not_equals, holds", want: true,
+			rule:   &model.VisibilityRule{TriggerField: "status", Operator: "not_equals", Value: "approved"},
+			fields: map[string]interface{}{"status": "pending"},
+		},
+		{
+			name: "contains", want: true,
+			rule:   &model.VisibilityRule{TriggerField: "notes", Operator: "contains", Value: "urgent"},
+			fields: map[string]interface{}{"notes": "this is urgent"},
+		},
+		{
+			name: "is_empty, holds", want: true,
+			rule:   &model.VisibilityRule{TriggerField: "notes", Operator: "is_empty"},
+			fields: map[string]interface{}{},
+		},
+		{
+			name: "is_not_empty, does not hold", want: false,
+			rule:   &model.VisibilityRule{TriggerField: "notes", Operator: "is_not_empty"},
+			fields: map[string]interface{}{},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := visibilityRuleMet(c.rule, c.fields); got != c.want {
+				t.Errorf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestSubmitForm_ConditionallyRequiredField(t *testing.T) {
+	makeForm := func() *model.WorkspaceFormWithFields {
+		return &model.WorkspaceFormWithFields{
+			WorkspaceForm: model.WorkspaceForm{ID: "form1", WorkspaceID: "ws1", TableID: "t-order", Active: true},
+			Fields: []model.WorkspaceFormField{
+				{HeaderName: "status", Visible: true},
+				{
+					HeaderName: "rejection_reason", Visible: true, Required: true,
+					VisibilityRule: &model.VisibilityRule{TriggerField: "status", Operator: "equals", Value: "rejected"},
+				},
+			},
+		}
+	}
+
+	t.Run("trigger not met: hidden required field doesn't block submission", func(t *testing.T) {
+		a := newSubmitFormTestApp(&fakeFormSubmitStore{form: makeForm()}, &fakeFormAuthCounter{})
+		formData := []model.WorkspaceHeaders{{Name: "status", Value: "approved"}}
+		if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
+			t.Fatalf("unexpected error: %+v", appErr)
+		}
+	})
+
+	t.Run("trigger met, field missing: submission rejected", func(t *testing.T) {
+		a := newSubmitFormTestApp(&fakeFormSubmitStore{form: makeForm()}, &fakeFormAuthCounter{})
+		formData := []model.WorkspaceHeaders{{Name: "status", Value: "rejected"}}
+		_, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4")
+		if appErr == nil || appErr.ID != "workspace.form_submit_required_field" {
+			t.Fatalf("expected workspace.form_submit_required_field, got %+v", appErr)
+		}
+	})
+
+	t.Run("trigger met, field present: submission accepted", func(t *testing.T) {
+		a := newSubmitFormTestApp(&fakeFormSubmitStore{form: makeForm()}, &fakeFormAuthCounter{})
+		formData := []model.WorkspaceHeaders{
+			{Name: "status", Value: "rejected"},
+			{Name: "rejection_reason", Value: "Out of stock"},
+		}
+		if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
+			t.Fatalf("unexpected error: %+v", appErr)
+		}
+	})
+}

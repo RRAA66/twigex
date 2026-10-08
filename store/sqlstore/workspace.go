@@ -7785,10 +7785,14 @@ func (w *workspaceRepository) CreateForm(ctx context.Context, form model.Workspa
 	}
 
 	for _, f := range fields {
+		var visRuleJSON []byte
+		if f.VisibilityRule != nil {
+			visRuleJSON, _ = json.Marshal(f.VisibilityRule)
+		}
 		_, err = tx.ExecContext(ctx, `
-			INSERT INTO workspace_form_fields (id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, column_position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			f.ID, form.ID, f.HeaderID, f.HeaderName, f.Label, f.Placeholder, f.Description, f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
+			INSERT INTO workspace_form_fields (id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, visibility_rule)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			f.ID, form.ID, f.HeaderID, f.HeaderName, f.Label, f.Placeholder, f.Description, f.Required, f.Visible, f.SortOrder, f.ColumnPosition, visRuleJSON,
 		)
 		if err != nil {
 			return nil, err
@@ -7931,7 +7935,7 @@ func (w *workspaceRepository) scanFormWithFields(ctx context.Context, query stri
 
 func (w *workspaceRepository) getFormFields(ctx context.Context, formID, tableID string) ([]model.WorkspaceFormField, error) {
 	rows, err := w.Db.QueryContext(ctx, `
-		SELECT id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, COALESCE(column_position, 'full')
+		SELECT id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, COALESCE(column_position, 'full'), COALESCE(visibility_rule, '')
 		FROM workspace_form_fields WHERE form_id = ? ORDER BY sort_order ASC`, formID)
 	if err != nil {
 		return nil, err
@@ -7941,8 +7945,15 @@ func (w *workspaceRepository) getFormFields(ctx context.Context, formID, tableID
 	fields := make([]model.WorkspaceFormField, 0)
 	for rows.Next() {
 		var f model.WorkspaceFormField
-		if err := rows.Scan(&f.ID, &f.FormID, &f.HeaderID, &f.HeaderName, &f.Label, &f.Placeholder, &f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition); err != nil {
+		var rawVisRule string
+		if err := rows.Scan(&f.ID, &f.FormID, &f.HeaderID, &f.HeaderName, &f.Label, &f.Placeholder, &f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition, &rawVisRule); err != nil {
 			return nil, err
+		}
+		if rawVisRule != "" {
+			var rule model.VisibilityRule
+			if err := json.Unmarshal([]byte(rawVisRule), &rule); err == nil {
+				f.VisibilityRule = &rule
+			}
 		}
 		fields = append(fields, f)
 	}
@@ -8034,10 +8045,14 @@ func (w *workspaceRepository) UpdateForm(ctx context.Context, form model.Workspa
 	}
 
 	for _, f := range fields {
+		var visRuleJSON []byte
+		if f.VisibilityRule != nil {
+			visRuleJSON, _ = json.Marshal(f.VisibilityRule)
+		}
 		_, err = tx.ExecContext(ctx, `
-			INSERT INTO workspace_form_fields (id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, column_position)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			f.ID, form.ID, f.HeaderID, f.HeaderName, f.Label, f.Placeholder, f.Description, f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
+			INSERT INTO workspace_form_fields (id, form_id, header_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, visibility_rule)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			f.ID, form.ID, f.HeaderID, f.HeaderName, f.Label, f.Placeholder, f.Description, f.Required, f.Visible, f.SortOrder, f.ColumnPosition, visRuleJSON,
 		)
 		if err != nil {
 			return nil, err

@@ -264,6 +264,104 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         </label>
                                     </div>
                                 </div>
+                                <div class="fv-panel-field fv-panel-field--full">
+                                    <label class="fv-panel-check">
+                                        <input
+                                            type="checkbox"
+                                            :checked="!!element.visibility_rule"
+                                            @change="
+                                                onVisibilityToggle(element, $event.target.checked)
+                                            "
+                                        />
+                                        {{ t("projects.form_view.field.conditional_label") }}
+                                    </label>
+                                    <div v-if="element.visibility_rule" class="fv-condition-row">
+                                        <select
+                                            :value="element.visibility_rule.trigger_field || ''"
+                                            @change="
+                                                onVisibilityChange(element, {
+                                                    trigger_field: $event.target.value,
+                                                })
+                                            "
+                                            class="fv-panel-input"
+                                        >
+                                            <option value="">
+                                                {{
+                                                    t(
+                                                        "projects.form_view.field.condition_field_placeholder",
+                                                    )
+                                                }}
+                                            </option>
+                                            <option
+                                                v-for="of_ in conditionTriggerFields(element)"
+                                                :key="of_.header_name"
+                                                :value="of_.header_name"
+                                            >
+                                                {{ of_.label || of_.header_name }}
+                                            </option>
+                                        </select>
+                                        <select
+                                            :value="element.visibility_rule.operator || 'equals'"
+                                            @change="
+                                                onVisibilityChange(element, {
+                                                    operator: $event.target.value,
+                                                })
+                                            "
+                                            class="fv-panel-input"
+                                        >
+                                            <option value="equals">
+                                                {{ t("projects.form_view.field.condition_equals") }}
+                                            </option>
+                                            <option value="not_equals">
+                                                {{
+                                                    t(
+                                                        "projects.form_view.field.condition_not_equals",
+                                                    )
+                                                }}
+                                            </option>
+                                            <option value="contains">
+                                                {{
+                                                    t("projects.form_view.field.condition_contains")
+                                                }}
+                                            </option>
+                                            <option value="is_empty">
+                                                {{
+                                                    t("projects.form_view.field.condition_is_empty")
+                                                }}
+                                            </option>
+                                            <option value="is_not_empty">
+                                                {{
+                                                    t(
+                                                        "projects.form_view.field.condition_is_not_empty",
+                                                    )
+                                                }}
+                                            </option>
+                                        </select>
+                                        <input
+                                            v-if="
+                                                !['is_empty', 'is_not_empty'].includes(
+                                                    element.visibility_rule.operator,
+                                                )
+                                            "
+                                            type="text"
+                                            :value="element.visibility_rule.value"
+                                            @input="
+                                                onVisibilityChange(element, {
+                                                    value: $event.target.value,
+                                                })
+                                            "
+                                            class="fv-panel-input"
+                                            :placeholder="
+                                                t(
+                                                    'projects.form_view.field.condition_value_placeholder',
+                                                )
+                                            "
+                                        />
+                                    </div>
+                                    <p class="fv-condition-hint">
+                                        {{ t("projects.form_view.field.conditional_hint") }}
+                                    </p>
+                                </div>
                             </div>
                         </div>
                     </template>
@@ -660,6 +758,7 @@ import {
     getHeaderName as resolveHeaderName,
     getHeaderByField as resolveHeaderByField,
     fieldInputType as resolveFieldInputType,
+    isFieldVisible,
 } from "@/utils/projects/forms";
 
 const route = useRoute();
@@ -718,6 +817,19 @@ function toggleExpanded(headerId) {
     expandedField.value = expandedField.value === headerId ? null : headerId;
 }
 
+// Any other field in this form can be a condition's trigger field.
+function conditionTriggerFields(field) {
+    return formFields.value.filter((f) => f.header_name !== field.header_name);
+}
+
+function onVisibilityToggle(field, enabled) {
+    field.visibility_rule = enabled ? { trigger_field: "", operator: "equals", value: "" } : null;
+}
+
+function onVisibilityChange(field, patch) {
+    field.visibility_rule = { ...(field.visibility_rule || {}), ...patch };
+}
+
 const accentStyle = computed(() => ({
     borderTopColor: formData.value.accent_color || "#4f46e5",
 }));
@@ -737,7 +849,9 @@ const masterLinkTables = computed(() => {
     );
 });
 
-const visibleFormFields = computed(() => formFields.value.filter((f) => !!f.visible));
+const visibleFormFields = computed(() =>
+    formFields.value.filter((f) => !!f.visible && isFieldVisible(f, previewValues.value)),
+);
 
 const publicFormUrl = computed(() => {
     if (!formData.value.public_token) return "";
@@ -1268,6 +1382,23 @@ function handlePreviewFileChange(field, files) {
     font-size: 0.75rem;
     color: #374151;
     cursor: pointer;
+}
+
+.fv-condition-row {
+    display: flex;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.fv-condition-row .fv-panel-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.fv-condition-hint {
+    margin-top: 4px;
+    font-size: 0.6875rem;
+    color: #9ca3af;
 }
 
 .empty-form-hint {

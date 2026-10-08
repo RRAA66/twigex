@@ -118,6 +118,7 @@ import { t } from "@/i18n/index.js";
 import { usePublicFormSubmit } from "@/composables/usePublicFormSubmit";
 import FormFieldInput from "@/components/Projects/FormFieldInput.vue";
 import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue";
+import { isFieldVisible } from "@/utils/projects/forms";
 
 const route = useRoute();
 const router = useRouter();
@@ -148,7 +149,11 @@ const accentStyle = computed(() => ({
     "--accent": form.value?.accent_color || "#4f46e5",
 }));
 
-const visibleFields = computed(() => (form.value?.fields || []).filter((f) => f.visible !== false));
+const visibleFields = computed(() =>
+    (form.value?.fields || []).filter(
+        (f) => f.visible !== false && isFieldVisible(f, values.value),
+    ),
+);
 
 onMounted(async () => {
     try {

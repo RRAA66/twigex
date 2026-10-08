@@ -6253,6 +6253,33 @@ func (a *App) DeleteForm(ctx context.Context, workspaceID, formID string, user m
 	return nil
 }
 
+// visibilityRuleMet reports whether a field's conditional-requirement rule
+// currently holds, given the other fields submitted in the same form. A
+// nil rule always holds (the field is unconditionally subject to Required).
+func visibilityRuleMet(rule *model.VisibilityRule, fields map[string]interface{}) bool {
+	if rule == nil {
+		return true
+	}
+	var val string
+	if raw, ok := fields[rule.TriggerField]; ok && raw != nil {
+		val = fmt.Sprintf("%v", raw)
+	}
+	switch rule.Operator {
+	case "equals":
+		return val == rule.Value
+	case "not_equals":
+		return val != rule.Value
+	case "contains":
+		return strings.Contains(val, rule.Value)
+	case "is_empty":
+		return val == ""
+	case "is_not_empty":
+		return val != ""
+	default:
+		return true
+	}
+}
+
 func (a *App) SubmitForm(ctx context.Context, token string, formData []model.WorkspaceHeaders, submittedBy, honeypot, clientIP string) (*map[string]interface{}, *model.AppError) {
 	if honeypot != "" {
 		return nil, nil
@@ -6366,7 +6393,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 		submitted[h.Name] = h.Value
 	}
 	for _, f := range form.Fields {
-		if !f.Required || !f.Visible {
+		if !f.Required || !f.Visible || !visibilityRuleMet(f.VisibilityRule, submitted) {
 			continue
 		}
 		val, ok := submitted[f.HeaderName]

@@ -5,7 +5,7 @@ import { ref } from "vue";
 import { t } from "@/i18n/index.js";
 import formService from "@/services/formService";
 import { extractErrorMessage } from "@/utils/errors";
-import { resolveFieldType } from "@/utils/projects/forms";
+import { isFieldVisible, resolveFieldType } from "@/utils/projects/forms";
 
 export function usePublicFormSubmit() {
     const submitting = ref(false);
@@ -36,7 +36,7 @@ export function usePublicFormSubmit() {
                 val === "" ||
                 (Array.isArray(val) && val.length === 0);
 
-            if (field.required && empty) {
+            if (field.required && empty && isFieldVisible(field, values)) {
                 fieldErrors.value[field.header_name] = t.value("common.error.required_field");
             }
         }
