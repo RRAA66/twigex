@@ -2501,6 +2501,13 @@ func (a *API) getPublicForm(w http.ResponseWriter, r *http.Request) {
 		respondAppError(w, r, appErr)
 		return
 	}
+	if form.RequiresLogin {
+		user, _ := a.app.GetCurrentUser(r)
+		if user == nil {
+			respondAppError(w, r, model.NewAppError("workspace.form_login_required", http.StatusUnauthorized))
+			return
+		}
+	}
 
 	respondJSON(w, http.StatusOK, form)
 }

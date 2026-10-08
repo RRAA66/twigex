@@ -153,7 +153,13 @@ onMounted(async () => {
         if (!data.active) {
             error.value = t.value("projects.form_view.form_inactive");
         }
-    } catch {
+    } catch (err) {
+        if (err?.response?.status === 401) {
+            router.replace({ name: "login", query: { redirect: route.fullPath } });
+
+            return;
+        }
+
         error.value = t.value("projects.form_view.form_not_found");
     } finally {
         loading.value = false;
