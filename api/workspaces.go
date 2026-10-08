@@ -2514,7 +2514,14 @@ func (a *API) getPublicForm(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) getPublicLinkedItems(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
-	items, appErr := a.app.GetPublicLinkedItems(r.Context(), params["token"], params["tableId"])
+	search := r.URL.Query().Get("search")
+	page := parse.Int(r.URL.Query().Get("page"), 1)
+	limit := parse.Int(r.URL.Query().Get("limit"), 50)
+	if limit > 50 {
+		limit = 50
+	}
+
+	items, appErr := a.app.GetPublicLinkedItems(r.Context(), params["token"], params["tableId"], search, page, limit)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

@@ -2430,6 +2430,7 @@
     "projects.form_view.field.label": "Etykieta",
     "projects.form_view.field.placeholder_label": "Tekst zastępczy",
     "projects.form_view.fill_required_fields": "Proszę wypełnić wszystkie wymagane pola",
+    "projects.form_view.load_more": "Załaduj więcej",
     "projects.form_view.loading": "Ładowanie…",
     "projects.form_view.new_form": "Nowy formularz",
     "projects.form_view.no_members_found": "Nie znaleziono członków",

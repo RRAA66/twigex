@@ -2430,6 +2430,7 @@
     "projects.form_view.field.label": "Label",
     "projects.form_view.field.placeholder_label": "Placeholder",
     "projects.form_view.fill_required_fields": "Please fill in all required fields",
+    "projects.form_view.load_more": "Load more",
     "projects.form_view.loading": "Loading…",
     "projects.form_view.new_form": "New form",
     "projects.form_view.no_members_found": "No members found",

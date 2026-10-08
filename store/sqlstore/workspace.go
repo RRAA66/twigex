@@ -7834,16 +7834,39 @@ func (w *workspaceRepository) GetLinkedTableInfo(ctx context.Context, token, lin
 
 // GetLinkedTableRows fetches id+name rows from a physical table. For
 // single-select tables the deleted_at column does not exist.
-func (w *workspaceRepository) GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool) ([]map[string]interface{}, error) {
-	var selectQuery string
-	if singleSelect {
-		selectQuery = fmt.Sprintf("SELECT id, name FROM %s ORDER BY name ASC", escapeIdentifier(tableName))
-	} else {
-		selectQuery = fmt.Sprintf("SELECT id, name FROM %s WHERE deleted_at = 0 OR deleted_at IS NULL ORDER BY name ASC", escapeIdentifier(tableName))
+func (w *workspaceRepository) GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int) ([]map[string]interface{}, int, error) {
+	if limit <= 0 {
+		limit = 50
 	}
-	rows, err := w.Db.QueryContext(ctx, selectQuery)
+	if page <= 0 {
+		page = 1
+	}
+	offset := (page - 1) * limit
+	table := escapeIdentifier(tableName)
+
+	var baseWhere string
+	args := []interface{}{}
+	if search != "" {
+		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+		if singleSelect {
+			baseWhere = `WHERE name LIKE ? ESCAPE '\\'`
+		} else {
+			baseWhere = `WHERE (deleted_at = 0 OR deleted_at IS NULL) AND name LIKE ? ESCAPE '\\'`
+		}
+		args = append(args, "%"+escapedSearch+"%")
+	} else if !singleSelect {
+		baseWhere = "WHERE deleted_at = 0 OR deleted_at IS NULL"
+	}
+
+	var total int
+	if err := w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s %s", table, baseWhere), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	pageArgs := append(append([]interface{}{}, args...), limit, offset)
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT id, name FROM %s %s ORDER BY name ASC LIMIT ? OFFSET ?", table, baseWhere), pageArgs...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -7851,11 +7874,11 @@ func (w *workspaceRepository) GetLinkedTableRows(ctx context.Context, tableName 
 	for rows.Next() {
 		var id, name string
 		if err := rows.Scan(&id, &name); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		items = append(items, map[string]interface{}{"id": id, "name": name})
 	}
-	return items, rows.Err()
+	return items, total, rows.Err()
 }
 
 func (w *workspaceRepository) GetLinkTables(ctx context.Context, workspaceID, excludeTableID string) ([]model.FormLinkTable, error) {

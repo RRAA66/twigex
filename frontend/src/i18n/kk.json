@@ -2430,6 +2430,7 @@
     "projects.form_view.field.label": "Атауы",
     "projects.form_view.field.placeholder_label": "Орынбасар мәтін",
     "projects.form_view.fill_required_fields": "Барлық міндетті өрістерді толтырыңыз",
+    "projects.form_view.load_more": "Көбірек жүктеу",
     "projects.form_view.loading": "Жүктелуде…",
     "projects.form_view.new_form": "Жаңа форма",
     "projects.form_view.no_members_found": "Мүшелер табылмады",

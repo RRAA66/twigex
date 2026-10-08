@@ -45,48 +45,67 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :placeholder="t('projects.form_view.placeholder.search')"
                 @click.stop
             />
-            <div v-if="loading" class="plp-state">{{ t("projects.form_view.loading") }}</div>
+            <div v-if="loading && page === 1" class="plp-state">
+                {{ t("projects.form_view.loading") }}
+            </div>
             <div v-else-if="loadError" class="plp-state">
                 {{ t("projects.form_view.error.linked_options_load_failed") }}
             </div>
-            <div v-else-if="filtered.length === 0" class="plp-state">
+            <div v-else-if="items.length === 0" class="plp-state">
                 {{ t("projects.form_view.no_options") }}
             </div>
-            <div
-                v-for="item in filtered"
-                :key="item.id"
-                class="plp-option"
-                :class="{ 'plp-option--selected': isSelected(item.id) }"
-                @click.stop="select(item)"
-            >
-                <span class="plp-option-name">{{ item.name }}</span>
-                <svg
-                    v-if="isSelected(item.id)"
-                    class="plp-check"
-                    xmlns="http://www.w3.org/2000/svg"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke-width="2"
-                    stroke="currentColor"
+            <template v-else>
+                <div
+                    v-for="item in items"
+                    :key="item.id"
+                    class="plp-option"
+                    :class="{ 'plp-option--selected': isSelected(item.id) }"
+                    @click.stop="select(item)"
                 >
-                    <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        d="m4.5 12.75 6 6 9-13.5"
-                    />
-                </svg>
-            </div>
+                    <span class="plp-option-name">{{ item.name }}</span>
+                    <svg
+                        v-if="isSelected(item.id)"
+                        class="plp-check"
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke-width="2"
+                        stroke="currentColor"
+                    >
+                        <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            d="m4.5 12.75 6 6 9-13.5"
+                        />
+                    </svg>
+                </div>
+                <button
+                    v-if="items.length < total"
+                    type="button"
+                    class="plp-load-more"
+                    :disabled="loading"
+                    @click.stop="loadMore"
+                >
+                    {{
+                        loading
+                            ? t("projects.form_view.loading")
+                            : t("projects.form_view.load_more")
+                    }}
+                </button>
+            </template>
         </div>
     </div>
 </template>
 
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import formService from "@/services/formService";
 import { t } from "@/i18n/index.js";
 import { useClickOutside } from "@/composables/projects/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 import { normalizeLinkedSelection } from "@/utils/projects/forms";
+
+const LIMIT = 50;
 
 const props = defineProps({
     token: { type: String, required: true },
@@ -102,18 +121,16 @@ const search = ref("");
 const loading = ref(false);
 const loadError = ref(false);
 const items = ref([]);
+const total = ref(0);
+const page = ref(1);
 const root = ref(null);
+let searchVersion = 0;
+let searchTimer = null;
 
 const { openUpward, updatePlacement } = usePopoverPlacement(root, 280);
 
 useClickOutside(root, () => {
     open.value = false;
-});
-
-const filtered = computed(() => {
-    const q = search.value.toLowerCase();
-
-    return q ? items.value.filter((i) => i.name.toLowerCase().includes(q)) : items.value;
 });
 
 const selectedItems = computed(() => normalizeLinkedSelection(props.modelValue).multiple);
@@ -126,27 +143,51 @@ function isSelected(id) {
     return selectedItems.value.some((i) => i.id === id);
 }
 
-async function load() {
-    if (items.value.length || !props.linkedId) return;
+async function fetchPage(targetPage) {
+    if (!props.linkedId) return;
+    const version = ++searchVersion;
+
     loading.value = true;
     loadError.value = false;
     try {
-        const res = await formService.getPublicLinkedItems(props.token, props.linkedId);
+        const res = await formService.getPublicLinkedItems(
+            props.token,
+            props.linkedId,
+            targetPage,
+            LIMIT,
+            search.value,
+        );
 
-        items.value = res.data || [];
+        if (version !== searchVersion) return; // a newer search/open superseded this request
+        const data = res.data || { items: [], total: 0 };
+
+        items.value = targetPage === 1 ? data.items : [...items.value, ...data.items];
+        total.value = data.total;
+        page.value = targetPage;
     } catch {
+        if (version !== searchVersion) return;
         items.value = [];
+        total.value = 0;
         loadError.value = true;
     } finally {
-        loading.value = false;
+        if (version === searchVersion) loading.value = false;
     }
 }
+
+function loadMore() {
+    fetchPage(page.value + 1);
+}
+
+watch(search, () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => fetchPage(1), 250);
+});
 
 function toggle() {
     open.value = !open.value;
     if (open.value) {
         updatePlacement();
-        load();
+        if (!items.value.length) fetchPage(1);
     }
 }
 
@@ -261,6 +302,27 @@ function select(item) {
     font-size: 0.875rem;
     color: #9ca3af;
     text-align: center;
+}
+
+.plp-load-more {
+    display: block;
+    width: 100%;
+    padding: 8px 12px;
+    border: none;
+    background: none;
+    font-size: 0.8125rem;
+    color: #4f46e5;
+    cursor: pointer;
+    text-align: center;
+}
+
+.plp-load-more:hover {
+    background: #f9fafb;
+}
+
+.plp-load-more:disabled {
+    opacity: 0.5;
+    cursor: default;
 }
 
 .plp-option {

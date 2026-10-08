@@ -35,8 +35,12 @@ const formService = {
         return axios.get(`/public/forms/${token}`);
     },
 
-    getPublicLinkedItems(token, tableId) {
-        return axios.get(`/public/forms/${token}/linked/${tableId}`);
+    getPublicLinkedItems(token, tableId, page = 1, limit = 50, search = "") {
+        const params = { page, limit };
+
+        if (search) params.search = search;
+
+        return axios.get(`/public/forms/${token}/linked/${tableId}`, { params });
     },
 
     submitPublicForm(token, fields, submittedBy) {

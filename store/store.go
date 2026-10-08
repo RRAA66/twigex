@@ -705,7 +705,7 @@ type WorkspaceStore interface {
 	GetForm(ctx context.Context, formID string) (*model.WorkspaceFormWithFields, error)
 	GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, error)
 	GetLinkedTableInfo(ctx context.Context, token, linkedTableID string) (tableName string, singleSelect bool, err error)
-	GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool) ([]map[string]interface{}, error)
+	GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int) ([]map[string]interface{}, int, error)
 	GetLinkTables(ctx context.Context, workspaceID, excludeTableID string) ([]model.FormLinkTable, error)
 	GetFormsByTable(ctx context.Context, workspaceID, tableID string) ([]model.WorkspaceFormWithFields, error)
 	UpdateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)

@@ -6149,7 +6149,16 @@ func (a *App) GetFormByToken(ctx context.Context, token string) (*model.Workspac
 	return form, nil
 }
 
-func (a *App) GetPublicLinkedItems(ctx context.Context, token, linkedTableID string) ([]map[string]interface{}, *model.AppError) {
+// LinkedItemsResponse is a paginated page of a linked table's rows, as
+// served to a public form/app's linked-record picker.
+type LinkedItemsResponse struct {
+	Items []map[string]interface{} `json:"items"`
+	Total int                      `json:"total"`
+	Page  int                      `json:"page"`
+	Limit int                      `json:"limit"`
+}
+
+func (a *App) GetPublicLinkedItems(ctx context.Context, token, linkedTableID, search string, page, limit int) (*LinkedItemsResponse, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 	tableName, singleSelect, err := a.Store.Workspace.GetLinkedTableInfo(ctx, token, linkedTableID)
@@ -6161,15 +6170,15 @@ func (a *App) GetPublicLinkedItems(ctx context.Context, token, linkedTableID str
 		return nil, model.NewAppError("workspace.form_linked_not_found", http.StatusNotFound)
 	}
 
-	items, err := a.Store.Workspace.GetLinkedTableRows(ctx, tableName, singleSelect)
+	items, total, err := a.Store.Workspace.GetLinkedTableRows(ctx, tableName, singleSelect, search, page, limit)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked table rows", "table_name", tableName, "error", err)
 		return nil, model.NewAppError("workspace.form_linked_failed", http.StatusInternalServerError)
 	}
 	if items == nil {
-		return []map[string]interface{}{}, nil
+		items = []map[string]interface{}{}
 	}
-	return items, nil
+	return &LinkedItemsResponse{Items: items, Total: total, Page: page, Limit: limit}, nil
 }
 
 func (a *App) GetFormsByTable(ctx context.Context, workspaceID, tableID string, user model.User) ([]model.WorkspaceFormWithFields, *model.AppError) {
