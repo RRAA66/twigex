@@ -40,6 +40,16 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
 
             <div class="form-fields-wrap">
+                <div class="honeypot-field" aria-hidden="true">
+                    <label :for="honeypotId">{{ t("projects.form_view.honeypot_label") }}</label>
+                    <input
+                        :id="honeypotId"
+                        v-model="honeypot"
+                        type="text"
+                        tabindex="-1"
+                        autocomplete="off"
+                    />
+                </div>
                 <div class="form-fields-grid">
                     <div
                         v-for="(field, index) in visibleFields"
@@ -116,8 +126,11 @@ const {
     submitError,
     fieldErrors,
     fieldType,
+    honeypot,
     submitForm: submitPublicForm,
 } = usePublicFormSubmit();
+
+const honeypotId = `form-hp-${Math.random().toString(36).slice(2)}`;
 
 const loading = ref(true);
 const error = ref(null);
@@ -179,6 +192,14 @@ async function submitForm() {
 </script>
 
 <style scoped>
+.honeypot-field {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
 .public-form-page {
     height: 100vh;
     overflow-y: auto;

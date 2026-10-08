@@ -2430,6 +2430,7 @@
     "projects.form_view.field.label": "Nosaukums",
     "projects.form_view.field.placeholder_label": "Vietturis",
     "projects.form_view.fill_required_fields": "Lūdzu, aizpildiet visus obligātos laukus",
+    "projects.form_view.honeypot_label": "Atstājiet šo lauku tukšu",
     "projects.form_view.load_more": "Ielādēt vairāk",
     "projects.form_view.loading": "Ielādē…",
     "projects.form_view.new_form": "Jauna veidlapa",

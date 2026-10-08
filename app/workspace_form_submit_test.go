@@ -93,7 +93,7 @@ func TestSubmitForm_RequiredFieldMissing(t *testing.T) {
 	formData := []model.WorkspaceHeaders{
 		{Name: "amount", Value: ""},
 	}
-	_, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "1.2.3.4")
+	_, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4")
 	if appErr == nil {
 		t.Fatal("expected an error for a missing required field")
 	}
@@ -115,7 +115,7 @@ func TestSubmitForm_RequiredFieldPresent(t *testing.T) {
 	formData := []model.WorkspaceHeaders{
 		{Name: "amount", Value: "42"},
 	}
-	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "1.2.3.4"); appErr != nil {
+	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 	if len(ws.rows) != 1 {
@@ -136,7 +136,27 @@ func TestSubmitForm_HiddenRequiredFieldNotEnforced(t *testing.T) {
 	a := newSubmitFormTestApp(ws, &fakeFormAuthCounter{})
 
 	formData := []model.WorkspaceHeaders{}
-	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "1.2.3.4"); appErr != nil {
+	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
+	}
+}
+
+func TestSubmitForm_HoneypotFilledIsSilentlyDropped(t *testing.T) {
+	form := &model.WorkspaceFormWithFields{
+		WorkspaceForm: model.WorkspaceForm{ID: "form1", WorkspaceID: "ws1", TableID: "t-order", Active: true},
+	}
+	ws := &fakeFormSubmitStore{form: form}
+	a := newSubmitFormTestApp(ws, &fakeFormAuthCounter{})
+
+	formData := []model.WorkspaceHeaders{{Name: "name", Value: "Order 1"}}
+	created, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "I am a bot", "1.2.3.4")
+	if appErr != nil {
+		t.Fatalf("expected no error (fake success) for a filled honeypot, got %v", appErr)
+	}
+	if created != nil {
+		t.Errorf("expected no row to be returned, got %v", created)
+	}
+	if len(ws.rows) != 0 {
+		t.Errorf("expected no row to be created, got %d", len(ws.rows))
 	}
 }

@@ -6253,7 +6253,10 @@ func (a *App) DeleteForm(ctx context.Context, workspaceID, formID string, user m
 	return nil
 }
 
-func (a *App) SubmitForm(ctx context.Context, token string, formData []model.WorkspaceHeaders, submittedBy, clientIP string) (*map[string]interface{}, *model.AppError) {
+func (a *App) SubmitForm(ctx context.Context, token string, formData []model.WorkspaceHeaders, submittedBy, honeypot, clientIP string) (*map[string]interface{}, *model.AppError) {
+	if honeypot != "" {
+		return nil, nil
+	}
 	allowed, err := a.formSubmitLimiter().Allow(clientIP, token)
 	if err != nil {
 		tlog.Errorw("Failed to check form submit rate limit", "error", err)

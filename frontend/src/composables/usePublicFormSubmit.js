@@ -11,6 +11,8 @@ export function usePublicFormSubmit() {
     const submitting = ref(false);
     const submitError = ref(null);
     const fieldErrors = ref({});
+    // Honeypot: see PublicForm.vue's hidden field for how this gets filled.
+    const honeypot = ref("");
 
     function fieldType(field) {
         return resolveFieldType(field.field_type, field.linked_id);
@@ -79,7 +81,12 @@ export function usePublicFormSubmit() {
                 }
             }
 
-            const response = await formService.submitPublicForm(token, fields, submittedBy);
+            const response = await formService.submitPublicForm(
+                token,
+                fields,
+                submittedBy,
+                honeypot.value,
+            );
 
             return response.data ?? true;
         } catch (e) {
@@ -91,5 +98,5 @@ export function usePublicFormSubmit() {
         }
     }
 
-    return { submitting, submitError, fieldErrors, fieldType, submitForm };
+    return { submitting, submitError, fieldErrors, fieldType, honeypot, submitForm };
 }

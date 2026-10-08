@@ -43,8 +43,12 @@ const formService = {
         return axios.get(`/public/forms/${token}/linked/${tableId}`, { params });
     },
 
-    submitPublicForm(token, fields, submittedBy) {
-        return axios.post(`/public/forms/${token}/submit`, { fields, submitted_by: submittedBy });
+    submitPublicForm(token, fields, submittedBy, honeypot = "") {
+        return axios.post(`/public/forms/${token}/submit`, {
+            fields,
+            submitted_by: submittedBy,
+            honeypot,
+        });
     },
 
     uploadPublicFormFiles(token, files) {

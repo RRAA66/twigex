@@ -2538,13 +2538,14 @@ func (a *API) submitPublicForm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Fields []model.WorkspaceHeaders `json:"fields"`
+		Fields   []model.WorkspaceHeaders `json:"fields"`
+		Honeypot string                   `json:"honeypot,omitempty"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
 
-	submission, appErr := a.app.SubmitForm(r.Context(), params["token"], body.Fields, submittedBy, a.app.ClientIP(r))
+	submission, appErr := a.app.SubmitForm(r.Context(), params["token"], body.Fields, submittedBy, body.Honeypot, a.app.ClientIP(r))
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
