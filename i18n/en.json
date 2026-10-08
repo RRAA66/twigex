@@ -2032,6 +2032,10 @@
     "translation": "Failed to submit form"
   },
   {
+    "id": "workspace.form_submit_required_field",
+    "translation": "Please fill in all required fields"
+  },
+  {
     "id": "workspace.form_update_failed",
     "translation": "Failed to update form"
   },

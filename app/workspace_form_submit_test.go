@@ -1,0 +1,142 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/twigex/twigex/config"
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
+)
+
+type fakeFormSubmitStore struct {
+	store.WorkspaceStore
+	form       *model.WorkspaceFormWithFields
+	rows       []map[string]interface{}
+	nextTaskID int
+}
+
+func (f *fakeFormSubmitStore) GetFormByToken(context.Context, string) (*model.WorkspaceFormWithFields, error) {
+	return f.form, nil
+}
+
+func (f *fakeFormSubmitStore) GetMembers(string) ([]model.WorkspaceMember, error) {
+	return nil, nil
+}
+
+func (f *fakeFormSubmitStore) GetLinkTables(context.Context, string, string) ([]model.FormLinkTable, error) {
+	return nil, nil
+}
+
+func (f *fakeFormSubmitStore) InsertFormTask(_ context.Context, _, tableName, taskID string, formData []model.WorkspaceHeaders, _ string) (*map[string]interface{}, error) {
+	f.nextTaskID++
+	row := map[string]interface{}{"_table": tableName, "_id": taskID}
+	for _, h := range formData {
+		row[h.Name] = h.Value
+	}
+	f.rows = append(f.rows, row)
+	return &row, nil
+}
+
+func (f *fakeFormSubmitStore) UpdateFormTaskLinks(context.Context, string, string, string, []model.WorkspaceHeaders) error {
+	return nil
+}
+
+func (f *fakeFormSubmitStore) SyncFormTaskKanban(context.Context, string, string, map[string]interface{}, map[string]string) error {
+	return nil
+}
+
+func (f *fakeFormSubmitStore) CreateFormSubmission(context.Context, model.WorkspaceFormSubmission) error {
+	return nil
+}
+
+type fakeFormAuthCounter struct {
+	store.AuthStore
+	counts map[string]int64
+}
+
+func (f *fakeFormAuthCounter) Incr(key string, _ time.Duration) (int64, error) {
+	if f.counts == nil {
+		f.counts = map[string]int64{}
+	}
+	f.counts[key]++
+	return f.counts[key], nil
+}
+
+func (f *fakeFormAuthCounter) Delete(string) error { return nil }
+
+func newSubmitFormTestApp(ws *fakeFormSubmitStore, auth *fakeFormAuthCounter) *App {
+	return &App{
+		Store: store.Store{Workspace: ws, Auth: auth},
+		ConfigStore: config.ConfigStore{
+			Config: &model.ServerConfig{
+				SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)},
+			},
+		},
+	}
+}
+
+func TestSubmitForm_RequiredFieldMissing(t *testing.T) {
+	form := &model.WorkspaceFormWithFields{
+		WorkspaceForm: model.WorkspaceForm{ID: "form1", WorkspaceID: "ws1", TableID: "t-order", Active: true},
+		Fields: []model.WorkspaceFormField{
+			{HeaderName: "amount", Visible: true, Required: true},
+		},
+	}
+	a := newSubmitFormTestApp(&fakeFormSubmitStore{form: form}, &fakeFormAuthCounter{})
+
+	formData := []model.WorkspaceHeaders{
+		{Name: "amount", Value: ""},
+	}
+	_, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "1.2.3.4")
+	if appErr == nil {
+		t.Fatal("expected an error for a missing required field")
+	}
+	if appErr.ID != "workspace.form_submit_required_field" || appErr.Status != http.StatusBadRequest {
+		t.Errorf("got %q/%d, want workspace.form_submit_required_field/%d", appErr.ID, appErr.Status, http.StatusBadRequest)
+	}
+}
+
+func TestSubmitForm_RequiredFieldPresent(t *testing.T) {
+	form := &model.WorkspaceFormWithFields{
+		WorkspaceForm: model.WorkspaceForm{ID: "form1", WorkspaceID: "ws1", TableID: "t-order", Active: true},
+		Fields: []model.WorkspaceFormField{
+			{HeaderName: "amount", Visible: true, Required: true},
+		},
+	}
+	ws := &fakeFormSubmitStore{form: form}
+	a := newSubmitFormTestApp(ws, &fakeFormAuthCounter{})
+
+	formData := []model.WorkspaceHeaders{
+		{Name: "amount", Value: "42"},
+	}
+	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(ws.rows) != 1 {
+		t.Fatalf("expected one row to be inserted, got %d", len(ws.rows))
+	}
+}
+
+func TestSubmitForm_HiddenRequiredFieldNotEnforced(t *testing.T) {
+	form := &model.WorkspaceFormWithFields{
+		WorkspaceForm: model.WorkspaceForm{ID: "form1", WorkspaceID: "ws1", TableID: "t-order", Active: true},
+		Fields: []model.WorkspaceFormField{
+			// Required but hidden: a field the builder hid from the public form
+			// must not block submission just because it's also marked required.
+			{HeaderName: "internal_note", Visible: false, Required: true},
+		},
+	}
+	ws := &fakeFormSubmitStore{form: form}
+	a := newSubmitFormTestApp(ws, &fakeFormAuthCounter{})
+
+	formData := []model.WorkspaceHeaders{}
+	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+}

@@ -6349,6 +6349,26 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 		formData = append(formData, h)
 	}
 
+	submitted := make(map[string]interface{}, len(formData))
+	for _, h := range formData {
+		submitted[h.Name] = h.Value
+	}
+	for _, f := range form.Fields {
+		if !f.Required || !f.Visible {
+			continue
+		}
+		val, ok := submitted[f.HeaderName]
+		empty := !ok || val == nil || val == ""
+		if !empty {
+			if slice, isSlice := val.([]interface{}); isSlice && len(slice) == 0 {
+				empty = true
+			}
+		}
+		if empty {
+			return nil, model.NewAppError("workspace.form_submit_required_field", http.StatusBadRequest)
+		}
+	}
+
 	var insertHeaders []model.WorkspaceHeaders
 	for _, header := range formData {
 		if (header.LinkedID != "" && !header.SingleSelect && !header.ChildTable) || header.ChildTable {
