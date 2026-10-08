@@ -6587,6 +6587,13 @@ func (a *App) UpdateTableIcon(ctx context.Context, workspaceID, tableID, icon st
 	return nil
 }
 
+var allowedUploadExtensions = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".svg": true,
+	".pdf": true, ".doc": true, ".docx": true, ".xls": true, ".xlsx": true,
+	".ppt": true, ".pptx": true, ".csv": true, ".txt": true, ".rtf": true,
+	".zip": true, ".mp4": true, ".mov": true, ".mp3": true, ".wav": true,
+}
+
 func (a *App) UploadPublicFormFiles(token string, r *http.Request) ([]model.ProjectFileMetadata, *model.AppError) {
 	form, err := a.Store.Workspace.GetFormByToken(r.Context(), token)
 	if err != nil || form == nil {
@@ -6604,27 +6611,45 @@ func (a *App) UploadPublicFormFiles(token string, r *http.Request) ([]model.Proj
 		return nil, model.NewAppError("server.error", http.StatusInternalServerError)
 	}
 
+	const maxFileSize = 25 << 20 // 25 MB per file
 	uploaded := make([]model.ProjectFileMetadata, 0, len(files))
 	for _, fh := range files {
+		if fh.Size > maxFileSize {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(fh.Filename))
+		if !allowedUploadExtensions[ext] {
+			continue
+		}
+
 		f, err := fh.Open()
 		if err != nil {
 			continue
 		}
-		defer f.Close()
+
+		// Detect real MIME from first 512 bytes instead of trusting client header.
+		buf := make([]byte, 512)
+		n, _ := f.Read(buf)
+		mimeType := http.DetectContentType(buf[:n])
+		if _, serr := f.Seek(0, io.SeekStart); serr != nil {
+			f.Close()
+			continue
+		}
 
 		fileID := model.NewID()
-		ext := filepath.Ext(fh.Filename)
 		filePath := filepath.Join(targetDir, fileID+ext)
 		dst, err := os.Create(filePath)
 		if err != nil {
+			f.Close()
 			continue
 		}
-		defer dst.Close()
-		if _, err = io.Copy(dst, f); err != nil {
+		_, copyErr := io.Copy(dst, f)
+		dst.Close()
+		f.Close()
+		if copyErr != nil {
 			continue
 		}
 
-		mimeType := fh.Header.Get("Content-Type")
 		meta := pendingFileMeta{Name: fh.Filename, Size: fh.Size, MimeType: mimeType}
 		if b, jerr := json.Marshal(meta); jerr == nil {
 			_ = os.WriteFile(filepath.Join(targetDir, fileID+".json"), b, 0600)
