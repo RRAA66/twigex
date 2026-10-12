@@ -4,7 +4,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <div class="plp" ref="root">
-        <!-- Selected display -->
         <div class="plp-display" @click="toggle">
             <template v-if="hasValue">
                 <div v-if="singleSelect">
@@ -37,7 +36,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             </svg>
         </div>
 
-        <!-- Dropdown -->
         <div v-if="open" class="plp-dropdown" :class="{ 'plp-dropdown--up': openUpward }">
             <input
                 v-model="search"

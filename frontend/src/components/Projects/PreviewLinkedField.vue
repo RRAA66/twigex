@@ -4,10 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <div class="preview-linked-field">
-        <!-- Selected value display -->
         <div class="preview-linked-display" @click="open = true">
             <template v-if="hasValue">
-                <!-- Single-select: one colored pill (same as GridView status/single chip) -->
                 <template v-if="singleSelect">
                     <button
                         class="linked-chip flex items-center px-1.5 py-0.5 text-white text-xs rounded-full shadow"
@@ -18,7 +16,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <span class="mx-1">{{ singleItem?.name || "…" }}</span>
                     </button>
                 </template>
-                <!-- Multi-select: gray chips like GridView value-item -->
                 <template v-else>
                     <div
                         v-for="(item, i) in multiItems"
@@ -54,7 +51,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             </svg>
         </div>
 
-        <!-- Dialog -->
         <Suspense>
             <template #default>
                 <div v-if="open">

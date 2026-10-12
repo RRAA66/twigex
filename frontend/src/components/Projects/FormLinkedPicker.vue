@@ -116,14 +116,12 @@ useClickOutside(wrapRef, () => {
     open.value = false;
 });
 
-// Resolve the linked table ID. For single-select: linked_id, for link fields: parent_table_id.
 const linkedTableId = computed(() => {
     if (!props.header) return "";
 
     return props.header.linked_id || props.header.parent_table_id || "";
 });
 
-// Load options from the store (tables already loaded) or fetch if needed
 async function loadOptions() {
     if (!linkedTableId.value) return;
     const tables = workspaceStore.getWorkspaceTables || [];
@@ -139,7 +137,6 @@ async function loadOptions() {
         return;
     }
 
-    // Not in store, fetch from API.
     if (!props.workspaceId) return;
     try {
         const res = await workspaceService.getWorkspaceTables(props.workspaceId, "all");

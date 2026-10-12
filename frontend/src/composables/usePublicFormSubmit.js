@@ -27,7 +27,6 @@ export function usePublicFormSubmit() {
         submitError.value = null;
         fieldErrors.value = {};
 
-        // Validate required fields. Collect per-field errors.
         for (const field of visibleFields) {
             const val = values[field.header_name];
             const empty =
@@ -47,12 +46,10 @@ export function usePublicFormSubmit() {
         const fields = visibleFields.map((f) => {
             let val = values[f.header_name];
 
-            // Linked field returns an object {id, name}. Send the id string.
             if (val && typeof val === "object" && !Array.isArray(val)) {
                 val = val.id || val.name || "";
             }
 
-            // Multi-select returns array. Join as comma string for now.
             if (Array.isArray(val)) {
                 val = val.map((v) => (v && typeof v === "object" ? v.id || v.name : v)).join(",");
             }
@@ -66,7 +63,6 @@ export function usePublicFormSubmit() {
 
         submitting.value = true;
         try {
-            // Upload files for file fields first
             for (const f of visibleFields) {
                 if (fieldType(f) !== "file") continue;
                 const files = fileSelections[f.header_name];

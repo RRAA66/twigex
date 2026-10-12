@@ -140,7 +140,6 @@ function clear() {
 }
 
 onMounted(async () => {
-    // If caller passed members prop, no need to load
     if (props.members !== null) return;
     if (!props.workspaceId) return;
     try {

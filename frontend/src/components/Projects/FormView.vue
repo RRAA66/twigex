@@ -12,7 +12,6 @@ SPDX-License-Identifier: AGPL-3.0-only
         ></div>
     </div>
     <div v-else class="form-page">
-        <!-- Top bar -->
         <div class="form-topbar">
             <div class="form-topbar-left">
                 <span class="form-view-name">{{
@@ -76,11 +75,8 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </div>
 
-        <!-- BUILD TAB -->
         <div v-if="activeTab === 'build'" class="build-layout">
-            <!-- Form builder (full width, no sidebar) -->
             <div class="form-builder">
-                <!-- Form header card -->
                 <div class="form-header-card" :style="accentStyle">
                     <div
                         v-if="formData.cover_image"
@@ -140,7 +136,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </div>
                 </div>
 
-                <!-- Form fields — App Builder compact rows -->
                 <draggable
                     :list="formFields"
                     item-key="header_id"
@@ -150,7 +145,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                 >
                     <template #item="{ element }">
                         <div class="fv-field-item">
-                            <!-- Collapsed row -->
                             <div
                                 class="fv-field-header"
                                 @click="toggleExpanded(element.header_name)"
@@ -199,7 +193,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     />
                                 </button>
                             </div>
-                            <!-- Expanded panel -->
                             <div
                                 v-if="expandedField === element.header_name"
                                 class="fv-field-panel"
@@ -372,9 +365,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
             </div>
 
-            <!-- Right: form settings panel -->
             <div class="settings-panel">
-                <!-- Form settings (always visible below) -->
                 <div class="form-settings-section">
                     <div class="settings-panel-title">
                         {{ t("projects.form_view.settings.title") }}
@@ -475,9 +466,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </div>
 
-        <!-- PREVIEW TAB -->
         <div v-if="activeTab === 'preview'" class="preview-layout">
-            <!-- Header card -->
             <div class="preview-header-card" :style="accentStyle">
                 <div v-if="formData.cover_image" class="preview-cover">
                     <img
@@ -499,7 +488,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
             </div>
 
-            <!-- Fields — 2-column grid, respects column_position -->
             <div class="preview-fields-grid">
                 <div
                     v-for="(field, index) in visibleFormFields"
@@ -550,9 +538,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </p>
                 </div>
             </div>
-            <!-- /preview-fields-grid -->
 
-            <!-- Submit card -->
             <div class="preview-submit-card">
                 <div v-if="Object.keys(previewFieldErrors).length" class="preview-submit-error">
                     {{ t("projects.form_view.fill_required_fields") }}
@@ -582,7 +568,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </div>
 
-        <!-- SUBMISSIONS TAB -->
         <div v-if="activeTab === 'submissions'" class="submissions-layout">
             <div v-if="submissions.length === 0" class="no-submissions">
                 {{ t("projects.form_view.no_submissions") }}
@@ -646,7 +631,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             </table>
         </div>
 
-        <!-- Save / name dialog -->
         <TransitionRoot appear :show="nameDialogOpen" as="template">
             <Dialog as="div" @close="nameDialogOpen = false" class="relative z-50">
                 <TransitionChild
@@ -717,7 +701,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             </Dialog>
         </TransitionRoot>
 
-        <!-- Share modal -->
         <div v-if="shareModalOpen" class="modal-overlay" @click.self="shareModalOpen = false">
             <div class="share-modal">
                 <div class="share-modal-title">{{ t("projects.form_view.share.title") }}</div>

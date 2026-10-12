@@ -6500,6 +6500,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 				if fileID == "" || fileID == "." {
 					continue
 				}
+
 				globPattern := filepath.Join(pendingDir, fileID+".*")
 				matches, _ := filepath.Glob(globPattern)
 				var srcPath, ext string
@@ -6513,10 +6514,12 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 				if srcPath == "" {
 					continue
 				}
+
 				var fmeta pendingFileMeta
 				if b, rerr := os.ReadFile(path.Join(pendingDir, fileID+".json")); rerr == nil {
 					_ = json.Unmarshal(b, &fmeta)
 				}
+
 				if err := os.MkdirAll(taskDir, 0700); err != nil {
 					continue
 				}
@@ -6525,6 +6528,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 					continue
 				}
 				os.Remove(path.Join(pendingDir, fileID+".json"))
+
 				attachment := &model.WorkspaceAttachment{
 					ID:          fileID,
 					WorkspaceID: form.WorkspaceID,

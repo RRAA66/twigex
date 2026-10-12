@@ -4,13 +4,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <div class="ffi-wrap">
-        <!-- checkbox -->
         <label v-if="type === 'checkbox'" class="ffi-checkbox-label">
             <input type="checkbox" v-model="localValue" class="ffi-checkbox" />
             <span>{{ field.placeholder || t("projects.form_view.placeholder.yes") }}</span>
         </label>
 
-        <!-- date -->
         <FormDatePicker
             v-else-if="type === 'date'"
             v-model="localValue"
@@ -18,7 +16,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             :confirmLabel="t('common.button.add')"
         />
 
-        <!-- color -->
         <input
             v-else-if="type === 'color'"
             type="color"
@@ -26,7 +23,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             class="ffi-color-input"
         />
 
-        <!-- number -->
         <input
             v-else-if="type === 'number'"
             type="number"
@@ -35,7 +31,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             :placeholder="field.placeholder || t('projects.form_view.placeholder.number')"
         />
 
-        <!-- decimal -->
         <input
             v-else-if="type === 'decimal'"
             type="number"
@@ -45,7 +40,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             :placeholder="field.placeholder || t('projects.form_view.placeholder.decimal')"
         />
 
-        <!-- url -->
         <input
             v-else-if="type === 'url'"
             type="url"
@@ -54,7 +48,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             :placeholder="field.placeholder || t('projects.form_view.placeholder.url')"
         />
 
-        <!-- single-select linked -->
         <PublicLinkedPicker
             v-else-if="type === 'single-select'"
             :token="token"
@@ -63,7 +56,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-model="localValue"
         />
 
-        <!-- multi-select linked -->
         <PublicLinkedPicker
             v-else-if="type === 'multi-select'"
             :token="token"
@@ -72,7 +64,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-model="localValue"
         />
 
-        <!-- assignee -->
         <FormMemberPicker
             v-else-if="type === 'assignee'"
             :workspaceId="workspaceId"
@@ -81,7 +72,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             :placeholder="field.placeholder || t('projects.form_view.placeholder.select_person')"
         />
 
-        <!-- file -->
         <template v-else-if="type === 'file'">
             <label class="ffi-file-label">
                 <input type="file" multiple class="ffi-file-input" @change="handleFileChange" />
@@ -92,7 +82,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </template>
 
-        <!-- text / default -->
         <input
             v-else
             type="text"

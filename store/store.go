@@ -700,7 +700,6 @@ type WorkspaceStore interface {
 	SearchMembers(ctx context.Context, workspaceIDs []string, query string, limit, offset int) ([]model.User, error)
 	GetGroupRolesForUser(userID, workspaceID string) ([]string, error)
 
-	// Form view
 	CreateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
 	GetForm(ctx context.Context, formID string) (*model.WorkspaceFormWithFields, error)
 	GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, error)

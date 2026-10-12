@@ -93,7 +93,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </p>
                     </div>
                 </div>
-                <!-- /form-fields-grid -->
 
                 <div v-if="submitError" class="submit-error">{{ submitError }}</div>
 
