@@ -212,12 +212,27 @@ export function mergeFormFields(allHeaders, formFields, formId) {
 // Mirrors app/workspace.go's visibilityRuleMet exactly, so the live
 // builder/preview/public-page show-hide matches what the backend will
 // actually enforce for a required field's conditional requirement.
+// A linked/single-select field's live row value is the picker's own
+// {id, name} object (or an array of them for multi-select) until the row is
+// normalized for submission, so comparing it against a condition's stored
+// value (the picked record's id) must unwrap it the same way the submit
+// composable does, not stringify the object itself.
+function fieldValueText(raw) {
+    if (raw == null) return "";
+    if (Array.isArray(raw)) {
+        return raw.map((v) => (v && typeof v === "object" ? (v.id ?? v.name ?? "") : v)).join(",");
+    }
+
+    if (typeof raw === "object") return String(raw.id ?? raw.name ?? "");
+
+    return String(raw);
+}
+
 export function isFieldVisible(field, row) {
     const rule = field?.visibility_rule;
 
     if (!rule) return true;
-    const raw = row?.[rule.trigger_field];
-    const val = raw == null ? "" : String(raw);
+    const val = fieldValueText(row?.[rule.trigger_field]);
 
     switch (rule.operator) {
         case "equals":

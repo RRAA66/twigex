@@ -800,9 +800,13 @@ function toggleExpanded(headerId) {
     expandedField.value = expandedField.value === headerId ? null : headerId;
 }
 
-// Any other field in this form can be a condition's trigger field.
+// Any other field in this form can be a condition's trigger field, except a
+// file field — its value is never written into the live row before
+// submission, so a condition on it could never read anything but empty.
 function conditionTriggerFields(field) {
-    return formFields.value.filter((f) => f.header_name !== field.header_name);
+    return formFields.value.filter(
+        (f) => f.header_name !== field.header_name && fieldInputType(f) !== "file",
+    );
 }
 
 function onVisibilityToggle(field, enabled) {

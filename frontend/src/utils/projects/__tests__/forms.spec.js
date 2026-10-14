@@ -41,4 +41,18 @@ describe("isFieldVisible", () => {
         expect(isFieldVisible(field(isNotEmptyRule), { notes: "x" })).toBe(true);
         expect(isFieldVisible(field(isNotEmptyRule), {})).toBe(false);
     });
+
+    it("unwraps a linked field's {id, name} row value before comparing", () => {
+        const field = (rule) => ({ header_name: "notes", visibility_rule: rule });
+        const equalsRule = { trigger_field: "client", operator: "equals", value: "client-1" };
+
+        expect(
+            isFieldVisible(field(equalsRule), {
+                client: { id: "client-1", name: "Nordic Retail" },
+            }),
+        ).toBe(true);
+        expect(
+            isFieldVisible(field(equalsRule), { client: { id: "client-2", name: "Acme Corp" } }),
+        ).toBe(false);
+    });
 });
