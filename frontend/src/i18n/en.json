@@ -1664,6 +1664,8 @@
     "projects.filter_row.end_date": "End date",
     "projects.filter_row.loading_options": "Loading options…",
     "projects.filter_row.search_placeholder": "Search…",
+    "projects.filter_row.yes": "Yes",
+    "projects.filter_row.no": "No",
     "projects.full_task_navigation.title": "Details",
     "projects.full_task_navigation.activities": "Activities",
     "projects.full_task_navigation.set_status": "Set status",

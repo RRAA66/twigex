@@ -1664,6 +1664,8 @@
     "projects.filter_row.end_date": "Beigu datums",
     "projects.filter_row.loading_options": "Ielādē opcijas…",
     "projects.filter_row.search_placeholder": "Meklēt…",
+    "projects.filter_row.yes": "Jā",
+    "projects.filter_row.no": "Nē",
     "projects.full_task_navigation.title": "Detaļas",
     "projects.full_task_navigation.activities": "Aktivitātes",
     "projects.full_task_navigation.set_status": "Iestatīt statusu",

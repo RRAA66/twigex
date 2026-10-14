@@ -226,21 +226,25 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <label class="fv-panel-label">{{
                                             t("projects.form_view.field.column_width")
                                         }}</label>
-                                        <select
-                                            :value="element.column_position || 'full'"
-                                            @change="element.column_position = $event.target.value"
-                                            class="fv-panel-input"
-                                        >
-                                            <option value="full">
-                                                {{ t("projects.form_view.field.col_full") }}
-                                            </option>
-                                            <option value="left">
-                                                {{ t("projects.form_view.field.col_left") }}
-                                            </option>
-                                            <option value="right">
-                                                {{ t("projects.form_view.field.col_right") }}
-                                            </option>
-                                        </select>
+                                        <BaseSelect
+                                            size="sm"
+                                            :model-value="element.column_position || 'full'"
+                                            @update:model-value="element.column_position = $event"
+                                            :options="[
+                                                {
+                                                    value: 'full',
+                                                    label: t('projects.form_view.field.col_full'),
+                                                },
+                                                {
+                                                    value: 'left',
+                                                    label: t('projects.form_view.field.col_left'),
+                                                },
+                                                {
+                                                    value: 'right',
+                                                    label: t('projects.form_view.field.col_right'),
+                                                },
+                                            ]"
+                                        />
                                     </div>
                                     <div class="fv-panel-check-col">
                                         <label class="fv-panel-check">
@@ -269,81 +273,104 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         {{ t("projects.form_view.field.conditional_label") }}
                                     </label>
                                     <div v-if="element.visibility_rule" class="fv-condition-row">
-                                        <select
-                                            :value="element.visibility_rule.trigger_field || ''"
-                                            @change="
+                                        <BaseSelect
+                                            size="sm"
+                                            :model-value="
+                                                element.visibility_rule.trigger_field || ''
+                                            "
+                                            @update:model-value="
                                                 onVisibilityChange(element, {
-                                                    trigger_field: $event.target.value,
+                                                    trigger_field: $event,
+                                                    value: '',
                                                 })
                                             "
-                                            class="fv-panel-input"
-                                        >
-                                            <option value="">
-                                                {{
-                                                    t(
-                                                        "projects.form_view.field.condition_field_placeholder",
-                                                    )
-                                                }}
-                                            </option>
-                                            <option
-                                                v-for="of_ in conditionTriggerFields(element)"
-                                                :key="of_.header_name"
-                                                :value="of_.header_name"
-                                            >
-                                                {{ of_.label || of_.header_name }}
-                                            </option>
-                                        </select>
-                                        <select
-                                            :value="element.visibility_rule.operator || 'equals'"
-                                            @change="
-                                                onVisibilityChange(element, {
-                                                    operator: $event.target.value,
-                                                })
+                                            :options="[
+                                                {
+                                                    value: '',
+                                                    label: t(
+                                                        'projects.form_view.field.condition_field_placeholder',
+                                                    ),
+                                                },
+                                                ...conditionTriggerFields(element).map((of_) => ({
+                                                    value: of_.header_name,
+                                                    label: of_.label || of_.header_name,
+                                                })),
+                                            ]"
+                                        />
+                                        <BaseSelect
+                                            size="sm"
+                                            class="w-32 flex-shrink-0"
+                                            :model-value="
+                                                element.visibility_rule.operator || 'equals'
                                             "
-                                            class="fv-panel-input"
-                                        >
-                                            <option value="equals">
-                                                {{ t("projects.form_view.field.condition_equals") }}
-                                            </option>
-                                            <option value="not_equals">
-                                                {{
-                                                    t(
-                                                        "projects.form_view.field.condition_not_equals",
-                                                    )
-                                                }}
-                                            </option>
-                                            <option value="contains">
-                                                {{
-                                                    t("projects.form_view.field.condition_contains")
-                                                }}
-                                            </option>
-                                            <option value="is_empty">
-                                                {{
-                                                    t("projects.form_view.field.condition_is_empty")
-                                                }}
-                                            </option>
-                                            <option value="is_not_empty">
-                                                {{
-                                                    t(
-                                                        "projects.form_view.field.condition_is_not_empty",
-                                                    )
-                                                }}
-                                            </option>
-                                        </select>
-                                        <input
+                                            @update:model-value="
+                                                onVisibilityChange(element, { operator: $event })
+                                            "
+                                            :options="[
+                                                {
+                                                    value: 'equals',
+                                                    label: t(
+                                                        'projects.form_view.field.condition_equals',
+                                                    ),
+                                                },
+                                                {
+                                                    value: 'not_equals',
+                                                    label: t(
+                                                        'projects.form_view.field.condition_not_equals',
+                                                    ),
+                                                },
+                                                {
+                                                    value: 'contains',
+                                                    label: t(
+                                                        'projects.form_view.field.condition_contains',
+                                                    ),
+                                                },
+                                                {
+                                                    value: 'is_empty',
+                                                    label: t(
+                                                        'projects.form_view.field.condition_is_empty',
+                                                    ),
+                                                },
+                                                {
+                                                    value: 'is_not_empty',
+                                                    label: t(
+                                                        'projects.form_view.field.condition_is_not_empty',
+                                                    ),
+                                                },
+                                            ]"
+                                        />
+                                        <ConditionValueInput
                                             v-if="
                                                 !['is_empty', 'is_not_empty'].includes(
                                                     element.visibility_rule.operator,
                                                 )
                                             "
-                                            type="text"
-                                            :value="element.visibility_rule.value"
-                                            @input="
-                                                onVisibilityChange(element, {
-                                                    value: $event.target.value,
-                                                })
+                                            :model-value="element.visibility_rule.value"
+                                            @update:model-value="
+                                                onVisibilityChange(element, { value: $event })
                                             "
-                                            class="fv-panel-input"
+                                            :field-type="
+                                                triggerFieldByName(
+                                                    element,
+                                                    element.visibility_rule.trigger_field,
+                                                )?.field_type
+                                            "
+                                            :linked-id="
+                                                triggerFieldByName(
+                                                    element,
+                                                    element.visibility_rule.trigger_field,
+                                                )?.linked_id
+                                            "
+                                            :parent-table-id="
+                                                triggerFieldByName(
+                                                    element,
+                                                    element.visibility_rule.trigger_field,
+                                                )?.parent_table_id
+                                            "
+                                            :operator="element.visibility_rule.operator || 'equals'"
+                                            :workspace-id="route.params.id"
+                                            :table-id="route.params.tid"
+                                            input-class="fv-panel-input"
                                             :placeholder="
                                                 t(
                                                     'projects.form_view.field.condition_value_placeholder',
@@ -736,6 +763,8 @@ import { usePublicFormSubmit } from "@/composables/usePublicFormSubmit";
 import { useFormBuilder } from "@/composables/projects/useFormBuilder";
 import FormFieldInput from "@/components/Projects/FormFieldInput.vue";
 import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue";
+import ConditionValueInput from "@/components/Projects/ConditionValueInput.vue";
+import BaseSelect from "@/components/BaseSelect.vue";
 import { formatDate } from "@/utils/projects/dates";
 import {
     getHeaderName as resolveHeaderName,
@@ -807,6 +836,12 @@ function conditionTriggerFields(field) {
     return formFields.value.filter(
         (f) => f.header_name !== field.header_name && fieldInputType(f) !== "file",
     );
+}
+
+// Needed so the condition's value input can pick the right widget
+// (status/linked-record picker, date, plain text) for the chosen trigger.
+function triggerFieldByName(field, headerName) {
+    return conditionTriggerFields(field).find((f) => f.header_name === headerName);
 }
 
 function onVisibilityToggle(field, enabled) {

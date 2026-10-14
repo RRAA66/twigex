@@ -1664,6 +1664,8 @@
     "projects.filter_row.end_date": "Аяқталу күні",
     "projects.filter_row.loading_options": "Параметрлер жүктелуде…",
     "projects.filter_row.search_placeholder": "Іздеу…",
+    "projects.filter_row.yes": "Иә",
+    "projects.filter_row.no": "Жоқ",
     "projects.full_task_navigation.title": "Толығырақ",
     "projects.full_task_navigation.activities": "Әрекеттер",
     "projects.full_task_navigation.set_status": "Күйді орнату",
