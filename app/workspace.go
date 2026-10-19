@@ -6233,6 +6233,10 @@ func (a *App) UpdateForm(ctx context.Context, workspaceID string, form model.Wor
 		tlog.Warnw("Failed to sync view name for form", "form_id", form.ID, "error", err)
 	}
 
+	if result.PublicToken != "" {
+		a.publishProjectChange(ctx, projectChange{kind: "FORM_CONFIG_CHANGED", workspaceID: workspaceID})
+	}
+
 	return result, nil
 }
 
@@ -6572,6 +6576,10 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 	if err := a.Store.Workspace.CreateFormSubmission(ctx, submission); err != nil {
 		tlog.Warnw("Failed to record form submission", "form_id", form.ID, "error", err)
 	}
+
+	// Notify anyone with this table open live, the same way a row created
+	// from Grid View itself would.
+	a.publishTaskRow(ctx, "task_created", form.WorkspaceID, form.TableID, taskID)
 
 	return task, nil
 }

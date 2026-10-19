@@ -17,6 +17,10 @@ SPDX-License-Identifier: AGPL-3.0-only
         </div>
 
         <div v-else-if="form" class="public-form" :style="accentStyle">
+            <div v-if="configChanged" class="config-changed-banner">
+                {{ t("projects.form_view.config_changed") }}
+            </div>
+
             <div class="form-header">
                 <div v-if="form.cover_image" class="form-header-cover">
                     <img
@@ -109,11 +113,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { hasSessionCookie } from "@/utils/utils";
 import formService from "@/services/formService";
 import { t } from "@/i18n/index.js";
+import { initialize as initializeWs, close as closeWs, onProjectChange } from "@/js/websocket";
 import { usePublicFormSubmit } from "@/composables/usePublicFormSubmit";
 import FormFieldInput from "@/components/Projects/FormFieldInput.vue";
 import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue";
@@ -135,6 +140,7 @@ const honeypotId = `form-hp-${Math.random().toString(36).slice(2)}`;
 const loading = ref(true);
 const error = ref(null);
 const form = ref(null);
+const configChanged = ref(false);
 const values = ref({});
 const submitted = ref(false);
 const formMembers = ref([]);
@@ -154,6 +160,22 @@ const visibleFields = computed(() =>
     ),
 );
 
+// Public form pages require a login now (see GetFormByToken on the backend),
+// so this page's viewer is a real workspace member and can share the same
+// WebSocket connection/hub as the rest of the app, the same as App Builder's
+// public page does.
+async function onFormConfigChanged() {
+    configChanged.value = true;
+    const res = await formService.getPublicForm(route.params.token);
+
+    if (res?.data) {
+        form.value = res.data;
+        formMembers.value = res.data.members || [];
+    }
+}
+
+let stopProjectChange = null;
+
 onMounted(async () => {
     try {
         const res = await formService.getPublicForm(route.params.token);
@@ -170,6 +192,16 @@ onMounted(async () => {
         if (!data.active) {
             error.value = t.value("projects.form_view.form_inactive");
         }
+
+        initializeWs({ chat: false });
+        stopProjectChange = onProjectChange((change) => {
+            if (
+                change.type === "FORM_CONFIG_CHANGED" &&
+                change.workspace_id === form.value?.workspace_id
+            ) {
+                onFormConfigChanged();
+            }
+        });
     } catch (err) {
         if (err?.response?.status === 401) {
             router.replace({ name: "login", query: { redirect: route.fullPath } });
@@ -181,6 +213,11 @@ onMounted(async () => {
     } finally {
         loading.value = false;
     }
+});
+
+onUnmounted(() => {
+    stopProjectChange?.();
+    closeWs();
 });
 
 async function submitForm() {
@@ -260,6 +297,16 @@ async function submitForm() {
     padding: 0;
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
     position: relative;
+}
+
+.config-changed-banner {
+    margin: 24px 40px 0;
+    padding: 12px 16px;
+    border-radius: 6px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    font-size: 0.85rem;
 }
 
 .form-header {

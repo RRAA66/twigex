@@ -2420,6 +2420,7 @@
     "projects.form_view.action.update": "Atjaunināt",
     "projects.form_view.action.upload": "Augšupielādēt",
     "projects.form_view.action.uploading": "Augšupielādē…",
+    "projects.form_view.config_changed": "Šī veidlapa ir atjaunināta, kopš sākāt to aizpildīt. Lūdzu, pārskatiet to pirms iesniegšanas.",
     "projects.form_view.dialog.create_btn": "Izveidot veidlapu",
     "projects.form_view.dialog.create_title": "Izveidot jaunu veidlapu",
     "projects.form_view.dialog.placeholder": "Veidlapas nosaukums",

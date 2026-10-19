@@ -2420,6 +2420,7 @@
     "projects.form_view.action.update": "Update",
     "projects.form_view.action.upload": "Upload",
     "projects.form_view.action.uploading": "Uploading…",
+    "projects.form_view.config_changed": "This form has been updated since you started. Please review it before submitting.",
     "projects.form_view.dialog.create_btn": "Create form",
     "projects.form_view.dialog.create_title": "Create new form",
     "projects.form_view.dialog.placeholder": "Form name",

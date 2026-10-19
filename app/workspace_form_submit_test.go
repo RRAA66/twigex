@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -47,6 +49,27 @@ func (f *fakeFormSubmitStore) InsertFormTask(_ context.Context, _, tableName, ta
 
 func (f *fakeFormSubmitStore) UpdateFormTaskLinks(context.Context, string, string, string, []model.WorkspaceHeaders) error {
 	return nil
+}
+
+// GetTableMeta, GetTableRowByID and GetTableColumnTypes are reached by
+// publishTaskRow's live notification after a successful insert.
+// GetTableColumnTypes deliberately errors to skip the rest of that
+// hydration, which isn't exercised by these tests.
+func (f *fakeFormSubmitStore) GetTableMeta(tableID string) (string, bool, error) {
+	return tableID, false, nil
+}
+
+func (f *fakeFormSubmitStore) GetTableRowByID(tableName, taskID string) (map[string]interface{}, error) {
+	for _, row := range f.rows {
+		if row["_table"] == tableName && row["_id"] == taskID {
+			return row, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeFormSubmitStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
+	return nil, errors.New("not implemented in test fake")
 }
 
 func (f *fakeFormSubmitStore) SyncFormTaskKanban(context.Context, string, string, map[string]interface{}, map[string]string) error {

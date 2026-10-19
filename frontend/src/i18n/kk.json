@@ -2420,6 +2420,7 @@
     "projects.form_view.action.update": "Жаңарту",
     "projects.form_view.action.upload": "Жүктеу",
     "projects.form_view.action.uploading": "Жүктелуде…",
+    "projects.form_view.config_changed": "Бұл форма сіз бастағаннан бері жаңартылды. Жіберу алдында оны қарап шығыңыз.",
     "projects.form_view.dialog.create_btn": "Форма жасау",
     "projects.form_view.dialog.create_title": "Жаңа форма жасау",
     "projects.form_view.dialog.placeholder": "Форма атауы",

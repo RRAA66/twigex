@@ -2420,6 +2420,7 @@
     "projects.form_view.action.update": "Aktualizuj",
     "projects.form_view.action.upload": "Prześlij",
     "projects.form_view.action.uploading": "Przesyłanie…",
+    "projects.form_view.config_changed": "Ten formularz został zaktualizowany od momentu rozpoczęcia. Sprawdź go przed wysłaniem.",
     "projects.form_view.dialog.create_btn": "Utwórz formularz",
     "projects.form_view.dialog.create_title": "Utwórz nowy formularz",
     "projects.form_view.dialog.placeholder": "Nazwa formularza",
