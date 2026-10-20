@@ -136,6 +136,7 @@ const {
     select: selectItem,
 } = useLinkedPickerData(props, emit, fetchItems, {
     allowDeselectSingle: true,
+    searchDebounceMs: 250,
     onFetchStart: () => {
         loadError.value = false;
     },
@@ -151,7 +152,7 @@ useClickOutside(root, () => {
 });
 
 function loadMore() {
-    fetchPage(page.value + 1);
+    fetchPage(page.value + 1, true);
 }
 
 function toggle() {

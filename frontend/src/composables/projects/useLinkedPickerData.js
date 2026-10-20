@@ -17,6 +17,8 @@ const DEFAULT_LIMIT = 50;
 //   clicking the same item again; AppLinkedPicker always replaces it.
 // - onFetchError: PublicLinkedPicker surfaces a load-failed message; App
 //   just empties the list.
+// - searchDebounceMs: each kept its own pre-merge delay (300 default here,
+//   matching AppLinkedPicker; PublicLinkedPicker passes 250).
 //
 // props must expose token, linkedId, singleSelect, modelValue; emit is the
 // component's own defineEmits() return.
@@ -27,6 +29,7 @@ export function useLinkedPickerData(
     {
         limit = DEFAULT_LIMIT,
         allowDeselectSingle = false,
+        searchDebounceMs = 300,
         onFetchStart = () => {},
         onFetchError = () => {},
     } = {},
@@ -69,7 +72,11 @@ export function useLinkedPickerData(
             page.value = pg;
             items.value = append ? [...items.value, ...(data.items || [])] : data.items || [];
         } catch (err) {
-            if (!append) items.value = [];
+            if (!append) {
+                items.value = [];
+                total.value = 0;
+            }
+
             onFetchError(err);
         } finally {
             loading.value = false;
@@ -79,7 +86,7 @@ export function useLinkedPickerData(
 
     watch(search, () => {
         clearTimeout(searchTimer);
-        searchTimer = setTimeout(() => fetchPage(1, false), 300);
+        searchTimer = setTimeout(() => fetchPage(1, false), searchDebounceMs);
     });
 
     function select(item) {
