@@ -4,7 +4,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <div class="fdp-wrap" ref="wrapEl">
-        <button class="fdp-trigger" type="button" @click="toggle">
+        <button
+            class="fdp-trigger"
+            :class="{ 'fdp-trigger--underline': floating }"
+            ref="triggerEl"
+            type="button"
+            @click="toggle"
+        >
             <span v-if="modelValue" class="fdp-value">{{ modelValue }}</span>
             <span v-else class="fdp-placeholder">{{
                 placeholder || t("projects.form_view.placeholder.pick_date")
@@ -25,37 +31,45 @@ SPDX-License-Identifier: AGPL-3.0-only
             </svg>
         </button>
 
-        <div v-if="open" class="fdp-popover" :class="{ 'fdp-popover--up': openUpward }">
+        <Teleport to="body" :disabled="!floating">
             <div
-                class="fdp-calendar-frame"
-                :style="{ width: targetW + 'px', height: targetH + 'px' }"
+                v-if="open"
+                ref="popoverEl"
+                class="fdp-popover"
+                :class="{ 'fdp-popover--up': !floating && openUpward }"
+                :style="floating ? style : null"
             >
                 <div
-                    ref="contentEl"
-                    :style="{
-                        transform: `scale(${scale})`,
-                        transformOrigin: 'top center',
-                        width: 'max-content',
-                    }"
+                    class="fdp-calendar-frame"
+                    :style="{ width: targetW + 'px', height: targetH + 'px' }"
                 >
-                    <DatePicker v-model="draft" />
+                    <div
+                        ref="contentEl"
+                        :style="{
+                            transform: `scale(${scale})`,
+                            transformOrigin: 'top center',
+                            width: 'max-content',
+                        }"
+                    >
+                        <DatePicker v-model="draft" />
+                    </div>
                 </div>
-            </div>
 
-            <div class="fdp-actions">
-                <button type="button" class="fdp-btn fdp-btn--ghost" @click="clear">
-                    {{ t("projects.form_view.action.clear") }}
-                </button>
-                <div class="fdp-actions-right">
-                    <button type="button" class="fdp-btn fdp-btn--ghost" @click="open = false">
-                        {{ t("projects.form_view.action.cancel") }}
+                <div class="fdp-actions">
+                    <button type="button" class="fdp-btn fdp-btn--ghost" @click="clear">
+                        {{ t("projects.form_view.action.clear") }}
                     </button>
-                    <button type="button" class="fdp-btn fdp-btn--primary" @click="save">
-                        {{ confirmLabel || t("common.button.save") }}
-                    </button>
+                    <div class="fdp-actions-right">
+                        <button type="button" class="fdp-btn fdp-btn--ghost" @click="open = false">
+                            {{ t("projects.form_view.action.cancel") }}
+                        </button>
+                        <button type="button" class="fdp-btn fdp-btn--primary" @click="save">
+                            {{ confirmLabel || t("common.button.save") }}
+                        </button>
+                    </div>
                 </div>
             </div>
-        </div>
+        </Teleport>
     </div>
 </template>
 
@@ -66,27 +80,42 @@ import { t } from "@/i18n/index.js";
 import { useClickOutside } from "@/composables/projects/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 
+// Shared by Form View (inline popover, boxed trigger) and App Builder
+// (Teleport-based popover, underline trigger) — App Builder's pickers live
+// inside repeating-section table cells that clip overflow, so their popover
+// needs to escape via Teleport; Form View's plain vertical layout doesn't.
 const props = defineProps({
     modelValue: { type: String, default: "" },
     placeholder: { type: String, default: "" },
     confirmLabel: { type: String, default: "" },
+    floating: { type: Boolean, default: false },
+    // App Builder's picker seeds an empty value with today's date when
+    // opened; Form View leaves it blank. A real, if small, UX difference
+    // kept exactly as each caller already had it.
+    defaultToToday: { type: Boolean, default: false },
 });
 const emit = defineEmits(["update:modelValue"]);
 
 const open = ref(false);
 const draft = ref(props.modelValue || null);
 const wrapEl = ref(null);
+const triggerEl = ref(null);
+const popoverEl = ref(null);
 const contentEl = ref(null);
-
-const { openUpward, updatePlacement } = usePopoverPlacement(wrapEl, 340);
-
-useClickOutside(wrapEl, () => {
-    open.value = false;
-});
 
 const targetW = 300;
 const targetH = 300;
 const scale = ref(1);
+
+const { openUpward, style, updatePlacement } = usePopoverPlacement(
+    props.floating ? triggerEl : wrapEl,
+    props.floating ? 360 : 340,
+    props.floating ? { teleport: true, isOpenRef: open } : {},
+);
+
+useClickOutside(props.floating ? [wrapEl, popoverEl] : wrapEl, () => {
+    open.value = false;
+});
 
 watch(
     () => props.modelValue,
@@ -95,8 +124,12 @@ watch(
     },
 );
 
+function todayStr() {
+    return new Date().toISOString().slice(0, 10);
+}
+
 function toggle() {
-    draft.value = props.modelValue || null;
+    draft.value = props.modelValue || (props.defaultToToday ? todayStr() : null);
     open.value = !open.value;
 }
 
@@ -127,8 +160,9 @@ function measureAndScale() {
 
 watch(open, async (v) => {
     if (v) {
+        if (props.floating) updatePlacement();
         await nextTick();
-        updatePlacement();
+        if (!props.floating) updatePlacement();
         measureAndScale();
     }
 });
@@ -176,6 +210,25 @@ onBeforeUnmount(() => {
     outline: none;
     border-color: #6366f1;
     box-shadow: 0 0 0 1px #6366f1;
+}
+
+.fdp-trigger--underline {
+    background: none;
+    border: none;
+    border-bottom: 1px solid #dadce0;
+    border-radius: 0;
+    padding: 6px 4px;
+    font-size: 0.9rem;
+    color: #202124;
+    box-shadow: none;
+}
+.fdp-trigger--underline:hover {
+    border-color: transparent;
+    border-bottom-color: #9ca3af;
+}
+.fdp-trigger--underline:focus {
+    border-bottom-color: #4f46e5;
+    box-shadow: none;
 }
 
 .fdp-placeholder {
