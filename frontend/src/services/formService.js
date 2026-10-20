@@ -4,10 +4,6 @@
 import axios from "./api";
 
 const formService = {
-    getForms(workspaceId, tableId) {
-        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/forms`);
-    },
-
     createForm(workspaceId, tableId, form, fields) {
         return axios.post(`/workspaces/${workspaceId}/table/${tableId}/forms`, { form, fields });
     },

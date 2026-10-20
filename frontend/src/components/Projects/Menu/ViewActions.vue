@@ -29,6 +29,7 @@ import { t } from "@/i18n/index.js";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import RenameDialog from "@/components/Projects/Menu/RenameDialog.vue";
 import workspaceService from "@/services/workspaceService";
+import formService from "@/services/formService";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
@@ -98,11 +99,20 @@ async function deleteView() {
 
     try {
         if (view?.id) {
-            await workspaceService.deleteWorkspaceTableView({
-                workspace_id: route.params.id,
-                table_id: route.params.tid,
-                view_id: view.id,
-            });
+            // A form view's row in workspace_view is only half of it — the form's
+            // own fields/submissions live under workspace_forms, which only
+            // formService.deleteForm cleans up. The generic delete here would
+            // remove the tab but orphan that data.
+            if (view.view_type === "form") {
+                await formService.deleteForm(route.params.id, route.params.tid, view.id);
+            } else {
+                await workspaceService.deleteWorkspaceTableView({
+                    workspace_id: route.params.id,
+                    table_id: route.params.tid,
+                    view_id: view.id,
+                });
+            }
+
             workspaceStore.setViewTypes(
                 (workspaceStore.getViewTypes || []).filter((v) => v.id !== view.id),
             );
