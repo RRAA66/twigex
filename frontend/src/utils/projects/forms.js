@@ -19,7 +19,7 @@ const DEFAULT_FIELD_NAMES = {
 // A table field's label: the built-in default field's translated name, else
 // its own display name (unwrapped from the backend's nullable string shape,
 // same as fieldLabel in rows.js), else its column name.
-export function resolveDisplayName(h) {
+function resolveDisplayName(h) {
     if (!h) return "";
     if (DEFAULT_FIELD_NAMES[h.name]) return t.value(DEFAULT_FIELD_NAMES[h.name]);
     const display = typeof h.display_name === "string" ? h.display_name : h.display_name?.String;
@@ -27,7 +27,7 @@ export function resolveDisplayName(h) {
     return display || h.name;
 }
 
-export function getHeader(allHeaders, headerId) {
+function getHeader(allHeaders, headerId) {
     return allHeaders.find((h) => h.id === headerId) || null;
 }
 

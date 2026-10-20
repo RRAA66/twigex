@@ -94,7 +94,7 @@ const datedif = (start, end, unit) => {
 
 // Whether a formula reads any field. A field slot left empty when it was set
 // up reads none.
-export const readsFields = (spec) =>
+const readsFields = (spec) =>
     Array.isArray(spec?.args) &&
     spec.args.some((a) => a?.type === "field" && String(stripQuotes(a.value ?? "")).trim() !== "");
 
