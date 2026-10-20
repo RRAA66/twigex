@@ -6225,6 +6225,9 @@ func (a *App) CreateForm(ctx context.Context, workspaceID, tableID string, form 
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionCreateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+	if !a.Server.License.HasAppBuilderForms() {
+		return nil, model.NewAppError("license.feature_unavailable", http.StatusPaymentRequired)
+	}
 
 	view, err := a.Store.Workspace.CreateView(workspaceID, tableID, "", form.Name, "form", user.ID, "", model.NewID())
 	if err != nil {
