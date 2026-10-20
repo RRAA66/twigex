@@ -612,44 +612,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <tr v-for="sub in submissions" :key="sub.id">
                         <td>{{ sub.id }}</td>
                         <td>
-                            <div v-if="sub.submitter_info" class="sub-member">
-                                <img
-                                    v-if="sub.submitter_info.photo"
-                                    :src="userStore.getPhotoSrc(sub.submitter_info.id)"
-                                    class="sub-member-avatar"
-                                    :alt="sub.submitter_info.name"
-                                />
-                                <div v-else class="sub-member-avatar sub-member-avatar--initials">
-                                    {{
-                                        (sub.submitter_info.name?.[0] || "") +
-                                        (sub.submitter_info.lastname?.[0] || "")
-                                    }}
-                                </div>
-                                <span
-                                    >{{ sub.submitter_info.name }}
-                                    {{ sub.submitter_info.lastname }}</span
-                                >
-                            </div>
-                            <span v-else-if="sub.submitted_by" class="sub-unknown">{{
-                                sub.submitted_by
-                            }}</span>
-                            <span v-else class="sub-public-badge">
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke-width="1.5"
-                                    stroke="currentColor"
-                                    aria-hidden="true"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        d="M13.19 8.688a4.5 4.5 0 0 1 1.242 7.244l-4.5 4.5a4.5 4.5 0 0 1-6.364-6.364l1.757-1.757m13.35-.622 1.757-1.757a4.5 4.5 0 0 0-6.364-6.364l-4.5 4.5a4.5 4.5 0 0 0 1.242 7.244"
-                                    />
-                                </svg>
-                                {{ t("projects.form_view.submissions.public_link") }}
-                            </span>
+                            <SubmitterBadge
+                                :submitterInfo="sub.submitter_info"
+                                :submittedBy="sub.submitted_by"
+                            />
                         </td>
                         <td>{{ sub.task_id || "-" }}</td>
                         <td>{{ formatDate(sub.submitted_at) }}</td>
@@ -763,6 +729,7 @@ import { usePublicFormSubmit } from "@/composables/usePublicFormSubmit";
 import { useFormBuilder } from "@/composables/projects/useFormBuilder";
 import FormFieldInput from "@/components/Projects/FormFieldInput.vue";
 import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue";
+import SubmitterBadge from "@/components/Projects/SubmitterBadge.vue";
 import ConditionValueInput from "@/components/Projects/ConditionValueInput.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import { formatDate } from "@/utils/projects/dates";
@@ -1756,55 +1723,6 @@ function handlePreviewFileChange(field, files) {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 200px;
-}
-
-.sub-member {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.75rem;
-}
-
-.sub-member-avatar {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-}
-
-.sub-member-avatar--initials {
-    background: #e0e7ff;
-    color: #4338ca;
-    font-size: 0.7rem;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-transform: uppercase;
-}
-
-.sub-unknown {
-    font-size: 0.8rem;
-    color: #6b7280;
-    font-family: monospace;
-}
-
-.sub-public-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 0.8rem;
-    color: #6b7280;
-    background: #f3f4f6;
-    border-radius: 12px;
-    padding: 2px 10px 2px 8px;
-}
-
-.sub-public-badge svg {
-    width: 13px;
-    height: 13px;
-    flex-shrink: 0;
 }
 
 /* SHARE MODAL */
