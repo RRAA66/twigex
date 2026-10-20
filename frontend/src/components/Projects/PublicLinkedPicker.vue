@@ -99,7 +99,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { ref } from "vue";
 import formService from "@/services/formService";
 import { t } from "@/i18n/index.js";
-import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { useConditionalClickOutside } from "@/composables/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 import { useLinkedPickerData } from "@/composables/projects/useLinkedPickerData";
 
@@ -147,7 +147,7 @@ const {
 
 const { openUpward, updatePlacement } = usePopoverPlacement(root, 280);
 
-useClickOutside(root, () => {
+useConditionalClickOutside(root, open, () => {
     open.value = false;
 });
 

@@ -77,7 +77,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
 import DatePicker from "@/components/DatePicker/DatePicker.vue";
 import { t } from "@/i18n/index.js";
-import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { useConditionalClickOutside } from "@/composables/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 
 // Shared by Form View (inline popover, boxed trigger) and App Builder
@@ -113,7 +113,7 @@ const { openUpward, style, updatePlacement } = usePopoverPlacement(
     props.floating ? { teleport: true, isOpenRef: open } : {},
 );
 
-useClickOutside(props.floating ? [wrapEl, popoverEl] : wrapEl, () => {
+useConditionalClickOutside(props.floating ? [wrapEl, popoverEl] : wrapEl, open, () => {
     open.value = false;
 });
 

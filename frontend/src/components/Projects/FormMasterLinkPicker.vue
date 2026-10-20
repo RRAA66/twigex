@@ -47,7 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { ref, computed } from "vue";
 import { t } from "@/i18n/index.js";
-import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { useConditionalClickOutside } from "@/composables/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 import { tableDisplayNames } from "@/utils/projects/gridView";
 
@@ -64,7 +64,7 @@ const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 220);
 
-useClickOutside(wrapRef, () => {
+useConditionalClickOutside(wrapRef, open, () => {
     open.value = false;
 });
 

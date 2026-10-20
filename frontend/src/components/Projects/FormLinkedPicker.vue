@@ -87,7 +87,7 @@ import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 import { t } from "@/i18n/index.js";
 import { useAlertStore } from "@/store/alerts";
-import { useClickOutside } from "@/composables/projects/useClickOutside";
+import { useConditionalClickOutside } from "@/composables/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 import { normalizeLinkedSelection } from "@/utils/projects/forms";
 
@@ -112,7 +112,7 @@ const wrapRef = ref(null);
 
 const { openUpward, updatePlacement } = usePopoverPlacement(wrapRef, 260);
 
-useClickOutside(wrapRef, () => {
+useConditionalClickOutside(wrapRef, open, () => {
     open.value = false;
 });
 
