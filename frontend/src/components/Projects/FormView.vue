@@ -792,33 +792,6 @@ const previewValues = ref({});
 const previewSubmitted = ref(false);
 const previewFileSelections = ref({});
 
-function toggleExpanded(headerId) {
-    expandedField.value = expandedField.value === headerId ? null : headerId;
-}
-
-// Any other field in this form can be a condition's trigger field, except a
-// file field — its value is never written into the live row before
-// submission, so a condition on it could never read anything but empty.
-function conditionTriggerFields(field) {
-    return formFields.value.filter(
-        (f) => f.header_name !== field.header_name && fieldInputType(f) !== "file",
-    );
-}
-
-// Needed so the condition's value input can pick the right widget
-// (status/linked-record picker, date, plain text) for the chosen trigger.
-function triggerFieldByName(field, headerName) {
-    return conditionTriggerFields(field).find((f) => f.header_name === headerName);
-}
-
-function onVisibilityToggle(field, enabled) {
-    field.visibility_rule = enabled ? { trigger_field: "", operator: "equals", value: "" } : null;
-}
-
-function onVisibilityChange(field, patch) {
-    field.visibility_rule = { ...(field.visibility_rule || {}), ...patch };
-}
-
 const accentStyle = computed(() => ({
     borderTopColor: formData.value.accent_color || "#4f46e5",
 }));
@@ -848,6 +821,33 @@ const publicFormUrl = computed(() => {
 
     return `${base}/forms/public/${formData.value.public_token}`;
 });
+
+function toggleExpanded(headerId) {
+    expandedField.value = expandedField.value === headerId ? null : headerId;
+}
+
+// Any other field in this form can be a condition's trigger field, except a
+// file field — its value is never written into the live row before
+// submission, so a condition on it could never read anything but empty.
+function conditionTriggerFields(field) {
+    return formFields.value.filter(
+        (f) => f.header_name !== field.header_name && fieldInputType(f) !== "file",
+    );
+}
+
+// Needed so the condition's value input can pick the right widget
+// (status/linked-record picker, date, plain text) for the chosen trigger.
+function triggerFieldByName(field, headerName) {
+    return conditionTriggerFields(field).find((f) => f.header_name === headerName);
+}
+
+function onVisibilityToggle(field, enabled) {
+    field.visibility_rule = enabled ? { trigger_field: "", operator: "equals", value: "" } : null;
+}
+
+function onVisibilityChange(field, patch) {
+    field.visibility_rule = { ...(field.visibility_rule || {}), ...patch };
+}
 
 function getHeaderName(headerId) {
     return resolveHeaderName(allHeaders.value, headerId);
