@@ -96,14 +96,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref } from "vue";
 import formService from "@/services/formService";
 import { t } from "@/i18n/index.js";
 import { useClickOutside } from "@/composables/projects/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
-import { normalizeLinkedSelection } from "@/utils/projects/forms";
-
-const LIMIT = 50;
+import { useLinkedPickerData } from "@/composables/projects/useLinkedPickerData";
 
 const props = defineProps({
     token: { type: String, required: true },
@@ -115,15 +113,36 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const open = ref(false);
-const search = ref("");
-const loading = ref(false);
 const loadError = ref(false);
-const items = ref([]);
-const total = ref(0);
-const page = ref(1);
 const root = ref(null);
-let searchVersion = 0;
-let searchTimer = null;
+
+// formService's own argument order differs from the canonical
+// (token, linkedId, search, page, limit) useLinkedPickerData calls with.
+function fetchItems(token, linkedId, search, page, limit) {
+    return formService.getPublicLinkedItems(token, linkedId, page, limit, search);
+}
+
+const {
+    search,
+    loading,
+    items,
+    total,
+    page,
+    selectedItems,
+    hasValue,
+    singleLabel,
+    isSelected,
+    fetchPage,
+    select: selectItem,
+} = useLinkedPickerData(props, emit, fetchItems, {
+    allowDeselectSingle: true,
+    onFetchStart: () => {
+        loadError.value = false;
+    },
+    onFetchError: () => {
+        loadError.value = true;
+    },
+});
 
 const { openUpward, updatePlacement } = usePopoverPlacement(root, 280);
 
@@ -131,55 +150,9 @@ useClickOutside(root, () => {
     open.value = false;
 });
 
-const selectedItems = computed(() => normalizeLinkedSelection(props.modelValue).multiple);
-
-const hasValue = computed(() => !normalizeLinkedSelection(props.modelValue).isEmpty);
-
-const singleLabel = computed(() => normalizeLinkedSelection(props.modelValue).single?.name || "");
-
-function isSelected(id) {
-    return selectedItems.value.some((i) => i.id === id);
-}
-
-async function fetchPage(targetPage) {
-    if (!props.linkedId) return;
-    const version = ++searchVersion;
-
-    loading.value = true;
-    loadError.value = false;
-    try {
-        const res = await formService.getPublicLinkedItems(
-            props.token,
-            props.linkedId,
-            targetPage,
-            LIMIT,
-            search.value,
-        );
-
-        if (version !== searchVersion) return; // a newer search/open superseded this request
-        const data = res.data || { items: [], total: 0 };
-
-        items.value = targetPage === 1 ? data.items : [...items.value, ...data.items];
-        total.value = data.total;
-        page.value = targetPage;
-    } catch {
-        if (version !== searchVersion) return;
-        items.value = [];
-        total.value = 0;
-        loadError.value = true;
-    } finally {
-        if (version === searchVersion) loading.value = false;
-    }
-}
-
 function loadMore() {
     fetchPage(page.value + 1);
 }
-
-watch(search, () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => fetchPage(1), 250);
-});
 
 function toggle() {
     open.value = !open.value;
@@ -190,20 +163,8 @@ function toggle() {
 }
 
 function select(item) {
-    if (props.singleSelect) {
-        emit("update:modelValue", props.modelValue?.id === item.id ? null : item);
-        open.value = false;
-    } else {
-        const current = Array.isArray(props.modelValue) ? [...props.modelValue] : [];
-        const idx = current.findIndex((i) => i.id === item.id);
-
-        if (idx === -1) {
-            emit("update:modelValue", [...current, item]);
-        } else {
-            current.splice(idx, 1);
-            emit("update:modelValue", current);
-        }
-    }
+    selectItem(item);
+    if (props.singleSelect) open.value = false;
 }
 </script>
 
