@@ -618,7 +618,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             />
                         </td>
                         <td>{{ sub.task_id || "-" }}</td>
-                        <td>{{ formatDate(sub.submitted_at) }}</td>
+                        <td>{{ sub.submitted_at ? getDateAndTime(sub.submitted_at) : "-" }}</td>
                     </tr>
                 </tbody>
             </table>
@@ -732,7 +732,7 @@ import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue
 import SubmitterBadge from "@/components/Projects/SubmitterBadge.vue";
 import ConditionValueInput from "@/components/Projects/ConditionValueInput.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
-import { formatDate } from "@/utils/projects/dates";
+import useDateOperations from "@/composables/useDateOperations.js";
 import {
     getHeaderName as resolveHeaderName,
     getHeaderByField as resolveHeaderByField,
@@ -746,6 +746,7 @@ const alertStore = useAlertStore();
 const workspaceStore = useWorkspaceStore();
 const userStore = useUserStore();
 const settingsStore = useSettingsStore();
+const { getDateAndTime } = useDateOperations();
 const {
     submitting: previewSubmitting,
     submitError: previewSubmitError,

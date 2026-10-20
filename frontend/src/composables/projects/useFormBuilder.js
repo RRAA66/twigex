@@ -10,6 +10,7 @@ import formService from "@/services/formService";
 import { extractErrorMessage } from "@/utils/errors";
 import { t } from "@/i18n/index.js";
 import { emptyFormData, normalizeFormData, mergeFormFields } from "@/utils/projects/forms";
+import { workspaceTables } from "@/utils/projects/tree";
 
 export function useFormBuilder() {
     const route = useRoute();
@@ -234,14 +235,7 @@ export function useFormBuilder() {
             try {
                 const wsRes = await workspaceService.getWorkspaceNav(route.params.id);
                 const workspace = wsRes.data;
-                let table = workspace?.tables?.find((t) => t.id === route.params.tid);
-
-                if (!table && Array.isArray(workspace?.folders)) {
-                    for (const folder of workspace.folders) {
-                        table = folder.tables?.find((t) => t.id === route.params.tid);
-                        if (table) break;
-                    }
-                }
+                const table = workspaceTables(workspace).find((t) => t.id === route.params.tid);
 
                 if (table) {
                     const gridView =
@@ -277,10 +271,7 @@ export function useFormBuilder() {
         try {
             const res = await workspaceService.getWorkspaceNav(route.params.id);
             const ws = res.data;
-            const allTables = [
-                ...(ws?.tables || []),
-                ...(ws?.folders?.flatMap((f) => f.tables || []) || []),
-            ];
+            const allTables = workspaceTables(ws);
 
             workspaceStore.setWorkspaceTables(allTables);
             const table = allTables.find((t) => t.id === route.params.tid);
