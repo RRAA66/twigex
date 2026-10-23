@@ -18,15 +18,25 @@ SPDX-License-Identifier: AGPL-3.0-only
                     formData.name || t("projects.form_view.new_form")
                 }}</span>
             </div>
-            <div class="form-topbar-tabs">
+            <div class="flex rounded-md border border-gray-200 overflow-hidden text-xs font-medium">
                 <button
-                    :class="['tab-btn', activeTab === 'build' && 'tab-btn--active']"
+                    :class="[
+                        'px-3 py-1.5',
+                        activeTab === 'build'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-gray-600 hover:bg-gray-50',
+                    ]"
                     @click="activeTab = 'build'"
                 >
                     {{ t("projects.form_view.tab.build") }}
                 </button>
                 <button
-                    :class="['tab-btn', activeTab === 'preview' && 'tab-btn--active']"
+                    :class="[
+                        'px-3 py-1.5',
+                        activeTab === 'preview'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-gray-600 hover:bg-gray-50',
+                    ]"
                     @click="
                         activeTab = 'preview';
                         previewValues = {};
@@ -36,7 +46,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                     {{ t("projects.form_view.tab.preview") }}
                 </button>
                 <button
-                    :class="['tab-btn', activeTab === 'submissions' && 'tab-btn--active']"
+                    :class="[
+                        'px-3 py-1.5',
+                        activeTab === 'submissions'
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-gray-600 hover:bg-gray-50',
+                    ]"
                     @click="
                         activeTab = 'submissions';
                         loadSubmissions();
@@ -46,32 +61,38 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </button>
             </div>
             <div class="form-topbar-right">
-                <button
+                <BaseButton
                     v-if="formData.public_token"
-                    class="btn-share"
+                    size="small"
+                    variant="secondary"
                     @click="shareModalOpen = true"
                 >
                     {{ t("projects.form_view.action.share") }}
-                </button>
-                <div v-if="formData.id" class="btn-group">
-                    <button class="btn-group-primary" @click="doSave" :disabled="saving">
+                </BaseButton>
+                <div v-if="formData.id" class="flex gap-2">
+                    <BaseButton size="small" :is-disabled="saving" @click="doSave">
                         {{
                             saving
                                 ? t("projects.form_view.action.saving")
                                 : t("projects.form_view.action.update")
                         }}
-                    </button>
-                    <button class="btn-group-secondary" @click="saveAsNew" :disabled="saving">
+                    </BaseButton>
+                    <BaseButton
+                        size="small"
+                        variant="secondary"
+                        :is-disabled="saving"
+                        @click="saveAsNew"
+                    >
                         {{ t("projects.form_view.action.save_as_new") }}
-                    </button>
+                    </BaseButton>
                 </div>
-                <button v-else class="btn-save" @click="saveForm" :disabled="saving">
+                <BaseButton v-else size="small" :is-disabled="saving" @click="saveForm">
                     {{
                         saving
                             ? t("projects.form_view.action.saving")
                             : t("projects.form_view.action.save")
                     }}
-                </button>
+                </BaseButton>
             </div>
         </div>
 
@@ -123,12 +144,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <div class="form-meta-inputs">
                             <input
                                 v-model="formData.title"
-                                class="form-name-large"
+                                class="w-full rounded-md border-0 bg-transparent text-2xl font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-600"
                                 :placeholder="t('projects.form_view.placeholder.form_title')"
                             />
                             <textarea
                                 v-model="formData.description"
-                                class="form-desc"
+                                class="w-full resize-none rounded-md border-0 bg-transparent text-sm text-gray-500 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-600"
                                 :placeholder="t('projects.form_view.placeholder.form_description')"
                                 rows="2"
                             />
@@ -204,7 +225,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <input
                                         :value="element.label"
                                         @input="element.label = $event.target.value"
-                                        class="fv-panel-input"
+                                        class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
                                         :placeholder="getHeaderName(element.header_id)"
                                     />
                                 </div>
@@ -215,7 +236,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <input
                                         :value="element.placeholder"
                                         @input="element.placeholder = $event.target.value"
-                                        class="fv-panel-input"
+                                        class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
                                         :placeholder="
                                             t('projects.form_view.placeholder.your_answer')
                                         "
@@ -370,7 +391,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             :operator="element.visibility_rule.operator || 'equals'"
                                             :workspace-id="route.params.id"
                                             :table-id="route.params.tid"
-                                            input-class="fv-panel-input"
                                             :placeholder="
                                                 t(
                                                     'projects.form_view.field.condition_value_placeholder',
@@ -672,12 +692,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     />
                                 </div>
                                 <div class="mt-6 flex justify-end">
-                                    <button
-                                        type="button"
-                                        class="inline-flex justify-center rounded-md border border-transparent bg-blue-100 px-4 py-2 text-sm font-medium text-blue-900 hover:bg-blue-200 focus:outline-none"
-                                        @click="confirmSave"
-                                        :disabled="saving"
-                                    >
+                                    <BaseButton :is-disabled="saving" @click="confirmSave">
                                         {{
                                             saving
                                                 ? t("projects.form_view.action.saving")
@@ -685,7 +700,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                   ? t("projects.form_view.action.save_as_new")
                                                   : t("projects.form_view.dialog.create_btn")
                                         }}
-                                    </button>
+                                    </BaseButton>
                                 </div>
                             </DialogPanel>
                         </TransitionChild>
@@ -700,13 +715,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <div class="share-modal-desc">{{ t("projects.form_view.share.desc") }}</div>
                 <div class="share-link-row">
                     <input :value="publicFormUrl" readonly class="share-link-input" />
-                    <button class="btn-copy" @click="copyLink">
+                    <BaseButton size="small" @click="copyLink">
                         {{ t("projects.form_view.action.copy") }}
-                    </button>
+                    </BaseButton>
                 </div>
-                <button class="btn-close-modal" @click="shareModalOpen = false">
+                <BaseButton
+                    size="small"
+                    variant="secondary"
+                    class="w-full"
+                    @click="shareModalOpen = false"
+                >
                     {{ t("projects.form_view.action.close") }}
-                </button>
+                </BaseButton>
             </div>
         </div>
     </div>
@@ -732,6 +752,7 @@ import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue
 import SubmitterBadge from "@/components/Projects/SubmitterBadge.vue";
 import ConditionValueInput from "@/components/Projects/ConditionValueInput.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
+import BaseButton from "@/components/BaseButton.vue";
 import useDateOperations from "@/composables/useDateOperations.js";
 import {
     getHeaderName as resolveHeaderName,
@@ -955,116 +976,10 @@ function handlePreviewFileChange(field, files) {
     flex: 1;
 }
 
-.form-topbar-tabs {
-    display: flex;
-    border: 1px solid #e5e7eb;
-    border-radius: 6px;
-    overflow: hidden;
-}
-
-.tab-btn {
-    padding: 5px 12px;
-    border: none;
-    background: #fff;
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 500;
-    color: #6b7280;
-}
-
-.tab-btn:hover:not(.tab-btn--active) {
-    background: #f9fafb;
-}
-
-.tab-btn--active {
-    background: #4f46e5;
-    color: #fff;
-}
-
 .form-topbar-right {
     display: flex;
     gap: 16px;
     align-items: center;
-}
-
-.btn-save {
-    display: inline-flex;
-    align-items: center;
-    padding: 5px 12px;
-    background: #4f46e5;
-    color: #fff;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 500;
-}
-
-.btn-save:hover {
-    background: #4338ca;
-}
-.btn-save:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
-.btn-group {
-    display: flex;
-    border: 1px solid #e5e7eb;
-    border-radius: 6px;
-    overflow: hidden;
-}
-
-.btn-group-primary {
-    padding: 5px 12px;
-    background: #4f46e5;
-    color: #fff;
-    border: none;
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-}
-.btn-group-primary:hover {
-    background: #4338ca;
-}
-.btn-group-primary:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
-.btn-group-secondary {
-    padding: 5px 12px;
-    background: #fff;
-    color: #374151;
-    border: none;
-    border-left: 1px solid #e5e7eb;
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-}
-.btn-group-secondary:hover {
-    background: #f9fafb;
-}
-.btn-group-secondary:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
-.btn-share {
-    display: inline-flex;
-    align-items: center;
-    padding: 5px 12px;
-    background: #fff;
-    color: #374151;
-    border: 1px solid #e5e7eb;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 500;
-}
-
-.btn-share:hover {
-    background: #f9fafb;
 }
 
 /* BUILD LAYOUT */
@@ -1164,31 +1079,6 @@ function handlePreviewFileChange(field, files) {
     border: 1px solid #e5e7eb;
     background: #f9fafb;
     margin-bottom: 4px;
-}
-
-.form-name-large {
-    font-size: 1.5rem;
-    font-weight: 700;
-    border: none;
-    outline: none;
-    background: transparent;
-    color: #111;
-    width: 100%;
-}
-
-.form-name-large:focus {
-    border-bottom: 1px solid #6366f1;
-}
-
-.form-desc {
-    font-size: 0.9rem;
-    color: #6b7280;
-    border: none;
-    outline: none;
-    background: transparent;
-    resize: none;
-    width: 100%;
-    font-family: inherit;
 }
 
 /* App Builder-style field list */
@@ -1334,23 +1224,6 @@ function handlePreviewFileChange(field, files) {
     margin-bottom: 2px;
 }
 
-.fv-panel-input {
-    width: 100%;
-    font-size: 0.75rem;
-    border: 1px solid #e5e7eb;
-    border-radius: 4px;
-    padding: 4px 8px;
-    outline: none;
-    font-family: inherit;
-    background: #fff;
-    box-sizing: border-box;
-    color: #111;
-}
-.fv-panel-input:focus {
-    border-color: #818cf8;
-    box-shadow: 0 0 0 1px #818cf8;
-}
-
 .fv-panel-2col {
     grid-column: span 2;
     display: grid;
@@ -1378,11 +1251,6 @@ function handlePreviewFileChange(field, files) {
     display: flex;
     gap: 4px;
     margin-top: 4px;
-}
-
-.fv-condition-row .fv-panel-input {
-    flex: 1;
-    min-width: 0;
 }
 
 .fv-condition-hint {
@@ -1431,7 +1299,7 @@ function handlePreviewFileChange(field, files) {
 
 .settings-label {
     display: block;
-    font-size: 0.8rem;
+    font-size: 0.875rem;
     font-weight: 500;
     color: #374151;
     margin-bottom: 4px;
@@ -1773,31 +1641,5 @@ function handlePreviewFileChange(field, files) {
     font-size: 0.8rem;
     color: #374151;
     outline: none;
-}
-
-.btn-copy {
-    padding: 8px 16px;
-    background: #4f46e5;
-    color: #fff;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 0.875rem;
-    font-weight: 500;
-}
-
-.btn-close-modal {
-    width: 100%;
-    padding: 8px;
-    background: none;
-    border: 1px solid #e5e7eb;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 0.875rem;
-    color: #6b7280;
-}
-
-.btn-close-modal:hover {
-    background: #f9fafb;
 }
 </style>
