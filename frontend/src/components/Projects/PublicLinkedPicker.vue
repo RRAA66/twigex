@@ -214,7 +214,7 @@ function select(item) {
 }
 
 .plp-placeholder {
-    font-size: 0.9rem;
+    font-size: 0.875rem;
     color: #9aa0a6;
     flex: 1;
 }
