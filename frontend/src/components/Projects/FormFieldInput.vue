@@ -27,7 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-else-if="type === 'number'"
             type="number"
             v-model="localValue"
-            class="ffi-input"
+            class="block w-full rounded-md border-0 px-3 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
             :placeholder="field.placeholder || t('projects.form_view.placeholder.number')"
         />
 
@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             type="number"
             step="0.01"
             v-model="localValue"
-            class="ffi-input"
+            class="block w-full rounded-md border-0 px-3 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
             :placeholder="field.placeholder || t('projects.form_view.placeholder.decimal')"
         />
 
@@ -44,7 +44,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-else-if="type === 'url'"
             type="url"
             v-model="localValue"
-            class="ffi-input"
+            class="block w-full rounded-md border-0 px-3 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
             :placeholder="field.placeholder || t('projects.form_view.placeholder.url')"
         />
 
@@ -86,7 +86,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-else
             type="text"
             v-model="localValue"
-            class="ffi-input"
+            class="block w-full rounded-md border-0 px-3 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
             :placeholder="field.placeholder || t('projects.form_view.placeholder.your_answer')"
         />
     </div>
@@ -139,28 +139,6 @@ function handleFileChange(event) {
     width: 100%;
 }
 
-.ffi-input {
-    width: 100%;
-    border: 1px solid #d1d5db;
-    border-radius: 6px;
-    padding: 6px 10px;
-    font-size: 0.875rem;
-    outline: none;
-    color: #111827;
-    font-family: inherit;
-    background: #fff;
-    box-sizing: border-box;
-}
-
-.ffi-input::placeholder {
-    color: #9ca3af;
-}
-
-.ffi-input:focus {
-    border-color: #6366f1;
-    box-shadow: 0 0 0 1px #6366f1;
-}
-
 .ffi-checkbox-label {
     display: flex;
     align-items: center;
@@ -172,8 +150,8 @@ function handleFileChange(event) {
 }
 
 .ffi-checkbox {
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     accent-color: var(--accent, #4f46e5);
     cursor: pointer;
 }
@@ -199,7 +177,7 @@ function handleFileChange(event) {
 
 .ffi-file-btn {
     padding: 6px 16px;
-    border: 1px solid #dadce0;
+    border: 1px solid #d1d5db;
     border-radius: 6px;
     font-size: 0.875rem;
     color: #374151;
