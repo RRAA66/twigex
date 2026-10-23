@@ -92,13 +92,15 @@ function select(id) {
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
-    padding: 6px 4px;
-    border-bottom: 1px solid #dadce0;
+    padding: 6px 10px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
     cursor: pointer;
     min-height: 36px;
+    background: #fff;
 }
 .ml-display:hover {
-    border-bottom-color: #9ca3af;
+    border-color: #9ca3af;
 }
 .ml-placeholder {
     font-size: 0.9rem;
@@ -106,11 +108,11 @@ function select(id) {
     flex: 1;
 }
 .ml-tag {
-    font-size: 0.8rem;
+    font-size: 0.75rem;
     background: #e0e7ff;
     color: #3730a3;
     padding: 2px 10px;
-    border-radius: 12px;
+    border-radius: 999px;
     font-weight: 500;
 }
 .ml-chevron {

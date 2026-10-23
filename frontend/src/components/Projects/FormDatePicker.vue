@@ -4,13 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <div class="fdp-wrap" ref="wrapEl">
-        <button
-            class="fdp-trigger"
-            :class="{ 'fdp-trigger--underline': floating }"
-            ref="triggerEl"
-            type="button"
-            @click="toggle"
-        >
+        <button class="fdp-trigger" ref="triggerEl" type="button" @click="toggle">
             <span v-if="modelValue" class="fdp-value">{{ modelValue }}</span>
             <span v-else class="fdp-placeholder">{{
                 placeholder || t("projects.form_view.placeholder.pick_date")
@@ -80,10 +74,11 @@ import { t } from "@/i18n/index.js";
 import { useConditionalClickOutside } from "@/composables/useClickOutside";
 import { usePopoverPlacement } from "@/composables/projects/usePopoverPlacement";
 
-// Shared by Form View (inline popover, boxed trigger) and App Builder
-// (Teleport-based popover, underline trigger) — App Builder's pickers live
-// inside repeating-section table cells that clip overflow, so their popover
-// needs to escape via Teleport; Form View's plain vertical layout doesn't.
+// Shared by Form View (inline popover) and App Builder (Teleport-based
+// popover) — App Builder's pickers live inside repeating-section table cells
+// that clip overflow, so their popover needs to escape via Teleport; Form
+// View's plain vertical layout doesn't. The trigger itself looks the same
+// either way.
 const props = defineProps({
     modelValue: { type: String, default: "" },
     placeholder: { type: String, default: "" },
@@ -210,25 +205,6 @@ onBeforeUnmount(() => {
     outline: none;
     border-color: #6366f1;
     box-shadow: 0 0 0 1px #6366f1;
-}
-
-.fdp-trigger--underline {
-    background: none;
-    border: none;
-    border-bottom: 1px solid #dadce0;
-    border-radius: 0;
-    padding: 6px 4px;
-    font-size: 0.9rem;
-    color: #202124;
-    box-shadow: none;
-}
-.fdp-trigger--underline:hover {
-    border-color: transparent;
-    border-bottom-color: #9ca3af;
-}
-.fdp-trigger--underline:focus {
-    border-bottom-color: #4f46e5;
-    box-shadow: none;
 }
 
 .fdp-placeholder {
