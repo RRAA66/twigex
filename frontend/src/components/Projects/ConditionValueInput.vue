@@ -152,10 +152,14 @@ const props = defineProps({
     workspaceId: { type: String, required: true },
     tableId: { type: String, default: "" },
     placeholder: { type: String, default: "" },
+    // Matches BaseSelect's size="sm" tier exactly (py-1/text-xs, same ring
+    // and focus colors) — this field always sits beside two sm BaseSelects
+    // in a condition row, so it needs their height, not the larger dialog
+    // tier's.
     inputClass: {
         type: String,
         default:
-            "flex-1 min-w-0 rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6",
+            "flex-1 min-w-0 rounded-md border-0 bg-white py-1 pl-2 pr-2 text-xs text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-600",
     },
 });
 const emit = defineEmits(["update:modelValue"]);
