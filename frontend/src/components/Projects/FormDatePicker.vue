@@ -193,7 +193,8 @@ onBeforeUnmount(() => {
     color: #111827;
     cursor: pointer;
     font-family: inherit;
-    min-height: 36px;
+    min-height: 34px;
+    line-height: 1;
     text-align: left;
     box-sizing: border-box;
 }

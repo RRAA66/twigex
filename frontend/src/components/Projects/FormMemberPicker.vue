@@ -165,7 +165,8 @@ onMounted(async () => {
     border: 1px solid #d1d5db;
     border-radius: 6px;
     cursor: pointer;
-    min-height: 36px;
+    min-height: 34px;
+    line-height: 1;
     background: #fff;
 }
 
