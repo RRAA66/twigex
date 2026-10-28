@@ -2470,6 +2470,7 @@
     "projects.form_view.settings.cover_image": "Obraz okładki",
     "projects.form_view.settings.logo": "Logo",
     "projects.form_view.settings.requires_login": "Wymaga zalogowania",
+    "projects.form_view.settings.requires_login_disabled_note": "Anonimowe wypełnianie nie jest jeszcze dostępne — obecnie wymagane jest zalogowanie niezależnie od tego ustawienia.",
     "projects.form_view.settings.title": "Ustawienia",
     "projects.form_view.share.desc": "Udostępnij ten link, aby każdy mógł wypełnić ten formularz",
     "projects.form_view.share.title": "Udostępnij formularz",

@@ -424,11 +424,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <input type="checkbox" v-model="formData.active" />
                     </div>
                     <div class="settings-group settings-group--row">
-                        <label class="settings-label">{{
+                        <label class="settings-label settings-label--disabled">{{
                             t("projects.form_view.settings.requires_login")
                         }}</label>
-                        <input type="checkbox" v-model="formData.requires_login" />
+                        <input
+                            type="checkbox"
+                            :checked="true"
+                            disabled
+                            :title="t('projects.form_view.settings.requires_login_disabled_note')"
+                        />
                     </div>
+                    <p class="settings-hint">
+                        {{ t("projects.form_view.settings.requires_login_disabled_note") }}
+                    </p>
                     <div class="settings-group">
                         <label class="settings-label">{{
                             t("projects.form_view.settings.accent_color")
@@ -1307,6 +1315,16 @@ function handlePreviewFileChange(field, files) {
 
 .settings-group--row .settings-label {
     margin-bottom: 0;
+}
+
+.settings-label--disabled {
+    color: #9ca3af;
+}
+
+.settings-hint {
+    font-size: 0.75rem;
+    color: #9ca3af;
+    margin: -8px 0 14px;
 }
 
 .settings-color {

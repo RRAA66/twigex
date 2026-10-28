@@ -2470,6 +2470,7 @@
     "projects.form_view.settings.cover_image": "Cover image",
     "projects.form_view.settings.logo": "Logo",
     "projects.form_view.settings.requires_login": "Requires login",
+    "projects.form_view.settings.requires_login_disabled_note": "Anonymous filling isn't available yet — a login is required for now regardless of this setting.",
     "projects.form_view.settings.title": "Settings",
     "projects.form_view.share.desc": "Share this link to let anyone fill out this form",
     "projects.form_view.share.title": "Share form",

@@ -2470,6 +2470,7 @@
     "projects.form_view.settings.cover_image": "Мұқаба суреті",
     "projects.form_view.settings.logo": "Логотип",
     "projects.form_view.settings.requires_login": "Кіруді талап етеді",
+    "projects.form_view.settings.requires_login_disabled_note": "Анонимді толтыру әзірге қолжетімді емес — бұл параметрге қарамастан қазір кіру қажет.",
     "projects.form_view.settings.title": "Параметрлер",
     "projects.form_view.share.desc": "Кез келген адам осы форманы толтыра алуы үшін осы сілтемемен бөлісіңіз",
     "projects.form_view.share.title": "Форманы бөлісу",

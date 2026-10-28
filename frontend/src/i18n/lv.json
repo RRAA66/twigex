@@ -2470,6 +2470,7 @@
     "projects.form_view.settings.cover_image": "Vāka attēls",
     "projects.form_view.settings.logo": "Logotips",
     "projects.form_view.settings.requires_login": "Nepieciešama pieteikšanās",
+    "projects.form_view.settings.requires_login_disabled_note": "Anonīma aizpildīšana pagaidām nav pieejama — pašlaik nepieciešama pieteikšanās neatkarīgi no šī iestatījuma.",
     "projects.form_view.settings.title": "Iestatījumi",
     "projects.form_view.share.desc": "Kopīgojiet šo saiti, lai jebkurš varētu aizpildīt šo veidlapu",
     "projects.form_view.share.title": "Kopīgot veidlapu",
