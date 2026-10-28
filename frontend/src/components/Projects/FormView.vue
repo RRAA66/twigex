@@ -65,12 +65,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                     v-if="formData.public_token"
                     size="small"
                     variant="secondary"
+                    class="!px-3 !py-1.5 !text-xs"
                     @click="shareModalOpen = true"
                 >
                     {{ t("projects.form_view.action.share") }}
                 </BaseButton>
                 <div v-if="formData.id" class="flex gap-2">
-                    <BaseButton size="small" :is-disabled="saving" @click="doSave">
+                    <BaseButton
+                        size="small"
+                        class="!px-3 !py-1.5 !text-xs"
+                        :is-disabled="saving"
+                        @click="doSave"
+                    >
                         {{
                             saving
                                 ? t("projects.form_view.action.saving")
@@ -80,13 +86,20 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <BaseButton
                         size="small"
                         variant="secondary"
+                        class="!px-3 !py-1.5 !text-xs"
                         :is-disabled="saving"
                         @click="saveAsNew"
                     >
                         {{ t("projects.form_view.action.save_as_new") }}
                     </BaseButton>
                 </div>
-                <BaseButton v-else size="small" :is-disabled="saving" @click="saveForm">
+                <BaseButton
+                    v-else
+                    size="small"
+                    class="!px-3 !py-1.5 !text-xs"
+                    :is-disabled="saving"
+                    @click="saveForm"
+                >
                     {{
                         saving
                             ? t("projects.form_view.action.saving")
