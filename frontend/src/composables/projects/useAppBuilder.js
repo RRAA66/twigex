@@ -134,7 +134,6 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
         { key: "build", label: t.value("projects.app_builder.tab_build") },
         { key: "preview", label: t.value("projects.app_builder.tab_preview") },
         { key: "submissions", label: t.value("projects.app_builder.tab_submissions") },
-        { key: "access", label: t.value("projects.app_builder.tab_access") },
         { key: "settings", label: t.value("projects.app_builder.tab_settings") },
     ]);
 

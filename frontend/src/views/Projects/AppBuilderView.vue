@@ -1215,113 +1215,6 @@
             </div>
         </div>
 
-        <!-- Access tab -->
-        <div v-else-if="activeTab === 'access'" class="flex-1 overflow-y-auto p-6">
-            <div class="max-w-lg flex flex-col gap-5">
-                <!-- Add member -->
-                <div>
-                    <p class="text-xs font-medium text-gray-600 mb-2">
-                        {{ t("projects.app_builder.access.add_member") }}
-                    </p>
-                    <div class="flex gap-2">
-                        <input
-                            v-model="memberSearch"
-                            @input="searchWorkspaceMembers"
-                            class="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-600"
-                            :placeholder="t('projects.app_builder.access.search_placeholder')"
-                        />
-                    </div>
-                    <!-- Search results -->
-                    <div
-                        v-if="memberSearchResults.length"
-                        class="mt-1 border border-gray-200 rounded-md overflow-hidden shadow-sm"
-                    >
-                        <button
-                            v-for="u in memberSearchResults"
-                            :key="u.id"
-                            @click="addMember(u)"
-                            class="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-indigo-50 transition-colors"
-                        >
-                            <div
-                                class="h-6 w-6 rounded-full bg-indigo-100 flex items-center justify-center text-xs font-semibold text-indigo-600 flex-shrink-0"
-                            >
-                                {{ (u.name?.[0] || "") + (u.lastname?.[0] || "") }}
-                            </div>
-                            <span class="text-gray-800">{{ u.name }} {{ u.lastname }}</span>
-                            <span class="ml-auto text-xs text-gray-400">{{ u.email }}</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Member list -->
-                <div v-if="appMembers.length">
-                    <p class="text-xs font-medium text-gray-600 mb-2">
-                        {{ t("projects.app_builder.access.members") }}
-                    </p>
-                    <div
-                        class="border border-gray-200 rounded-md overflow-hidden divide-y divide-gray-100"
-                    >
-                        <div
-                            v-for="m in appMembers"
-                            :key="m.user_id"
-                            class="flex items-center gap-3 px-3 py-2.5"
-                        >
-                            <div
-                                class="h-7 w-7 rounded-full bg-indigo-100 flex items-center justify-center text-xs font-semibold text-indigo-600 flex-shrink-0"
-                            >
-                                {{ (m.name?.[0] || "") + (m.lastname?.[0] || "") }}
-                            </div>
-                            <span class="text-sm text-gray-800 flex-1 truncate"
-                                >{{ m.name }} {{ m.lastname }}</span
-                            >
-                            <template v-if="m.user_id === currentApp.created_by">
-                                <span
-                                    class="text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded"
-                                    >{{ t("projects.app_builder.access.owner") }}</span
-                                >
-                            </template>
-                            <template v-else>
-                                <label
-                                    class="flex items-center gap-1.5 text-xs text-gray-600 flex-shrink-0"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        :checked="m.can_view_submissions"
-                                        @change="
-                                            updateMember(m, {
-                                                can_view_submissions: $event.target.checked,
-                                            })
-                                        "
-                                        class="h-3.5 w-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
-                                    />
-                                    {{ t("projects.app_builder.access.can_view_submissions") }}
-                                </label>
-                                <div class="w-36 flex-shrink-0">
-                                    <BaseSelect
-                                        size="sm"
-                                        :model-value="m.max_perm_level || 0"
-                                        @update:model-value="
-                                            updateMember(m, { max_perm_level: Number($event) })
-                                        "
-                                        :options="memberPermOptions"
-                                    />
-                                </div>
-                                <button
-                                    @click="removeMember(m.user_id)"
-                                    class="p-1 rounded hover:bg-red-50 text-gray-300 hover:text-red-500 transition-colors"
-                                >
-                                    <XMarkIcon class="h-4 w-4" />
-                                </button>
-                            </template>
-                        </div>
-                    </div>
-                </div>
-                <p v-else-if="!membersLoading" class="text-sm text-gray-400">
-                    {{ t("projects.app_builder.access.no_members") }}
-                </p>
-            </div>
-        </div>
-
         <!-- Settings tab -->
         <div v-else-if="activeTab === 'settings'" class="flex-1 overflow-y-auto p-6">
             <div class="max-w-lg flex flex-col gap-5">
@@ -1345,53 +1238,6 @@
                         class="block w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-600 resize-none"
                         :placeholder="t('projects.app_builder.settings.description_placeholder')"
                     />
-                </div>
-                <div class="py-3 border-t border-gray-100">
-                    <p class="text-sm font-medium text-gray-700 mb-2">
-                        {{ t("projects.app_builder.settings.access_mode") }}
-                    </p>
-                    <div class="flex flex-col gap-2">
-                        <label
-                            v-for="mode in ['workspace', 'members_only']"
-                            :key="mode"
-                            class="flex items-start gap-3 rounded-md border p-3 cursor-pointer transition-colors"
-                            :class="
-                                currentApp.accessMode === mode
-                                    ? 'border-indigo-500 bg-indigo-50'
-                                    : 'border-gray-200 hover:border-gray-300'
-                            "
-                            @click="currentApp.accessMode = mode"
-                        >
-                            <span
-                                class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
-                                :class="
-                                    currentApp.accessMode === mode
-                                        ? 'border-indigo-600'
-                                        : 'border-gray-300'
-                                "
-                            >
-                                <span
-                                    v-if="currentApp.accessMode === mode"
-                                    class="h-2 w-2 rounded-full bg-indigo-600"
-                                />
-                            </span>
-                            <span class="flex flex-col">
-                                <span
-                                    class="text-xs font-semibold"
-                                    :class="
-                                        currentApp.accessMode === mode
-                                            ? 'text-indigo-700'
-                                            : 'text-gray-700'
-                                    "
-                                >
-                                    {{ t("projects.app_builder.settings.access_" + mode) }}
-                                </span>
-                                <span class="text-xs text-gray-400 mt-0.5">{{
-                                    t("projects.app_builder.settings.access_" + mode + "_desc")
-                                }}</span>
-                            </span>
-                        </label>
-                    </div>
                 </div>
                 <div class="py-3 border-t border-gray-100 flex flex-col gap-4">
                     <p class="text-sm font-medium text-gray-700">
@@ -1507,14 +1353,12 @@ import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } fro
 import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useAppBuilder } from "@/composables/projects/useAppBuilder";
-import { useAppMembersTab } from "@/composables/projects/useAppMembersTab";
 import { useAppSubmissionsTab } from "@/composables/projects/useAppSubmissionsTab";
 import { useAppPreview } from "@/composables/projects/useAppPreview";
 import { useAppBuilderColumnResize } from "@/composables/projects/useAppBuilderColumnResize";
 import draggable from "vuedraggable";
 import SectionCard from "@/components/Projects/AppBuilder/SectionCard.vue";
 import DatePicker from "@/components/DatePicker/DatePicker.vue";
-import BaseSelect from "@/components/BaseSelect.vue";
 import BaseButton from "@/components/BaseButton.vue";
 import AppSectionFieldInput from "@/components/Projects/AppBuilder/AppSectionFieldInput.vue";
 import UserAvatarWithText from "@/components/UserAvatarWithText.vue";
@@ -1592,15 +1436,6 @@ const {
     computed(() => sessions.value.length),
 );
 
-const memberPermOptions = computed(() => [
-    { value: 0, label: t.value("projects.app_builder.perm.everyone") },
-    { value: 1, label: t.value("projects.app_builder.perm.restricted") },
-    { value: 2, label: t.value("projects.app_builder.perm.confidential") },
-    { value: 3, label: t.value("projects.app_builder.perm.level_n", { n: 3 }) },
-    { value: 4, label: t.value("projects.app_builder.perm.level_n", { n: 4 }) },
-    { value: 5, label: t.value("projects.app_builder.perm.level_n", { n: 5 }) },
-]);
-
 const dateFromOpen = ref(false);
 const dateToOpen = ref(false);
 const {
@@ -1631,21 +1466,6 @@ const {
     computed(() => route.params.id),
     computed(() => route.params.appId),
     computed(() => currentApp.value),
-);
-const {
-    appMembers,
-    membersLoading,
-    memberSearch,
-    memberSearchResults,
-    loadMembers,
-    searchWorkspaceMembers,
-    addMember,
-    updateMember,
-    removeMember,
-} = useAppMembersTab(
-    computed(() => route.params.id),
-    computed(() => route.params.appId),
-    computed(() => currentApp.value?.created_by),
 );
 const {
     previewData,
@@ -1683,7 +1503,6 @@ watch(
     () => route.params.appId,
     (appId) => {
         if (appId) loadAppWithSections(appId);
-        if (appId && activeTab.value === "access") loadMembers();
         if (appId && activeTab.value === "submissions") loadSessions();
         if (appId && activeTab.value === "preview") loadPreviewListSections();
     },
@@ -1692,7 +1511,6 @@ watch(
 
 watch(activeTab, (tab) => {
     if (tab === "submissions") loadSessions();
-    if (tab === "access") loadMembers();
     if (tab === "preview") loadPreviewListSections();
 });
 

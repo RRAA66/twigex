@@ -115,28 +115,17 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 }
 
 // canCreateInAppSection applies the user's table rights to an app section
-// that creates rows: a workspace member must see the section's table and be
-// allowed to add items to it, exactly as in Grid. Someone outside the
-// workspace has no table rights to apply, so a public app's access mode
-// alone decides for them.
-func (a *App) canCreateInAppSection(user *model.User, workspaceID, tableID string) bool {
-	if user == nil || !a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) {
-		return true
-	}
-
-	access := a.resolveAccess(a.buildAccessInput(*user, workspaceID))
-	if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 {
-		return false
-	}
-
-	return access.CanPerformRowAction(tableID, model.PermissionCreateTask, model.PermissionCreateTask)
+// that creates rows: they must see the section's table and be allowed to add
+// items to it, exactly as in Grid.
+func (a *App) canCreateInAppSection(ctx context.Context, user model.User, workspaceID, tableID string) bool {
+	return a.canReadTable(ctx, user, workspaceID, tableID) &&
+		a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask)
 }
 
 // sectionsInVisibleTables drops the sections whose table the user's workspace
-// roles hide, the same filter the builder applies. Someone outside the
-// workspace holds no roles there, so every section stays for them.
+// roles hide, the same filter the builder applies.
 func (a *App) sectionsInVisibleTables(user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
-	if user == nil || !a.IsWorkspaceMemberOrGroupMember(app.WorkspaceID, user.ID) {
+	if user == nil {
 		return sections
 	}
 
@@ -386,44 +375,20 @@ func (a *App) appAccess(user model.User, workspaceID string) (interfaces.Workspa
 	return a.resolveAccess(in), nil
 }
 
+// accessModeLevel requires the user to belong to the app's workspace, whatever
+// access mode the app has stored: who may use an app is set on workspace
+// roles. An app_members row can still raise the section level.
 func (a *App) accessModeLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
-	switch app.AccessMode {
-	case "workspace":
-		if user == nil {
-			return 0, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
-		}
-		member, err := a.Store.Workspace.IsMember(app.WorkspaceID, user.ID)
-		if err != nil {
-			tlog.Errorw("Failed to check workspace membership for app access", "app_id", app.ID, "error", err)
-			return 0, model.NewAppError("workspace.app_access_failed", http.StatusInternalServerError)
-		}
-		if !member {
-			return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-		}
-		// Workspace members default to level 0 unless explicitly added to app_members.
-		_, _, level, _ := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
-		return level, nil
-	case "members_only":
-		if user == nil {
-			return 0, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
-		}
-		ok, _, level, err := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
-		if err != nil {
-			tlog.Errorw("Failed to check app membership", "app_id", app.ID, "error", err)
-			return 0, model.NewAppError("workspace.app_access_failed", http.StatusInternalServerError)
-		}
-		if !ok {
-			return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-		}
-		return level, nil
-	default:
-		// public: anyone can access; check app_members for an elevated level.
-		if user != nil {
-			_, _, level, _ := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
-			return level, nil
-		}
-		return 0, nil
+	if user == nil {
+		return 0, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
+
+	if !a.IsWorkspaceMemberOrGroupMember(app.WorkspaceID, user.ID) {
+		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	_, _, level, _ := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
+	return level, nil
 }
 
 func (a *App) enforceAccessMode(ctx context.Context, app *model.WorkspaceApp, user *model.User) *model.AppError {
@@ -1070,7 +1035,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 		allowed, checked := canCreate[sec.SectionID]
 		if !checked {
-			allowed = a.canCreateInAppSection(user, info.workspaceID, info.tableID)
+			allowed = a.canCreateInAppSection(ctx, *user, info.workspaceID, info.tableID)
 			canCreate[sec.SectionID] = allowed
 		}
 		if !allowed {

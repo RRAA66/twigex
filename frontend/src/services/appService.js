@@ -46,18 +46,6 @@ const appService = {
         return axios.get(`/workspaces/${workspaceId}/apps/${appId}/sessions/${sessionId}/detail`);
     },
 
-    getAppMembers(workspaceId, appId) {
-        return axios.get(`/workspaces/${workspaceId}/apps/${appId}/members`);
-    },
-
-    addAppMember(workspaceId, appId, data) {
-        return axios.post(`/workspaces/${workspaceId}/apps/${appId}/members`, data);
-    },
-
-    deleteAppMember(workspaceId, appId, userId) {
-        return axios.delete(`/workspaces/${workspaceId}/apps/${appId}/members/${userId}`);
-    },
-
     getPublicLinkedItems(token, tableId, search = "", page = 1, limit = 50) {
         const params = { page, limit };
 

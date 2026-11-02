@@ -156,6 +156,10 @@ func (f *fakeAppSubmitStore) GetAppPermissionsForRoles([]string, string) ([]mode
 	return f.appPerms, nil
 }
 
+func (f *fakeAppSubmitStore) GetTableWorkspaceID(context.Context, string) (string, error) {
+	return f.app.WorkspaceID, nil
+}
+
 func (f *fakeAppSubmitStore) GetAllTablesBasic(string) ([]model.WorkspaceTable, error) {
 	var tables []model.WorkspaceTable
 	for _, sec := range f.app.Sections {
@@ -168,7 +172,12 @@ func (f *fakeAppSubmitStore) UserHasAnyGroupAccess(string, string) (bool, error)
 	return false, nil
 }
 
+// A nil workspaceMembers makes every user a workspace member, for the tests
+// that are not about who may open the app.
 func (f *fakeAppSubmitStore) IsMember(_ string, userID string) (bool, error) {
+	if f.workspaceMembers == nil {
+		return true, nil
+	}
 	return f.workspaceMembers[userID], nil
 }
 
@@ -1022,10 +1031,12 @@ func TestEnforceAccessModeAndLevel(t *testing.T) {
 		{name: "workspace mode, member with elevated app level", accessMode: "workspace", user: user, isWSMember: true, isAppMember: true, appLevel: 3, wantLevel: 3},
 		{name: "members_only, anonymous", accessMode: "members_only", wantErrID: "workspace.forbidden", wantStatus: http.StatusUnauthorized},
 		{name: "members_only, non-member", accessMode: "members_only", user: user, wantErrID: "workspace.forbidden", wantStatus: http.StatusForbidden},
-		{name: "members_only, member", accessMode: "members_only", user: user, isAppMember: true, appLevel: 2, wantLevel: 2},
-		{name: "public (default), anonymous", accessMode: "public", wantLevel: 0},
-		{name: "public (default), logged-in non-app-member", accessMode: "public", user: user, wantLevel: 0},
-		{name: "public (default), logged-in app member", accessMode: "public", user: user, isAppMember: true, appLevel: 5, wantLevel: 5},
+		{name: "members_only, workspace member not on the app list", accessMode: "members_only", user: user, isWSMember: true, wantLevel: 0},
+		{name: "members_only, workspace member with elevated app level", accessMode: "members_only", user: user, isWSMember: true, isAppMember: true, appLevel: 2, wantLevel: 2},
+		{name: "public, anonymous", accessMode: "public", wantErrID: "workspace.forbidden", wantStatus: http.StatusUnauthorized},
+		{name: "public, logged-in outsider", accessMode: "public", user: user, wantErrID: "workspace.forbidden", wantStatus: http.StatusForbidden},
+		{name: "public, workspace member", accessMode: "public", user: user, isWSMember: true, wantLevel: 0},
+		{name: "public, workspace member with elevated app level", accessMode: "public", user: user, isWSMember: true, isAppMember: true, appLevel: 5, wantLevel: 5},
 	}
 
 	for _, c := range cases {
