@@ -700,6 +700,9 @@ type WorkspaceStore interface {
 	GetTablePermissionsForRoles(roleIDs []string, workspaceID string) ([]model.TablePermission, error)
 	GetAppPermissionsForRole(roleID, workspaceID string) ([]model.AppPermission, error)
 	GetRowRulesForRole(roleID, workspaceID string) ([]model.RowRule, error)
+	GetFieldPermissionsForRole(roleID, workspaceID string) ([]model.FieldPermission, error)
+	UpdateFieldPermissionsForRole(roleID, workspaceID string, perms []model.FieldPermission) error
+	GetFieldPermissionsForRoleIDs(ctx context.Context, roleIDs []string) ([]model.FieldPermission, error)
 	UpdateRowRulesForRole(roleID, workspaceID string, rules []model.RowRule) error
 	GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error)
 	RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error)

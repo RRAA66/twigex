@@ -2348,6 +2348,10 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, appErr
 	}
 
+	if appErr := a.requireEditableField(user, workspaceID, tableID, field); appErr != nil {
+		return nil, appErr
+	}
+
 	locked, lerr := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
 	if lerr != nil {
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
@@ -2991,6 +2995,10 @@ func (a *App) CompleteSubtasks(ctx context.Context, workspaceID, tableID, taskID
 		return 0, appErr
 	}
 
+	if appErr := a.requireEditableField(user, workspaceID, tableID, "status"); appErr != nil {
+		return 0, appErr
+	}
+
 	failed := model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
 
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
@@ -3580,6 +3588,10 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, appErr
 	}
 
+	if appErr := a.requireEditableField(user, workspaceID, tableID, field); appErr != nil {
+		return nil, appErr
+	}
+
 	locked, lerr := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
 	if lerr != nil {
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
@@ -3752,6 +3764,25 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask) ||
 		!a.canReadTable(ctx, user, workspaceID, tableID) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if restricted := a.restrictedFieldsFor(user, workspaceID, tableID); len(restricted) > 0 {
+		starting := map[string]bool{
+			"status":      fields.Status != "",
+			"assignee":    fields.Assignee != "",
+			"start_date":  fields.StartDate != "",
+			"due_date":    fields.DueDate != "",
+			"description": fields.Description != "",
+		}
+		if singleSelect != "" && section != "" {
+			starting[section] = true
+		}
+
+		for field, set := range starting {
+			if _, limited := restricted[field]; set && limited {
+				return nil, model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
+			}
+		}
 	}
 
 	name = strings.TrimSpace(name)
@@ -4189,6 +4220,10 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 		return nil, appErr
 	}
 
+	if appErr := a.requireEditableField(user, workspaceID, tableID, fieldName); appErr != nil {
+		return nil, appErr
+	}
+
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
@@ -4462,6 +4497,43 @@ func (a *App) taskDeleteCascades(tableID string, isSingleSelect bool) []model.De
 	}
 
 	return cascades
+}
+
+// fieldNameByID names the table's field with id, or "" when it has none.
+func (a *App) fieldNameByID(tableID, fieldID string) string {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return ""
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return ""
+	}
+
+	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
+		if h.ID == fieldID {
+			return h.Name
+		}
+	}
+
+	return ""
+}
+
+// restrictedFieldsFor maps the table's fields the user's per-table roles let
+// them only read, or not see, to read_only or hidden.
+func (a *App) restrictedFieldsFor(user model.User, workspaceID, tableID string) map[string]string {
+	return a.resolveAccess(a.buildAccessInput(user, workspaceID)).RestrictedFields(tableID)
+}
+
+// requireEditableField refuses a change to a field the user may only read,
+// or not see.
+func (a *App) requireEditableField(user model.User, workspaceID, tableID, field string) *model.AppError {
+	if _, limited := a.restrictedFieldsFor(user, workspaceID, tableID)[field]; limited {
+		return model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
+	}
+
+	return nil
 }
 
 // canEditLockedFields is an explicit grant only: the workspace-wide
@@ -4823,6 +4895,132 @@ func (a *App) GetTableLinkFieldsForRoleEditor(ctx context.Context, user model.Us
 	return fields, nil
 }
 
+// RoleFieldInfo is a field a role's field access can limit.
+type RoleFieldInfo struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+}
+
+// limitableFieldsOf lists the table's fields a role may be kept from editing
+// or seeing; the row's own name stays, since every view shows the row by it.
+func (a *App) limitableFieldsOf(tableID string) ([]RoleFieldInfo, error) {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	fields := []RoleFieldInfo{}
+	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
+		if h.Name == "name" {
+			continue
+		}
+
+		display := h.DisplayName
+		if display == "" {
+			display = h.Name
+		}
+		fields = append(fields, RoleFieldInfo{Name: h.Name, DisplayName: display})
+	}
+
+	return fields, nil
+}
+
+func (a *App) GetTableFieldsForRoleEditor(ctx context.Context, user model.User, workspaceID, tableID string) ([]RoleFieldInfo, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	fields, err := a.limitableFieldsOf(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to list fields for role editor", "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.field_permissions_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return fields, nil
+}
+
+func (a *App) GetRoleFieldPermissions(user model.User, workspaceID, roleID string) ([]model.FieldPermission, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	perms, err := a.Store.Workspace.GetFieldPermissionsForRole(roleID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get field permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return nil, model.NewAppError("workspace.field_permissions_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return perms, nil
+}
+
+// UpdateRoleFieldPermissions replaces the role's field access. Each entry
+// must name a table of the workspace, one of its limitable fields and
+// read_only or hidden.
+func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, workspaceID, roleID string, perms []model.FieldPermission) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	invalid := model.NewAppError("workspace.field_permissions_invalid", http.StatusBadRequest)
+	fieldsByTable := make(map[string]map[string]bool)
+	for _, p := range perms {
+		if p.Access != model.FieldAccessReadOnly && p.Access != model.FieldAccessHidden {
+			return invalid
+		}
+
+		fields, ok := fieldsByTable[p.TableID]
+		if !ok {
+			if a.CheckTableInWorkspace(ctx, workspaceID, p.TableID) != nil {
+				return invalid
+			}
+
+			limitable, err := a.limitableFieldsOf(p.TableID)
+			if err != nil {
+				tlog.Errorw("Failed to list fields for field permissions", "table_id", p.TableID, "error", err)
+				return model.NewAppError("workspace.field_permissions_update_failed", http.StatusInternalServerError)
+			}
+
+			fields = make(map[string]bool, len(limitable))
+			for _, f := range limitable {
+				fields[f.Name] = true
+			}
+			fieldsByTable[p.TableID] = fields
+		}
+
+		if !fields[p.FieldName] {
+			return invalid
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateFieldPermissionsForRole(roleID, workspaceID, perms); err != nil {
+		tlog.Errorw("Failed to set field permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return model.NewAppError("workspace.field_permissions_update_failed", http.StatusInternalServerError)
+	}
+
+	return nil
+}
+
 func (a *App) GetRoleRowRules(user model.User, workspaceID, roleID string) ([]model.RowRule, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -4933,6 +5131,12 @@ func (a *App) DeleteWorkspaceAttachment(ctx context.Context, fileID, workspaceID
 
 	if !a.CanPerformRowAction(user, workspaceID, attachment.TableID, model.PermissionUpdateTask, model.PermissionUpdateTask) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if restricted := a.restrictedFieldsFor(user, workspaceID, attachment.TableID); len(restricted) > 0 {
+		if _, limited := restricted[a.fieldNameByID(attachment.TableID, attachment.FieldID)]; limited {
+			return model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
+		}
 	}
 
 	fileExt := filepath.Ext(attachment.Name)
@@ -5413,12 +5617,14 @@ func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.A
 
 	var tablePerms []model.TablePermission
 	var rowRules []model.RowRule
+	var fieldPerms []model.FieldPermission
 	if anyPerTableMode {
 		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID)
 		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(context.Background(), roleIDs)
+		fieldPerms, _ = a.Store.Workspace.GetFieldPermissionsForRoleIDs(context.Background(), roleIDs)
 	}
 
-	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms, RowRules: rowRules}
+	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms, RowRules: rowRules, FieldPerms: fieldPerms}
 }
 
 // buildAccessInputs builds what buildAccessInput builds for each of the
@@ -5484,9 +5690,11 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 
 	var tablePerms []model.TablePermission
 	var rowRules []model.RowRule
+	var fieldPerms []model.FieldPermission
 	if len(perTableRoleIDs) > 0 {
 		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(slices.Collect(maps.Keys(perTableRoleIDs)), workspaceID)
 		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
+		fieldPerms, _ = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
 	}
 
 	for userID := range roleNames {
@@ -5512,6 +5720,12 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 					in.RowRules = append(in.RowRules, rule)
 				}
 			}
+
+			for _, fp := range fieldPerms {
+				if roleIDs[fp.RoleID] {
+					in.FieldPerms = append(in.FieldPerms, fp)
+				}
+			}
 		}
 
 		inputs[userID] = in
@@ -5527,6 +5741,7 @@ func (openAccess) AssignedOnlyAll() bool                                        
 func (openAccess) AssignedOnly(_ string) bool                                         { return false }
 func (openAccess) OwnerColumn(_ string) string                                        { return "" }
 func (openAccess) RowConditions(_ string) []model.RowCondition                        { return nil }
+func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 func (openAccess) AppVisible(_ string) bool                                           { return true }
@@ -6046,6 +6261,17 @@ func (a *App) workspaceAccessInputs(ctx context.Context, user model.User, worksp
 		inputs[rule.WorkspaceID] = in
 	}
 
+	fieldPerms, err := a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, perTableRoleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, fp := range fieldPerms {
+		in := inputs[fp.WorkspaceID]
+		in.FieldPerms = append(in.FieldPerms, fp)
+		inputs[fp.WorkspaceID] = in
+	}
+
 	return inputs, nil
 }
 
@@ -6065,6 +6291,10 @@ func (a *App) UploadWorkspaceFiles(workspaceID, tableID, taskID, field, fieldID 
 
 	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionUpdateTask, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.requireEditableField(user, workspaceID, tableID, field); appErr != nil {
+		return nil, appErr
 	}
 
 	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
@@ -6934,10 +7164,20 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 		fieldMeta[f.HeaderName] = f
 	}
 
+	// A field the submitter may only read, or not see, is neither taken from
+	// them nor required of them.
+	var restricted map[string]string
+	if user != nil {
+		restricted = a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID)
+	}
+
 	enriched := make([]model.WorkspaceHeaders, 0, len(formData))
 	for _, h := range formData {
 		meta, ok := fieldMeta[h.Name]
 		if !ok {
+			continue
+		}
+		if _, limited := restricted[h.Name]; limited {
 			continue
 		}
 		if meta.LinkedID != "" {
@@ -6983,7 +7223,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 		submitted[h.Name] = h.Value
 	}
 	for _, f := range form.Fields {
-		if !f.Required || !f.Visible {
+		if _, limited := restricted[f.HeaderName]; !f.Required || !f.Visible || limited {
 			continue
 		}
 		if requiredFieldMissing(f.VisibilityRule, submitted, f.HeaderName) {

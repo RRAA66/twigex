@@ -1652,6 +1652,22 @@
     "translation": "Жол ережесінде мұнда жарамсыз кесте, өріс немесе жазба көрсетілген."
   },
   {
+    "id": "workspace.field_permissions_retrieval_failed",
+    "translation": "Өріс қол жеткізуін алу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.field_permissions_update_failed",
+    "translation": "Өріс қол жеткізуін жаңарту сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.field_permissions_invalid",
+    "translation": "Өріс қол жеткізуінде мұнда жарамсыз кесте, өріс немесе баптау көрсетілген."
+  },
+  {
+    "id": "workspace.field_not_editable",
+    "translation": "Бұл өрісті өзгерте алмайсыз."
+  },
+  {
     "id": "workspace.app_submit_incomplete_access",
     "translation": "Бұл қолданбаны жібере алмайсыз: оған рөліңіз қол жеткізе алмайтын бөліктер қажет. Жұмыс кеңістігінің әкімшісіне хабарласыңыз."
   },

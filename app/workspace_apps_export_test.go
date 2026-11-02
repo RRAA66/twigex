@@ -66,6 +66,10 @@ func (*fakeAppExportStore) GetRowRulesForRoleIDs(context.Context, []string) ([]m
 	return nil, nil
 }
 
+func (*fakeAppExportStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
+	return nil, nil
+}
+
 func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]model.TablePermission, error) {
 	return nil, nil
 }

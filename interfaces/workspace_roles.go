@@ -10,6 +10,7 @@ type AccessInput struct {
 	TablePerms []model.TablePermission
 	AppPerms   []model.AppPermission
 	RowRules   []model.RowRule
+	FieldPerms []model.FieldPermission
 }
 
 type WorkspaceAccess interface {
@@ -22,6 +23,9 @@ type WorkspaceAccess interface {
 	// RowConditions lists the link conditions a row of the table must meet,
 	// any one of them; none when no rule limits the table.
 	RowConditions(tableID string) []model.RowCondition
+	// RestrictedFields maps the table's fields the user may not edit to
+	// read_only or hidden; editable fields are left out.
+	RestrictedFields(tableID string) map[string]string
 	CanPerformRowAction(tableID, workspacePerm, tableAction string) bool
 	TableHasPermission(tableID, action string) bool
 	AppVisible(appID string) bool

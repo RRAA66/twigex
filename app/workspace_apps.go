@@ -1023,9 +1023,16 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		fileFieldIDs := make(map[string]string)
 		linkedFieldIDs := make(map[string]string)
 		var req []requiredField
+		sectionWorkspace := s.WorkspaceID
+		if sectionWorkspace == "" {
+			sectionWorkspace = app.WorkspaceID
+		}
+		// A field the submitter may only read, or not see, is neither taken
+		// from them nor required of them.
+		restricted := a.restrictedFieldsFor(*user, sectionWorkspace, s.TableID)
 		for _, f := range s.Fields {
 			fieldTypes[f.HeaderName] = f.FieldType
-			if f.Visible {
+			if _, limited := restricted[f.HeaderName]; f.Visible && !limited {
 				set[f.HeaderName] = true
 				if f.Required {
 					req = append(req, requiredField{name: f.HeaderName, rule: f.VisibilityRule})

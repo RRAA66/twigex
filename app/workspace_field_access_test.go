@@ -1,0 +1,83 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+)
+
+type fieldAccessRoles struct {
+	openAccess
+	restricted map[string]string
+}
+
+func (f fieldAccessRoles) RestrictedFields(string) map[string]string                 { return f.restricted }
+func (f fieldAccessRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f }
+
+func TestGridRefusesChangesToLimitedFields(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"priority": "read_only", "status": "hidden"}}
+	ctx := context.Background()
+
+	_, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "priority", "high", workspaceAdmin, "", false)
+	if appErr == nil || appErr.ID != "workspace.field_not_editable" || ws.writes != 0 {
+		t.Errorf("editing a read-only field: %v after %d writes, want field_not_editable and no write", appErr, ws.writes)
+	}
+
+	_, appErr = a.CreateWorkspaceTask(ctx, "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "todo"}, workspaceAdmin, "")
+	if appErr == nil || appErr.ID != "workspace.field_not_editable" || ws.writes != 0 {
+		t.Errorf("a new task setting a hidden field: %v after %d writes, want field_not_editable and no write", appErr, ws.writes)
+	}
+}
+
+func TestSubmitPublicApp_LimitedFieldIsNeitherTakenNorRequired(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "discount", Visible: true, Required: true},
+				{HeaderName: "notes", Visible: true},
+			},
+		}},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"discount": "read_only"}}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"discount": "50", "notes": "hi"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("got %+v, want the submission accepted: a read-only field is not required of the submitter", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(fake.rows))
+	}
+	if _, set := fake.rows[0]["discount"]; set {
+		t.Errorf("discount was written from the submission, want it left out")
+	}
+	if fake.rows[0]["notes"] != "hi" {
+		t.Errorf("notes = %v, want the editable field kept", fake.rows[0]["notes"])
+	}
+}
+
+func TestRequireEditableField(t *testing.T) {
+	a, _ := taskWriteApp()
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+
+	if appErr := a.requireEditableField(workspaceAdmin, "ws", "t-a", "cost"); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("hidden field: %v, want 403", appErr)
+	}
+	if appErr := a.requireEditableField(workspaceAdmin, "ws", "t-a", "name"); appErr != nil {
+		t.Errorf("unlimited field: %v, want allowed", appErr)
+	}
+}

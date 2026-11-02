@@ -196,3 +196,23 @@ func TestProjectRoleEditorsSaveOnlyValidRowRules(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectRoleEditorsSaveOnlyValidFieldAccess(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "manager", []model.FieldPermission{{TableID: "t-here", FieldName: "cost", Access: "hidden"}}))
+
+	for name, perm := range map[string]model.FieldPermission{
+		"a table of another workspace": {TableID: "t-elsewhere", FieldName: "cost", Access: "hidden"},
+		"an unknown setting":           {TableID: "t-here", FieldName: "cost", Access: "editable"},
+	} {
+		appErr := a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "editor", []model.FieldPermission{perm})
+		if appErr == nil || appErr.ID != "workspace.field_permissions_invalid" {
+			t.Errorf("%s: got %v, want workspace.field_permissions_invalid", name, appErr)
+		}
+	}
+}

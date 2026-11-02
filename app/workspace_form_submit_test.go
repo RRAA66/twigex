@@ -80,6 +80,15 @@ func (f *fakeFormSubmitStore) CreateFormSubmission(context.Context, model.Worksp
 	return nil
 }
 
+// The submitter holds no workspace roles here, so no field is kept from them.
+func (f *fakeFormSubmitStore) GetUserByUserID(string, string) (*model.WorkspaceMember, error) {
+	return nil, nil
+}
+
+func (f *fakeFormSubmitStore) GetGroupRolesForUser(string, string) ([]string, error) {
+	return nil, nil
+}
+
 type fakeFormAuthCounter struct {
 	store.AuthStore
 	counts map[string]int64

@@ -66,6 +66,10 @@ func (*fakeAccessWorkspaceStore) GetRowRulesForRoleIDs(context.Context, []string
 	return nil, nil
 }
 
+func (*fakeAccessWorkspaceStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetTablePermissionsForRoles(_ []string, _ string) ([]model.TablePermission, error) {
 	return f.tablePerms, nil
 }
