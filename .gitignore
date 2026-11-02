@@ -57,3 +57,4 @@ enterprise/*.orig
 /app_builder_snapshot_*.sql
 *.code-workspace
 .vite/
+/APP_ROLE_SYSTEM_REDESIGN_PLAN.md
