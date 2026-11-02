@@ -554,7 +554,7 @@ type WorkspaceStore interface {
 	GetTasksByDateRange(ctx context.Context, tableName string, from, to string, filter model.SQLFilter, limit int) ([]map[string]interface{}, int, error)
 	GetTasksByCalendarRange(ctx context.Context, tableName string, from, to string, filter model.SQLFilter) ([]map[string]interface{}, error)
 	GetLinkedRecordsLite(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter) ([]map[string]interface{}, error)
-	GetTaskAssignees(ctx context.Context, tableName string, taskIDs []string) (map[string]string, error)
+	GetTaskOwners(ctx context.Context, tableName, column string, taskIDs []string) (map[string]string, error)
 	GetTableRows(tableName string) ([]map[string]interface{}, error)
 	GetTableRowsFiltered(ctx context.Context, tableName string, filter model.SQLFilter) ([]map[string]interface{}, error)
 	GetRootTasksPagedWithSubtasks(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit, offset int, count bool) ([]map[string]interface{}, int, int, error)

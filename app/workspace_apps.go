@@ -1583,31 +1583,32 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	return a.buildSessionDetail(ctx, app, sessionID, user.ID, a.ownRowsOnly(user))
 }
 
-// ownRowsOnly reports, per app section, whether the viewer's roles show them
-// only their own tasks in the section's table, the rule Grid applies; each
-// section is worked out once however many sessions are read.
-func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) bool {
-	known := make(map[string]bool)
-	return func(sec model.WorkspaceAppSection) bool {
-		own, ok := known[sec.ID]
+// ownRowsOnly names, per app section, the column that makes a row the
+// viewer's own where their roles show them only their own tasks in the
+// section's table, the rule Grid applies, or "" when they see every row;
+// each section is worked out once however many sessions are read.
+func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) string {
+	known := make(map[string]string)
+	return func(sec model.WorkspaceAppSection) string {
+		column, ok := known[sec.ID]
 		if !ok {
-			own = a.assignedOnlyFilter(user, sec.WorkspaceID, sec.TableID).SQL != ""
-			known[sec.ID] = own
+			column = a.ownerColumn(user, sec.WorkspaceID, sec.TableID)
+			known[sec.ID] = column
 		}
-		return own
+		return column
 	}
 }
 
-func (a *App) assignedTo(tableName, taskID, userID string) bool {
-	assignee, err := a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
-	return err == nil && assignee == userID
+func (a *App) ownedBy(ctx context.Context, tableName, column, taskID, userID string) bool {
+	owners, err := a.Store.Workspace.GetTaskOwners(ctx, tableName, column, []string{taskID})
+	return err == nil && owners[taskID] == userID
 }
 
 // buildSessionDetail is GetSessionDetail's core, reusable by a caller (like
 // ExportAppSessionsCSV) that already holds the permission-checked app and
 // wants to build detail for many sessions without redoing the permission
 // check and app load on every one.
-func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID, viewerID string, ownRowsOnly func(sec model.WorkspaceAppSection) bool) (*model.SessionDetail, *model.AppError) {
+func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID, viewerID string, ownRowsOnly func(sec model.WorkspaceAppSection) string) (*model.SessionDetail, *model.AppError) {
 	appID := app.ID
 	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
 	if err != nil {
@@ -1652,7 +1653,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 			linkedTableCache := make(map[string]string) // tableID → tableName
 			own := ownRowsOnly(sec)
 			for _, taskID := range tasksBySec[sec.ID] {
-				if own && !a.assignedTo(tableName, taskID, viewerID) {
+				if own != "" && !a.ownedBy(ctx, tableName, own, taskID, viewerID) {
 					continue
 				}
 				row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, taskID)
@@ -1723,7 +1724,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 						headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
 						own := ownRowsOnly(sec)
 						for _, l := range linksBySec[sec.ID] {
-							if own && !a.assignedTo(tableName, l.RecordID, viewerID) {
+							if own != "" && !a.ownedBy(ctx, tableName, own, l.RecordID, viewerID) {
 								continue
 							}
 							row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, l.RecordID)

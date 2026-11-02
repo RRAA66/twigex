@@ -54,6 +54,7 @@ const (
 	PermissionAddMemberToWorkspace    = "add_member_to_workspace"
 	PermissionCreateTable             = "create_table"
 	PermissionShowAssignedTasksOnly   = "show_assigned_tasks_only"
+	PermissionShowCreatedTasksOnly    = "show_created_tasks_only"
 	PermissionCreateFields            = "create_fields"
 	PermissionEditFields              = "edit_fields"
 	PermissionCreateApp               = "create_app"

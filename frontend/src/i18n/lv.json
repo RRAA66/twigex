@@ -1609,6 +1609,7 @@
     "projects.create_role.per_table.action.manage_views": "Skati",
     "projects.create_role.per_table.action.edit_locked_fields": "Rediģēt bloķētos laukus",
     "projects.create_role.per_table.action.assigned_only": "Rādīt tikai piešķirtos uzdevumus",
+    "projects.create_role.per_table.action.created_only": "Rādīt tikai pašu izveidotos uzdevumus",
     "projects.create_role.visibility.title": "Tabulu redzamība",
     "projects.create_role.visibility.description": "Pēc noklusējuma visas tabulas šai lomai ir redzamas. Pārslēdzieties uz “Pielāgots”, lai paslēptu konkrētas tabulas.",
     "projects.create_role.visibility.all_visible": "Visas redzamas",

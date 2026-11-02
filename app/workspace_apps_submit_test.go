@@ -156,6 +156,10 @@ func (f *fakeAppSubmitStore) GetAppPermissionsForRoles([]string, string) ([]mode
 	return f.appPerms, nil
 }
 
+func (f *fakeAppSubmitStore) GetTaskOwners(context.Context, string, string, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func (f *fakeAppSubmitStore) GetAppLinkTables(context.Context, string) ([]model.FormLinkTable, error) {
 	return nil, nil
 }

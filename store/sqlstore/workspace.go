@@ -2886,7 +2886,13 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 // tables, which have neither column, list by name.
 // GetTaskAssignees returns who each of the tasks is assigned to, "" for no
 // one.
-func (w *workspaceRepository) GetTaskAssignees(ctx context.Context, tableName string, taskIDs []string) (map[string]string, error) {
+// GetTaskOwners maps each task to the user in column, which must be one of the
+// two columns that can make a row someone's own: assignee or created_by.
+func (w *workspaceRepository) GetTaskOwners(ctx context.Context, tableName, column string, taskIDs []string) (map[string]string, error) {
+	if column != "assignee" && column != "created_by" {
+		return nil, fmt.Errorf("not an owner column: %q", column)
+	}
+
 	table, err := quoteIdent(tableName)
 	if err != nil {
 		return nil, err
@@ -2894,7 +2900,7 @@ func (w *workspaceRepository) GetTaskAssignees(ctx context.Context, tableName st
 
 	assignees := map[string]string{}
 	for chunk := range slices.Chunk(taskIDs, 1000) {
-		rows, err := w.Db.QueryContext(ctx, "SELECT id, COALESCE(assignee, '') FROM "+table+" WHERE id IN ("+sqlPlaceholders(len(chunk))+")", toInterfaceSlice(chunk)...)
+		rows, err := w.Db.QueryContext(ctx, "SELECT id, COALESCE("+column+", '') FROM "+table+" WHERE id IN ("+sqlPlaceholders(len(chunk))+")", toInterfaceSlice(chunk)...)
 		if err != nil {
 			return nil, err
 		}

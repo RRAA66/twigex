@@ -1609,6 +1609,7 @@
     "projects.create_role.per_table.action.manage_views": "Views",
     "projects.create_role.per_table.action.edit_locked_fields": "Edit Locked Fields",
     "projects.create_role.per_table.action.assigned_only": "Show Only Assigned Tasks",
+    "projects.create_role.per_table.action.created_only": "Show Only Tasks They Created",
     "projects.create_role.visibility.title": "Table visibility",
     "projects.create_role.visibility.description": "By default all tables are visible to this role. Switch to Custom to hide specific tables.",
     "projects.create_role.visibility.all_visible": "All visible",

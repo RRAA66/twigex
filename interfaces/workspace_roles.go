@@ -15,6 +15,9 @@ type WorkspaceAccess interface {
 	VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable
 	AssignedOnlyAll() bool
 	AssignedOnly(tableID string) bool
+	// OwnerColumn names the column, assignee or created_by, that decides
+	// which rows are the user's own where they see only those; "" otherwise.
+	OwnerColumn(tableID string) string
 	CanPerformRowAction(tableID, workspacePerm, tableAction string) bool
 	TableHasPermission(tableID, action string) bool
 	AppVisible(appID string) bool

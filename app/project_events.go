@@ -106,8 +106,8 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 // projectChangeRecipients returns who may hear of a change and, for the
 // recipients who see only their own tasks in a table the changed task links
 // to, which tables those are, so their copy hides the links to others' tasks.
-func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) bool) {
-	ownTasksOnly := map[string]func(string) bool{}
+func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) string) {
+	ownTasksOnly := map[string]func(string) string{}
 	connected := a.Server.NotificationHub.connectedUsers()
 	if len(connected) == 0 {
 		return nil, nil
@@ -150,7 +150,6 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 		return recipients, ownTasksOnly
 	}
 
-	assignee, _ := change.task["assignee"].(string)
 	inputs := a.buildAccessInputs(ctx, candidates, change.workspaceID)
 	for _, user := range candidates {
 		access := a.resolveAccess(inputs[user.ID])
@@ -158,13 +157,15 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
-		if change.task != nil && access.AssignedOnly(change.tableID) && assignee != user.ID {
-			continue
+		if column := access.OwnerColumn(change.tableID); change.task != nil && column != "" {
+			if owner, _ := change.task[column].(string); owner != user.ID {
+				continue
+			}
 		}
 
 		recipients[user.ID] = true
 		if change.task != nil && linksToOwnTasksOnly(change.headers, access.AssignedOnly) {
-			ownTasksOnly[user.ID] = access.AssignedOnly
+			ownTasksOnly[user.ID] = access.OwnerColumn
 		}
 	}
 
@@ -346,7 +347,7 @@ func (a *App) seesOnlyOwnTasks(userID, workspaceID, tableID string) bool {
 		return false
 	}
 
-	return a.resolveAccess(a.buildAccessInput(users[0], workspaceID)).AssignedOnly(tableID)
+	return a.resolveAccess(a.buildAccessInput(users[0], workspaceID)).OwnerColumn(tableID) == "assignee"
 }
 
 func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[string]interface{}, []model.WorkspaceHeaders, bool, bool) {
@@ -382,6 +383,9 @@ func (a *App) taskRef(tableID, taskID string) map[string]any {
 	if tableName, err := a.Store.Workspace.GetTableName(tableID); err == nil {
 		if assignee, err := a.Store.Workspace.GetTaskAssigneeID(tableName, taskID); err == nil {
 			ref["assignee"] = assignee
+		}
+		if creators, err := a.Store.Workspace.GetTaskOwners(context.Background(), tableName, "created_by", []string{taskID}); err == nil {
+			ref["created_by"] = creators[taskID]
 		}
 	}
 

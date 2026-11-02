@@ -31,6 +31,13 @@ type assignedOnlyAccess struct {
 
 func (a assignedOnlyAccess) AssignedOnly(tableID string) bool { return a.tables[tableID] }
 
+func (a assignedOnlyAccess) OwnerColumn(tableID string) string {
+	if a.tables[tableID] {
+		return "assignee"
+	}
+	return ""
+}
+
 type fakeAssignedOnlyStore struct {
 	fakeReadAccessStore
 	gotFilters map[string]model.SQLFilter
@@ -255,7 +262,7 @@ func TestAssignedOnlyLeavesOptionTablesWhole(t *testing.T) {
 	}
 }
 
-func (f *fakeAssignedOnlyStore) GetTaskAssignees(_ context.Context, _ string, ids []string) (map[string]string, error) {
+func (f *fakeAssignedOnlyStore) GetTaskOwners(_ context.Context, _, _ string, ids []string) (map[string]string, error) {
 	owners := map[string]string{}
 	for _, id := range ids {
 		if assignee, err := f.GetTaskAssigneeID("", id); err == nil {

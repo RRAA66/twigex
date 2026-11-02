@@ -75,9 +75,12 @@ func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID str
 	return ok, f.appMembersCanViewSubs[userID], level, nil
 }
 
-func (f *fakeAppExportStore) GetTaskAssigneeID(_, taskID string) (string, error) {
-	assignee, _ := f.rows[taskID]["assignee"].(string)
-	return assignee, nil
+func (f *fakeAppExportStore) GetTaskOwners(_ context.Context, _, column string, ids []string) (map[string]string, error) {
+	owners := map[string]string{}
+	for _, id := range ids {
+		owners[id], _ = f.rows[id][column].(string)
+	}
+	return owners, nil
 }
 
 func (f *fakeAppExportStore) IsTableSingleSelect(string) (bool, error) {

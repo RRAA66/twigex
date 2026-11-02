@@ -703,7 +703,15 @@ const tableActions = [
         value: "show_assigned_tasks_only",
         label: t.value("projects.create_role.per_table.action.assigned_only"),
     },
+    {
+        value: "show_created_tasks_only",
+        label: t.value("projects.create_role.per_table.action.created_only"),
+    },
 ];
+
+// A table shows a role either the tasks assigned to them or the ones they
+// created, never both at once.
+const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
 
 // tablePerms holds per-table permissions as {table_id, action} objects.
 // These are saved/loaded via the dedicated table-permissions endpoint,
@@ -744,7 +752,9 @@ function toggleAllTablesPerm(action, checked) {
 }
 
 function allActionsForTable(tableId) {
-    return tableActions.every((a) => hasTablePerm(tableId, a.value));
+    return tableActions
+        .filter((a) => !rowScopeActions.includes(a.value))
+        .every((a) => hasTablePerm(tableId, a.value));
 }
 
 function someActionsForTable(tableId) {
@@ -754,7 +764,7 @@ function someActionsForTable(tableId) {
 function toggleAllActionsForTable(tableId, checked) {
     if (checked) {
         for (const action of tableActions) {
-            if (action.value === "show_assigned_tasks_only") continue;
+            if (rowScopeActions.includes(action.value)) continue;
             toggleTablePerm(tableId, action.value, true);
         }
     } else {
@@ -764,6 +774,17 @@ function toggleAllActionsForTable(tableId, checked) {
 
 function toggleTablePerm(tableId, action, checked) {
     if (checked) {
+        if (rowScopeActions.includes(action)) {
+            tablePerms.value = tablePerms.value.filter(
+                (p) =>
+                    !(
+                        p.table_id === tableId &&
+                        p.action !== action &&
+                        rowScopeActions.includes(p.action)
+                    ),
+            );
+        }
+
         if (!tablePerms.value.some((p) => p.table_id === tableId && p.action === action)) {
             tablePerms.value.push({ table_id: tableId, action });
         }

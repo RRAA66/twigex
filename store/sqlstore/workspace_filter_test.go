@@ -432,7 +432,7 @@ func TestTaskAssigneesAndAPickerLimitedToOwnTasks(t *testing.T) {
 	mustExec(t, "UPDATE `"+filterTaskTable+"` SET assignee = CASE id WHEN 't1' THEN 'anna' WHEN 't2' THEN 'bob' ELSE NULL END")
 	ctx := context.Background()
 
-	owners, err := w.GetTaskAssignees(ctx, filterTaskTable, []string{"t1", "t2", "t3", "missing"})
+	owners, err := w.GetTaskOwners(ctx, filterTaskTable, "assignee", []string{"t1", "t2", "t3", "missing"})
 	if err != nil || owners["t1"] != "anna" || owners["t2"] != "bob" || owners["t3"] != "" || len(owners) != 3 {
 		t.Errorf("assignees = %v, %v; want t1 anna, t2 bob, t3 no one", owners, err)
 	}

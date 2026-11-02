@@ -82,6 +82,13 @@ func (a changeAccess) VisibleTables(tables []model.WorkspaceTable) []model.Works
 
 func (a changeAccess) AssignedOnly(string) bool { return a.roles.assignedOnly[a.name()] }
 
+func (a changeAccess) OwnerColumn(table string) string {
+	if a.AssignedOnly(table) {
+		return "assignee"
+	}
+	return ""
+}
+
 // perUserRoleStore gives each user a role whose display name is their id, so
 // changeAccess can tell them apart.
 type perUserRoleStore struct {
@@ -479,7 +486,7 @@ func (fakeLinkOwnersStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
 }
 
-func (fakeLinkOwnersStore) GetTaskAssignees(_ context.Context, _ string, ids []string) (map[string]string, error) {
+func (fakeLinkOwnersStore) GetTaskOwners(_ context.Context, _, _ string, ids []string) (map[string]string, error) {
 	owners := map[string]string{}
 	for _, id := range ids {
 		if id == "theirs" {

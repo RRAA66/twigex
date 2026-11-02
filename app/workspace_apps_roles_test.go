@@ -27,6 +27,13 @@ type stubAppAccess struct {
 
 func (s stubAppAccess) AssignedOnly(tableID string) bool { return tableID == s.ownOnly }
 
+func (s stubAppAccess) OwnerColumn(tableID string) string {
+	if tableID == s.ownOnly {
+		return "assignee"
+	}
+	return ""
+}
+
 func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }
 func (s stubAppAccess) AppLevel(string) int               { return s.roleLevel }
 func (s stubAppAccess) CanViewAppSubmissions(string) bool { return s.viewSubs }

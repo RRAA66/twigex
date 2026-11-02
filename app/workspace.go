@@ -408,10 +408,10 @@ func (a *App) removeProjectWorkspaceMember(workspaceID, memberID string) (bool, 
 	return true, nil
 }
 
-func filterByAssignee(items []map[string]interface{}, userID string) []map[string]interface{} {
+func filterByOwner(items []map[string]interface{}, column, userID string) []map[string]interface{} {
 	out := items[:0]
 	for _, item := range items {
-		if assignee, ok := item["assignee"].(string); ok && assignee == userID {
+		if owner, ok := item[column].(string); ok && owner == userID {
 			out = append(out, item)
 		}
 	}
@@ -522,16 +522,29 @@ func normalizeStatusFilters(filters model.FilterPayload) model.FilterPayload {
 // them assigned-only for the table. The column is unqualified because some
 // callers query the table without the "main" alias.
 func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) model.SQLFilter {
-	if !a.resolveAccess(a.buildAccessInput(user, workspaceID)).AssignedOnly(tableID) {
+	column := a.ownerColumn(user, workspaceID, tableID)
+	if column == "" {
 		return model.SQLFilter{}
+	}
+
+	return model.SQLFilter{SQL: "`" + column + "` = ?", Args: []any{user.ID}}
+}
+
+// ownerColumn names the column, assignee or created_by, whose user owns a row
+// where the user's roles show them only their own rows in the table, or ""
+// when they see every row.
+func (a *App) ownerColumn(user model.User, workspaceID, tableID string) string {
+	column := a.resolveAccess(a.buildAccessInput(user, workspaceID)).OwnerColumn(tableID)
+	if column != "assignee" && column != "created_by" {
+		return ""
 	}
 	// A workspace-wide rule names every table, but an option table, such as
 	// the statuses a task picks from, has no one assigned to its rows.
 	if isOptions, err := a.Store.Workspace.IsTableSingleSelect(tableID); err == nil && isOptions {
-		return model.SQLFilter{}
+		return ""
 	}
 
-	return model.SQLFilter{SQL: "`assignee` = ?", Args: []any{user.ID}}
+	return column
 }
 
 // taskFilterSQL turns a filter payload from the filter builder into SQL for
@@ -3325,8 +3338,8 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	// The page is already limited to the user's tasks, but the subtasks
 	// appended beneath them are not.
-	if q.access.SQL != "" {
-		items = filterByAssignee(items, user.ID)
+	if column := a.ownerColumn(user, workspaceID, tableID); column != "" {
+		items = filterByOwner(items, column, user.ID)
 	}
 
 	a.hydrateLinkedAndSingleSelect(dbCtx, items, q.headers)
@@ -5112,12 +5125,12 @@ func (a *App) hydrateWorkspaceTables(workspaceID, userID string, assignedOnlyTab
 					return
 				}
 
-				if va.AssignedOnly(table.ID) {
-					items = filterByAssignee(items, userID)
+				if column := va.OwnerColumn(table.ID); column != "" {
+					items = filterByOwner(items, column, userID)
 				}
 
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
-				a.hideUnseenLinks(context.Background(), items, headers, userID, va.AssignedOnly)
+				a.hideUnseenLinks(context.Background(), items, headers, userID, va.OwnerColumn)
 				if items == nil {
 					items = []map[string]any{}
 				}
@@ -5320,6 +5333,7 @@ type openAccess struct{}
 func (openAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable { return tables }
 func (openAccess) AssignedOnlyAll() bool                                              { return false }
 func (openAccess) AssignedOnly(_ string) bool                                         { return false }
+func (openAccess) OwnerColumn(_ string) string                                        { return "" }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 func (openAccess) AppVisible(_ string) bool                                           { return true }
