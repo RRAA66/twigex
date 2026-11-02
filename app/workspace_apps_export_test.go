@@ -70,6 +70,10 @@ func (*fakeAppExportStore) GetFieldPermissionsForRoleIDs(context.Context, []stri
 	return nil, nil
 }
 
+func (*fakeAppExportStore) GetStatusMovesForRoleIDs(context.Context, []string) ([]model.StatusMove, error) {
+	return nil, nil
+}
+
 func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]model.TablePermission, error) {
 	return nil, nil
 }

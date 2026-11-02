@@ -2511,10 +2511,28 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		previousAssignee, _ = a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
 	}
 
+	locksRow := false
+	if field == "status" {
+		current := ""
+		if row, err := a.Store.Workspace.GetTableRowByID(tableName, taskID); err == nil && row != nil {
+			current, _ = row["status"].(string)
+		}
+
+		allowed, locks := a.statusMoveAllowed(user, workspaceID, tableID, current, value)
+		if !allowed {
+			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+		}
+		locksRow = locks
+	}
+
 	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors)
 	if err != nil {
 		tlog.Errorw("Failed to update task", "workspace_id", workspaceID, "table_id", tableID, "task_id", taskID, "error", err)
 		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	if locksRow {
+		a.lockRowOnArrival(ctx, workspaceID, tableID, taskID)
 	}
 
 	if field == "assignee" {
@@ -3789,6 +3807,16 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	initialStatus := fields.Status
+	if singleSelect != "" && section == "status" {
+		initialStatus = singleSelect
+	}
+	if initialStatus != "" && initialStatus != "0" {
+		if allowed, _ := a.statusMoveAllowed(user, workspaceID, tableID, "", initialStatus); !allowed {
+			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+		}
+	}
+
 	if restricted := a.restrictedFieldsFor(user, workspaceID, tableID); len(restricted) > 0 {
 		starting := map[string]bool{
 			"status":      fields.Status != "",
@@ -4607,6 +4635,56 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 	return filters
 }
 
+// statusMoveAllowed reports whether the user's per-table roles let them move a
+// row's status in the table from one option to another, and whether that move
+// locks the row. A new row has no status yet, so only a move listed from any
+// status can start it at one.
+func (a *App) statusMoveAllowed(user model.User, workspaceID, tableID, from, to string) (allowed, locks bool) {
+	if from == to {
+		return true, false
+	}
+
+	moves, limited := a.resolveAccess(a.buildAccessInput(user, workspaceID)).StatusMoves(tableID)
+	if !limited {
+		return true, false
+	}
+
+	for _, m := range moves {
+		if (m.FromStatus == "" || m.FromStatus == from) && m.ToStatus == to {
+			allowed = true
+			locks = locks || m.LocksRow
+		}
+	}
+
+	return allowed, locks
+}
+
+// lockRowOnArrival locks every field of a row except its status, so the row
+// keeps moving through the workflow while its content stays as approved.
+func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID string) {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return
+	}
+
+	var fields []string
+	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
+		if h.Name == "status" || (unlimitableFields[h.Name] && h.Name != "name") {
+			continue
+		}
+		fields = append(fields, h.Name)
+	}
+
+	if err := a.Store.Workspace.LockRowFields(ctx, workspaceID, tableID, taskID, fields); err != nil {
+		tlog.Warnw("Failed to lock a row on its status move", "task_id", taskID, "error", err)
+	}
+}
+
 // fieldNameByID names the table's field with id, or "" when it has none.
 func (a *App) fieldNameByID(tableID, fieldID string) string {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
@@ -5131,6 +5209,112 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 	if err := a.Store.Workspace.UpdateFieldPermissionsForRole(roleID, workspaceID, perms); err != nil {
 		tlog.Errorw("Failed to set field permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.field_permissions_update_failed", http.StatusInternalServerError)
+	}
+
+	return nil
+}
+
+// RoleStatusOption is one of a table's statuses a status move can name.
+type RoleStatusOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (a *App) statusOptionsOf(ctx context.Context, tableID string) ([]RoleStatusOption, error) {
+	rows, err := a.Store.Workspace.GetStatusOptions(ctx, tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	options := make([]RoleStatusOption, 0, len(rows))
+	for _, r := range rows {
+		options = append(options, RoleStatusOption{ID: r["id"], Name: r["name"]})
+	}
+
+	return options, nil
+}
+
+func (a *App) GetTableStatusesForRoleEditor(ctx context.Context, user model.User, workspaceID, tableID string) ([]RoleStatusOption, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	options, err := a.statusOptionsOf(ctx, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to list statuses for role editor", "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.status_moves_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return options, nil
+}
+
+func (a *App) GetRoleStatusMoves(user model.User, workspaceID, roleID string) ([]model.StatusMove, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	moves, err := a.Store.Workspace.GetStatusMovesForRole(roleID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get status moves for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return nil, model.NewAppError("workspace.status_moves_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return moves, nil
+}
+
+// UpdateRoleStatusMoves replaces the role's status moves. Each must name a
+// table of the workspace and two of its statuses; an empty from means any.
+func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, workspaceID, roleID string, moves []model.StatusMove) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	invalid := model.NewAppError("workspace.status_moves_invalid", http.StatusBadRequest)
+	statusesByTable := make(map[string]map[string]bool)
+	for _, m := range moves {
+		statuses, ok := statusesByTable[m.TableID]
+		if !ok {
+			if a.CheckTableInWorkspace(ctx, workspaceID, m.TableID) != nil {
+				return invalid
+			}
+
+			options, err := a.statusOptionsOf(ctx, m.TableID)
+			if err != nil {
+				tlog.Errorw("Failed to list statuses for status moves", "table_id", m.TableID, "error", err)
+				return model.NewAppError("workspace.status_moves_update_failed", http.StatusInternalServerError)
+			}
+
+			statuses = make(map[string]bool, len(options))
+			for _, o := range options {
+				statuses[o.ID] = true
+			}
+			statusesByTable[m.TableID] = statuses
+		}
+
+		if !statuses[m.ToStatus] || (m.FromStatus != "" && !statuses[m.FromStatus]) || m.FromStatus == m.ToStatus {
+			return invalid
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateStatusMovesForRole(roleID, workspaceID, moves); err != nil {
+		tlog.Errorw("Failed to set status moves for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return model.NewAppError("workspace.status_moves_update_failed", http.StatusInternalServerError)
 	}
 
 	return nil
@@ -5736,13 +5920,15 @@ func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.A
 	var tablePerms []model.TablePermission
 	var rowRules []model.RowRule
 	var fieldPerms []model.FieldPermission
+	var statusMoves []model.StatusMove
 	if anyPerTableMode {
 		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID)
 		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(context.Background(), roleIDs)
 		fieldPerms, _ = a.Store.Workspace.GetFieldPermissionsForRoleIDs(context.Background(), roleIDs)
+		statusMoves, _ = a.Store.Workspace.GetStatusMovesForRoleIDs(context.Background(), roleIDs)
 	}
 
-	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms, RowRules: rowRules, FieldPerms: fieldPerms}
+	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms, RowRules: rowRules, FieldPerms: fieldPerms, StatusMoves: statusMoves}
 }
 
 // buildAccessInputs builds what buildAccessInput builds for each of the
@@ -5809,10 +5995,12 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 	var tablePerms []model.TablePermission
 	var rowRules []model.RowRule
 	var fieldPerms []model.FieldPermission
+	var statusMoves []model.StatusMove
 	if len(perTableRoleIDs) > 0 {
 		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(slices.Collect(maps.Keys(perTableRoleIDs)), workspaceID)
 		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
 		fieldPerms, _ = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
+		statusMoves, _ = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
 	}
 
 	for userID := range roleNames {
@@ -5844,6 +6032,12 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 					in.FieldPerms = append(in.FieldPerms, fp)
 				}
 			}
+
+			for _, move := range statusMoves {
+				if roleIDs[move.RoleID] {
+					in.StatusMoves = append(in.StatusMoves, move)
+				}
+			}
 		}
 
 		inputs[userID] = in
@@ -5860,6 +6054,7 @@ func (openAccess) AssignedOnly(_ string) bool                                   
 func (openAccess) OwnerColumn(_ string) string                                        { return "" }
 func (openAccess) RowConditions(_ string) []model.RowCondition                        { return nil }
 func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
+func (openAccess) StatusMoves(_ string) ([]model.StatusMove, bool)                    { return nil, false }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 func (openAccess) AppVisible(_ string) bool                                           { return true }
@@ -6388,6 +6583,17 @@ func (a *App) workspaceAccessInputs(ctx context.Context, user model.User, worksp
 		in := inputs[fp.WorkspaceID]
 		in.FieldPerms = append(in.FieldPerms, fp)
 		inputs[fp.WorkspaceID] = in
+	}
+
+	moves, err := a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, perTableRoleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, move := range moves {
+		in := inputs[move.WorkspaceID]
+		in.StatusMoves = append(in.StatusMoves, move)
+		inputs[move.WorkspaceID] = in
 	}
 
 	return inputs, nil
@@ -7339,6 +7545,12 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 	submitted := make(map[string]interface{}, len(formData))
 	for _, h := range formData {
 		submitted[h.Name] = h.Value
+	}
+
+	if status, _ := submitted["status"].(string); user != nil && status != "" {
+		if allowed, _ := a.statusMoveAllowed(*user, form.WorkspaceID, form.TableID, "", status); !allowed {
+			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+		}
 	}
 	for _, f := range form.Fields {
 		if _, limited := restricted[f.HeaderName]; !f.Required || !f.Visible || limited {

@@ -7996,6 +7996,81 @@ func (w *workspaceRepository) GetFieldPermissionsForRoleIDs(ctx context.Context,
 	return scanFieldPermissions(rows)
 }
 
+func scanStatusMoves(rows *sql.Rows) ([]model.StatusMove, error) {
+	defer rows.Close()
+
+	moves := make([]model.StatusMove, 0)
+	for rows.Next() {
+		var m model.StatusMove
+		if err := rows.Scan(&m.ID, &m.RoleID, &m.WorkspaceID, &m.TableID, &m.FromStatus, &m.ToStatus, &m.LocksRow, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		moves = append(moves, m)
+	}
+
+	return moves, rows.Err()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRole(roleID, workspaceID string) ([]model.StatusMove, error) {
+	rows, err := w.Db.Query(`
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
+}
+
+func (w *workspaceRepository) UpdateStatusMovesForRole(roleID, workspaceID string, moves []model.StatusMove) error {
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM workspace_role_status_moves WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, m := range moves {
+		if _, err = tx.Exec(`
+			INSERT INTO workspace_role_status_moves (id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, m.ID, roleID, workspaceID, m.TableID, m.FromStatus, m.ToStatus, m.LocksRow, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.StatusMove, error) {
+	if len(roleIDs) == 0 {
+		return []model.StatusMove{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
+}
+
 // RowsMatching reports which of ids are rows of the table that meet filter, a
 // condition written against the table aliased as main.
 func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error) {

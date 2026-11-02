@@ -1668,6 +1668,22 @@
     "translation": "Nie możesz zmienić tego pola."
   },
   {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Twoja rola nie może przenieść tego wiersza do tego statusu."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Nie udało się pobrać zmian statusu. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Nie udało się zaktualizować zmian statusu. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "Zmiana statusu wskazuje tabelę lub status, które nie są tu prawidłowe."
+  },
+  {
     "id": "workspace.app_submit_incomplete_access",
     "translation": "Nie możesz wysłać tej aplikacji: wymaga części, do których Twoja rola nie ma dostępu. Poproś administratora obszaru roboczego."
   },

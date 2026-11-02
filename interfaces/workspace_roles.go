@@ -6,11 +6,12 @@ package interfaces
 import "github.com/twigex/twigex/model"
 
 type AccessInput struct {
-	Roles      []model.ProjectWorkspaceRole
-	TablePerms []model.TablePermission
-	AppPerms   []model.AppPermission
-	RowRules   []model.RowRule
-	FieldPerms []model.FieldPermission
+	Roles       []model.ProjectWorkspaceRole
+	TablePerms  []model.TablePermission
+	AppPerms    []model.AppPermission
+	RowRules    []model.RowRule
+	FieldPerms  []model.FieldPermission
+	StatusMoves []model.StatusMove
 }
 
 type WorkspaceAccess interface {
@@ -26,6 +27,9 @@ type WorkspaceAccess interface {
 	// RestrictedFields maps the table's fields the user may not edit to
 	// read_only or hidden; editable fields are left out.
 	RestrictedFields(tableID string) map[string]string
+	// StatusMoves lists the status changes the user may make in the table;
+	// limited is false when they may change it freely.
+	StatusMoves(tableID string) (moves []model.StatusMove, limited bool)
 	CanPerformRowAction(tableID, workspacePerm, tableAction string) bool
 	TableHasPermission(tableID, action string) bool
 	AppVisible(appID string) bool

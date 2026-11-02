@@ -70,6 +70,10 @@ func (*fakeAccessWorkspaceStore) GetFieldPermissionsForRoleIDs(context.Context, 
 	return nil, nil
 }
 
+func (*fakeAccessWorkspaceStore) GetStatusMovesForRoleIDs(context.Context, []string) ([]model.StatusMove, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetTablePermissionsForRoles(_ []string, _ string) ([]model.TablePermission, error) {
 	return f.tablePerms, nil
 }

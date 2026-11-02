@@ -1668,6 +1668,22 @@
     "translation": "Бұл өрісті өзгерте алмайсыз."
   },
   {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Рөліңіз бұл жолды осы күйге ауыстыра алмайды."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Күй өзгерістерін алу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Күй өзгерістерін жаңарту сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "Күй өзгерісінде мұнда жарамсыз кесте немесе күй көрсетілген."
+  },
+  {
     "id": "workspace.app_submit_incomplete_access",
     "translation": "Бұл қолданбаны жібере алмайсыз: оған рөліңіз қол жеткізе алмайтын бөліктер қажет. Жұмыс кеңістігінің әкімшісіне хабарласыңыз."
   },

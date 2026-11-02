@@ -1728,6 +1728,22 @@
     "translation": "You cannot change this field."
   },
   {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Your role cannot move this row to that status."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Failed to retrieve status changes. Please try again."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Failed to update status changes. Please try again."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "A status change names a table or status that is not valid here."
+  },
+  {
     "id": "workspace.app_submit_incomplete_access",
     "translation": "You cannot submit this app: it needs parts your role does not give you access to. Ask a workspace admin."
   },

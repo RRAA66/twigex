@@ -1119,6 +1119,11 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if info.sectionType == "list" {
 			continue
 		}
+		if status, _ := sec.Fields["status"].(string); status != "" && info.allowed["status"] {
+			if allowed, _ := a.statusMoveAllowed(*user, info.workspaceID, info.tableID, "", status); !allowed {
+				return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+			}
+		}
 		if !info.allowCreate {
 			return nil, model.NewAppError("workspace.app_submit_create_disabled", http.StatusForbidden)
 		}

@@ -146,3 +146,48 @@ func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
 		t.Errorf("got %v, want 403 for a board grouped by a hidden field", appErr)
 	}
 }
+
+type statusMoveRoles struct {
+	openAccess
+	moves []model.StatusMove
+}
+
+func (s statusMoveRoles) StatusMoves(string) ([]model.StatusMove, bool)             { return s.moves, true }
+func (s statusMoveRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return s }
+
+func TestStatusMoveAllowed(t *testing.T) {
+	a, _ := taskWriteApp()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{
+		{FromStatus: "draft", ToStatus: "submitted"},
+		{FromStatus: "", ToStatus: "draft"},
+		{FromStatus: "submitted", ToStatus: "approved", LocksRow: true},
+	}}
+
+	cases := []struct {
+		from, to      string
+		allowed, lock bool
+	}{
+		{"draft", "submitted", true, false},
+		{"submitted", "approved", true, true},
+		{"draft", "approved", false, false},
+		{"", "draft", true, false},
+		{"approved", "draft", true, false},
+		{"approved", "approved", true, false},
+	}
+	for _, c := range cases {
+		allowed, lock := a.statusMoveAllowed(workspaceAdmin, "ws", "t-a", c.from, c.to)
+		if allowed != c.allowed || lock != c.lock {
+			t.Errorf("%q → %q: got %v, %v; want %v, %v", c.from, c.to, allowed, lock, c.allowed, c.lock)
+		}
+	}
+}
+
+func TestANewTaskStartsOnlyInAStatusTheRoleMayReach(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{FromStatus: "", ToStatus: "todo"}}}
+
+	_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "high"}, workspaceAdmin, "")
+	if appErr == nil || appErr.ID != "workspace.status_move_not_allowed" || ws.writes != 0 {
+		t.Errorf("starting in a status the role cannot reach: %v after %d writes, want status_move_not_allowed", appErr, ws.writes)
+	}
+}
