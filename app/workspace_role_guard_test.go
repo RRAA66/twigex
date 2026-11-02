@@ -153,3 +153,14 @@ func TestProjectRoleNamesStayUnique(t *testing.T) {
 		t.Errorf("new name: %v", appErr)
 	}
 }
+
+func TestProjectRoleEditorsCannotWidenTablesOfRolesTheyHold(t *testing.T) {
+	a, _ := projectRoleGuardApp()
+	perms := []model.TablePermission{{ID: "p1", TableID: "t1", Action: model.PermissionDeleteTask}}
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleTablePermissions(projectManager, "w1", "manager", perms))
+
+	wantForbidden(t, "admin role", "workspace.admin_role_required",
+		a.UpdateRoleTablePermissions(projectManager, "w1", model.ProjectWorkspaceAdminRoleID, perms))
+}
