@@ -597,6 +597,18 @@ const workspaceService = {
         );
     },
 
+    getAppsForRoleEditor(workspaceId) {
+        return axios.get(`/workspaces/${workspaceId}/apps/for-role-editor`);
+    },
+
+    getRoleAppPermissions(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/app-permissions`);
+    },
+
+    updateRoleAppPermissions(workspaceId, roleId, perms) {
+        return axios.put(`/workspaces/${workspaceId}/member/role/${roleId}/app-permissions`, perms);
+    },
+
     getItemForTableByID(data) {
         return axios.get(
             `/workspaces/${data.workspace_id}/table/${data.table_id}/item/${data.task_id}`,

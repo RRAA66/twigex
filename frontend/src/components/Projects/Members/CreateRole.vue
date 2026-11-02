@@ -554,6 +554,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </table>
                         </div>
                     </div>
+
+                    <RoleAppPermissions
+                        v-if="workspaceApps.length > 0"
+                        v-model="appPerms"
+                        :apps="workspaceApps"
+                    />
                 </div>
             </div>
         </div>
@@ -593,6 +599,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
 import ErrorDialog from "@/components/Collimato/Dialogs/ErrorDialog.vue";
+import RoleAppPermissions from "@/components/Projects/Members/RoleAppPermissions.vue";
 import { useAlertStore } from "@/store/alerts";
 import workspaceService from "@/services/workspaceService";
 import { extractErrorMessage } from "@/utils/errors";
@@ -694,6 +701,9 @@ const tableActions = [
 // These are saved/loaded via the dedicated table-permissions endpoint,
 // separate from the workspace-level permissions array.
 const tablePerms = ref([]);
+
+const workspaceApps = ref([]);
+const appPerms = ref([]);
 
 function hasTablePerm(tableId, action) {
     return tablePerms.value.some((p) => p.table_id === tableId && p.action === action);
@@ -896,6 +906,20 @@ async function createWorkspaceRole() {
         }
     }
 
+    if (createdRoleId.value && appPerms.value.length > 0) {
+        try {
+            await workspaceService.updateRoleAppPermissions(
+                route.params.id,
+                createdRoleId.value,
+                appPerms.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.app_permissions_not_saved"));
+
+            return;
+        }
+    }
+
     router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
 }
 
@@ -918,6 +942,7 @@ async function updateRole(roleId) {
             roleId,
             tablePerms.value,
         );
+        await workspaceService.updateRoleAppPermissions(route.params.id, roleId, appPerms.value);
         router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
     } catch (err) {
         showError(extractErrorMessage(err, t.value("projects.create_role.failed_to_create_role")));
@@ -939,11 +964,20 @@ onMounted(async () => {
         workspaceTables.value = [];
     }
 
+    try {
+        const res = await workspaceService.getAppsForRoleEditor(route.params.id);
+
+        workspaceApps.value = res.data || [];
+    } catch {
+        workspaceApps.value = [];
+    }
+
     if (route.params.rid !== undefined) {
         try {
-            const [rolesRes, tablePermsRes] = await Promise.all([
+            const [rolesRes, tablePermsRes, appPermsRes] = await Promise.all([
                 workspaceService.getWorkspaceRoles(route.params.id),
                 workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
+                workspaceService.getRoleAppPermissions(route.params.id, route.params.rid),
             ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
 
@@ -955,6 +989,11 @@ onMounted(async () => {
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
+                appPerms.value = (appPermsRes.data || []).map(({ app_id, action, level }) => ({
+                    app_id,
+                    action,
+                    level,
+                }));
                 tableRestrictEnabled.value = !!roleData.per_table_mode;
                 tableVisibilityCustom.value = tablePerms.value.some(
                     (p) => p.action === "view" || p.action === "hidden",
