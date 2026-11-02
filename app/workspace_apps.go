@@ -1590,14 +1590,34 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	}
 	app.Sections = a.readableAppSections(user, app)
 
-	return a.buildSessionDetail(ctx, app, sessionID)
+	return a.buildSessionDetail(ctx, app, sessionID, user.ID, a.ownRowsOnly(user))
+}
+
+// ownRowsOnly reports, per app section, whether the viewer's roles show them
+// only their own tasks in the section's table, the rule Grid applies; each
+// section is worked out once however many sessions are read.
+func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) bool {
+	known := make(map[string]bool)
+	return func(sec model.WorkspaceAppSection) bool {
+		own, ok := known[sec.ID]
+		if !ok {
+			own = a.assignedOnlyFilter(user, sec.WorkspaceID, sec.TableID).SQL != ""
+			known[sec.ID] = own
+		}
+		return own
+	}
+}
+
+func (a *App) assignedTo(tableName, taskID, userID string) bool {
+	assignee, err := a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
+	return err == nil && assignee == userID
 }
 
 // buildSessionDetail is GetSessionDetail's core, reusable by a caller (like
 // ExportAppSessionsCSV) that already holds the permission-checked app and
 // wants to build detail for many sessions without redoing the permission
 // check and app load on every one.
-func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID string) (*model.SessionDetail, *model.AppError) {
+func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID, viewerID string, ownRowsOnly func(sec model.WorkspaceAppSection) bool) (*model.SessionDetail, *model.AppError) {
 	appID := app.ID
 	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
 	if err != nil {
@@ -1640,7 +1660,11 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 				break
 			}
 			linkedTableCache := make(map[string]string) // tableID → tableName
+			own := ownRowsOnly(sec)
 			for _, taskID := range tasksBySec[sec.ID] {
+				if own && !a.assignedTo(tableName, taskID, viewerID) {
+					continue
+				}
 				row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, taskID)
 				if rErr == nil && row != nil {
 					if colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName); cErr == nil {
@@ -1707,7 +1731,11 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 					colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName)
 					if cErr == nil {
 						headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
+						own := ownRowsOnly(sec)
 						for _, l := range linksBySec[sec.ID] {
+							if own && !a.assignedTo(tableName, l.RecordID, viewerID) {
+								continue
+							}
 							row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, l.RecordID)
 							if rErr == nil && row != nil {
 								a.hydrateLinkedAndSingleSelect(ctx, []map[string]interface{}{row}, headers)
@@ -1763,6 +1791,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 	app.Sections = a.readableAppSections(user, app)
+	ownRows := a.ownRowsOnly(user)
 
 	sessions, err2 := a.Store.Workspace.GetAllAppSessions(ctx, appID)
 	if err2 != nil {
@@ -1792,7 +1821,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	for _, s := range sessions {
 		// buildSessionDetail, not GetSessionDetail: the permission check and
 		// app load already happened once above, not once per session.
-		detail, appErr := a.buildSessionDetail(ctx, app, s.ID)
+		detail, appErr := a.buildSessionDetail(ctx, app, s.ID, user.ID, ownRows)
 		if appErr != nil {
 			continue
 		}

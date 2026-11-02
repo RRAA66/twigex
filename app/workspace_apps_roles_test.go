@@ -19,9 +19,12 @@ type stubAppAccess struct {
 	hidden      bool
 	noCreate    bool
 	hiddenTable string
+	ownOnly     string
 	viewSubs    bool
 	roleLevel   int
 }
+
+func (s stubAppAccess) AssignedOnly(tableID string) bool { return tableID == s.ownOnly }
 
 func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }
 func (s stubAppAccess) AppLevel(string) int               { return s.roleLevel }
@@ -408,6 +411,37 @@ func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
 	for _, sec := range detail.Sections {
 		if sec.SectionID == "sec-rep" {
 			t.Errorf("session detail includes sec-rep from a hidden table")
+		}
+	}
+}
+
+// A table that shows the viewer only their own tasks in Grid shows them only
+// their own rows in the app's submissions too.
+func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items", viewSubs: true}}
+	ws.rows["item-1"]["assignee"] = "u1"
+	ws.rows["item-2"]["assignee"] = "someone-else"
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 || records[1][len(records[1])-1] != "10" {
+		t.Fatalf("got %v, want header + only item-1 (assigned to the viewer)", records)
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	for _, sec := range detail.Sections {
+		if sec.SectionID == "sec-rep" && len(sec.Tasks) != 1 {
+			t.Errorf("items section has %d rows, want only the viewer's own", len(sec.Tasks))
 		}
 	}
 }

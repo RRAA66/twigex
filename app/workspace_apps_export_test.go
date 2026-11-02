@@ -75,6 +75,15 @@ func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID str
 	return ok, f.appMembersCanViewSubs[userID], level, nil
 }
 
+func (f *fakeAppExportStore) GetTaskAssigneeID(_, taskID string) (string, error) {
+	assignee, _ := f.rows[taskID]["assignee"].(string)
+	return assignee, nil
+}
+
+func (f *fakeAppExportStore) IsTableSingleSelect(string) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeAppExportStore) GetAllTablesBasic(string) ([]model.WorkspaceTable, error) {
 	var tables []model.WorkspaceTable
 	for _, sec := range f.app.Sections {
