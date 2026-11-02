@@ -5,7 +5,9 @@ package app
 
 import (
 	"context"
+	"encoding/csv"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/interfaces"
@@ -341,5 +343,71 @@ func TestAppSessionAccess_WorkspaceLevelRoles(t *testing.T) {
 				t.Fatalf("got %+v, want 403", appErr)
 			}
 		})
+	}
+}
+
+func exportHiddenItemsApp() (*App, *fakeAppExportStore) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "customer", Label: "Customer", Visible: true}},
+			},
+			{
+				ID: "sec-rep", Name: "Items", TableID: "t-items", SectionType: "repeating",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "line_total", Label: "Line Total", Visible: true}},
+			},
+		},
+	}
+	ws := &fakeAppExportStore{
+		app:      app,
+		sessions: []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{
+			{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"},
+			{ID: "sub2", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-1"},
+			{ID: "sub3", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-2"},
+		},
+		rows: map[string]map[string]interface{}{
+			"order-1": {"id": "order-1", "customer": "Acme Inc"},
+			"item-1":  {"id": "item-1", "line_total": "10"},
+			"item-2":  {"id": "item-2", "line_total": "5.5"},
+		},
+	}
+	a := exportAppTestApp(ws)
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", viewSubs: true}}
+	return a, ws
+}
+
+// Submissions show the viewer only the tables their roles let them see, the
+// same as Grid: a table they may only add to stays out of what they can read.
+func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
+	a, _ := exportHiddenItemsApp()
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("got %d CSV rows (incl. header), want header + 1, without the hidden items: %v", len(records), records)
+	}
+	for _, h := range records[0] {
+		if strings.HasPrefix(h, "Items:") {
+			t.Errorf("header has %q from a hidden table: %v", h, records[0])
+		}
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	for _, sec := range detail.Sections {
+		if sec.SectionID == "sec-rep" {
+			t.Errorf("session detail includes sec-rep from a hidden table")
+		}
 	}
 }

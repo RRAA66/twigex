@@ -75,6 +75,14 @@ func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID str
 	return ok, f.appMembersCanViewSubs[userID], level, nil
 }
 
+func (f *fakeAppExportStore) GetAllTablesBasic(string) ([]model.WorkspaceTable, error) {
+	var tables []model.WorkspaceTable
+	for _, sec := range f.app.Sections {
+		tables = append(tables, model.WorkspaceTable{ID: sec.TableID})
+	}
+	return tables, nil
+}
+
 func (f *fakeAppExportStore) GetApp(context.Context, string, string) (*model.WorkspaceApp, error) {
 	return f.app, nil
 }

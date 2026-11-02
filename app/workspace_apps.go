@@ -130,13 +130,7 @@ func (a *App) sectionsInVisibleTables(ctx context.Context, user *model.User, app
 		return sections
 	}
 
-	withWorkspace := make([]model.WorkspaceAppSection, len(sections))
-	for i, s := range sections {
-		if s.WorkspaceID == "" {
-			s.WorkspaceID = app.WorkspaceID
-		}
-		withWorkspace[i] = s
-	}
+	withWorkspace := sectionsWithWorkspace(app, sections)
 
 	visible := make(map[string]bool)
 	for _, s := range a.filterAppSectionsByTableVisibility(*user, withWorkspace) {
@@ -152,6 +146,25 @@ func (a *App) sectionsInVisibleTables(ctx context.Context, user *model.User, app
 	}
 
 	return kept
+}
+
+// readableAppSections keeps the sections whose table the user's workspace
+// roles show. Unlike the app page, a table they may only add to stays out:
+// adding to a table is not reading it.
+func (a *App) readableAppSections(user model.User, app *model.WorkspaceApp) []model.WorkspaceAppSection {
+	return a.filterAppSectionsByTableVisibility(user, sectionsWithWorkspace(app, app.Sections))
+}
+
+func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+	withWorkspace := make([]model.WorkspaceAppSection, len(sections))
+	for i, s := range sections {
+		if s.WorkspaceID == "" {
+			s.WorkspaceID = app.WorkspaceID
+		}
+		withWorkspace[i] = s
+	}
+
+	return withWorkspace
 }
 
 // filterAppSectionsByTableVisibility hides a section when the caller's role
@@ -1575,6 +1588,7 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+	app.Sections = a.readableAppSections(user, app)
 
 	return a.buildSessionDetail(ctx, app, sessionID)
 }
@@ -1748,6 +1762,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+	app.Sections = a.readableAppSections(user, app)
 
 	sessions, err2 := a.Store.Workspace.GetAllAppSessions(ctx, appID)
 	if err2 != nil {
