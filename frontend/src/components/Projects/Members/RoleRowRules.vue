@@ -64,14 +64,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </select>
             </label>
 
-            <p
-                v-if="editor.tableId && fieldsByTable[editor.tableId]?.length === 0"
-                class="text-xs text-gray-500"
-            >
-                {{ t("projects.create_role.row_rules.no_link_fields") }}
-            </p>
             <label
-                v-else-if="editor.tableId"
+                v-if="editor.tableId"
                 class="flex flex-col gap-1 text-xs font-medium text-gray-600"
             >
                 {{ t("projects.create_role.row_rules.field") }}
@@ -80,6 +74,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                     class="rounded-md border-gray-300 py-1.5 text-sm focus:border-indigo-600 focus:ring-indigo-600"
                     @change="onFieldChange"
                 >
+                    <option :value="OWN_RECORDS">
+                        {{ t("projects.create_role.row_rules.records_of_table") }}
+                    </option>
                     <option
                         v-for="field in fieldsByTable[editor.tableId] || []"
                         :key="field.name"
@@ -167,6 +164,10 @@ const props = defineProps({
 
 const emit = defineEmits(["update:modelValue"]);
 
+// A rule without a field limits the records of its own table; the editor
+// needs a value of its own for that choice, as "" means none is chosen.
+const OWN_RECORDS = "__own_records__";
+
 const groups = computed(() => rulesByTable(props.modelValue));
 const fieldsByTable = reactive({});
 const names = reactive({});
@@ -184,6 +185,14 @@ function tableName(tableId) {
 }
 
 function fieldOf(tableId, fieldName) {
+    if (fieldName === "" || fieldName === OWN_RECORDS) {
+        return {
+            name: "",
+            display_name: t.value("projects.create_role.row_rules.records_of_table"),
+            linked_table_id: tableId,
+        };
+    }
+
     return (fieldsByTable[tableId] || []).find((f) => f.name === fieldName);
 }
 
@@ -246,7 +255,7 @@ async function openEditor(tableId) {
 
     editor.value = {
         tableId,
-        field: existing?.field || "",
+        field: existing ? existing.field || OWN_RECORDS : "",
         selected: existing ? [...existing.recordIds] : [],
         search: "",
         results: [],
@@ -299,7 +308,7 @@ function toggleRecord(id) {
 function saveEditor() {
     const { tableId, field, selected } = editor.value;
 
-    update(setTableRule(props.modelValue, tableId, field, selected));
+    update(setTableRule(props.modelValue, tableId, field === OWN_RECORDS ? "" : field, selected));
     editor.value = null;
 }
 </script>

@@ -1732,6 +1732,10 @@
     "translation": "Your role cannot move this row to that status."
   },
   {
+    "id": "workspace.record_not_allowed",
+    "translation": "You cannot link to that record."
+  },
+  {
     "id": "workspace.status_moves_retrieval_failed",
     "translation": "Failed to retrieve status changes. Please try again."
   },

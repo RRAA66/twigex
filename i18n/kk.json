@@ -1672,6 +1672,10 @@
     "translation": "Рөліңіз бұл жолды осы күйге ауыстыра алмайды."
   },
   {
+    "id": "workspace.record_not_allowed",
+    "translation": "Бұл жазбаға байланыстыра алмайсыз."
+  },
+  {
     "id": "workspace.status_moves_retrieval_failed",
     "translation": "Күй өзгерістерін алу сәтсіз аяқталды. Қайталап көріңіз."
   },

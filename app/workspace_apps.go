@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -418,7 +419,7 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 			defer func() { <-sem }()
 			table := rt
 			if rt.SingleSelect {
-				items, _, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, rt.Name, true, "", 1, 200, nil)
+				items, _, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, rt.Name, true, "", 1, 200, nil, model.SQLFilter{})
 				if err != nil {
 					table.DataBase = []map[string]any{}
 				} else {
@@ -842,7 +843,11 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
 	}
 	extraCols = a.validTableColumns(tableName, extraCols)
-	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols)
+	var scope model.SQLFilter
+	if !singleSelect {
+		scope = a.assignedOnlyFilter(*user, app.WorkspaceID, linkedTableID)
+	}
+	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols, scope)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked table rows for app", "table", tableName, "error", err)
 		return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
@@ -1111,6 +1116,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 
 	repeatingCount := map[string]int{}
 	canCreate := map[string]bool{}
+	limitsByWorkspace := map[string]map[string][]string{}
 	for _, sec := range req.Sections {
 		info, ok := sectionMap[sec.SectionID]
 		if !ok {
@@ -1118,6 +1124,24 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 		if info.sectionType == "list" {
 			continue
+		}
+		limits, ok := limitsByWorkspace[info.workspaceID]
+		if !ok {
+			limits = a.resolveAccess(a.buildAccessInput(*user, info.workspaceID)).RecordLimits()
+			limitsByWorkspace[info.workspaceID] = limits
+		}
+		for col, linkedTableID := range info.linkedFieldIDs {
+			allowed := limits[linkedTableID]
+			if len(allowed) == 0 {
+				continue
+			}
+
+			raw, _ := sec.Fields[col].(string)
+			for _, id := range strings.Split(raw, ",") {
+				if id = strings.TrimSpace(id); id != "" && !slices.Contains(allowed, id) {
+					return nil, model.NewAppError("workspace.record_not_allowed", http.StatusForbidden)
+				}
+			}
 		}
 		if status, _ := sec.Fields["status"].(string); status != "" && info.allowed["status"] {
 			if allowed, _ := a.statusMoveAllowed(*user, info.workspaceID, info.tableID, "", status); !allowed {

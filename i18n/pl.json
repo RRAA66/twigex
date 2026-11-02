@@ -1672,6 +1672,10 @@
     "translation": "Twoja rola nie może przenieść tego wiersza do tego statusu."
   },
   {
+    "id": "workspace.record_not_allowed",
+    "translation": "Nie możesz powiązać z tym rekordem."
+  },
+  {
     "id": "workspace.status_moves_retrieval_failed",
     "translation": "Nie udało się pobrać zmian statusu. Spróbuj ponownie."
   },

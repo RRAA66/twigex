@@ -754,7 +754,7 @@ type WorkspaceStore interface {
 	// are additional columns to select beyond id/name(/color) — the public,
 	// token-scoped caller must keep this to exactly the columns a "fetch
 	// from" field needs, never a full-row projection.
-	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string) ([]map[string]interface{}, int, error)
+	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error)
 	CreateAppSession(ctx context.Context, session *model.WorkspaceAppSession) error
 	CreateAppSubmission(ctx context.Context, submission *model.WorkspaceAppSubmission) error

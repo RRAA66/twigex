@@ -522,7 +522,8 @@ func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) m
 func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
 	column := access.OwnerColumn(tableID)
 	conditions := access.RowConditions(tableID)
-	if (column != "assignee" && column != "created_by") && len(conditions) == 0 {
+	limits := access.RecordLimits()
+	if (column != "assignee" && column != "created_by") && len(conditions) == 0 && len(limits) == 0 {
 		return model.SQLFilter{}
 	}
 	// A workspace-wide rule names every table, but an option table, such as
@@ -540,7 +541,107 @@ func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID 
 		filter = filter.And(a.rowRuleFilter(tableID, conditions))
 	}
 
+	if ids := limits[tableID]; len(ids) > 0 {
+		filter = filter.And(model.SQLFilter{SQL: "main.id IN (" + placeholders(len(ids)) + ")", Args: stringArgs(ids)})
+	}
+
+	if len(limits) > 0 {
+		filter = filter.And(a.recordLimitFilter(tableID, limits))
+	}
+
 	return filter
+}
+
+// recordLimitFilter keeps the rows whose links to a table with limited
+// records point only at allowed ones; a row with no such link stays, as a
+// record rule limits what a row links to, not that it links at all.
+func (a *App) recordLimitFilter(tableID string, limits map[string][]string) model.SQLFilter {
+	noMatch := model.SQLFilter{SQL: "1 = 0"}
+
+	var filter model.SQLFilter
+	for _, h := range a.limitedLinkFields(tableID, limits) {
+		junction, err := a.Store.Workspace.GetTableName(h.LinkedID)
+		if err != nil || !safeTableName.MatchString(junction) {
+			return noMatch
+		}
+
+		allowed := limits[h.ParentTableID]
+		in := placeholders(len(allowed))
+		outside := fmt.Sprintf("link.table_item_id = main.id AND link.parent_table_item_id NOT IN (%s)", in)
+		args := stringArgs(allowed)
+		if h.LinkBothDirections {
+			outside = fmt.Sprintf("(%s) OR (link.parent_table_item_id = main.id AND link.table_item_id NOT IN (%s))", outside, in)
+			args = append(args, stringArgs(allowed)...)
+		}
+
+		filter = filter.And(model.SQLFilter{
+			SQL:  fmt.Sprintf("NOT EXISTS (SELECT 1 FROM `%s` AS link WHERE %s)", junction, outside),
+			Args: args,
+		})
+	}
+
+	return filter
+}
+
+// limitedLinkFields lists the table's link fields that point at a table whose
+// records are limited.
+func (a *App) limitedLinkFields(tableID string, limits map[string][]string) []model.WorkspaceHeaders {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return nil
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return nil
+	}
+
+	var fields []model.WorkspaceHeaders
+	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
+		if h.LinkedID != "" && !h.SingleSelect && h.ParentTableID != "" && len(limits[h.ParentTableID]) > 0 {
+			fields = append(fields, h)
+		}
+	}
+
+	return fields
+}
+
+// requireAllowedRecords refuses linking a row, through field, to records the
+// user's record rules keep from them.
+func (a *App) requireAllowedRecords(user model.User, workspaceID, tableID, field string, ids []string) *model.AppError {
+	limits := a.resolveAccess(a.buildAccessInput(user, workspaceID)).RecordLimits()
+	if len(limits) == 0 || len(ids) == 0 {
+		return nil
+	}
+
+	for _, h := range a.limitedLinkFields(tableID, limits) {
+		if h.Name != field {
+			continue
+		}
+
+		for _, id := range ids {
+			if !slices.Contains(limits[h.ParentTableID], id) {
+				return model.NewAppError("workspace.record_not_allowed", http.StatusForbidden)
+			}
+		}
+	}
+
+	return nil
+}
+
+var safeTableName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+func stringArgs(values []string) []any {
+	args := make([]any, len(values))
+	for i, v := range values {
+		args[i] = v
+	}
+
+	return args
 }
 
 // rowRuleFilter keeps the rows linked to any of the conditions' records,
@@ -3633,6 +3734,10 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, appErr
 	}
 
+	if appErr := a.requireAllowedRecords(user, workspaceID, tableID, field, add); appErr != nil {
+		return nil, appErr
+	}
+
 	locked, lerr := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
 	if lerr != nil {
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
@@ -5360,6 +5465,14 @@ func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspace
 			return invalid
 		}
 
+		// A rule without a field names records of its own table.
+		if r.FieldName == "" {
+			if a.CheckTableInWorkspace(ctx, workspaceID, r.TableID) != nil {
+				return invalid
+			}
+			continue
+		}
+
 		fields, ok := fieldsByTable[r.TableID]
 		if !ok {
 			if a.CheckTableInWorkspace(ctx, workspaceID, r.TableID) != nil {
@@ -6053,6 +6166,7 @@ func (openAccess) AssignedOnlyAll() bool                                        
 func (openAccess) AssignedOnly(_ string) bool                                         { return false }
 func (openAccess) OwnerColumn(_ string) string                                        { return "" }
 func (openAccess) RowConditions(_ string) []model.RowCondition                        { return nil }
+func (openAccess) RecordLimits() map[string][]string                                  { return nil }
 func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
 func (openAccess) StatusMoves(_ string) ([]model.StatusMove, bool)                    { return nil, false }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }

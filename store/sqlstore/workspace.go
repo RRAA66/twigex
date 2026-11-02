@@ -8250,7 +8250,9 @@ func (w *workspaceRepository) GetLinkedTableInfo(ctx context.Context, token, lin
 // shared by the form and app builder linked-record pickers, returning the
 // matching page of selectCols and the total row count the WHERE clause
 // matches (ignoring pagination) for the caller to scan.
-func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search, selectCols string, page, limit int) (*sql.Rows, int, error) {
+// queryLinkedTableRows pages a table's rows for a picker. access, written
+// against the table aliased as main, limits them to the rows the user may see.
+func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search, selectCols string, page, limit int, access model.SQLFilter) (*sql.Rows, int, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -8260,27 +8262,33 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 	offset := (page - 1) * limit
 	table := escapeIdentifier(tableName)
 
-	var baseWhere string
+	var where []string
 	args := []interface{}{}
+	if !singleSelect {
+		where = append(where, "(deleted_at = 0 OR deleted_at IS NULL)")
+	}
 	if search != "" {
 		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
-		if singleSelect {
-			baseWhere = `WHERE name LIKE ? ESCAPE '\\'`
-		} else {
-			baseWhere = `WHERE (deleted_at = 0 OR deleted_at IS NULL) AND name LIKE ? ESCAPE '\\'`
-		}
+		where = append(where, `name LIKE ? ESCAPE '\\'`)
 		args = append(args, "%"+escapedSearch+"%")
-	} else if !singleSelect {
-		baseWhere = "WHERE deleted_at = 0 OR deleted_at IS NULL"
+	}
+	if access.SQL != "" {
+		where = append(where, "("+access.SQL+")")
+		args = append(args, access.Args...)
+	}
+
+	baseWhere := ""
+	if len(where) > 0 {
+		baseWhere = "WHERE " + strings.Join(where, " AND ")
 	}
 
 	var total int
-	if err := w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s %s", table, baseWhere), args...).Scan(&total); err != nil {
+	if err := w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s AS main %s", table, baseWhere), args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	pageArgs := append(append([]interface{}{}, args...), limit, offset)
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s %s ORDER BY name ASC LIMIT ? OFFSET ?", selectCols, table, baseWhere), pageArgs...)
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s AS main %s ORDER BY name ASC LIMIT ? OFFSET ?", selectCols, table, baseWhere), pageArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -8288,7 +8296,7 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 }
 
 func (w *workspaceRepository) GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int) ([]map[string]interface{}, int, error) {
-	rows, total, err := w.queryLinkedTableRows(ctx, tableName, singleSelect, search, "id, name", page, limit)
+	rows, total, err := w.queryLinkedTableRows(ctx, tableName, singleSelect, search, "id, name", page, limit, model.SQLFilter{})
 	if err != nil {
 		return nil, 0, err
 	}
@@ -9453,7 +9461,7 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 
 // GetAppLinkedTableRows is the app builder's paginated, searchable linked-item picker. It is
 // distinct from GetLinkedTableRows, which returns every row with no search or pagination.
-func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string) ([]map[string]interface{}, int, error) {
+func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
 	cols := []string{"id", "name"}
 	if singleSelect {
 		cols = append(cols, "COALESCE(color, '') AS color")
@@ -9472,7 +9480,7 @@ func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableNa
 		cols = append(cols, quoted)
 	}
 
-	rows, total, err := w.queryLinkedTableRows(ctx, tableName, singleSelect, search, strings.Join(cols, ", "), page, limit)
+	rows, total, err := w.queryLinkedTableRows(ctx, tableName, singleSelect, search, strings.Join(cols, ", "), page, limit, access)
 	if err != nil {
 		return nil, 0, err
 	}

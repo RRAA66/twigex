@@ -1672,6 +1672,10 @@
     "translation": "Jūsu loma nevar pārvietot šo rindu uz šo statusu."
   },
   {
+    "id": "workspace.record_not_allowed",
+    "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
+  },
+  {
     "id": "workspace.status_moves_retrieval_failed",
     "translation": "Neizdevās iegūt statusa maiņas. Lūdzu, mēģiniet vēlreiz."
   },

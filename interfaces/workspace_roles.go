@@ -24,6 +24,9 @@ type WorkspaceAccess interface {
 	// RowConditions lists the link conditions a row of the table must meet,
 	// any one of them; none when no rule limits the table.
 	RowConditions(tableID string) []model.RowCondition
+	// RecordLimits maps each table whose records are limited to the record
+	// ids the user may see; rows linking to such a table must point at them.
+	RecordLimits() map[string][]string
 	// RestrictedFields maps the table's fields the user may not edit to
 	// read_only or hidden; editable fields are left out.
 	RestrictedFields(tableID string) map[string]string
