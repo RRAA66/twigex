@@ -253,3 +253,53 @@ func TestGetPublicApp_OutsiderIsRefused(t *testing.T) {
 		t.Fatalf("got %+v, want 403 for someone outside the workspace", appErr)
 	}
 }
+
+func addOnlyApp() *model.WorkspaceApp {
+	app := twoSectionApp("workspace")
+	for i := range app.Sections {
+		app.Sections[i].AllowCreate = true
+	}
+	return app
+}
+
+// create_task on a table the role hides lets the member add to it only
+// through an app: the section stays on the app page and accepts rows.
+func TestPublicApp_AddOnlyThroughAppOnHiddenTable(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 2 {
+		t.Errorf("sections = %v, want both: the member may add to t-items through the app", got)
+	}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Errorf("got %d rows, want 1", len(fake.rows))
+	}
+}
+
+func TestPublicApp_HiddenTableWithoutCreateStaysHidden(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", noCreate: true}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form", got)
+	}
+}

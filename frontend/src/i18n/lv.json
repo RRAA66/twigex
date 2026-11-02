@@ -1599,6 +1599,7 @@
     "projects.create_role.per_table.table_header": "Tabula",
     "projects.create_role.per_table.select_all": "Atlasīt visu",
     "projects.create_role.per_table.no_tables": "Šajā darba vidē nav tabulu",
+    "projects.create_role.per_table.create_without_view_hint": "Izveidot uzdevumu bez Skatīt uzdevumus: loma var pievienot šai tabulai tikai caur lietotnēm un neredz to režģa skatā.",
     "projects.create_role.per_table.action.view": "Skatīt uzdevumus",
     "projects.create_role.per_table.action.create_task": "Izveidot uzdevumu",
     "projects.create_role.per_table.action.update_task": "Rediģēt uzdevumu",

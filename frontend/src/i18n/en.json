@@ -1599,6 +1599,7 @@
     "projects.create_role.per_table.table_header": "Table",
     "projects.create_role.per_table.select_all": "Select all",
     "projects.create_role.per_table.no_tables": "No tables in this workspace",
+    "projects.create_role.per_table.create_without_view_hint": "Create Task without View Tasks: the role can add to that table only through apps, and does not see it in Grid.",
     "projects.create_role.per_table.action.view": "View Tasks",
     "projects.create_role.per_table.action.create_task": "Create Task",
     "projects.create_role.per_table.action.update_task": "Edit Task",

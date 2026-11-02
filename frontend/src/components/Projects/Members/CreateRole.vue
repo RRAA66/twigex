@@ -309,6 +309,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 :checked="hasTablePerm(table.id, action.value)"
                                                 :disabled="
                                                     action.value !== 'view' &&
+                                                    action.value !== 'create_task' &&
                                                     !hasTablePerm(table.id, 'view')
                                                 "
                                                 @change="
@@ -335,6 +336,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </tbody>
                             </table>
                         </div>
+                        <p v-if="tableRestrictEnabled" class="text-xs text-gray-500 mt-2">
+                            {{ t("projects.create_role.per_table.create_without_view_hint") }}
+                        </p>
                     </div>
                     <!-- Section D: Table Visibility -->
                     <div class="mt-8 mb-6">
@@ -722,7 +726,12 @@ function someTablesHavePerm(action) {
 
 function toggleAllTablesPerm(action, checked) {
     for (const table of workspaceTables.value) {
-        if (checked && action !== "view" && !hasTablePerm(table.id, "view")) {
+        if (
+            checked &&
+            action !== "view" &&
+            action !== "create_task" &&
+            !hasTablePerm(table.id, "view")
+        ) {
             toggleTablePerm(table.id, "view", true);
         }
 

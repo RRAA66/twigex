@@ -1599,6 +1599,7 @@
     "projects.create_role.per_table.table_header": "Tabela",
     "projects.create_role.per_table.select_all": "Zaznacz wszystko",
     "projects.create_role.per_table.no_tables": "Brak tabel w tym obszarze roboczym",
+    "projects.create_role.per_table.create_without_view_hint": "Tworzenie zadania bez Wyświetlania zadań: rola może dodawać do tej tabeli tylko przez aplikacje i nie widzi jej w widoku siatki.",
     "projects.create_role.per_table.action.view": "Wyświetlanie zadań",
     "projects.create_role.per_table.action.create_task": "Tworzenie zadań",
     "projects.create_role.per_table.action.update_task": "Edycja zadań",

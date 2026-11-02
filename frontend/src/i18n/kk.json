@@ -1599,6 +1599,7 @@
     "projects.create_role.per_table.table_header": "Кесте",
     "projects.create_role.per_table.select_all": "Барлығын таңдау",
     "projects.create_role.per_table.no_tables": "Бұл жұмыс кеңістігінде кестелер жоқ",
+    "projects.create_role.per_table.create_without_view_hint": "Тапсырмаларды қараусыз Тапсырма жасау: рөл бұл кестеге тек қолданбалар арқылы қоса алады және оны тор көрінісінде көрмейді.",
     "projects.create_role.per_table.action.view": "Тапсырмаларды қарау",
     "projects.create_role.per_table.action.create_task": "Тапсырма жасау",
     "projects.create_role.per_table.action.update_task": "Тапсырманы өңдеу",

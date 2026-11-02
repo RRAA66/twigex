@@ -3680,7 +3680,9 @@ const maxTaskDescription = 65535
 // option of the section field a Kanban column stands for; fields sets the
 // rest of what the task starts with.
 func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, tableID string, name string, singleSelect string, section string, fields model.NewTaskFields, user model.User, parentTaskID string) (*map[string]interface{}, *model.AppError) {
-	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask) {
+	// create_task on a table the role hides lets it add only through apps.
+	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask) ||
+		!a.canReadTable(ctx, user, workspaceID, tableID) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 

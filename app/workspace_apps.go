@@ -114,17 +114,18 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 	return visible, nil
 }
 
-// canCreateInAppSection applies the user's table rights to an app section
-// that creates rows: they must see the section's table and be allowed to add
-// items to it, exactly as in Grid.
+// canCreateInAppSection reports whether the user's role may add items to the
+// section's table. The table need not be visible to them: create_task on a
+// hidden table is how a role adds only through apps, never in Grid.
 func (a *App) canCreateInAppSection(ctx context.Context, user model.User, workspaceID, tableID string) bool {
-	return a.canReadTable(ctx, user, workspaceID, tableID) &&
+	return a.CheckTableInWorkspace(ctx, workspaceID, tableID) == nil &&
 		a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask)
 }
 
-// sectionsInVisibleTables drops the sections whose table the user's workspace
-// roles hide, the same filter the builder applies.
-func (a *App) sectionsInVisibleTables(user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+// sectionsInVisibleTables keeps the sections whose table the user's workspace
+// roles show, the same filter the builder applies, plus the sections that only
+// add rows to a table the user may add to without seeing it.
+func (a *App) sectionsInVisibleTables(ctx context.Context, user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
 	if user == nil {
 		return sections
 	}
@@ -137,7 +138,20 @@ func (a *App) sectionsInVisibleTables(user *model.User, app *model.WorkspaceApp,
 		withWorkspace[i] = s
 	}
 
-	return a.filterAppSectionsByTableVisibility(*user, withWorkspace)
+	visible := make(map[string]bool)
+	for _, s := range a.filterAppSectionsByTableVisibility(*user, withWorkspace) {
+		visible[s.ID] = true
+	}
+
+	kept := make([]model.WorkspaceAppSection, 0, len(withWorkspace))
+	for _, s := range withWorkspace {
+		addsRows := s.SectionType != "list" && s.AllowCreate
+		if visible[s.ID] || (addsRows && a.canCreateInAppSection(ctx, *user, s.WorkspaceID, s.TableID)) {
+			kept = append(kept, s)
+		}
+	}
+
+	return kept
 }
 
 // filterAppSectionsByTableVisibility hides a section when the caller's role
@@ -597,7 +611,7 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 			visible = append(visible, s)
 		}
 	}
-	app.Sections = a.sectionsInVisibleTables(user, app, visible)
+	app.Sections = a.sectionsInVisibleTables(ctx, user, app, visible)
 
 	if user != nil {
 		if isMember, _ := a.Store.Workspace.IsMember(app.WorkspaceID, user.ID); isMember {
@@ -688,7 +702,7 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 	if appErr2 != nil {
 		return nil, appErr2
 	}
-	sections := a.sectionsInVisibleTables(user, app, app.Sections)
+	sections := a.sectionsInVisibleTables(ctx, user, app, app.Sections)
 	var section *model.WorkspaceAppSection
 	for i := range sections {
 		if sections[i].ID == sectionID && sections[i].SectionType == "list" && sections[i].PermLevel <= userLevel {
@@ -748,7 +762,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	// never a full-row projection (see GetAppLinkedTableRows).
 	allowed := false
 	var extraCols []string
-	for _, s := range a.sectionsInVisibleTables(user, app, app.Sections) {
+	for _, s := range a.sectionsInVisibleTables(ctx, user, app, app.Sections) {
 		if s.PermLevel > userLevel {
 			continue
 		}
