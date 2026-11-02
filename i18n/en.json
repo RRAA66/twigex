@@ -2138,9 +2138,5 @@
   {
     "id": "workspace.app_tables_retrieval_failed",
     "translation": "Failed to load tables"
-  },
-  {
-    "id": "workspace.app_members_failed",
-    "translation": "Failed to load members"
   }
 ]

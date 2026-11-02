@@ -88,10 +88,9 @@ func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, us
 	return app, nil
 }
 
-// GetWorkspaceApps filters to apps the caller may see: a "members_only" app
-// stays hidden unless the caller has an app_members row for it, while a
-// "workspace" (or legacy "public") app is visible to any workspace member,
-// per enforceAccessModeAndLevel.
+// GetWorkspaceApps filters to apps the caller may see: every app needs the
+// caller in its workspace, and their roles may hide some, per
+// enforceAccessModeAndLevel.
 func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user model.User) ([]model.WorkspaceApp, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -525,76 +524,6 @@ func (a *App) getAppForWorkspace(ctx context.Context, appID, workspaceID string)
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 	return app, nil
-}
-
-func (a *App) GetAppMembers(ctx context.Context, appID, workspaceID string, user model.User) ([]model.WorkspaceAppMember, *model.AppError) {
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
-		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-	}
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-	if _, appErr := a.getAppForWorkspace(ctx, appID, workspaceID); appErr != nil {
-		return nil, appErr
-	}
-	members, err := a.Store.Workspace.GetAppMembers(ctx, appID)
-	if err != nil {
-		tlog.Errorw("Failed to get app members", "app_id", appID, "error", err)
-		return nil, model.NewAppError("workspace.app_members_failed", http.StatusInternalServerError)
-	}
-	if members == nil {
-		return []model.WorkspaceAppMember{}, nil
-	}
-	return members, nil
-}
-
-func (a *App) UpsertAppMember(ctx context.Context, appID, workspaceID, userID string, canViewSubmissions bool, maxPermLevel int, user model.User) (*model.WorkspaceAppMember, *model.AppError) {
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
-		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-	}
-	if maxPermLevel < 0 {
-		maxPermLevel = 0
-	}
-	if maxPermLevel > 5 {
-		maxPermLevel = 5
-	}
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-	if _, appErr := a.getAppForWorkspace(ctx, appID, workspaceID); appErr != nil {
-		return nil, appErr
-	}
-	isMember, err := a.Store.Workspace.IsMember(workspaceID, userID)
-	if err != nil {
-		tlog.Errorw("Failed to verify workspace membership for app member", "workspace_id", workspaceID, "user_id", userID, "error", err)
-		return nil, model.NewAppError("workspace.app_members_failed", http.StatusInternalServerError)
-	}
-	if !isMember {
-		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-	}
-	m := &model.WorkspaceAppMember{
-		ID: model.NewID(), AppID: appID, UserID: userID,
-		CanViewSubmissions: canViewSubmissions, MaxPermLevel: maxPermLevel, CreatedAt: time.Now().Unix(),
-	}
-	if err := a.Store.Workspace.AddAppMember(ctx, m); err != nil {
-		tlog.Errorw("Failed to upsert app member", "app_id", appID, "user_id", userID, "error", err)
-		return nil, model.NewAppError("workspace.app_members_failed", http.StatusInternalServerError)
-	}
-	return m, nil
-}
-
-func (a *App) DeleteAppMember(ctx context.Context, appID, workspaceID, userID string, user model.User) *model.AppError {
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
-		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
-	}
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-	if _, appErr := a.getAppForWorkspace(ctx, appID, workspaceID); appErr != nil {
-		return appErr
-	}
-	if err := a.Store.Workspace.DeleteAppMember(ctx, appID, userID); err != nil {
-		tlog.Errorw("Failed to delete app member", "app_id", appID, "user_id", userID, "error", err)
-		return model.NewAppError("workspace.app_members_failed", http.StatusInternalServerError)
-	}
-	return nil
 }
 
 func (a *App) resolveUserFields(ctx context.Context, items []map[string]interface{}, headers []model.WorkspaceHeaders) {

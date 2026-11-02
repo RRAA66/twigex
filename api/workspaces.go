@@ -124,9 +124,6 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions", a.getAppSessions).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.exportAppSessionsCSV).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.getSessionDetail).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/members", a.getAppMembers).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/members", a.upsertAppMember).Methods("POST")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/members/{userId}", a.deleteAppMember).Methods("DELETE")
 	a.BaseRoutes.Workspaces.Use(a.RequireSession)
 	a.BaseRoutes.Workspaces.Use(a.RequireCSRF)
 	a.BaseRoutes.Workspaces.Use(a.RequireTableInWorkspace)
@@ -2925,68 +2922,6 @@ func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, files)
-}
-
-func (a *API) getAppMembers(w http.ResponseWriter, r *http.Request) {
-	user, appErr := a.app.GetCurrentUser(r)
-	if appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	params := mux.Vars(r)
-
-	members, appErr := a.app.GetAppMembers(r.Context(), params["appId"], params["id"], *user)
-	if appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	respondJSON(w, http.StatusOK, members)
-}
-
-func (a *API) upsertAppMember(w http.ResponseWriter, r *http.Request) {
-	user, appErr := a.app.GetCurrentUser(r)
-	if appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	var req struct {
-		UserID             string `json:"user_id"`
-		CanViewSubmissions bool   `json:"can_view_submissions"`
-		MaxPermLevel       int    `json:"max_perm_level"`
-	}
-	if !decodeBody(w, r, &req) {
-		return
-	}
-
-	params := mux.Vars(r)
-
-	member, appErr := a.app.UpsertAppMember(r.Context(), params["appId"], params["id"], req.UserID, req.CanViewSubmissions, req.MaxPermLevel, *user)
-	if appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	respondJSON(w, http.StatusOK, member)
-}
-
-func (a *API) deleteAppMember(w http.ResponseWriter, r *http.Request) {
-	user, appErr := a.app.GetCurrentUser(r)
-	if appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	params := mux.Vars(r)
-
-	if appErr := a.app.DeleteAppMember(r.Context(), params["appId"], params["id"], params["userId"], *user); appErr != nil {
-		respondAppError(w, r, appErr)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
 }
 
 func (a *API) getAppSessions(w http.ResponseWriter, r *http.Request) {

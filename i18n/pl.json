@@ -2078,9 +2078,5 @@
   {
     "id": "workspace.app_tables_retrieval_failed",
     "translation": "Nie udało się załadować tabel"
-  },
-  {
-    "id": "workspace.app_members_failed",
-    "translation": "Nie udało się załadować członków"
   }
 ]

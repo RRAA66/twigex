@@ -749,9 +749,7 @@ type WorkspaceStore interface {
 	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error)
 	CreateAppSession(ctx context.Context, session *model.WorkspaceAppSession) error
 	CreateAppSubmission(ctx context.Context, submission *model.WorkspaceAppSubmission) error
-	GetAppMembers(ctx context.Context, appID string) ([]model.WorkspaceAppMember, error)
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
-	DeleteAppMember(ctx context.Context, appID, userID string) error
 	IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error)
 	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, error)
 	GetAllAppSessions(ctx context.Context, appID string) ([]model.WorkspaceAppSession, error)

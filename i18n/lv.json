@@ -2078,9 +2078,5 @@
   {
     "id": "workspace.app_tables_retrieval_failed",
     "translation": "Neizdevās ielādēt tabulas"
-  },
-  {
-    "id": "workspace.app_members_failed",
-    "translation": "Neizdevās ielādēt dalībniekus"
   }
 ]

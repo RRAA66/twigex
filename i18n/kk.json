@@ -2078,9 +2078,5 @@
   {
     "id": "workspace.app_tables_retrieval_failed",
     "translation": "Кестелерді жүктеу сәтсіз аяқталды"
-  },
-  {
-    "id": "workspace.app_members_failed",
-    "translation": "Мүшелерді жүктеу сәтсіз аяқталды"
   }
 ]

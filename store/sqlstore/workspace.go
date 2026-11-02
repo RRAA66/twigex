@@ -9285,41 +9285,12 @@ func (w *workspaceRepository) CreateAppSubmission(ctx context.Context, sub *mode
 	return err
 }
 
-func (w *workspaceRepository) GetAppMembers(ctx context.Context, appID string) ([]model.WorkspaceAppMember, error) {
-	rows, err := w.Db.QueryContext(ctx, `
-		SELECT m.id, m.app_id, m.user_id, m.can_view_submissions, m.max_perm_level, m.created_at,
-		       COALESCE(u.name,''), COALESCE(u.lastname,''),
-		       COALESCE((SELECT photo_id FROM user_photos WHERE user_id = u.id), '')
-		FROM workspace_app_members m
-		LEFT JOIN users u ON u.id = m.user_id
-		WHERE m.app_id = ? ORDER BY m.created_at ASC`, appID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	members := make([]model.WorkspaceAppMember, 0)
-	for rows.Next() {
-		var m model.WorkspaceAppMember
-		if err := rows.Scan(&m.ID, &m.AppID, &m.UserID, &m.CanViewSubmissions, &m.MaxPermLevel, &m.CreatedAt,
-			&m.Name, &m.LastName, &m.Photo); err != nil {
-			return nil, err
-		}
-		members = append(members, m)
-	}
-	return members, rows.Err()
-}
-
 func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
 	_, err := w.Db.ExecContext(ctx, `
 		INSERT INTO workspace_app_members (id, app_id, user_id, can_view_submissions, max_perm_level, created_at)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE can_view_submissions=VALUES(can_view_submissions), max_perm_level=VALUES(max_perm_level)`,
 		m.ID, m.AppID, m.UserID, m.CanViewSubmissions, m.MaxPermLevel, m.CreatedAt)
-	return err
-}
-
-func (w *workspaceRepository) DeleteAppMember(ctx context.Context, appID, userID string) error {
-	_, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_app_members WHERE app_id=? AND user_id=?`, appID, userID)
 	return err
 }
 
