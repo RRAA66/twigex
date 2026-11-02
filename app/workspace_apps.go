@@ -142,11 +142,13 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 	dropped := make(map[string]bool)
 	for _, s := range withWorkspace {
 		usable := visible[s.ID]
-		if s.SectionType != "list" && s.AllowCreate {
+		addsRows := s.SectionType != "list" && s.AllowCreate
+		if addsRows {
 			usable = a.canCreateInAppSection(ctx, *user, s.WorkspaceID, s.TableID)
 		}
 
 		if usable {
+			s.Fields = usableSectionFields(s.Fields, a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID), addsRows)
 			kept = append(kept, s)
 		} else {
 			dropped[s.ID] = true
@@ -162,6 +164,26 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 	}
 
 	return kept, false
+}
+
+// usableSectionFields leaves out the fields the user's roles keep from them:
+// a hidden field everywhere, and a read-only one where the section adds rows,
+// since the user may not set it there.
+func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map[string]string, addsRows bool) []model.WorkspaceAppSectionField {
+	if len(restricted) == 0 {
+		return fields
+	}
+
+	kept := make([]model.WorkspaceAppSectionField, 0, len(fields))
+	for _, f := range fields {
+		access, limited := restricted[f.HeaderName]
+		if limited && (access == model.FieldAccessHidden || addsRows) {
+			continue
+		}
+		kept = append(kept, f)
+	}
+
+	return kept
 }
 
 // sectionDependencies lists the sections whose submitted values the section
@@ -199,8 +221,23 @@ func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSe
 // readableAppSections keeps the sections whose table the user's workspace
 // roles show. Unlike the app page, a table they may only add to stays out:
 // adding to a table is not reading it.
-func (a *App) readableAppSections(user model.User, app *model.WorkspaceApp) []model.WorkspaceAppSection {
-	return a.filterAppSectionsByTableVisibility(user, sectionsWithWorkspace(app, app.Sections))
+func (a *App) readableAppSections(user model.User, app *model.WorkspaceApp) ([]model.WorkspaceAppSection, map[string]map[string]bool) {
+	sections := a.filterAppSectionsByTableVisibility(user, sectionsWithWorkspace(app, app.Sections))
+	hiddenBySection := make(map[string]map[string]bool, len(sections))
+	for i, s := range sections {
+		hidden := a.hiddenFieldsFor(user, s.WorkspaceID, s.TableID)
+		hiddenBySection[s.ID] = hidden
+
+		fields := make([]model.WorkspaceAppSectionField, 0, len(s.Fields))
+		for _, f := range s.Fields {
+			if !hidden[f.HeaderName] {
+				fields = append(fields, f)
+			}
+		}
+		sections[i].Fields = fields
+	}
+
+	return sections, hiddenBySection
 }
 
 func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
@@ -1585,9 +1622,10 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
-	app.Sections = a.readableAppSections(user, app)
+	sections, hidden := a.readableAppSections(user, app)
+	app.Sections = sections
 
-	return a.buildSessionDetail(ctx, app, sessionID, a.ownRowsOnly(user))
+	return a.buildSessionDetail(ctx, app, sessionID, a.ownRowsOnly(user), hidden)
 }
 
 // ownRowsOnly gives, per app section, the row scope the viewer's roles set
@@ -1614,7 +1652,7 @@ func (a *App) inRowScope(ctx context.Context, tableName, taskID string, scope mo
 // ExportAppSessionsCSV) that already holds the permission-checked app and
 // wants to build detail for many sessions without redoing the permission
 // check and app load on every one.
-func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter) (*model.SessionDetail, *model.AppError) {
+func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
 	appID := app.ID
 	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
 	if err != nil {
@@ -1746,6 +1784,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 			}
 		}
 
+		stripHiddenValues(sd.Tasks, hiddenBySection[sec.ID])
 		detail.Sections = append(detail.Sections, sd)
 	}
 
@@ -1787,7 +1826,8 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
-	app.Sections = a.readableAppSections(user, app)
+	sections, hidden := a.readableAppSections(user, app)
+	app.Sections = sections
 	ownRows := a.ownRowsOnly(user)
 
 	sessions, err2 := a.Store.Workspace.GetAllAppSessions(ctx, appID)
@@ -1818,7 +1858,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	for _, s := range sessions {
 		// buildSessionDetail, not GetSessionDetail: the permission check and
 		// app load already happened once above, not once per session.
-		detail, appErr := a.buildSessionDetail(ctx, app, s.ID, ownRows)
+		detail, appErr := a.buildSessionDetail(ctx, app, s.ID, ownRows, hidden)
 		if appErr != nil {
 			continue
 		}

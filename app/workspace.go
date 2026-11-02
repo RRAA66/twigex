@@ -1650,7 +1650,8 @@ func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID stri
 		return nil, model.NewAppError("workspace.date_range_failed", http.StatusInternalServerError)
 	}
 
-	filter, err := a.taskFilterSQL(tableID, tableName, filters, user)
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve table column types for gantt filter",
 			"table_id", tableID, "error", err,
@@ -1675,6 +1676,8 @@ func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID stri
 		{Name: "start_date"},
 		{Name: "due_date"},
 	}
+
+	stripHiddenValues(items, hidden)
 
 	return &model.WorkspaceTable{
 		ID:       tableID,
@@ -1708,7 +1711,8 @@ func (a *App) GetTasksByCalendarRange(ctx context.Context, workspaceID, tableID 
 		return nil, model.NewAppError("workspace.calendar_range_failed", http.StatusInternalServerError)
 	}
 
-	filter, err := a.taskFilterSQL(tableID, tableName, filters, user)
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve table column types for calendar filter", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.calendar_range_failed", http.StatusInternalServerError)
@@ -1730,6 +1734,8 @@ func (a *App) GetTasksByCalendarRange(ctx context.Context, workspaceID, tableID 
 		{Name: "start_date"},
 		{Name: "due_date"},
 	}
+
+	stripHiddenValues(items, hidden)
 
 	return &model.WorkspaceTable{ID: tableID, DataBase: items, Headers: headers}, nil
 }
@@ -1835,12 +1841,19 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
 	}
 
+	// A board grouped by a field kept from the user would show its values by
+	// the column a card sits in.
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	if hidden[order.Section] {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
 	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
 	if err != nil {
 		return failed("failed to get columns", err)
 	}
 
-	filter, err := a.taskFilterSQL(tableID, tableName, filters, user)
+	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		return failed("failed to build filter", err)
 	}
@@ -1910,6 +1923,7 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 
 	rows := append(shown, page.Subtasks...)
 	a.hydrateKanbanRows(ctx, tableID, colTypes, rows)
+	stripHiddenValues(rows, hidden)
 	a.restrictLinkedItems(ctx, rows, a.buildTableHeaders(tableID, colTypes, true, true), user, workspaceID)
 	return page, nil
 }
@@ -2854,7 +2868,10 @@ func (a *App) GetItemForTableByID(ctx context.Context, workspaceID, tableID, ite
 
 	a.restrictLinkedItems(ctx, []map[string]interface{}{item}, headers, user, workspaceID)
 
-	return item, headers, nil
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	stripHiddenValues([]map[string]interface{}{item}, hidden)
+
+	return item, withoutHiddenHeaders(headers, hidden), nil
 }
 
 // GetSubtasks returns the subtasks of a task that the user may see, shaped
@@ -2897,6 +2914,8 @@ func (a *App) GetSubtasks(ctx context.Context, workspaceID, tableID, parentID st
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
 	a.hydrateLinkedAndSingleSelect(ctx, subtasks, headers)
 	a.restrictLinkedItems(ctx, subtasks, headers, user, workspaceID)
+
+	stripHiddenValues(subtasks, a.hiddenFieldsFor(user, workspaceID, tableID))
 
 	return subtasks, nil
 }
@@ -3356,6 +3375,7 @@ func (a *App) TaskShownByFilter(ctx context.Context, workspaceID, tableID, taskI
 type gridQuery struct {
 	tableName string
 	headers   []model.WorkspaceHeaders
+	hidden    map[string]bool
 	access    model.SQLFilter
 	filter    model.SQLFilter
 }
@@ -3409,6 +3429,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 	a.restrictLinkedItems(dbCtx, items, q.headers, user, workspaceID)
 	a.hydrateFileAttachments(dbCtx, items, q.headers, tableID)
 	a.hydrateLockedFields(dbCtx, items, tableID)
+	stripHiddenValues(items, q.hidden)
 
 	data := &model.WorkspaceTable{
 		ID:        tableID,
@@ -3490,7 +3511,8 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		return nil, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
-	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	headers := withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden)
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {
@@ -3505,6 +3527,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 	return &gridQuery{
 		tableName: tableName,
 		headers:   headers,
+		hidden:    hidden,
 		access:    a.assignedOnlyFilter(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
 	}, nil
@@ -4499,6 +4522,91 @@ func (a *App) taskDeleteCascades(tableID string, isSingleSelect bool) []model.De
 	return cascades
 }
 
+// hiddenFieldsFor lists the table's fields the user's per-table roles keep
+// from them entirely.
+func (a *App) hiddenFieldsFor(user model.User, workspaceID, tableID string) map[string]bool {
+	return hiddenOnly(a.restrictedFieldsFor(user, workspaceID, tableID))
+}
+
+func hiddenOnly(restricted map[string]string) map[string]bool {
+	hidden := make(map[string]bool)
+	for field, access := range restricted {
+		if access == model.FieldAccessHidden {
+			hidden[field] = true
+		}
+	}
+
+	return hidden
+}
+
+// withoutHiddenHeaders leaves the hidden fields out of a table's headers, so
+// nothing built from them, a filter or a sort included, can reach them.
+func withoutHiddenHeaders(headers []model.WorkspaceHeaders, hidden map[string]bool) []model.WorkspaceHeaders {
+	if len(hidden) == 0 {
+		return headers
+	}
+
+	kept := make([]model.WorkspaceHeaders, 0, len(headers))
+	for _, h := range headers {
+		if !hidden[h.Name] {
+			kept = append(kept, h)
+		}
+	}
+
+	return kept
+}
+
+// stripHiddenValues removes the hidden fields' values from rows about to be
+// sent.
+func stripHiddenValues(rows []map[string]interface{}, hidden map[string]bool) {
+	if len(hidden) == 0 {
+		return
+	}
+
+	for _, row := range rows {
+		for field := range hidden {
+			delete(row, field)
+		}
+	}
+}
+
+// withoutHiddenFilters drops the filter conditions and sorts on hidden
+// fields: they only narrow what the user may see, and would let them guess
+// the values.
+func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) model.FilterPayload {
+	if len(hidden) == 0 {
+		return filters
+	}
+
+	keep := func(fs []model.Filter) []model.Filter {
+		kept := make([]model.Filter, 0, len(fs))
+		for _, f := range fs {
+			if !hidden[f.Field] {
+				kept = append(kept, f)
+			}
+		}
+		return kept
+	}
+
+	filters.FlatFilters = keep(filters.FlatFilters)
+	groups := make([]model.FilterGroup, 0, len(filters.Groups))
+	for _, g := range filters.Groups {
+		g.Filters = keep(g.Filters)
+		groups = append(groups, g)
+	}
+	filters.Groups = groups
+
+	sorts := make([]model.SortParam, 0, len(filters.Sort))
+	for _, s := range filters.Sort {
+		if !hidden[s.Field] {
+			sorts = append(sorts, s)
+		}
+	}
+	filters.Sort = sorts
+
+	return filters
+}
+
 // fieldNameByID names the table's field with id, or "" when it has none.
 func (a *App) fieldNameByID(tableID, fieldID string) string {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
@@ -4901,8 +5009,15 @@ type RoleFieldInfo struct {
 	DisplayName string `json:"display_name"`
 }
 
+// unlimitableFields are kept for every role: the row's own name, since every
+// view shows the row by it, and the columns the server keeps.
+var unlimitableFields = map[string]bool{
+	"name": true, "id": true, "created_by": true, "created_at": true,
+	"updated_at": true, "deleted_at": true, "parent_task_id": true,
+}
+
 // limitableFieldsOf lists the table's fields a role may be kept from editing
-// or seeing; the row's own name stays, since every view shows the row by it.
+// or seeing.
 func (a *App) limitableFieldsOf(tableID string) ([]RoleFieldInfo, error) {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -4916,7 +5031,7 @@ func (a *App) limitableFieldsOf(tableID string) ([]RoleFieldInfo, error) {
 
 	fields := []RoleFieldInfo{}
 	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
-		if h.Name == "name" {
+		if unlimitableFields[h.Name] {
 			continue
 		}
 
@@ -5521,10 +5636,13 @@ func (a *App) hydrateWorkspaceTables(workspaceID, userID string, assignedOnlyTab
 					items = []map[string]any{}
 				}
 
+				hidden := hiddenOnly(va.RestrictedFields(table.ID))
+				stripHiddenValues(items, hidden)
+
 				table.Total = totalCount
 				table.RootTotal = rootCount
 				table.DataBase = items
-				table.Headers = headers
+				table.Headers = withoutHiddenHeaders(headers, hidden)
 			} else {
 				// An option table's rows, such as the statuses a task picks
 				// from, are assigned to no one, so assigned-only leaves them all.

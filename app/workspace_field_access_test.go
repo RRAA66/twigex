@@ -81,3 +81,68 @@ func TestRequireEditableField(t *testing.T) {
 		t.Errorf("unlimited field: %v, want allowed", appErr)
 	}
 }
+
+func TestWithoutHiddenFiltersDropsConditionsAndSorts(t *testing.T) {
+	hidden := map[string]bool{"cost": true}
+	got := withoutHiddenFilters(model.FilterPayload{
+		FlatFilters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}, {Field: "name", Operator: "is", Value: "x"}},
+		Groups:      []model.FilterGroup{{Filters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}}}},
+		Sort:        []model.SortParam{{Field: "cost"}, {Field: "name"}},
+	}, hidden)
+
+	if len(got.FlatFilters) != 1 || got.FlatFilters[0].Field != "name" {
+		t.Errorf("flat filters = %+v, want only name", got.FlatFilters)
+	}
+	if len(got.Groups) != 1 || len(got.Groups[0].Filters) != 0 {
+		t.Errorf("groups = %+v, want the cost condition gone", got.Groups)
+	}
+	if len(got.Sort) != 1 || got.Sort[0].Field != "name" {
+		t.Errorf("sort = %+v, want only name", got.Sort)
+	}
+}
+
+func TestHiddenValuesAndHeadersAreLeftOut(t *testing.T) {
+	hidden := map[string]bool{"cost": true}
+	rows := []map[string]interface{}{{"id": "1", "name": "A", "cost": 5}}
+	headers := []model.WorkspaceHeaders{{Name: "name"}, {Name: "cost"}}
+
+	stripHiddenValues(rows, hidden)
+	if _, still := rows[0]["cost"]; still || rows[0]["name"] != "A" {
+		t.Errorf("row = %v, want cost removed and name kept", rows[0])
+	}
+	if got := withoutHiddenHeaders(headers, hidden); len(got) != 1 || got[0].Name != "name" {
+		t.Errorf("headers = %+v, want only name", got)
+	}
+}
+
+func TestUsableSectionFields(t *testing.T) {
+	fields := []model.WorkspaceAppSectionField{{HeaderName: "cost"}, {HeaderName: "discount"}, {HeaderName: "notes"}}
+	restricted := map[string]string{"cost": "hidden", "discount": "read_only"}
+
+	names := func(fs []model.WorkspaceAppSectionField) []string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.HeaderName)
+		}
+		return out
+	}
+
+	if got := names(usableSectionFields(fields, restricted, true)); len(got) != 1 || got[0] != "notes" {
+		t.Errorf("a section adding rows keeps %v, want only notes", got)
+	}
+	if got := names(usableSectionFields(fields, restricted, false)); len(got) != 2 || got[0] != "discount" {
+		t.Errorf("a list section keeps %v, want discount and notes", got)
+	}
+}
+
+func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	ws.viewTable = "t-mine"
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"status": "hidden"}}
+
+	_, appErr := a.GetKanbanData(context.Background(), "ws-a", "t-mine", "v-kanban", "", "", 50, model.FilterPayload{}, anna)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("got %v, want 403 for a board grouped by a hidden field", appErr)
+	}
+}
