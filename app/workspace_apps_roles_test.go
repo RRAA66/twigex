@@ -527,3 +527,25 @@ func TestPublicApp_IncompleteWhenADependencyIsDropped(t *testing.T) {
 		})
 	}
 }
+
+func TestMySubmissions_OnlyTheUsersOwn(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true, "u2": true}}
+	fake.sessions = []*model.WorkspaceAppSession{
+		{ID: "mine", AppID: "app1", SubmittedBy: "u1"},
+		{ID: "theirs", AppID: "app1", SubmittedBy: "u2"},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	sessions, appErr := a.GetMyAppSubmissions(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(sessions) != 1 || sessions[0].ID != "mine" {
+		t.Errorf("got %+v, want only the user's own session", sessions)
+	}
+
+	_, appErr = a.GetMyAppSubmission(context.Background(), "tok", "theirs", testAppUser)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("someone else's session: %v, want 404", appErr)
+	}
+}

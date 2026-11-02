@@ -156,6 +156,25 @@ func (f *fakeAppSubmitStore) GetAppPermissionsForRoles([]string, string) ([]mode
 	return f.appPerms, nil
 }
 
+func (f *fakeAppSubmitStore) GetAppSessionsBySubmitter(_ context.Context, _, userID string, _ int) ([]model.WorkspaceAppSession, error) {
+	var mine []model.WorkspaceAppSession
+	for _, session := range f.sessions {
+		if session.SubmittedBy == userID {
+			mine = append(mine, *session)
+		}
+	}
+	return mine, nil
+}
+
+func (f *fakeAppSubmitStore) GetAppSessionSubmitter(_ context.Context, sessionID, _ string) (string, error) {
+	for _, session := range f.sessions {
+		if session.ID == sessionID {
+			return session.SubmittedBy, nil
+		}
+	}
+	return "", nil
+}
+
 func (f *fakeAppSubmitStore) GetAppLinkTables(context.Context, string) ([]model.FormLinkTable, error) {
 	return nil, nil
 }

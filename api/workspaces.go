@@ -2939,6 +2939,8 @@ func (a *API) initApps() {
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/linked/{tableId}", a.getPublicAppLinkedItems).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/list/{sectionId}", a.getPublicAppListSection).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/files", a.uploadPublicAppFiles).Methods("POST")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions", a.getMyAppSubmissions).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions/{sessionId}", a.getMyAppSubmission).Methods("GET")
 }
 
 func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {
@@ -3072,6 +3074,40 @@ func (a *API) deleteWorkspaceApp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getMyAppSubmissions(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	sessions, appErr := a.app.GetMyAppSubmissions(r.Context(), mux.Vars(r)["token"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, sessions)
+}
+
+func (a *API) getMyAppSubmission(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	detail, appErr := a.app.GetMyAppSubmission(r.Context(), params["token"], params["sessionId"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, detail)
 }
 
 func (a *API) getPublicApp(w http.ResponseWriter, r *http.Request) {

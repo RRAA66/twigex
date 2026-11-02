@@ -58,6 +58,14 @@ const appService = {
         return axios.get(`/apps/public/${token}`);
     },
 
+    getMyAppSubmissions(token) {
+        return axios.get(`/apps/public/${token}/my-submissions`);
+    },
+
+    getMyAppSubmission(token, sessionId) {
+        return axios.get(`/apps/public/${token}/my-submissions/${sessionId}`);
+    },
+
     submitPublicApp(token, body) {
         return axios.post(`/apps/public/${token}/submit`, body);
     },

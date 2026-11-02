@@ -9584,6 +9584,44 @@ func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, 
 	return sessions, total, rows.Err()
 }
 
+// GetAppSessionsBySubmitter lists the app's sessions one user submitted,
+// newest first.
+func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error) {
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
+		 FROM workspace_app_sessions WHERE app_id = ? AND submitted_by = ? ORDER BY submitted_at DESC LIMIT ?`,
+		appID, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	sessions := make([]model.WorkspaceAppSession, 0)
+	for rows.Next() {
+		var s model.WorkspaceAppSession
+		if err := rows.Scan(&s.ID, &s.AppID, &s.SubmittedBy, &s.SubmittedAt, &s.SubmitterInfo); err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, s)
+	}
+
+	return sessions, rows.Err()
+}
+
+// GetAppSessionSubmitter names who submitted the app's session, or "" when
+// the app has no such session.
+func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error) {
+	var submitter string
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT COALESCE(submitted_by, '') FROM workspace_app_sessions WHERE id = ? AND app_id = ?`,
+		sessionID, appID).Scan(&submitter)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	return submitter, err
+}
+
 func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID string) ([]model.WorkspaceAppSession, error) {
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')

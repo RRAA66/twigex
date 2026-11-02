@@ -1561,6 +1561,63 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	return createdRows, nil
 }
 
+// GetMyAppSubmissions lists the user's own submissions of the app, newest
+// first.
+func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model.User) ([]model.WorkspaceAppSession, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if _, appErr := a.enforceAccessModeAndLevel(ctx, app, user); appErr != nil {
+		return nil, appErr
+	}
+
+	sessions, err := a.Store.Workspace.GetAppSessionsBySubmitter(ctx, app.ID, user.ID, mySubmissionsLimit)
+	if err != nil {
+		tlog.Errorw("Failed to list the user's app submissions", "app_id", app.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	return sessions, nil
+}
+
+const mySubmissionsLimit = 100
+
+// GetMyAppSubmission shows one of the user's own submissions, as far as their
+// roles let them read its tables, rows and fields.
+func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, user *model.User) (*model.SessionDetail, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if _, appErr := a.enforceAccessModeAndLevel(ctx, app, user); appErr != nil {
+		return nil, appErr
+	}
+
+	submitter, err := a.Store.Workspace.GetAppSessionSubmitter(ctx, sessionID, app.ID)
+	if err != nil {
+		tlog.Errorw("Failed to read who submitted an app session", "app_id", app.ID, "session_id", sessionID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	if submitter == "" || submitter != user.ID {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	sections, hidden := a.readableAppSections(*user, app)
+	app.Sections = sections
+
+	return a.buildSessionDetail(ctx, app, sessionID, a.ownRowsOnly(*user), hidden)
+}
+
 type insertedAppRow struct {
 	workspaceID string
 	tableID     string

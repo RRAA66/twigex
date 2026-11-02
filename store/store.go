@@ -764,6 +764,8 @@ type WorkspaceStore interface {
 	GetAllAppSessions(ctx context.Context, appID string) ([]model.WorkspaceAppSession, error)
 	CreateAppSubmissionLink(ctx context.Context, link *model.WorkspaceAppSubmissionLink) error
 	GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error)
+	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error)
+	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error)
 	GetAppSessionLinkedItems(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmissionLink, error)
 	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }

@@ -629,6 +629,8 @@
                         }}
                     </button>
                 </form>
+
+                <MyAppSubmissions :token="route.params.token" />
             </div>
         </template>
     </div>
@@ -657,6 +659,7 @@ import {
 import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
 import { usePublicAppListSection } from "@/composables/projects/usePublicAppListSection";
 import AppSectionFieldInput from "@/components/Projects/AppBuilder/AppSectionFieldInput.vue";
+import MyAppSubmissions from "@/components/Projects/AppBuilder/MyAppSubmissions.vue";
 
 const route = useRoute();
 const router = useRouter();
