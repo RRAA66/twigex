@@ -30,6 +30,7 @@ type fakeAppExportStore struct {
 	memberRole            string
 	appMembers            map[string]int
 	appMembersCanViewSubs map[string]bool
+	appPerms              []model.AppPermission
 }
 
 func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMember, error) {
@@ -54,6 +55,10 @@ func (f *fakeAppExportStore) GetRolesByName(names []string, _ string) ([]model.P
 		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name})
 	}
 	return roles, nil
+}
+
+func (f *fakeAppExportStore) GetAppPermissionsForRoles([]string, string) ([]model.AppPermission, error) {
+	return f.appPerms, nil
 }
 
 func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID string) (bool, bool, int, error) {

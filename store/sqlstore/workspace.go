@@ -7796,6 +7796,88 @@ func (w *workspaceRepository) GetTablePermissionsForRoles(roleIDs []string, work
 	return perms, rows.Err()
 }
 
+func scanAppPermissions(rows *sql.Rows) ([]model.AppPermission, error) {
+	defer rows.Close()
+
+	perms := make([]model.AppPermission, 0)
+	for rows.Next() {
+		var p model.AppPermission
+		if err := rows.Scan(&p.ID, &p.RoleID, &p.WorkspaceID, &p.AppID, &p.Action, &p.Level, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			return nil, err
+		}
+
+		perms = append(perms, p)
+	}
+
+	return perms, rows.Err()
+}
+
+func (w *workspaceRepository) GetAppPermissionsForRole(roleID, workspaceID string) ([]model.AppPermission, error) {
+	rows, err := w.Db.Query(`
+		SELECT id, role_id, workspace_id, app_id, action, level, created_at, updated_at
+		FROM workspace_app_permissions
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanAppPermissions(rows)
+}
+
+func (w *workspaceRepository) UpdateAppPermissionsForRole(roleID, workspaceID string, perms []model.AppPermission) error {
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM workspace_app_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, p := range perms {
+		if _, err = tx.Exec(`
+			INSERT INTO workspace_app_permissions (id, role_id, workspace_id, app_id, action, level, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, p.ID, roleID, workspaceID, p.AppID, p.Action, p.Level, now, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetAppPermissionsForRoles(roleIDs []string, workspaceID string) ([]model.AppPermission, error) {
+	if len(roleIDs) == 0 {
+		return []model.AppPermission{}, nil
+	}
+
+	args := make([]interface{}, len(roleIDs)+1)
+	for i, id := range roleIDs {
+		args[i] = id
+	}
+
+	args[len(roleIDs)] = workspaceID
+
+	stmt := `SELECT id, role_id, workspace_id, app_id, action, level, created_at, updated_at
+	         FROM workspace_app_permissions
+	         WHERE role_id IN (?` + strings.Repeat(",?", len(roleIDs)-1) + `) AND workspace_id = ?`
+
+	rows, err := w.Db.Query(stmt, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanAppPermissions(rows)
+}
+
 func (w *workspaceRepository) UpdateTableIcon(ctx context.Context, workspaceID, tableID, icon string) error {
 	_, err := w.Db.ExecContext(ctx, `
 		UPDATE workspace_tables SET icon = ? WHERE workspace_id = ? AND id = ?

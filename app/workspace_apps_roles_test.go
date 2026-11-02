@@ -1,0 +1,155 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+)
+
+type stubAppAccess struct {
+	openAccess
+	hidden    bool
+	noSubmit  bool
+	viewSubs  bool
+	roleLevel int
+}
+
+func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }
+func (s stubAppAccess) AppLevel(string) int               { return s.roleLevel }
+func (s stubAppAccess) CanSubmitApp(string) bool          { return !s.noSubmit }
+func (s stubAppAccess) CanViewAppSubmissions(string) bool { return s.viewSubs }
+
+type stubAppRoles struct{ access stubAppAccess }
+
+func (s stubAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return s.access }
+
+func roleTestApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+		},
+	}
+}
+
+func TestEnforceAccessModeAndLevel_RoleHidesApp(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+
+	_, appErr := a.enforceAccessModeAndLevel(context.Background(), fake.app, testAppUser)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 when the user's roles hide the app", appErr)
+	}
+}
+
+func TestEnforceAccessModeAndLevel_RoleRaisesLevel(t *testing.T) {
+	fake := &fakeAppSubmitStore{
+		app:              roleTestApp(),
+		workspaceMembers: map[string]bool{"u1": true},
+		appMembers:       map[string]int{"u1": 1},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{roleLevel: 3}}
+
+	level, appErr := a.enforceAccessModeAndLevel(context.Background(), fake.app, testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if level != 3 {
+		t.Errorf("level = %d, want 3, the higher of the member level and the role level", level)
+	}
+}
+
+func TestSubmitPublicApp_RoleWithoutSubmitWritesNothing(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noSubmit: true}}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		},
+	}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for a role that may view but not submit", appErr)
+	}
+	if len(fake.rows) != 0 || len(fake.sessions) != 0 {
+		t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
+	}
+}
+
+func TestAppSessionAccess_RoleGrantsViewSubmissions(t *testing.T) {
+	ws := &fakeAppExportStore{app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}, memberRole: "member"}
+	a := exportAppTestApp(ws)
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr == nil {
+		t.Fatal("without a grant the member should be refused")
+	}
+
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{viewSubs: true}}
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+		t.Fatalf("a role granting view_submissions should allow it, got %+v", appErr)
+	}
+}
+
+type fakeRoleAppPermStore struct {
+	fakeAppExportStore
+	saved []model.AppPermission
+}
+
+func (f *fakeRoleAppPermStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
+	return []model.ProjectWorkspaceRole{{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateRoles}}}, nil
+}
+
+func (f *fakeRoleAppPermStore) GetRoleByID(string, string) (*model.ProjectWorkspaceRole, error) {
+	return &model.ProjectWorkspaceRole{ID: "r-sales"}, nil
+}
+
+func (f *fakeRoleAppPermStore) GetAppsByWorkspace(context.Context, string) ([]model.WorkspaceApp, error) {
+	return []model.WorkspaceApp{{ID: "app1", WorkspaceID: "ws1"}}, nil
+}
+
+func (f *fakeRoleAppPermStore) UpdateAppPermissionsForRole(_, _ string, perms []model.AppPermission) error {
+	f.saved = perms
+	return nil
+}
+
+func TestUpdateRoleAppPermissions_Validates(t *testing.T) {
+	cases := []struct {
+		name string
+		perm model.AppPermission
+		ok   bool
+	}{
+		{"view with level", model.AppPermission{AppID: "app1", Action: "view", Level: 5}, true},
+		{"app from another workspace", model.AppPermission{AppID: "other", Action: "view"}, false},
+		{"unknown action", model.AppPermission{AppID: "app1", Action: "delete_app"}, false},
+		{"level above 5", model.AppPermission{AppID: "app1", Action: "view", Level: 6}, false},
+		{"negative level", model.AppPermission{AppID: "app1", Action: "view", Level: -1}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ws := &fakeRoleAppPermStore{}
+			a := exportAppTestApp(nil)
+			a.Store.Workspace = ws
+
+			appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-sales", []model.AppPermission{c.perm})
+			if c.ok && appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !c.ok && (appErr == nil || appErr.Status != http.StatusBadRequest) {
+				t.Fatalf("got %+v, want 400", appErr)
+			}
+			if !c.ok && ws.saved != nil {
+				t.Error("an invalid entry must not be saved")
+			}
+		})
+	}
+}

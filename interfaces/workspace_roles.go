@@ -8,6 +8,7 @@ import "github.com/twigex/twigex/model"
 type AccessInput struct {
 	Roles      []model.ProjectWorkspaceRole
 	TablePerms []model.TablePermission
+	AppPerms   []model.AppPermission
 }
 
 type WorkspaceAccess interface {
@@ -16,6 +17,10 @@ type WorkspaceAccess interface {
 	AssignedOnly(tableID string) bool
 	CanPerformRowAction(tableID, workspacePerm, tableAction string) bool
 	TableHasPermission(tableID, action string) bool
+	AppVisible(appID string) bool
+	AppLevel(appID string) int
+	CanSubmitApp(appID string) bool
+	CanViewAppSubmissions(appID string) bool
 }
 
 type WorkspaceRoles interface {

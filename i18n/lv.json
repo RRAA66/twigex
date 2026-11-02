@@ -1628,6 +1628,18 @@
     "translation": "Neizdevās atjaunināt tabulas atļaujas. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Neizdevās iegūt lietotnes atļaujas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Neizdevās atjaunināt lietotnes atļaujas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "Lietotnes atļaujās ir nezināma lietotne, darbība vai līmenis."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Neizdevās ielādēt kanban datus. Lūdzu, mēģiniet vēlreiz."
   },

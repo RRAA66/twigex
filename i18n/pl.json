@@ -1628,6 +1628,18 @@
     "translation": "Nie udało się zaktualizować uprawnień tabeli. Spróbuj ponownie."
   },
   {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Nie udało się pobrać uprawnień aplikacji. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Nie udało się zaktualizować uprawnień aplikacji. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "Uprawnienia aplikacji zawierają nieznaną aplikację, akcję lub poziom."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Nie udało się załadować danych kanban. Spróbuj ponownie."
   },

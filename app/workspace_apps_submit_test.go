@@ -38,6 +38,7 @@ type fakeAppSubmitStore struct {
 	insertErrTable   string
 	sessions         []*model.WorkspaceAppSession
 	deletedTaskIDs   []string
+	appPerms         []model.AppPermission
 }
 
 func (f *fakeAppSubmitStore) GetAppByToken(context.Context, string) (*model.WorkspaceApp, error) {
@@ -130,6 +131,29 @@ func (f *fakeAppSubmitStore) GetTableColumnTypes(string) ([]*sql.ColumnType, err
 // regardless of what it's actually checking.
 func (f *fakeAppSubmitStore) GetMembers(string) ([]model.WorkspaceMember, error) {
 	return nil, nil
+}
+
+func (f *fakeAppSubmitStore) GetUserByUserID(userID, _ string) (*model.WorkspaceMember, error) {
+	if !f.workspaceMembers[userID] {
+		return nil, nil
+	}
+	return &model.WorkspaceMember{Role: "member"}, nil
+}
+
+func (f *fakeAppSubmitStore) GetGroupRolesForUser(string, string) ([]string, error) {
+	return nil, nil
+}
+
+func (f *fakeAppSubmitStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
+	roles := make([]model.ProjectWorkspaceRole, 0, len(names))
+	for _, name := range names {
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name})
+	}
+	return roles, nil
+}
+
+func (f *fakeAppSubmitStore) GetAppPermissionsForRoles([]string, string) ([]model.AppPermission, error) {
+	return f.appPerms, nil
 }
 
 func (f *fakeAppSubmitStore) IsMember(_ string, userID string) (bool, error) {

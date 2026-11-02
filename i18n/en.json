@@ -1688,6 +1688,18 @@
     "translation": "Failed to update table permissions. Please try again."
   },
   {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Failed to retrieve app permissions. Please try again."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Failed to update app permissions. Please try again."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "The app permissions contain an unknown app, action or level."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Failed to load kanban data. Please try again."
   },

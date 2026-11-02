@@ -699,6 +699,9 @@ type WorkspaceStore interface {
 	GetTablePermissionsForRole(roleID, workspaceID string) ([]model.TablePermission, error)
 	UpdateTablePermissionsForRole(roleID, workspaceID string, perms []model.TablePermission) error
 	GetTablePermissionsForRoles(roleIDs []string, workspaceID string) ([]model.TablePermission, error)
+	GetAppPermissionsForRole(roleID, workspaceID string) ([]model.AppPermission, error)
+	UpdateAppPermissionsForRole(roleID, workspaceID string, perms []model.AppPermission) error
+	GetAppPermissionsForRoles(roleIDs []string, workspaceID string) ([]model.AppPermission, error)
 	AddGroups(ctx context.Context, workspaceID string, groupIDs []string, roles []string, addedBy string) error
 	GetGroups(ctx context.Context, workspaceID string) ([]model.WorkspaceGroup, error)
 	RemoveGroup(ctx context.Context, workspaceID, groupID string) error
