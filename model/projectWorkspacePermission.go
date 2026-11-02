@@ -30,7 +30,6 @@ type AppPermission struct {
 const (
 	AppActionView            = "view"
 	AppActionHidden          = "hidden"
-	AppActionSubmit          = "submit"
 	AppActionViewSubmissions = "view_submissions"
 	MaxAppPermLevel          = 5
 )

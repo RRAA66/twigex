@@ -5306,7 +5306,6 @@ func (openAccess) CanPerformRowAction(_, _, _ string) bool                      
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 func (openAccess) AppVisible(_ string) bool                                           { return true }
 func (openAccess) AppLevel(_ string) int                                              { return 0 }
-func (openAccess) CanSubmitApp(_ string) bool                                         { return true }
 func (openAccess) CanViewAppSubmissions(_ string) bool                                { return false }
 func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAccess {
 	if a.WorkspaceRoles != nil {

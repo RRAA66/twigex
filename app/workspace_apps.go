@@ -114,6 +114,24 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 	return visible, nil
 }
 
+// canCreateInAppSection applies the user's table rights to an app section
+// that creates rows: a workspace member must see the section's table and be
+// allowed to add items to it, exactly as in Grid. Someone outside the
+// workspace has no table rights to apply, so a public app's access mode
+// alone decides for them.
+func (a *App) canCreateInAppSection(user *model.User, workspaceID, tableID string) bool {
+	if user == nil || !a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) {
+		return true
+	}
+
+	access := a.resolveAccess(a.buildAccessInput(*user, workspaceID))
+	if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 {
+		return false
+	}
+
+	return access.CanPerformRowAction(tableID, model.PermissionCreateTask, model.PermissionCreateTask)
+}
+
 // filterAppSectionsByTableVisibility hides a section when the caller's role
 // for the section's own workspace is in per-table mode and doesn't grant
 // view access to the section's table. A workspace-level role (including
@@ -928,15 +946,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	if appErr2 != nil {
 		return nil, appErr2
 	}
-	if user != nil {
-		access, appErr := a.appAccess(*user, app.WorkspaceID)
-		if appErr != nil {
-			return nil, appErr
-		}
-		if !access.CanSubmitApp(app.ID) {
-			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-		}
-	}
 	sessionID := model.NewID()
 	now := time.Now().Unix()
 	session := &model.WorkspaceAppSession{
@@ -1027,6 +1036,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	}
 
 	repeatingCount := map[string]int{}
+	canCreate := map[string]bool{}
 	for _, sec := range req.Sections {
 		info, ok := sectionMap[sec.SectionID]
 		if !ok {
@@ -1037,6 +1047,14 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 		if !info.allowCreate {
 			return nil, model.NewAppError("workspace.app_submit_create_disabled", http.StatusForbidden)
+		}
+		allowed, checked := canCreate[sec.SectionID]
+		if !checked {
+			allowed = a.canCreateInAppSection(user, info.workspaceID, info.tableID)
+			canCreate[sec.SectionID] = allowed
+		}
+		if !allowed {
+			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
 		for _, rf := range info.required {
 			// A field's own visibility_rule can make it conditionally
@@ -1894,7 +1912,7 @@ func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, wor
 
 func validAppAction(action string) bool {
 	switch action {
-	case model.AppActionView, model.AppActionHidden, model.AppActionSubmit, model.AppActionViewSubmissions:
+	case model.AppActionView, model.AppActionHidden, model.AppActionViewSubmissions:
 		return true
 	}
 

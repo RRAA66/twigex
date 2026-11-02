@@ -160,7 +160,6 @@ const custom = computed(() => props.modelValue.length > 0);
 const levels = Array.from({ length: MAX_APP_PERM_LEVEL + 1 }, (_, i) => i);
 
 const actions = computed(() => [
-    { value: "submit", label: t.value("projects.create_role.apps.action.submit") },
     {
         value: "view_submissions",
         label: t.value("projects.create_role.apps.action.view_submissions"),

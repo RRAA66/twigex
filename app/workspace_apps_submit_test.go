@@ -156,6 +156,10 @@ func (f *fakeAppSubmitStore) GetAppPermissionsForRoles([]string, string) ([]mode
 	return f.appPerms, nil
 }
 
+func (f *fakeAppSubmitStore) UserHasAnyGroupAccess(string, string) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeAppSubmitStore) IsMember(_ string, userID string) (bool, error) {
 	return f.workspaceMembers[userID], nil
 }

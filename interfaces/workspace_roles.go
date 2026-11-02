@@ -19,7 +19,6 @@ type WorkspaceAccess interface {
 	TableHasPermission(tableID, action string) bool
 	AppVisible(appID string) bool
 	AppLevel(appID string) int
-	CanSubmitApp(appID string) bool
 	CanViewAppSubmissions(appID string) bool
 }
 

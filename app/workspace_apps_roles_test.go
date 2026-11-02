@@ -15,15 +15,18 @@ import (
 type stubAppAccess struct {
 	openAccess
 	hidden    bool
-	noSubmit  bool
+	noCreate  bool
 	viewSubs  bool
 	roleLevel int
 }
 
 func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }
 func (s stubAppAccess) AppLevel(string) int               { return s.roleLevel }
-func (s stubAppAccess) CanSubmitApp(string) bool          { return !s.noSubmit }
 func (s stubAppAccess) CanViewAppSubmissions(string) bool { return s.viewSubs }
+
+func (s stubAppAccess) CanPerformRowAction(_, _, action string) bool {
+	return !(s.noCreate && action == model.PermissionCreateTask)
+}
 
 type stubAppRoles struct{ access stubAppAccess }
 
@@ -67,10 +70,10 @@ func TestEnforceAccessModeAndLevel_RoleRaisesLevel(t *testing.T) {
 	}
 }
 
-func TestSubmitPublicApp_RoleWithoutSubmitWritesNothing(t *testing.T) {
+func TestSubmitPublicApp_MemberWhoCannotAddToTableWritesNothing(t *testing.T) {
 	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noSubmit: true}}
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreate: true}}
 
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
@@ -79,10 +82,30 @@ func TestSubmitPublicApp_RoleWithoutSubmitWritesNothing(t *testing.T) {
 	}
 	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
 	if appErr == nil || appErr.Status != http.StatusForbidden {
-		t.Fatalf("got %+v, want 403 for a role that may view but not submit", appErr)
+		t.Fatalf("got %+v, want 403 for a member whose role may not add items to the section's table", appErr)
 	}
 	if len(fake.rows) != 0 || len(fake.sessions) != 0 {
 		t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
+	}
+}
+
+func TestSubmitPublicApp_OutsiderIsNotHeldToTableRights(t *testing.T) {
+	app := roleTestApp()
+	app.AccessMode = "public"
+	fake := &fakeAppSubmitStore{app: app, workspaceMembers: map[string]bool{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreate: true}}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("a logged-in outsider of a public app has no table rights to check, got %+v", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Errorf("got %d rows, want 1", len(fake.rows))
 	}
 }
 

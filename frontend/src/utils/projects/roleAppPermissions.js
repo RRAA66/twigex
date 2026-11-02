@@ -11,13 +11,10 @@ export function appPermLevel(perms, appId) {
     return perms.find((p) => p.app_id === appId && p.action === "view")?.level ?? 0;
 }
 
-// Switching a role to Custom grants view and submit on every app, so nothing
-// changes for its users until an app is unticked.
+// Switching a role to Custom grants view on every app, so nothing changes for
+// its users until an app is unticked.
 export function customAppPerms(apps) {
-    return apps.flatMap((app) => [
-        { app_id: app.id, action: "view", level: 0 },
-        { app_id: app.id, action: "submit", level: 0 },
-    ]);
+    return apps.map((app) => ({ app_id: app.id, action: "view", level: 0 }));
 }
 
 // An unticked app keeps a "hidden" entry, which keeps the role in Custom mode

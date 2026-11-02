@@ -12,11 +12,11 @@ import {
 } from "@/utils/projects/roleAppPermissions";
 
 describe("customAppPerms", () => {
-    it("grants view and submit on every app", () => {
+    it("grants view on every app", () => {
         const perms = customAppPerms([{ id: "a1" }, { id: "a2" }]);
 
         expect(hasAppPerm(perms, "a1", "view")).toBe(true);
-        expect(hasAppPerm(perms, "a2", "submit")).toBe(true);
+        expect(hasAppPerm(perms, "a2", "view")).toBe(true);
         expect(hasAppPerm(perms, "a1", "view_submissions")).toBe(false);
     });
 });
@@ -45,18 +45,20 @@ describe("setAppAction", () => {
         perms = setAppAction(perms, "a1", "view_submissions", true);
         expect(hasAppPerm(perms, "a1", "view_submissions")).toBe(true);
 
-        perms = setAppAction(perms, "a1", "submit", false);
-        expect(hasAppPerm(perms, "a1", "submit")).toBe(false);
+        perms = setAppAction(perms, "a1", "view_submissions", false);
+        expect(hasAppPerm(perms, "a1", "view_submissions")).toBe(false);
         expect(hasAppPerm(perms, "a1", "view")).toBe(true);
     });
 });
 
 describe("setAppPermLevel", () => {
     it("stores the level on the view entry", () => {
-        const perms = setAppPermLevel(customAppPerms([{ id: "a1" }]), "a1", 3);
+        let perms = setAppAction(customAppPerms([{ id: "a1" }]), "a1", "view_submissions", true);
+
+        perms = setAppPermLevel(perms, "a1", 3);
 
         expect(appPermLevel(perms, "a1")).toBe(3);
-        expect(perms.find((p) => p.action === "submit").level).toBe(0);
+        expect(perms.find((p) => p.action === "view_submissions").level).toBe(0);
     });
 
     it("reads 0 for an app without view", () => {
