@@ -58,3 +58,4 @@ enterprise/*.orig
 *.code-workspace
 .vite/
 /APP_ROLE_SYSTEM_REDESIGN_PLAN.md
+/ROLES_CHANGELOG.md
