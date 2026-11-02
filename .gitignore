@@ -59,3 +59,5 @@ enterprise/*.orig
 .vite/
 /APP_ROLE_SYSTEM_REDESIGN_PLAN.md
 /ROLES_CHANGELOG.md
+/roles-plan-with-samples.md
+/roles-plan-samples/
