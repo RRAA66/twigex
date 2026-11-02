@@ -27,6 +27,25 @@ type AppPermission struct {
 	UpdatedAt   int64  `json:"updated_at"`
 }
 
+// RowRule is one row in workspace_role_row_rules: in TableID the role sees
+// only rows whose link field FieldName links to one of its rules' records.
+type RowRule struct {
+	ID          string `json:"id"`
+	RoleID      string `json:"role_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+	FieldName   string `json:"field_name"`
+	RecordID    string `json:"record_id"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+// RowCondition is a table's row rule as the roles resolve it: the rows whose
+// link field Field links to any of RecordIDs.
+type RowCondition struct {
+	Field     string
+	RecordIDs []string
+}
+
 const (
 	AppActionView            = "view"
 	AppActionHidden          = "hidden"

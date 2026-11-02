@@ -56,6 +56,10 @@ func (f fakeBatchAccessStore) GetRolesByName(names []string, _ string) ([]model.
 	return out, nil
 }
 
+func (fakeBatchAccessStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
 func (f fakeBatchAccessStore) GetTablePermissionsForRoles(roleIDs []string, _ string) ([]model.TablePermission, error) {
 	var out []model.TablePermission
 	for _, p := range f.tablePerms {

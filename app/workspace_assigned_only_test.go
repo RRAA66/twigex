@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -262,14 +263,27 @@ func TestAssignedOnlyLeavesOptionTablesWhole(t *testing.T) {
 	}
 }
 
-func (f *fakeAssignedOnlyStore) GetTaskOwners(_ context.Context, _, _ string, ids []string) (map[string]string, error) {
-	owners := map[string]string{}
+func (f *fakeAssignedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	owners := map[string]map[string]string{}
 	for _, id := range ids {
 		if assignee, err := f.GetTaskAssigneeID("", id); err == nil {
-			owners[id] = assignee
+			owners[id] = map[string]string{"assignee": assignee}
 		}
 	}
-	return owners, nil
+	return ownerFilterMatches(owners, ids, filter), nil
+}
+
+// ownerFilterMatches is a fake RowsMatching for an owner condition: it reads
+// the column from "`column` = ?" and keeps the ids whose owner is the argument.
+func ownerFilterMatches(owners map[string]map[string]string, ids []string, filter model.SQLFilter) map[string]bool {
+	visible := map[string]bool{}
+	column := strings.TrimSuffix(strings.TrimPrefix(filter.SQL, "`"), "` = ?")
+	for _, id := range ids {
+		if row, ok := owners[id]; ok && len(filter.Args) == 1 && row[column] == filter.Args[0] {
+			visible[id] = true
+		}
+	}
+	return visible
 }
 
 func TestLinksToOthersTasksLoseTheirNames(t *testing.T) {

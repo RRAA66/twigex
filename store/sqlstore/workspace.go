@@ -2845,7 +2845,7 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 	}
 
 	var total int
-	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", table, where), args...).Scan(&total)
+	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s AS main WHERE %s", table, where), args...).Scan(&total)
 	if err != nil {
 		// Tables without date columns (linked/status tables) return empty, not an error.
 		if strings.Contains(err.Error(), "Unknown column") {
@@ -2856,7 +2856,7 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 	}
 
 	q := fmt.Sprintf(`
-		SELECT id, name, start_date, due_date FROM %s
+		SELECT id, name, start_date, due_date FROM %s AS main
 		WHERE %s
 		ORDER BY ABS(DATEDIFF(COALESCE(start_date, due_date), CURDATE())), id
 	`, table, where)
@@ -2886,44 +2886,6 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 // tables, which have neither column, list by name.
 // GetTaskAssignees returns who each of the tasks is assigned to, "" for no
 // one.
-// GetTaskOwners maps each task to the user in column, which must be one of the
-// two columns that can make a row someone's own: assignee or created_by.
-func (w *workspaceRepository) GetTaskOwners(ctx context.Context, tableName, column string, taskIDs []string) (map[string]string, error) {
-	if column != "assignee" && column != "created_by" {
-		return nil, fmt.Errorf("not an owner column: %q", column)
-	}
-
-	table, err := quoteIdent(tableName)
-	if err != nil {
-		return nil, err
-	}
-
-	assignees := map[string]string{}
-	for chunk := range slices.Chunk(taskIDs, 1000) {
-		rows, err := w.Db.QueryContext(ctx, "SELECT id, COALESCE("+column+", '') FROM "+table+" WHERE id IN ("+sqlPlaceholders(len(chunk))+")", toInterfaceSlice(chunk)...)
-		if err != nil {
-			return nil, err
-		}
-
-		for rows.Next() {
-			var id, assignee string
-			if err := rows.Scan(&id, &assignee); err != nil {
-				rows.Close()
-				return nil, err
-			}
-
-			assignees[id] = assignee
-		}
-
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-	}
-
-	return assignees, nil
-}
-
 // GetLinkedRecordsLite lists a table's tasks, by id and name, for a picker
 // that links to them. access limits them to the tasks the user may see.
 func (w *workspaceRepository) GetLinkedRecordsLite(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter) ([]map[string]interface{}, error) {
@@ -2968,7 +2930,7 @@ func (w *workspaceRepository) GetLinkedRecordsLite(ctx context.Context, tableNam
 
 	args = append(args, limit, offset)
 
-	rows, err := w.Db.QueryContext(ctx, "SELECT id, name FROM "+table+" WHERE "+strings.Join(where, " AND ")+
+	rows, err := w.Db.QueryContext(ctx, "SELECT id, name FROM "+table+" AS main WHERE "+strings.Join(where, " AND ")+
 		" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, err
@@ -2993,7 +2955,7 @@ func (w *workspaceRepository) GetTasksByCalendarRange(ctx context.Context, table
 	}
 
 	q := fmt.Sprintf(`
-		SELECT id, name, start_date, due_date FROM %s
+		SELECT id, name, start_date, due_date FROM %s AS main
 		WHERE (deleted_at IS NULL OR deleted_at = 0)
 		AND (
 			start_date BETWEEN ? AND ?
@@ -7882,6 +7844,122 @@ func (w *workspaceRepository) GetAppPermissionsForRoles(roleIDs []string, worksp
 	}
 
 	return scanAppPermissions(rows)
+}
+
+func scanRowRules(rows *sql.Rows) ([]model.RowRule, error) {
+	defer rows.Close()
+
+	rules := make([]model.RowRule, 0)
+	for rows.Next() {
+		var r model.RowRule
+		if err := rows.Scan(&r.ID, &r.RoleID, &r.WorkspaceID, &r.TableID, &r.FieldName, &r.RecordID, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		rules = append(rules, r)
+	}
+
+	return rules, rows.Err()
+}
+
+func (w *workspaceRepository) GetRowRulesForRole(roleID, workspaceID string) ([]model.RowRule, error) {
+	rows, err := w.Db.Query(`
+		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
+		FROM workspace_role_row_rules
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanRowRules(rows)
+}
+
+func (w *workspaceRepository) UpdateRowRulesForRole(roleID, workspaceID string, rules []model.RowRule) error {
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM workspace_role_row_rules WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, r := range rules {
+		if _, err = tx.Exec(`
+			INSERT INTO workspace_role_row_rules (id, role_id, workspace_id, table_id, field_name, record_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, r.ID, roleID, workspaceID, r.TableID, r.FieldName, r.RecordID, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error) {
+	if len(roleIDs) == 0 {
+		return []model.RowRule{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
+		FROM workspace_role_row_rules
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanRowRules(rows)
+}
+
+// RowsMatching reports which of ids are rows of the table that meet filter, a
+// condition written against the table aliased as main.
+func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	matching := map[string]bool{}
+	for chunk := range slices.Chunk(ids, 1000) {
+		where := "main.id IN (" + sqlPlaceholders(len(chunk)) + ")"
+		args := toInterfaceSlice(chunk)
+		if filter.SQL != "" {
+			where += " AND " + filter.SQL
+			args = append(args, filter.Args...)
+		}
+
+		rows, err := w.Db.QueryContext(ctx, "SELECT main.id FROM "+table+" AS main WHERE "+where, args...)
+		if err != nil {
+			return nil, err
+		}
+
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+
+			matching[id] = true
+		}
+
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	return matching, nil
 }
 
 func (w *workspaceRepository) UpdateTableIcon(ctx context.Context, workspaceID, tableID, icon string) error {

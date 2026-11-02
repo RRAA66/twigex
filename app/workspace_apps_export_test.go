@@ -62,6 +62,10 @@ func (f *fakeAppExportStore) GetRolesByName(names []string, _ string) ([]model.P
 	return roles, nil
 }
 
+func (*fakeAppExportStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
 func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]model.TablePermission, error) {
 	return nil, nil
 }
@@ -75,12 +79,16 @@ func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID str
 	return ok, f.appMembersCanViewSubs[userID], level, nil
 }
 
-func (f *fakeAppExportStore) GetTaskOwners(_ context.Context, _, column string, ids []string) (map[string]string, error) {
-	owners := map[string]string{}
+func (f *fakeAppExportStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	owners := map[string]map[string]string{}
 	for _, id := range ids {
-		owners[id], _ = f.rows[id][column].(string)
+		row := map[string]string{}
+		for k, v := range f.rows[id] {
+			row[k], _ = v.(string)
+		}
+		owners[id] = row
 	}
-	return owners, nil
+	return ownerFilterMatches(owners, ids, filter), nil
 }
 
 func (f *fakeAppExportStore) IsTableSingleSelect(string) (bool, error) {

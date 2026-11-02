@@ -1580,35 +1580,34 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	}
 	app.Sections = a.readableAppSections(user, app)
 
-	return a.buildSessionDetail(ctx, app, sessionID, user.ID, a.ownRowsOnly(user))
+	return a.buildSessionDetail(ctx, app, sessionID, a.ownRowsOnly(user))
 }
 
-// ownRowsOnly names, per app section, the column that makes a row the
-// viewer's own where their roles show them only their own tasks in the
-// section's table, the rule Grid applies, or "" when they see every row;
-// each section is worked out once however many sessions are read.
-func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) string {
-	known := make(map[string]string)
-	return func(sec model.WorkspaceAppSection) string {
-		column, ok := known[sec.ID]
+// ownRowsOnly gives, per app section, the row scope the viewer's roles set
+// in the section's table, the rule Grid applies; each section is worked out
+// once however many sessions are read.
+func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) model.SQLFilter {
+	known := make(map[string]model.SQLFilter)
+	return func(sec model.WorkspaceAppSection) model.SQLFilter {
+		scope, ok := known[sec.ID]
 		if !ok {
-			column = a.ownerColumn(user, sec.WorkspaceID, sec.TableID)
-			known[sec.ID] = column
+			scope = a.assignedOnlyFilter(user, sec.WorkspaceID, sec.TableID)
+			known[sec.ID] = scope
 		}
-		return column
+		return scope
 	}
 }
 
-func (a *App) ownedBy(ctx context.Context, tableName, column, taskID, userID string) bool {
-	owners, err := a.Store.Workspace.GetTaskOwners(ctx, tableName, column, []string{taskID})
-	return err == nil && owners[taskID] == userID
+func (a *App) inRowScope(ctx context.Context, tableName, taskID string, scope model.SQLFilter) bool {
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+	return err == nil && visible[taskID]
 }
 
 // buildSessionDetail is GetSessionDetail's core, reusable by a caller (like
 // ExportAppSessionsCSV) that already holds the permission-checked app and
 // wants to build detail for many sessions without redoing the permission
 // check and app load on every one.
-func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID, viewerID string, ownRowsOnly func(sec model.WorkspaceAppSection) string) (*model.SessionDetail, *model.AppError) {
+func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter) (*model.SessionDetail, *model.AppError) {
 	appID := app.ID
 	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
 	if err != nil {
@@ -1653,7 +1652,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 			linkedTableCache := make(map[string]string) // tableID → tableName
 			own := ownRowsOnly(sec)
 			for _, taskID := range tasksBySec[sec.ID] {
-				if own != "" && !a.ownedBy(ctx, tableName, own, taskID, viewerID) {
+				if own.SQL != "" && !a.inRowScope(ctx, tableName, taskID, own) {
 					continue
 				}
 				row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, taskID)
@@ -1724,7 +1723,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 						headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
 						own := ownRowsOnly(sec)
 						for _, l := range linksBySec[sec.ID] {
-							if own != "" && !a.ownedBy(ctx, tableName, own, l.RecordID, viewerID) {
+							if own.SQL != "" && !a.inRowScope(ctx, tableName, l.RecordID, own) {
 								continue
 							}
 							row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, l.RecordID)
@@ -1812,7 +1811,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	for _, s := range sessions {
 		// buildSessionDetail, not GetSessionDetail: the permission check and
 		// app load already happened once above, not once per session.
-		detail, appErr := a.buildSessionDetail(ctx, app, s.ID, user.ID, ownRows)
+		detail, appErr := a.buildSessionDetail(ctx, app, s.ID, ownRows)
 		if appErr != nil {
 			continue
 		}

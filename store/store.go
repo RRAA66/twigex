@@ -554,7 +554,6 @@ type WorkspaceStore interface {
 	GetTasksByDateRange(ctx context.Context, tableName string, from, to string, filter model.SQLFilter, limit int) ([]map[string]interface{}, int, error)
 	GetTasksByCalendarRange(ctx context.Context, tableName string, from, to string, filter model.SQLFilter) ([]map[string]interface{}, error)
 	GetLinkedRecordsLite(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter) ([]map[string]interface{}, error)
-	GetTaskOwners(ctx context.Context, tableName, column string, taskIDs []string) (map[string]string, error)
 	GetTableRows(tableName string) ([]map[string]interface{}, error)
 	GetTableRowsFiltered(ctx context.Context, tableName string, filter model.SQLFilter) ([]map[string]interface{}, error)
 	GetRootTasksPagedWithSubtasks(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit, offset int, count bool) ([]map[string]interface{}, int, int, error)
@@ -700,6 +699,10 @@ type WorkspaceStore interface {
 	UpdateTablePermissionsForRole(roleID, workspaceID string, perms []model.TablePermission) error
 	GetTablePermissionsForRoles(roleIDs []string, workspaceID string) ([]model.TablePermission, error)
 	GetAppPermissionsForRole(roleID, workspaceID string) ([]model.AppPermission, error)
+	GetRowRulesForRole(roleID, workspaceID string) ([]model.RowRule, error)
+	UpdateRowRulesForRole(roleID, workspaceID string, rules []model.RowRule) error
+	GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error)
+	RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error)
 	UpdateAppPermissionsForRole(roleID, workspaceID string, perms []model.AppPermission) error
 	GetAppPermissionsForRoles(roleIDs []string, workspaceID string) ([]model.AppPermission, error)
 	AddGroups(ctx context.Context, workspaceID string, groupIDs []string, roles []string, addedBy string) error

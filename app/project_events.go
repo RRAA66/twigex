@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"maps"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
@@ -106,8 +107,8 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 // projectChangeRecipients returns who may hear of a change and, for the
 // recipients who see only their own tasks in a table the changed task links
 // to, which tables those are, so their copy hides the links to others' tasks.
-func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) string) {
-	ownTasksOnly := map[string]func(string) string{}
+func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter) {
+	ownTasksOnly := map[string]func(string) model.SQLFilter{}
 	connected := a.Server.NotificationHub.connectedUsers()
 	if len(connected) == 0 {
 		return nil, nil
@@ -157,19 +158,50 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
-		if column := access.OwnerColumn(change.tableID); change.task != nil && column != "" {
-			if owner, _ := change.task[column].(string); owner != user.ID {
-				continue
-			}
+		if change.task != nil && !a.taskInScope(ctx, change, access, user.ID) {
+			continue
 		}
 
 		recipients[user.ID] = true
-		if change.task != nil && linksToOwnTasksOnly(change.headers, access.AssignedOnly) {
-			ownTasksOnly[user.ID] = access.OwnerColumn
+		scoped := func(tableID string) bool {
+			return access.OwnerColumn(tableID) != "" || len(access.RowConditions(tableID)) > 0
+		}
+		if change.task != nil && linksToOwnTasksOnly(change.headers, scoped) {
+			ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
 		}
 	}
 
 	return recipients, ownTasksOnly
+}
+
+// taskInScope reports whether the changed task is one the user's row scope
+// lets them see. The assignee travels with the change, so assigned-only is
+// decided from it; a creator or a row rule is checked against the table.
+func (a *App) taskInScope(ctx context.Context, change projectChange, access interfaces.WorkspaceAccess, userID string) bool {
+	column := access.OwnerColumn(change.tableID)
+	if len(access.RowConditions(change.tableID)) == 0 {
+		switch column {
+		case "":
+			return true
+		case "assignee":
+			assignee, _ := change.task["assignee"].(string)
+			return assignee == userID
+		}
+	}
+
+	scope := a.rowScopeFilter(access, userID, change.tableID)
+	if scope.SQL == "" {
+		return true
+	}
+
+	taskID, _ := change.task["id"].(string)
+	tableName, err := a.Store.Workspace.GetTableName(change.tableID)
+	if err != nil || taskID == "" {
+		return false
+	}
+
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+	return err == nil && visible[taskID]
 }
 
 // linksToOwnTasksOnly reports whether a link field among headers leads to a
@@ -383,9 +415,6 @@ func (a *App) taskRef(tableID, taskID string) map[string]any {
 	if tableName, err := a.Store.Workspace.GetTableName(tableID); err == nil {
 		if assignee, err := a.Store.Workspace.GetTaskAssigneeID(tableName, taskID); err == nil {
 			ref["assignee"] = assignee
-		}
-		if creators, err := a.Store.Workspace.GetTaskOwners(context.Background(), tableName, "created_by", []string{taskID}); err == nil {
-			ref["created_by"] = creators[taskID]
 		}
 	}
 

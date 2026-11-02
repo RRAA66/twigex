@@ -214,8 +214,8 @@ func (a *App) CanPerformRowAction(user model.User, workspaceID, tableID, workspa
 // named by its id. A task that does not exist is refused the same way, so
 // the answer does not tell which ids are tasks.
 func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID string) *model.AppError {
-	column := a.ownerColumn(user, workspaceID, tableID)
-	if column == "" {
+	scope := a.assignedOnlyFilter(user, workspaceID, tableID)
+	if scope.SQL == "" {
 		return nil
 	}
 
@@ -224,8 +224,8 @@ func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID st
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	owners, err := a.Store.Workspace.GetTaskOwners(context.Background(), tableName, column, []string{taskID})
-	if err != nil || owners[taskID] != user.ID {
+	visible, err := a.Store.Workspace.RowsMatching(context.Background(), tableName, []string{taskID}, scope)
+	if err != nil || !visible[taskID] {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
@@ -238,19 +238,21 @@ func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID st
 // sent without its name. A cell whose owners cannot be read is hidden whole.
 func (a *App) restrictLinkedItems(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, user model.User, workspaceID string) {
 	access := a.resolveAccess(a.buildAccessInput(user, workspaceID))
-	a.hideUnseenLinks(ctx, rows, headers, user.ID, access.OwnerColumn)
+	a.hideUnseenLinks(ctx, rows, headers, user.ID, func(tableID string) model.SQLFilter {
+		return a.rowScopeFilter(access, user.ID, tableID)
+	})
 }
 
-// hideUnseenLinks is restrictLinkedItems for a caller that already knows
-// which tables show the user only their own tasks, and by which column.
-func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, userID string, ownerColumn func(tableID string) string) {
+// hideUnseenLinks is restrictLinkedItems for a caller that already knows the
+// row scope the user has in each table.
+func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, userID string, rowScope func(tableID string) model.SQLFilter) {
 	for _, header := range headers {
 		if header.LinkedID == "" || header.SingleSelect || header.ParentTableID == "" {
 			continue
 		}
 
-		column := ownerColumn(header.ParentTableID)
-		if column == "" {
+		scope := rowScope(header.ParentTableID)
+		if scope.SQL == "" {
 			continue
 		}
 
@@ -266,10 +268,10 @@ func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}
 			continue
 		}
 
-		owners := map[string]string{}
+		visible := map[string]bool{}
 		tableName, err := a.Store.Workspace.GetTableName(header.ParentTableID)
 		if err == nil {
-			owners, err = a.Store.Workspace.GetTaskOwners(ctx, tableName, column, ids)
+			visible, err = a.Store.Workspace.RowsMatching(ctx, tableName, ids, scope)
 		}
 
 		if err != nil {
@@ -284,7 +286,7 @@ func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}
 
 			shown := make([]model.LinkedItem, len(links))
 			for i, link := range links {
-				if err == nil && owners[link.ID] == userID {
+				if err == nil && visible[link.ID] {
 					shown[i] = link
 				} else {
 					shown[i] = model.LinkedItem{ID: link.ID, Restricted: true}

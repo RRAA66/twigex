@@ -41,18 +41,12 @@ type fakeCreatedOnlyStore struct {
 	*fakeAssignedOnlyStore
 }
 
-func (f fakeCreatedOnlyStore) GetTaskOwners(_ context.Context, _, column string, ids []string) (map[string]string, error) {
+func (f fakeCreatedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
 	rows := map[string]map[string]string{
 		"made-by-anna": {"created_by": "anna", "assignee": "bob"},
 		"made-by-bob":  {"created_by": "bob", "assignee": "anna"},
 	}
-	owners := map[string]string{}
-	for _, id := range ids {
-		if row, ok := rows[id]; ok {
-			owners[id] = row[column]
-		}
-	}
-	return owners, nil
+	return ownerFilterMatches(rows, ids, filter), nil
 }
 
 func createdOnlyApp() *App {
@@ -83,18 +77,6 @@ func TestCreatedOnlyOpensOnlyTasksTheUserCreated(t *testing.T) {
 	}
 	if appErr := a.requireTaskAccess(anna, "ws-a", "t-mine", "made-by-bob"); appErr == nil || appErr.Status != 403 {
 		t.Errorf("a task bob created but she is assigned: %v, want 403", appErr)
-	}
-}
-
-func TestFilterByOwnerReadsTheGivenColumn(t *testing.T) {
-	items := []map[string]interface{}{
-		{"id": "1", "created_by": "anna", "assignee": "bob"},
-		{"id": "2", "created_by": "bob", "assignee": "anna"},
-	}
-
-	got := filterByOwner(items, "created_by", "anna")
-	if len(got) != 1 || got[0]["id"] != "1" {
-		t.Errorf("got %v, want only the task anna created", got)
 	}
 }
 

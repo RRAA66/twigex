@@ -408,17 +408,6 @@ func (a *App) removeProjectWorkspaceMember(workspaceID, memberID string) (bool, 
 	return true, nil
 }
 
-func filterByOwner(items []map[string]interface{}, column, userID string) []map[string]interface{} {
-	out := items[:0]
-	for _, item := range items {
-		if owner, ok := item[column].(string); ok && owner == userID {
-			out = append(out, item)
-		}
-	}
-
-	return out
-}
-
 func parseInt64(val interface{}) int64 {
 	switch v := val.(type) {
 	case int64:
@@ -522,29 +511,97 @@ func normalizeStatusFilters(filters model.FilterPayload) model.FilterPayload {
 // them assigned-only for the table. The column is unqualified because some
 // callers query the table without the "main" alias.
 func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) model.SQLFilter {
-	column := a.ownerColumn(user, workspaceID, tableID)
-	if column == "" {
-		return model.SQLFilter{}
-	}
-
-	return model.SQLFilter{SQL: "`" + column + "` = ?", Args: []any{user.ID}}
+	return a.rowScopeFilter(a.resolveAccess(a.buildAccessInput(user, workspaceID)), user.ID, tableID)
 }
 
-// ownerColumn names the column, assignee or created_by, whose user owns a row
-// where the user's roles show them only their own rows in the table, or ""
-// when they see every row.
-func (a *App) ownerColumn(user model.User, workspaceID, tableID string) string {
-	column := a.resolveAccess(a.buildAccessInput(user, workspaceID)).OwnerColumn(tableID)
-	if column != "assignee" && column != "created_by" {
-		return ""
+// rowScopeFilter is the condition a row of the table must meet for the user
+// to see it: their own row, by assignee or by creator, where their roles
+// show them only their own, and a row meeting the table's row rules. It is
+// written against the table aliased as main, with the owner column left
+// unqualified for the queries that read a single table.
+func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
+	column := access.OwnerColumn(tableID)
+	conditions := access.RowConditions(tableID)
+	if (column != "assignee" && column != "created_by") && len(conditions) == 0 {
+		return model.SQLFilter{}
 	}
 	// A workspace-wide rule names every table, but an option table, such as
 	// the statuses a task picks from, has no one assigned to its rows.
 	if isOptions, err := a.Store.Workspace.IsTableSingleSelect(tableID); err == nil && isOptions {
-		return ""
+		return model.SQLFilter{}
 	}
 
-	return column
+	var filter model.SQLFilter
+	if column == "assignee" || column == "created_by" {
+		filter = model.SQLFilter{SQL: "`" + column + "` = ?", Args: []any{userID}}
+	}
+
+	if len(conditions) > 0 {
+		filter = filter.And(a.rowRuleFilter(tableID, conditions))
+	}
+
+	return filter
+}
+
+// rowRuleFilter keeps the rows linked to any of the conditions' records,
+// built the way Grid filters a link field. A rule that no longer resolves,
+// such as one on a deleted field, matches nothing rather than everything.
+func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) model.SQLFilter {
+	noMatch := model.SQLFilter{SQL: "1 = 0"}
+
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return noMatch
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return noMatch
+	}
+
+	var filters []model.Filter
+	for _, c := range conditions {
+		for _, id := range c.RecordIDs {
+			filters = append(filters, model.Filter{Field: c.Field, Operator: "is", Value: id, OperatorBetween: "OR"})
+		}
+	}
+
+	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	filter := a.filterSQLForHeaders(tableID, headers, model.FilterPayload{FlatFilters: filters}, time.UTC)
+	if filter.SQL == "" {
+		return noMatch
+	}
+
+	return filter
+}
+
+// keepVisibleRows drops the rows outside the user's row scope for the table.
+func (a *App) keepVisibleRows(ctx context.Context, items []map[string]interface{}, tableName string, scope model.SQLFilter) []map[string]interface{} {
+	if scope.SQL == "" || len(items) == 0 {
+		return items
+	}
+
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		if id, ok := item["id"].(string); ok {
+			ids = append(ids, id)
+		}
+	}
+
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, ids, scope)
+	if err != nil {
+		tlog.Errorw("Failed to check which rows the user may see", "table", tableName, "error", err)
+		return items[:0]
+	}
+
+	out := items[:0]
+	for _, item := range items {
+		if id, _ := item["id"].(string); visible[id] {
+			out = append(out, item)
+		}
+	}
+
+	return out
 }
 
 // taskFilterSQL turns a filter payload from the filter builder into SQL for
@@ -3338,9 +3395,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	// The page is already limited to the user's tasks, but the subtasks
 	// appended beneath them are not.
-	if column := a.ownerColumn(user, workspaceID, tableID); column != "" {
-		items = filterByOwner(items, column, user.ID)
-	}
+	items = a.keepVisibleRows(dbCtx, items, q.tableName, q.access)
 
 	a.hydrateLinkedAndSingleSelect(dbCtx, items, q.headers)
 	a.restrictLinkedItems(dbCtx, items, q.headers, user, workspaceID)
@@ -5125,12 +5180,12 @@ func (a *App) hydrateWorkspaceTables(workspaceID, userID string, assignedOnlyTab
 					return
 				}
 
-				if column := va.OwnerColumn(table.ID); column != "" {
-					items = filterByOwner(items, column, userID)
-				}
+				items = a.keepVisibleRows(context.Background(), items, rawName, a.rowScopeFilter(va, userID, table.ID))
 
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
-				a.hideUnseenLinks(context.Background(), items, headers, userID, va.OwnerColumn)
+				a.hideUnseenLinks(context.Background(), items, headers, userID, func(tableID string) model.SQLFilter {
+					return a.rowScopeFilter(va, userID, tableID)
+				})
 				if items == nil {
 					items = []map[string]any{}
 				}
@@ -5230,11 +5285,13 @@ func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.A
 	}
 
 	var tablePerms []model.TablePermission
+	var rowRules []model.RowRule
 	if anyPerTableMode {
 		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID)
+		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(context.Background(), roleIDs)
 	}
 
-	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms}
+	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms, RowRules: rowRules}
 }
 
 // buildAccessInputs builds what buildAccessInput builds for each of the
@@ -5299,8 +5356,10 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 	}
 
 	var tablePerms []model.TablePermission
+	var rowRules []model.RowRule
 	if len(perTableRoleIDs) > 0 {
 		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(slices.Collect(maps.Keys(perTableRoleIDs)), workspaceID)
+		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
 	}
 
 	for userID := range roleNames {
@@ -5320,6 +5379,12 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 					in.TablePerms = append(in.TablePerms, p)
 				}
 			}
+
+			for _, rule := range rowRules {
+				if roleIDs[rule.RoleID] {
+					in.RowRules = append(in.RowRules, rule)
+				}
+			}
 		}
 
 		inputs[userID] = in
@@ -5334,6 +5399,7 @@ func (openAccess) VisibleTables(tables []model.WorkspaceTable) []model.Workspace
 func (openAccess) AssignedOnlyAll() bool                                              { return false }
 func (openAccess) AssignedOnly(_ string) bool                                         { return false }
 func (openAccess) OwnerColumn(_ string) string                                        { return "" }
+func (openAccess) RowConditions(_ string) []model.RowCondition                        { return nil }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 func (openAccess) AppVisible(_ string) bool                                           { return true }
@@ -5840,6 +5906,17 @@ func (a *App) workspaceAccessInputs(ctx context.Context, user model.User, worksp
 		in := inputs[p.WorkspaceID]
 		in.TablePerms = append(in.TablePerms, p)
 		inputs[p.WorkspaceID] = in
+	}
+
+	rules, err := a.Store.Workspace.GetRowRulesForRoleIDs(ctx, perTableRoleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, rule := range rules {
+		in := inputs[rule.WorkspaceID]
+		in.RowRules = append(in.RowRules, rule)
+		inputs[rule.WorkspaceID] = in
 	}
 
 	return inputs, nil
