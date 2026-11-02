@@ -339,6 +339,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <p v-if="tableRestrictEnabled" class="text-xs text-gray-500 mt-2">
                             {{ t("projects.create_role.per_table.create_without_view_hint") }}
                         </p>
+                        <RoleRowRules
+                            v-if="tableRestrictEnabled"
+                            v-model="rowRules"
+                            :workspace-id="route.params.id"
+                            :tables="workspaceTables"
+                        />
                     </div>
                     <!-- Section D: Table Visibility -->
                     <div class="mt-8 mb-6">
@@ -604,6 +610,7 @@ import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
 import ErrorDialog from "@/components/Collimato/Dialogs/ErrorDialog.vue";
 import RoleAppPermissions from "@/components/Projects/Members/RoleAppPermissions.vue";
+import RoleRowRules from "@/components/Projects/Members/RoleRowRules.vue";
 import { useAlertStore } from "@/store/alerts";
 import workspaceService from "@/services/workspaceService";
 import { extractErrorMessage } from "@/utils/errors";
@@ -720,6 +727,7 @@ const tablePerms = ref([]);
 
 const workspaceApps = ref([]);
 const appPerms = ref([]);
+const rowRules = ref([]);
 
 function hasTablePerm(tableId, action) {
     return tablePerms.value.some((p) => p.table_id === tableId && p.action === action);
@@ -814,6 +822,7 @@ watch(tableRestrictEnabled, (enabled) => {
         tablePerms.value = tablePerms.value.filter(
             (p) => p.action === "view" || p.action === "hidden",
         );
+        rowRules.value = [];
     }
 });
 
@@ -954,6 +963,20 @@ async function createWorkspaceRole() {
         }
     }
 
+    if (createdRoleId.value && rowRules.value.length > 0) {
+        try {
+            await workspaceService.updateRoleRowRules(
+                route.params.id,
+                createdRoleId.value,
+                rowRules.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.row_rules.not_saved"));
+
+            return;
+        }
+    }
+
     router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
 }
 
@@ -977,6 +1000,7 @@ async function updateRole(roleId) {
             tablePerms.value,
         );
         await workspaceService.updateRoleAppPermissions(route.params.id, roleId, appPerms.value);
+        await workspaceService.updateRoleRowRules(route.params.id, roleId, rowRules.value);
         router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
     } catch (err) {
         showError(extractErrorMessage(err, t.value("projects.create_role.failed_to_create_role")));
@@ -1008,10 +1032,11 @@ onMounted(async () => {
 
     if (route.params.rid !== undefined) {
         try {
-            const [rolesRes, tablePermsRes, appPermsRes] = await Promise.all([
+            const [rolesRes, tablePermsRes, appPermsRes, rowRulesRes] = await Promise.all([
                 workspaceService.getWorkspaceRoles(route.params.id),
                 workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
                 workspaceService.getRoleAppPermissions(route.params.id, route.params.rid),
+                workspaceService.getRoleRowRules(route.params.id, route.params.rid),
             ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
 
@@ -1028,6 +1053,9 @@ onMounted(async () => {
                     action,
                     level,
                 }));
+                rowRules.value = (rowRulesRes.data || []).map(
+                    ({ table_id, field_name, record_id }) => ({ table_id, field_name, record_id }),
+                );
                 tableRestrictEnabled.value = !!roleData.per_table_mode;
                 tableVisibilityCustom.value = tablePerms.value.some(
                     (p) => p.action === "view" || p.action === "hidden",

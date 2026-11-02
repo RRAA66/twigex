@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/twigex/twigex/config"
 	"github.com/twigex/twigex/model"
 )
 
@@ -163,4 +164,35 @@ func TestProjectRoleEditorsCannotWidenTablesOfRolesTheyHold(t *testing.T) {
 
 	wantForbidden(t, "admin role", "workspace.admin_role_required",
 		a.UpdateRoleTablePermissions(projectManager, "w1", model.ProjectWorkspaceAdminRoleID, perms))
+}
+
+type fakeRowRuleGuardStore struct {
+	*fakeProjectRoleGuardStore
+}
+
+func (fakeRowRuleGuardStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	if tableID == "t-here" {
+		return "w1", nil
+	}
+	return "w2", nil
+}
+
+func TestProjectRoleEditorsSaveOnlyValidRowRules(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleRowRules(ctx, projectManager, "w1", "manager", []model.RowRule{{TableID: "t-here", FieldName: "client", RecordID: "acme"}}))
+
+	for name, rule := range map[string]model.RowRule{
+		"a table of another workspace": {TableID: "t-elsewhere", FieldName: "client", RecordID: "acme"},
+		"no record":                    {TableID: "t-here", FieldName: "client"},
+	} {
+		appErr := a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{rule})
+		if appErr == nil || appErr.ID != "workspace.row_rules_invalid" {
+			t.Errorf("%s: got %v, want workspace.row_rules_invalid", name, appErr)
+		}
+	}
 }

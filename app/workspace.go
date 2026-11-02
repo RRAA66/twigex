@@ -4768,6 +4768,133 @@ func (a *App) UpdateRoleTablePermissions(user model.User, workspaceID, roleID st
 	return nil
 }
 
+// RoleRuleField is a link field a row rule can name, with the table its
+// records come from.
+type RoleRuleField struct {
+	Name          string `json:"name"`
+	DisplayName   string `json:"display_name"`
+	LinkedTableID string `json:"linked_table_id"`
+}
+
+// linkFieldsOf lists the table's link fields to other tables, leaving out
+// option fields such as statuses.
+func (a *App) linkFieldsOf(tableID string) ([]RoleRuleField, error) {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	fields := []RoleRuleField{}
+	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
+		if h.LinkedID == "" || h.ParentTableID == "" || h.SingleSelect {
+			continue
+		}
+
+		display := h.DisplayName
+		if display == "" {
+			display = h.Name
+		}
+		fields = append(fields, RoleRuleField{Name: h.Name, DisplayName: display, LinkedTableID: h.ParentTableID})
+	}
+
+	return fields, nil
+}
+
+func (a *App) GetTableLinkFieldsForRoleEditor(ctx context.Context, user model.User, workspaceID, tableID string) ([]RoleRuleField, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	fields, err := a.linkFieldsOf(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to list link fields for role editor", "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.row_rules_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return fields, nil
+}
+
+func (a *App) GetRoleRowRules(user model.User, workspaceID, roleID string) ([]model.RowRule, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	rules, err := a.Store.Workspace.GetRowRulesForRole(roleID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get row rules for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return nil, model.NewAppError("workspace.row_rules_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return rules, nil
+}
+
+// UpdateRoleRowRules replaces the role's row rules. Each must name a table of
+// the workspace, one of that table's link fields, and a record.
+func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspaceID, roleID string, rules []model.RowRule) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	invalid := model.NewAppError("workspace.row_rules_invalid", http.StatusBadRequest)
+	fieldsByTable := make(map[string]map[string]bool)
+	for _, r := range rules {
+		if r.RecordID == "" {
+			return invalid
+		}
+
+		fields, ok := fieldsByTable[r.TableID]
+		if !ok {
+			if a.CheckTableInWorkspace(ctx, workspaceID, r.TableID) != nil {
+				return invalid
+			}
+
+			linkFields, err := a.linkFieldsOf(r.TableID)
+			if err != nil {
+				tlog.Errorw("Failed to list link fields for row rules", "table_id", r.TableID, "error", err)
+				return model.NewAppError("workspace.row_rules_update_failed", http.StatusInternalServerError)
+			}
+
+			fields = make(map[string]bool, len(linkFields))
+			for _, f := range linkFields {
+				fields[f.Name] = true
+			}
+			fieldsByTable[r.TableID] = fields
+		}
+
+		if !fields[r.FieldName] {
+			return invalid
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateRowRulesForRole(roleID, workspaceID, rules); err != nil {
+		tlog.Errorw("Failed to set row rules for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return model.NewAppError("workspace.row_rules_update_failed", http.StatusInternalServerError)
+	}
+
+	return nil
+}
+
 // GetWorkspaceTablesForRoleEditor returns all non-linked, non-single-select tables and
 // folders for a workspace without any visibility filtering. Requires update_roles permission.
 func (a *App) GetWorkspaceTablesForRoleEditor(workspaceID string, user model.User) ([]model.WorkspaceTable, []model.WorkspaceFolder, *model.AppError) {

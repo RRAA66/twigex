@@ -1640,6 +1640,18 @@
     "translation": "Lietotnes atļaujās ir nezināma lietotne, darbība vai līmenis."
   },
   {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Neizdevās iegūt rindu noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Neizdevās atjaunināt rindu noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "Rindu noteikums norāda tabulu, lauku vai ierakstu, kas šeit nav derīgs."
+  },
+  {
     "id": "workspace.app_submit_incomplete_access",
     "translation": "Jūs nevarat iesniegt šo lietotni: tai vajadzīgas daļas, kurām jūsu lomai nav piekļuves. Vērsieties pie darbvietas administratora."
   },
