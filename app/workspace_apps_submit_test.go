@@ -35,6 +35,9 @@ type fakeAppSubmitStore struct {
 	submissions      []*model.WorkspaceAppSubmission
 	linkCalls        []linkCall
 	nextTaskID       int
+	insertErrTable   string
+	sessions         []*model.WorkspaceAppSession
+	deletedTaskIDs   []string
 }
 
 func (f *fakeAppSubmitStore) GetAppByToken(context.Context, string) (*model.WorkspaceApp, error) {
@@ -44,7 +47,8 @@ func (f *fakeAppSubmitStore) GetAppByToken(context.Context, string) (*model.Work
 	return f.app, nil
 }
 
-func (f *fakeAppSubmitStore) CreateAppSession(context.Context, *model.WorkspaceAppSession) error {
+func (f *fakeAppSubmitStore) CreateAppSession(_ context.Context, session *model.WorkspaceAppSession) error {
+	f.sessions = append(f.sessions, session)
 	return nil
 }
 
@@ -70,6 +74,9 @@ func (f *fakeAppSubmitStore) GetTableRowByID(tableName, taskID string) (map[stri
 }
 
 func (f *fakeAppSubmitStore) CreateAppSectionRow(_ context.Context, tableName string, fields map[string]interface{}) (string, error) {
+	if tableName == f.insertErrTable {
+		return "", errors.New("insert failed")
+	}
 	f.nextTaskID++
 	id := fmt.Sprintf("task-%d", f.nextTaskID)
 	row := map[string]interface{}{"_table": tableName, "_id": id}
@@ -78,6 +85,23 @@ func (f *fakeAppSubmitStore) CreateAppSectionRow(_ context.Context, tableName st
 	}
 	f.rows = append(f.rows, row)
 	return id, nil
+}
+
+func (f *fakeAppSubmitStore) DeleteTaskTx(_ string, _ bool, taskIDs []string, _ []model.DeleteCascade) (bool, error) {
+	f.deletedTaskIDs = append(f.deletedTaskIDs, taskIDs...)
+	return true, nil
+}
+
+func (f *fakeAppSubmitStore) GetJunctionTablesForLinkedTable(string) ([]string, error) {
+	return nil, nil
+}
+
+func (f *fakeAppSubmitStore) GetJunctionTablesForMainTable(string) ([]string, error) {
+	return nil, nil
+}
+
+func (f *fakeAppSubmitStore) GetTaskAssigneeID(string, string) (string, error) {
+	return "", nil
 }
 
 func (f *fakeAppSubmitStore) ChangeTaskLinks(_ context.Context, _, tableID, taskID, field string, add, remove []string) (*map[string]interface{}, error) {
@@ -1028,6 +1052,91 @@ func TestSubmitPublicApp_CheckboxFieldCoercedToZeroOrOne(t *testing.T) {
 	}
 	if got := fake.rows[0]["is_paid"]; got != 0 {
 		t.Errorf("got is_paid %#v, want 0 (checkbox fields must store 0/1, not the raw submitted string)", got)
+	}
+}
+
+func TestSubmitPublicApp_RowsRecordSubmitterAsCreator(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
+		},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1", "created_by": "someone-else"}},
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(fake.rows) != 2 {
+		t.Fatalf("expected two rows to be inserted, got %d", len(fake.rows))
+	}
+	for _, row := range fake.rows {
+		if got := row["created_by"]; got != testAppUser.ID {
+			t.Errorf("row in %v has created_by %#v, want %q", row["_table"], got, testAppUser.ID)
+		}
+	}
+}
+
+func TestSubmitPublicApp_FailedInsertDiscardsEarlierRows(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
+		},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}, insertErrTable: "t-items"}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
+		},
+	}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.ID != "workspace.app_submit_failed" {
+		t.Fatalf("got %+v, want workspace.app_submit_failed", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Fatalf("expected the form row to have been inserted before the failure, got %d rows", len(fake.rows))
+	}
+	if len(fake.deletedTaskIDs) != 1 || fake.deletedTaskIDs[0] != fake.rows[0]["_id"] {
+		t.Errorf("deleted %v, want only the form row %v", fake.deletedTaskIDs, fake.rows[0]["_id"])
+	}
+	if len(fake.sessions) != 0 || len(fake.submissions) != 0 {
+		t.Errorf("got %d sessions and %d submission records, want none for a failed submission", len(fake.sessions), len(fake.submissions))
+	}
+}
+
+func TestSubmitPublicApp_RejectedSubmissionCreatesNoSession(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+		},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-unknown", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr == nil {
+		t.Fatal("expected an unknown section to be rejected")
+	}
+	if len(fake.sessions) != 0 {
+		t.Errorf("got %d sessions, want none for a rejected submission", len(fake.sessions))
 	}
 }
 

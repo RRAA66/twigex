@@ -4361,26 +4361,7 @@ func (a *App) DeleteWorkspaceTableView(ctx context.Context, workspaceID string, 
 	return ok, nil
 }
 
-func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, tableID string, taskID string, user model.User) (bool, *model.AppError) {
-	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionDeleteTask, model.PermissionDeleteTask) {
-		isSingleSelect, _ := a.Store.Workspace.IsTableSingleSelect(tableID)
-		parentID := a.Store.Workspace.GetTableParentID(tableID)
-		if !isSingleSelect || parentID == "" || !a.CanPerformRowAction(user, workspaceID, parentID, model.PermissionEditFields, model.PermissionEditFields) {
-			return false, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-		}
-	}
-
-	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
-		return false, appErr
-	}
-
-	tableName, isSingleSelect, metaErr := a.Store.Workspace.GetTableMeta(tableID)
-	if metaErr != nil {
-		tlog.Errorw("Failed to get table meta for delete",
-			"workspace_id", workspaceID, "table_id", tableID, "error", metaErr)
-		return false, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
-	}
-
+func (a *App) taskDeleteCascades(tableID string, isSingleSelect bool) []model.DeleteCascade {
 	var cascades []model.DeleteCascade
 	if isSingleSelect {
 		parentTable, fieldName, e := a.Store.Workspace.GetSingleSelectCascadeInfo(tableID)
@@ -4409,6 +4390,31 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 			cascades = append(cascades, model.DeleteCascade{TableName: jt, JunctionColumn: "table_item_id"})
 		}
 	}
+
+	return cascades
+}
+
+func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, tableID string, taskID string, user model.User) (bool, *model.AppError) {
+	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionDeleteTask, model.PermissionDeleteTask) {
+		isSingleSelect, _ := a.Store.Workspace.IsTableSingleSelect(tableID)
+		parentID := a.Store.Workspace.GetTableParentID(tableID)
+		if !isSingleSelect || parentID == "" || !a.CanPerformRowAction(user, workspaceID, parentID, model.PermissionEditFields, model.PermissionEditFields) {
+			return false, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+	}
+
+	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
+		return false, appErr
+	}
+
+	tableName, isSingleSelect, metaErr := a.Store.Workspace.GetTableMeta(tableID)
+	if metaErr != nil {
+		tlog.Errorw("Failed to get table meta for delete",
+			"workspace_id", workspaceID, "table_id", tableID, "error", metaErr)
+		return false, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
+	}
+
+	cascades := a.taskDeleteCascades(tableID, isSingleSelect)
 
 	deleted := projectChange{kind: "task_deleted", workspaceID: workspaceID, tableID: tableID}
 	if isSingleSelect {

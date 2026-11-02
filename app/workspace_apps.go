@@ -894,10 +894,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			session.SubmitterInfo = info
 		}
 	}
-	if err := a.Store.Workspace.CreateAppSession(ctx, session); err != nil {
-		tlog.Errorw("Failed to create app session", "app_id", app.ID, "error", err)
-		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
-	}
 
 	type requiredField struct {
 		name string
@@ -1002,6 +998,15 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 	}
 
+	var insertedRows []insertedAppRow
+
+	// failAfterInsert removes the rows this submission already wrote, so a
+	// failure part-way through never leaves half a submission behind.
+	failAfterInsert := func() ([]map[string]interface{}, *model.AppError) {
+		a.discardAppRows(ctx, insertedRows)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
 	insertRow := func(sec model.AppSectionSubmit, info sectionInfo, parentTaskID string) (taskID, tableName string, err error) {
 		safe := make(map[string]interface{}, len(sec.Fields))
 		for col, val := range sec.Fields {
@@ -1023,6 +1028,9 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if parentTaskID != "" {
 			safe["parent_task_id"] = parentTaskID
 		}
+		if user != nil {
+			safe["created_by"] = user.ID
+		}
 		tableName, err = a.Store.Workspace.GetTableName(info.tableID)
 		if err != nil {
 			return "", "", err
@@ -1031,6 +1039,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if err != nil {
 			return taskID, tableName, err
 		}
+		insertedRows = append(insertedRows, insertedAppRow{workspaceID: info.workspaceID, tableID: info.tableID, taskID: taskID})
 		// Lock every field this app section owns on the new row, so a later
 		// direct Grid View edit can't silently diverge from what the
 		// structured submission actually recorded. A field added to the
@@ -1086,6 +1095,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		batchByWS[workspaceID][tableID].taskIDs = append(batchByWS[workspaceID][tableID].taskIDs, taskID)
 	}
 
+	var pendingSubmissions []*model.WorkspaceAppSubmission
+
 	saveSubmission := func(sectionID, taskID, parentTaskID string) {
 		sub := &model.WorkspaceAppSubmission{
 			ID: model.NewID(), SessionID: sessionID, AppID: app.ID,
@@ -1094,9 +1105,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if user != nil {
 			sub.SubmittedBy = user.ID
 		}
-		if serr := a.Store.Workspace.CreateAppSubmission(ctx, sub); serr != nil {
-			tlog.Warnw("Failed to save app submission record", "task_id", taskID, "error", serr)
-		}
+		pendingSubmissions = append(pendingSubmissions, sub)
 	}
 
 	// promoteFiles promotes pending app uploads to workspace attachments (same storage as grid view).
@@ -1210,7 +1219,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			n, err := a.Store.Workspace.NextAutoNumber(ctx, sec.SectionID)
 			if err != nil {
 				tlog.Errorw("Failed to generate auto-number", "section_id", sec.SectionID, "error", err)
-				return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+				return failAfterInsert()
 			}
 			padding := cfg.padding
 			if padding <= 0 {
@@ -1232,7 +1241,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		taskID, tblName, err := insertRow(*sec, info, "")
 		if err != nil {
 			tlog.Errorw("Failed to insert form row", "table_id", info.tableID, "error", err)
-			return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+			return failAfterInsert()
 		}
 		formTaskIDs[sec.SectionID] = taskID
 		saveSubmission(sec.SectionID, taskID, "")
@@ -1280,7 +1289,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		taskID, tblName, err := insertRow(sec, info, "")
 		if err != nil {
 			tlog.Errorw("Failed to insert repeating row", "table_id", info.tableID, "error", err)
-			return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+			return failAfterInsert()
 		}
 		// If this row has a linked field pointing at the (single, unambiguous)
 		// parent form section's table, connect it to the just-created parent
@@ -1299,6 +1308,17 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		saveSubmission(sec.SectionID, taskID, repeatingParentTaskID)
 		collect(info.workspaceID, info.tableID, tblName, taskID)
 		promoteFiles(sec, info, taskID)
+	}
+
+	if err := a.Store.Workspace.CreateAppSession(ctx, session); err != nil {
+		tlog.Errorw("Failed to create app session", "app_id", app.ID, "error", err)
+		return failAfterInsert()
+	}
+
+	for _, sub := range pendingSubmissions {
+		if serr := a.Store.Workspace.CreateAppSubmission(ctx, sub); serr != nil {
+			tlog.Warnw("Failed to save app submission record", "task_id", sub.TaskID, "error", serr)
+		}
 	}
 
 	for _, sec := range req.Sections {
@@ -1384,6 +1404,37 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	}
 
 	return createdRows, nil
+}
+
+type insertedAppRow struct {
+	workspaceID string
+	tableID     string
+	taskID      string
+}
+
+func (a *App) discardAppRows(ctx context.Context, rows []insertedAppRow) {
+	for _, row := range rows {
+		tableName, isSingleSelect, err := a.Store.Workspace.GetTableMeta(row.tableID)
+		if err != nil {
+			tlog.Errorw("Failed to discard app-submitted row", "table_id", row.tableID, "task_id", row.taskID, "error", err)
+			continue
+		}
+
+		deleted := projectChange{kind: "task_deleted", workspaceID: row.workspaceID, tableID: row.tableID}
+		if isSingleSelect {
+			deleted.data = map[string]any{"row_id": row.taskID}
+		} else {
+			deleted.task = a.taskRef(row.tableID, row.taskID)
+		}
+
+		cascades := a.taskDeleteCascades(row.tableID, isSingleSelect)
+		if _, err := a.Store.Workspace.DeleteTaskTx(tableName, isSingleSelect, []string{row.taskID}, cascades); err != nil {
+			tlog.Errorw("Failed to discard app-submitted row", "table_id", row.tableID, "task_id", row.taskID, "error", err)
+			continue
+		}
+
+		a.publishProjectChange(ctx, deleted)
+	}
 }
 
 func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, user model.User, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, *model.AppError) {
