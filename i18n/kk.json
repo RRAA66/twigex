@@ -1392,6 +1392,10 @@
     "translation": "Бұл күй опциясының атауын өзгерту мүмкін емес."
   },
   {
+    "id": "workspace.field_locked",
+    "translation": "Бұл өрісті қолданба өтінімі орнатқан және оны тікелей өңдеуге болмайды."
+  },
+  {
     "id": "workspace.relationship_not_found",
     "translation": "Бұл өріс үшін сәйкес байланыс табылмады."
   },
@@ -1406,6 +1410,10 @@
   {
     "id": "workspace.field_value_add_failed",
     "translation": "Өріс мәнін қосу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.field_update_failed",
+    "translation": "Өрісті жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   },
   {
     "id": "workspace.linked_task_data_failed",
@@ -1930,5 +1938,133 @@
   {
     "id": "channel.role_invalid",
     "translation": "Бұл арнаның жарамды рөлі емес."
+  },
+  {
+    "id": "server.error",
+    "translation": "Server error. Please try again."
+  },
+  {
+    "id": "workspace.form_create_failed",
+    "translation": "Failed to create form"
+  },
+  {
+    "id": "workspace.form_delete_failed",
+    "translation": "Failed to delete form"
+  },
+  {
+    "id": "workspace.form_get_failed",
+    "translation": "Failed to load form"
+  },
+  {
+    "id": "workspace.form_linked_failed",
+    "translation": "Failed to load linked items"
+  },
+  {
+    "id": "workspace.form_linked_not_found",
+    "translation": "Linked table not found"
+  },
+  {
+    "id": "workspace.form_login_required",
+    "translation": "You must be logged in to submit this form"
+  },
+  {
+    "id": "workspace.form_not_found",
+    "translation": "Form not found"
+  },
+  {
+    "id": "workspace.form_submissions_failed",
+    "translation": "Failed to load submissions"
+  },
+  {
+    "id": "workspace.form_submit_failed",
+    "translation": "Failed to submit form"
+  },
+  {
+    "id": "workspace.form_submit_required_field",
+    "translation": "Please fill in all required fields"
+  },
+  {
+    "id": "workspace.form_update_failed",
+    "translation": "Failed to update form"
+  },
+  {
+    "id": "workspace.table_icon_update_failed",
+    "translation": "Failed to update table icon"
+  },
+  {
+    "id": "workspace.app_create_failed",
+    "translation": "Қолданбаны жасау сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Қолданбаны жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_not_found",
+    "translation": "Қолданба табылмады"
+  },
+  {
+    "id": "workspace.app_list_failed",
+    "translation": "Қолданбаларды жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_update_failed",
+    "translation": "Қолданбаны жаңарту сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_delete_failed",
+    "translation": "Қолданбаны жою сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_retrieval_failed",
+    "translation": "Қолданбаны алу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Қолданбаны жіберу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Жарамсыз жіберілім"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "Бұл өріс міндетті"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "Қайталанатын бөлімде бір жіберілімге ең көбі 50 жол болуы мүмкін"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "Бұл бөлім жаңа жіберілімдерді қабылдамайды"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Байланысты жазбаларды жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Байланысты кесте табылмады"
+  },
+  {
+    "id": "workspace.app_access_failed",
+    "translation": "Қолжетімділікті тексеру сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_section_locked",
+    "translation": "Бұл бөлімді өзгерту мүмкін емес, себебі онда жіберілімдер бар"
+  },
+  {
+    "id": "workspace.table_fields_failed",
+    "translation": "Кесте өрістерін жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Кестелерді жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_members_failed",
+    "translation": "Мүшелерді жүктеу сәтсіз аяқталды"
   }
 ]

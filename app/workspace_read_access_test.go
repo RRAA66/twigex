@@ -32,6 +32,14 @@ func (f *fakeReadAccessStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
 }
 
+func (f *fakeReadAccessStore) IsFieldLocked(context.Context, string, string, string) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeReadAccessStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return map[string][]string{}, nil
+}
+
 func (f *fakeReadAccessStore) GetTableRowByID(_, itemID string) (map[string]interface{}, error) {
 	if !f.tableRows[itemID] {
 		return nil, nil
@@ -173,7 +181,7 @@ func TestTaskWritesRejectNonMembers(t *testing.T) {
 	ctx := context.Background()
 
 	checks := map[string]*model.AppError{}
-	_, checks["UpdateWorkspaceTask"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-a", "task-1", "name", "mine", outsider, "")
+	_, checks["UpdateWorkspaceTask"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-a", "task-1", "name", "mine", outsider, "", false)
 	_, checks["DeleteWorkspaceTask"] = a.DeleteWorkspaceTask(ctx, "ws-a", "t-a", "task-1", outsider)
 	_, checks["UpdateWorkspaceTable"] = a.UpdateWorkspaceTable(ctx, "ws-a", "t-a", "renamed", outsider)
 	_, checks["CreateView"] = a.CreateView(ctx, "ws-a", "t-a", "", "mine", "kanban", true, outsider, "", "")

@@ -36,6 +36,13 @@ const (
 	PermissionShowAssignedTasksOnly   = "show_assigned_tasks_only"
 	PermissionCreateFields            = "create_fields"
 	PermissionEditFields              = "edit_fields"
+	PermissionCreateApp               = "create_app"
+	PermissionUpdateApp               = "update_app"
+	PermissionDeleteApp               = "delete_app"
+	PermissionCreateForm              = "create_form"
+	PermissionUpdateForm              = "update_form"
+	PermissionDeleteForm              = "delete_form"
+	PermissionEditLockedFields        = "edit_locked_fields"
 
 	// View-type permissions use the format "views_{type}".
 	PermissionViewGrid     = "views_grid"

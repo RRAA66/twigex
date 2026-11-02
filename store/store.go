@@ -605,6 +605,12 @@ type WorkspaceStore interface {
 	CreateFieldValue(workspaceID string, tableID string, linkedTableID string, tableName string, name string, field string, optionID string, color string) (*model.TaskOrderField, error)
 	GetLinkedTaskData(parentTableID string, parentTaskID string) (*model.TaskOrderField, error)
 	UpdateFieldDisplayName(workspaceID, tableID, fieldName, displayName string) error
+	UpdateRelationshipSingleLink(ctx context.Context, tableID, fieldName string, singleLink bool) error
+	CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error)
+	TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error
+	LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error
+	IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error)
+	GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error)
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error
 	CreateMemberToTask(workspaceID string, tableID string, taskID string, userID string, fieldName string) error
 	Delete(workspaceID string) (bool, error)
@@ -699,6 +705,57 @@ type WorkspaceStore interface {
 	UpdateGroupRoles(ctx context.Context, workspaceID, groupID string, roles []string) error
 	SearchMembers(ctx context.Context, workspaceIDs []string, query string, limit, offset int) ([]model.User, error)
 	GetGroupRolesForUser(userID, workspaceID string) ([]string, error)
+
+	// Form view
+	CreateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
+	GetForm(ctx context.Context, formID string) (*model.WorkspaceFormWithFields, error)
+	GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, error)
+	GetLinkedTableInfo(ctx context.Context, token, linkedTableID string) (tableName string, singleSelect bool, err error)
+	GetLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int) ([]map[string]interface{}, int, error)
+	GetLinkTables(ctx context.Context, workspaceID, excludeTableID string) ([]model.FormLinkTable, error)
+	GetFormsByTable(ctx context.Context, workspaceID, tableID string) ([]model.WorkspaceFormWithFields, error)
+	UpdateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) (*model.WorkspaceFormWithFields, error)
+	DeleteForm(ctx context.Context, formID string) error
+	CreateFormSubmission(ctx context.Context, submission model.WorkspaceFormSubmission) error
+	GetFormSubmissions(ctx context.Context, formID string) ([]model.WorkspaceFormSubmission, error)
+	UpdateTableIcon(ctx context.Context, workspaceID, tableID, icon string) error
+	InsertFormTask(ctx context.Context, workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders, userID string) (*map[string]interface{}, error)
+	UpdateFormTaskLinks(ctx context.Context, workspaceID, tableID, taskID string, formData []model.WorkspaceHeaders) error
+	SyncFormTaskKanban(ctx context.Context, workspaceID, tableID string, task map[string]interface{}, singleSelectSections map[string]string) error
+
+	// App builder
+	TableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
+	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
+	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
+	CreateAppSectionRow(ctx context.Context, tableName string, fields map[string]interface{}) (string, error)
+	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
+	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
+	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
+	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
+	GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error)
+	UpdateApp(ctx context.Context, app *model.WorkspaceApp) error
+	DeleteApp(ctx context.Context, appID, workspaceID string) error
+	GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error)
+	// GetAppLinkedTableRows is distinct from GetLinkedTableRows above: this
+	// one serves the app builder's own linked-item picker, which paginates
+	// and searches server-side rather than returning every row. extraCols
+	// are additional columns to select beyond id/name(/color) — the public,
+	// token-scoped caller must keep this to exactly the columns a "fetch
+	// from" field needs, never a full-row projection.
+	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string) ([]map[string]interface{}, int, error)
+	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error)
+	CreateAppSession(ctx context.Context, session *model.WorkspaceAppSession) error
+	CreateAppSubmission(ctx context.Context, submission *model.WorkspaceAppSubmission) error
+	GetAppMembers(ctx context.Context, appID string) ([]model.WorkspaceAppMember, error)
+	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
+	DeleteAppMember(ctx context.Context, appID, userID string) error
+	IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error)
+	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, error)
+	GetAllAppSessions(ctx context.Context, appID string) ([]model.WorkspaceAppSession, error)
+	CreateAppSubmissionLink(ctx context.Context, link *model.WorkspaceAppSubmissionLink) error
+	GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error)
+	GetAppSessionLinkedItems(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmissionLink, error)
+	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }
 
 type UploadSessionStore interface {

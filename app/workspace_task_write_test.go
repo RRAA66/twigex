@@ -190,7 +190,7 @@ func TestTaskUpdatesWriteOnlyTheTablesOwnFields(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, ws := taskWriteApp()
-			_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", tc.field, tc.value, admin, "")
+			_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", tc.field, tc.value, admin, "", false)
 
 			switch {
 			case tc.want == http.StatusOK && appErr != nil:
@@ -220,7 +220,7 @@ func TestAValueIsStoredAsTypedExceptACheckbox(t *testing.T) {
 		{"description", "", nil},
 	} {
 		a, ws := taskWriteApp()
-		if _, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", tc.field, tc.value, admin, ""); appErr != nil {
+		if _, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", tc.field, tc.value, admin, "", false); appErr != nil {
 			t.Fatalf("%s = %q: %v", tc.field, tc.value, appErr)
 		}
 
@@ -245,7 +245,7 @@ func TestALinkFieldRefusesLinksThatRunCode(t *testing.T) {
 		"vbscript:msgbox(1)":         false,
 	} {
 		a, ws := taskWriteApp()
-		_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "website", link, admin, "")
+		_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "website", link, admin, "", false)
 
 		if ok && appErr != nil {
 			t.Errorf("%q: %v, want it stored", link, appErr)

@@ -76,6 +76,10 @@ import DetailedTaskReport from "@/components/Projects/Reports/DetailedTaskReport
 import CreateRole from "@/components/Projects/Members/CreateRole.vue";
 import GanttView from "@/components/Projects/GanttView.vue";
 import CalendarView from "@/components/Projects/CalendarView.vue";
+import FormView from "@/components/Projects/FormView.vue";
+import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
+import PublicForm from "@/views/PublicForm.vue";
+import PublicApp from "@/views/PublicApp.vue";
 
 const routes = [
     {
@@ -687,6 +691,38 @@ const routes = [
                         component: CalendarView,
                     },
                     {
+                        path: ":id/form/:tid",
+                        name: "form-view-create",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: FormView,
+                    },
+                    {
+                        path: ":id/form/:tid/view/:fid",
+                        name: "form-view",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: FormView,
+                    },
+                    {
+                        path: ":id/form/:tid/preview/:fid",
+                        name: "form-preview",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: FormView,
+                    },
+                    {
+                        path: ":id/app-builder/:appId?",
+                        name: "app-builder",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: AppBuilderView,
+                    },
+                    {
                         path: "assigned-to-me",
                         name: "assigned-to-me",
                         meta: {
@@ -742,6 +778,18 @@ const routes = [
         meta: {
             requireAuth: false,
         },
+    },
+    {
+        path: "/forms/public/:token",
+        name: "public-form",
+        component: PublicForm,
+        meta: { requireAuth: false },
+    },
+    {
+        path: "/app/:token",
+        name: "public-app",
+        component: PublicApp,
+        meta: { requireAuth: false },
     },
     {
         path: "/:catchAll(.*)",

@@ -1392,6 +1392,10 @@
     "translation": "Šo statusa opciju nevar pārdēvēt."
   },
   {
+    "id": "workspace.field_locked",
+    "translation": "Šo lauku iestatīja lietotnes iesniegums, un to nevar rediģēt tieši."
+  },
+  {
     "id": "workspace.relationship_not_found",
     "translation": "Šim laukam netika atrasta atbilstoša saistība."
   },
@@ -1406,6 +1410,10 @@
   {
     "id": "workspace.field_value_add_failed",
     "translation": "Neizdevās pievienot lauka vērtību. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.field_update_failed",
+    "translation": "Neizdevās atjaunināt lauku. Lūdzu, mēģiniet vēlreiz."
   },
   {
     "id": "workspace.linked_task_data_failed",
@@ -1930,5 +1938,133 @@
   {
     "id": "channel.role_invalid",
     "translation": "Šī nav derīga kanāla loma."
+  },
+  {
+    "id": "server.error",
+    "translation": "Server error. Please try again."
+  },
+  {
+    "id": "workspace.form_create_failed",
+    "translation": "Failed to create form"
+  },
+  {
+    "id": "workspace.form_delete_failed",
+    "translation": "Failed to delete form"
+  },
+  {
+    "id": "workspace.form_get_failed",
+    "translation": "Failed to load form"
+  },
+  {
+    "id": "workspace.form_linked_failed",
+    "translation": "Failed to load linked items"
+  },
+  {
+    "id": "workspace.form_linked_not_found",
+    "translation": "Linked table not found"
+  },
+  {
+    "id": "workspace.form_login_required",
+    "translation": "You must be logged in to submit this form"
+  },
+  {
+    "id": "workspace.form_not_found",
+    "translation": "Form not found"
+  },
+  {
+    "id": "workspace.form_submissions_failed",
+    "translation": "Failed to load submissions"
+  },
+  {
+    "id": "workspace.form_submit_failed",
+    "translation": "Failed to submit form"
+  },
+  {
+    "id": "workspace.form_submit_required_field",
+    "translation": "Please fill in all required fields"
+  },
+  {
+    "id": "workspace.form_update_failed",
+    "translation": "Failed to update form"
+  },
+  {
+    "id": "workspace.table_icon_update_failed",
+    "translation": "Failed to update table icon"
+  },
+  {
+    "id": "workspace.app_create_failed",
+    "translation": "Neizdevās izveidot lietotni"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Neizdevās ielādēt lietotni"
+  },
+  {
+    "id": "workspace.app_not_found",
+    "translation": "Lietotne nav atrasta"
+  },
+  {
+    "id": "workspace.app_list_failed",
+    "translation": "Neizdevās ielādēt lietotnes"
+  },
+  {
+    "id": "workspace.app_update_failed",
+    "translation": "Neizdevās atjaunināt lietotni"
+  },
+  {
+    "id": "workspace.app_delete_failed",
+    "translation": "Neizdevās dzēst lietotni"
+  },
+  {
+    "id": "workspace.app_retrieval_failed",
+    "translation": "Neizdevās iegūt lietotni"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Neizdevās iesniegt lietotni"
+  },
+  {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Nederīgs iesniegums"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "Šis lauks ir obligāts"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "Atkārtojošā sadaļā var būt ne vairāk kā 50 rindu vienā iesniegumā"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "Šī sadaļa nepieņem jaunus iesniegumus"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Neizdevās ielādēt saistītos ierakstus"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Saistītā tabula nav atrasta"
+  },
+  {
+    "id": "workspace.app_access_failed",
+    "translation": "Neizdevās pārbaudīt piekļuvi"
+  },
+  {
+    "id": "workspace.app_section_locked",
+    "translation": "Šo sadaļu nevar mainīt, jo tai jau ir iesniegumi"
+  },
+  {
+    "id": "workspace.table_fields_failed",
+    "translation": "Neizdevās ielādēt tabulas laukus"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Neizdevās ielādēt tabulas"
+  },
+  {
+    "id": "workspace.app_members_failed",
+    "translation": "Neizdevās ielādēt dalībniekus"
   }
 ]

@@ -32,11 +32,44 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 item.isFolder
                                     ? 'bg-indigo-50 text-indigo-600'
                                     : 'bg-sky-50 text-sky-600',
-                                'flex h-10 w-10 flex-none items-center justify-center rounded-lg',
+                                'flex h-10 w-10 flex-none items-center justify-center rounded-lg relative',
                             ]"
                         >
                             <FolderIcon v-if="item.isFolder" class="h-6 w-6" aria-hidden="true" />
-                            <TableCellsIcon v-else class="h-6 w-6" aria-hidden="true" />
+                            <template v-else>
+                                <component
+                                    :is="tableIcon(item)"
+                                    class="h-6 w-6 cursor-pointer"
+                                    aria-hidden="true"
+                                    @click.stop="
+                                        iconPickerItemId =
+                                            iconPickerItemId === item.id ? null : item.id
+                                    "
+                                />
+                                <div
+                                    v-if="iconPickerItemId === item.id"
+                                    class="absolute z-50 top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg p-2 grid grid-cols-5 gap-1"
+                                    style="width: 196px"
+                                    @click.stop
+                                    @mousedown.stop
+                                >
+                                    <button
+                                        v-for="ic in TABLE_ICONS"
+                                        :key="ic.name"
+                                        type="button"
+                                        :title="ic.name.replace('Icon', '')"
+                                        :class="[
+                                            'p-1.5 rounded hover:bg-indigo-50 flex items-center justify-center',
+                                            item.icon === ic.name
+                                                ? 'bg-indigo-100 text-indigo-600'
+                                                : 'text-gray-500',
+                                        ]"
+                                        @click="pickIcon(item, route.params.id, ic.name)"
+                                    >
+                                        <component :is="ic.component" class="h-5 w-5" />
+                                    </button>
+                                </div>
+                            </template>
                         </div>
                         <div class="min-w-0 flex-auto">
                             <p
@@ -70,6 +103,41 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ t("projects.folder_view.empty_hint") }}
                     </p>
                 </div>
+
+                <ul
+                    v-if="workspaceApps.length"
+                    role="list"
+                    class="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4"
+                >
+                    <li
+                        v-for="app in workspaceApps"
+                        :key="app.id"
+                        class="group relative flex cursor-pointer items-center gap-x-3 rounded-lg p-4 shadow-sm ring-1 ring-black/5 transition-shadow hover:shadow-md"
+                        @click="
+                            router.push({
+                                name: 'app-builder',
+                                params: { id: route.params.id, appId: app.id },
+                            })
+                        "
+                    >
+                        <div
+                            class="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"
+                        >
+                            <RectangleGroupIcon class="h-6 w-6" aria-hidden="true" />
+                        </div>
+                        <div class="min-w-0 flex-auto">
+                            <p
+                                class="truncate text-sm font-semibold text-gray-900"
+                                :title="app.name"
+                            >
+                                {{ app.name }}
+                            </p>
+                            <p class="mt-0.5 truncate text-xs text-gray-500">
+                                {{ t("projects.app_builder.app_label") }}
+                            </p>
+                        </div>
+                    </li>
+                </ul>
             </div>
         </div>
 
@@ -99,7 +167,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, shallowRef, computed, watch, nextTick } from "vue";
+import { ref, shallowRef, computed, watch, nextTick, onMounted } from "vue";
 import { anchorFromEvent } from "@/composables/useAnchoredPopup";
 import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
@@ -108,7 +176,41 @@ import NavigationItemMenu from "@/components/Projects/Menu/NavigationItemMenu.vu
 import ItemActionsMenu from "@/components/Projects/Menu/ItemActionsMenu.vue";
 
 import { t } from "@/i18n/index.js";
-import { FolderIcon, FolderOpenIcon, TableCellsIcon } from "@heroicons/vue/24/outline";
+import { DocumentIcon } from "@heroicons/vue/24/solid";
+import {
+    FolderIcon,
+    FolderOpenIcon,
+    TableCellsIcon,
+    ChartBarIcon,
+    CalendarIcon,
+    ListBulletIcon,
+    ClipboardDocumentListIcon,
+    CircleStackIcon,
+    ServerIcon,
+    BookOpenIcon,
+    SparklesIcon,
+    Squares2X2Icon,
+    RectangleStackIcon,
+    QueueListIcon,
+    PresentationChartBarIcon,
+    NumberedListIcon,
+    FlagIcon,
+    StarIcon,
+    BoltIcon,
+    UserCircleIcon,
+    MapPinIcon,
+    GlobeAltIcon,
+    PhotoIcon,
+    TagIcon,
+    FireIcon,
+    HomeIcon,
+    DocumentIcon as DocumentIconOutline,
+    RectangleGroupIcon,
+} from "@heroicons/vue/24/outline";
+import workspaceService from "@/services/workspaceService";
+import appService from "@/services/appService";
+import { useAlertStore } from "@/store/alerts";
+import { extractErrorMessage } from "@/utils/errors";
 import PaginationProjectFolder from "@/components/Projects/Navigation/PaginationProjectFolder.vue";
 import MoveItemDialog from "@/components/Projects/Dialogs/MoveItemDialog.vue";
 import { useMoveProjectItem } from "@/composables/projects/useMoveProjectItem";
@@ -118,12 +220,79 @@ const route = useRoute();
 const router = useRouter();
 const workspaceStore = useWorkspaceStore();
 const rolesStore = useWorkspaceRolesStore();
+const alertStore = useAlertStore();
 const folder = ref(null);
 const currentPage = ref(1);
 const itemsPerPage = ref(20);
 
 const movingItem = ref(null);
 const { dragged, pressItem } = useMoveProjectItem();
+
+const workspaceApps = ref([]);
+
+async function loadWorkspaceApps() {
+    if (!route.params.id) return;
+    try {
+        const res = await appService.getWorkspaceApps(route.params.id);
+
+        workspaceApps.value = res?.data || [];
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
+    }
+}
+
+onMounted(loadWorkspaceApps);
+watch(() => route.params.id, loadWorkspaceApps);
+
+const TABLE_ICONS = [
+    { name: "DocumentIcon", component: DocumentIconOutline },
+    { name: "TableCellsIcon", component: TableCellsIcon },
+    { name: "ChartBarIcon", component: ChartBarIcon },
+    { name: "CalendarIcon", component: CalendarIcon },
+    { name: "ListBulletIcon", component: ListBulletIcon },
+    { name: "ClipboardDocumentListIcon", component: ClipboardDocumentListIcon },
+    { name: "CircleStackIcon", component: CircleStackIcon },
+    { name: "ServerIcon", component: ServerIcon },
+    { name: "BookOpenIcon", component: BookOpenIcon },
+    { name: "SparklesIcon", component: SparklesIcon },
+    { name: "Squares2X2Icon", component: Squares2X2Icon },
+    { name: "RectangleStackIcon", component: RectangleStackIcon },
+    { name: "QueueListIcon", component: QueueListIcon },
+    { name: "PresentationChartBarIcon", component: PresentationChartBarIcon },
+    { name: "NumberedListIcon", component: NumberedListIcon },
+    { name: "FlagIcon", component: FlagIcon },
+    { name: "StarIcon", component: StarIcon },
+    { name: "BoltIcon", component: BoltIcon },
+    { name: "UserCircleIcon", component: UserCircleIcon },
+    { name: "MapPinIcon", component: MapPinIcon },
+    { name: "GlobeAltIcon", component: GlobeAltIcon },
+    { name: "PhotoIcon", component: PhotoIcon },
+    { name: "TagIcon", component: TagIcon },
+    { name: "FireIcon", component: FireIcon },
+    { name: "HomeIcon", component: HomeIcon },
+];
+
+const iconMap = Object.fromEntries(TABLE_ICONS.map((i) => [i.name, i.component]));
+
+function tableIcon(item) {
+    return item.icon && iconMap[item.icon] ? iconMap[item.icon] : DocumentIcon;
+}
+
+const iconPickerItemId = ref(null);
+
+async function pickIcon(item, workspaceId, iconName) {
+    iconPickerItemId.value = null;
+    if (item.icon === iconName) return;
+    const previousIcon = item.icon;
+
+    workspaceStore.updateFolderIcon(item.id, iconName);
+    try {
+        await workspaceService.updateTableIcon(workspaceId, item.id, iconName);
+    } catch (err) {
+        workspaceStore.updateFolderIcon(item.id, previousIcon);
+        alertStore.showError(extractErrorMessage(err));
+    }
+}
 
 function canEditItem(item) {
     return item.isFolder

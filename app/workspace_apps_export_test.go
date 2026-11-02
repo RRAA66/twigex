@@ -1,0 +1,337 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"encoding/csv"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/twigex/twigex/config"
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
+)
+
+type fakeAppExportStore struct {
+	store.WorkspaceStore
+	app         *model.WorkspaceApp
+	sessions    []model.WorkspaceAppSession
+	submissions []model.WorkspaceAppSubmission
+	rows        map[string]map[string]interface{} // taskID -> row
+	// memberRole defaults to "admin" (workspace PermissionUpdateApp) when
+	// unset, so existing tests keep their original behavior unchanged; set
+	// to any other name (e.g. "member") for a workspace user without that
+	// permission, to exercise the additive app-editor path.
+	memberRole            string
+	appMembers            map[string]int
+	appMembersCanViewSubs map[string]bool
+}
+
+func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMember, error) {
+	role := f.memberRole
+	if role == "" {
+		role = "admin"
+	}
+	return &model.WorkspaceMember{Role: role}, nil
+}
+
+func (f *fakeAppExportStore) GetGroupRolesForUser(string, string) ([]string, error) {
+	return nil, nil
+}
+
+func (f *fakeAppExportStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
+	var roles []model.ProjectWorkspaceRole
+	for _, name := range names {
+		if name == "admin" {
+			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateApp}})
+			continue
+		}
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name})
+	}
+	return roles, nil
+}
+
+func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID string) (bool, bool, int, error) {
+	level, ok := f.appMembers[userID]
+	return ok, f.appMembersCanViewSubs[userID], level, nil
+}
+
+func (f *fakeAppExportStore) GetApp(context.Context, string, string) (*model.WorkspaceApp, error) {
+	return f.app, nil
+}
+
+func (f *fakeAppExportStore) GetAllAppSessions(context.Context, string) ([]model.WorkspaceAppSession, error) {
+	return f.sessions, nil
+}
+
+func (f *fakeAppExportStore) GetAppSessions(_ context.Context, _ string, _, _ int, _, _ int64) ([]model.WorkspaceAppSession, int, error) {
+	return f.sessions, len(f.sessions), nil
+}
+
+func (f *fakeAppExportStore) GetAppSessionSubmissions(_ context.Context, sessionID, _ string) ([]model.WorkspaceAppSubmission, error) {
+	var out []model.WorkspaceAppSubmission
+	for _, s := range f.submissions {
+		if s.SessionID == sessionID {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAppExportStore) GetAppSessionLinkedItems(context.Context, string, string) ([]model.WorkspaceAppSubmissionLink, error) {
+	return nil, nil
+}
+
+func (f *fakeAppExportStore) GetTableName(tableID string) (string, error) {
+	return tableID, nil
+}
+
+func (f *fakeAppExportStore) GetAppSectionRow(_ context.Context, _, id string) (map[string]interface{}, error) {
+	return f.rows[id], nil
+}
+
+func (f *fakeAppExportStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
+	return nil, errors.New("not implemented in test fake")
+}
+
+func exportAppTestApp(ws *fakeAppExportStore) *App {
+	return &App{
+		Store: store.Store{Workspace: ws},
+		ConfigStore: config.ConfigStore{
+			Config: &model.ServerConfig{
+				SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)},
+			},
+		},
+	}
+}
+
+// Each repeating-section row must expand into its own CSV row, with the
+// form section's values repeated on each — collapsing them into one row
+// would silently lose every row's data but the last per column.
+func TestExportAppSessionsCSV_ExpandsRepeatingRows(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "customer", Label: "Customer", Visible: true}},
+			},
+			{
+				ID: "sec-rep", Name: "Items", TableID: "t-items", SectionType: "repeating",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "line_total", Label: "Line Total", Visible: true}},
+			},
+		},
+	}
+	ws := &fakeAppExportStore{
+		app:      app,
+		sessions: []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{
+			{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"},
+			{ID: "sub2", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-1"},
+			{ID: "sub3", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-2"},
+		},
+		rows: map[string]map[string]interface{}{
+			"order-1": {"id": "order-1", "customer": "Acme Inc"},
+			"item-1":  {"id": "item-1", "line_total": "10"},
+			"item-2":  {"id": "item-2", "line_total": "5.5"},
+		},
+	}
+	a := exportAppTestApp(ws)
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 3 { // header + 2 expanded rows
+		t.Fatalf("got %d CSV rows (incl. header), want 3 (header + 2 line items): %v", len(records), records)
+	}
+
+	header := records[0]
+	col := func(name string) int {
+		for i, h := range header {
+			if h == name {
+				return i
+			}
+		}
+		t.Fatalf("column %q not found in header %v", name, header)
+		return -1
+	}
+	customerCol, lineTotalCol := col("Order: Customer"), col("Items: Line Total")
+
+	if records[1][customerCol] != "Acme Inc" || records[2][customerCol] != "Acme Inc" {
+		t.Errorf("form section value should repeat on every expanded row, got %q and %q", records[1][customerCol], records[2][customerCol])
+	}
+	gotTotals := map[string]bool{records[1][lineTotalCol]: true, records[2][lineTotalCol]: true}
+	if !gotTotals["10"] || !gotTotals["5.5"] {
+		t.Errorf("expected one row per line item (10 and 5.5), got %v and %v", records[1][lineTotalCol], records[2][lineTotalCol])
+	}
+}
+
+func TestExportAppSessionsCSV_SingleRowWhenNoRepeatingSections(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "customer", Label: "Customer", Visible: true}},
+			},
+		},
+	}
+	ws := &fakeAppExportStore{
+		app:      app,
+		sessions: []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{
+			{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"},
+		},
+		rows: map[string]map[string]interface{}{
+			"order-1": {"id": "order-1", "customer": "Acme Inc"},
+		},
+	}
+	a := exportAppTestApp(ws)
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 { // header + 1 row
+		t.Fatalf("got %d CSV rows (incl. header), want 2: %v", len(records), records)
+	}
+}
+
+// A linked field's value is a {"id", "name"} map (or a slice of them for a
+// multi-select), not a plain scalar; the CSV cell must show the display
+// name(s) rather than Go's default map/slice formatting.
+func TestExportAppSessionsCSV_RendersLinkedFieldDisplayName(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "customer", Label: "Customer", Visible: true},
+					{HeaderName: "tags", Label: "Tags", Visible: true},
+				},
+			},
+		},
+	}
+	ws := &fakeAppExportStore{
+		app:      app,
+		sessions: []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{
+			{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"},
+		},
+		rows: map[string]map[string]interface{}{
+			"order-1": {
+				"id":       "order-1",
+				"customer": map[string]interface{}{"id": "c1", "name": "Acme Corp"},
+				"tags": []interface{}{
+					map[string]interface{}{"id": "t1", "name": "Urgent"},
+					map[string]interface{}{"id": "t2", "name": "VIP"},
+				},
+			},
+		},
+	}
+	a := exportAppTestApp(ws)
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	header := records[0]
+	col := func(name string) int {
+		for i, h := range header {
+			if h == name {
+				return i
+			}
+		}
+		t.Fatalf("column %q not found in header %v", name, header)
+		return -1
+	}
+	if got := records[1][col("Order: Customer")]; got != "Acme Corp" {
+		t.Errorf("customer cell = %q, want %q", got, "Acme Corp")
+	}
+	if got := records[1][col("Order: Tags")]; got != "Urgent, VIP" {
+		t.Errorf("tags cell = %q, want %q", got, "Urgent, VIP")
+	}
+}
+
+// An app-member's can_view_submissions flag should additively grant
+// viewing/exporting submissions without needing full workspace
+// PermissionUpdateApp.
+func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
+	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
+
+	t.Run("can_view_submissions grants GetAppSessions without workspace permission", func(t *testing.T) {
+		ws := &fakeAppExportStore{
+			app: app, memberRole: "member",
+			appMembers: map[string]int{"u1": 0}, appMembersCanViewSubs: map[string]bool{"u1": true},
+		}
+		a := exportAppTestApp(ws)
+
+		if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+			t.Fatalf("unexpected error: %+v", appErr)
+		}
+	})
+
+	t.Run("member without can_view_submissions does not grant GetAppSessions", func(t *testing.T) {
+		ws := &fakeAppExportStore{
+			app: app, memberRole: "member",
+			appMembers: map[string]int{"u1": 0}, appMembersCanViewSubs: map[string]bool{"u1": false},
+		}
+		a := exportAppTestApp(ws)
+
+		_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
+		if appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Fatalf("expected 403, got %+v", appErr)
+		}
+	})
+
+	t.Run("non-member without workspace permission is refused", func(t *testing.T) {
+		ws := &fakeAppExportStore{app: app, memberRole: "member"}
+		a := exportAppTestApp(ws)
+
+		_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
+		if appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Fatalf("expected 403, got %+v", appErr)
+		}
+	})
+
+	t.Run("can_view_submissions grants ExportAppSessionsCSV without workspace permission", func(t *testing.T) {
+		ws := &fakeAppExportStore{
+			app: app, memberRole: "member",
+			appMembers: map[string]int{"u1": 0}, appMembersCanViewSubs: map[string]bool{"u1": true},
+		}
+		a := exportAppTestApp(ws)
+
+		if _, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}); appErr != nil {
+			t.Fatalf("unexpected error: %+v", appErr)
+		}
+	})
+
+	t.Run("workspace PermissionUpdateApp still works unchanged", func(t *testing.T) {
+		ws := &fakeAppExportStore{app: app} // memberRole unset -> "admin"
+		a := exportAppTestApp(ws)
+
+		if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+			t.Fatalf("unexpected error: %+v", appErr)
+		}
+	})
+}

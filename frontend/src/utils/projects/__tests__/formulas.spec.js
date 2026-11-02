@@ -4,10 +4,13 @@
 import { describe, expect, it } from "vitest";
 import {
     calculateRowValueForRow,
+    evaluateFormulaForRow,
+    fieldRefLabel,
     formatCellValue,
     columnTotal,
     formulaArgsFor,
     isComputedCalculations,
+    resolveFieldRef,
 } from "../formulas";
 
 const calc = (formula, extra = {}) => ({
@@ -17,6 +20,12 @@ const calc = (formula, extra = {}) => ({
     ...extra,
 });
 const fields = (...names) => names.map((value) => ({ type: "field", value }));
+
+// evaluateFormulaForRow is the lower-level dispatcher calculateRowValueForRow
+// wraps; these use it directly since it isn't gated on header_usage.
+const header = (name, args) => ({ formula: { name, args } });
+const constArg = (value) => ({ type: "const", value: String(value) });
+const fieldArg = (name) => ({ type: "field", value: name });
 
 describe("calculateRowValueForRow", () => {
     it("adds the fields a SUM names", () => {
@@ -137,6 +146,175 @@ describe("columnTotal", () => {
     });
 });
 
+describe("evaluateFormulaForRow — math functions", () => {
+    it("ROUNDUP/ROUNDDOWN/ABS/POWER", () => {
+        expect(evaluateFormulaForRow(header("ROUNDUP", [constArg(2.21), constArg(1)]), {})).toBe(
+            2.3,
+        );
+        expect(evaluateFormulaForRow(header("ROUNDDOWN", [constArg(2.29), constArg(1)]), {})).toBe(
+            2.2,
+        );
+        expect(evaluateFormulaForRow(header("ABS", [constArg(-5)]), {})).toBe(5);
+        expect(evaluateFormulaForRow(header("POWER", [constArg(2), constArg(3)]), {})).toBe(8);
+    });
+
+    it("ROUND/ROUNDUP/ROUNDDOWN/ABS/POWER are empty for non-numeric input", () => {
+        expect(evaluateFormulaForRow(header("ROUND", [constArg("abc"), constArg(1)]), {})).toBe("");
+        expect(evaluateFormulaForRow(header("ABS", [constArg("abc")]), {})).toBe("");
+        expect(evaluateFormulaForRow(header("POWER", [constArg("abc"), constArg(2)]), {})).toBe("");
+    });
+
+    it("TAX_TOTAL/TAX_AMOUNT compute invoice-style tax math (qty, price, taxRate%)", () => {
+        expect(
+            evaluateFormulaForRow(
+                header("TAX_TOTAL", [constArg(2), constArg(10), constArg(21)]),
+                {},
+            ),
+        ).toBe(24.2);
+        expect(
+            evaluateFormulaForRow(
+                header("TAX_AMOUNT", [constArg(2), constArg(10), constArg(21)]),
+                {},
+            ),
+        ).toBe(4.2);
+    });
+
+    it("TAX_TOTAL/TAX_AMOUNT are empty for non-numeric input, like ROUND/ABS/POWER", () => {
+        expect(
+            evaluateFormulaForRow(
+                header("TAX_TOTAL", [constArg("not-a-number"), constArg(10), constArg(21)]),
+                {},
+            ),
+        ).toBe("");
+        expect(evaluateFormulaForRow(header("TAX_AMOUNT", [constArg(2), constArg(10)]), {})).toBe(
+            "",
+        ); // missing taxRate arg
+    });
+});
+
+describe("evaluateFormulaForRow — IF/AND/OR/NOT read raw JS truthiness, not parsed booleans", () => {
+    it("a field value of 0 is falsy", () => {
+        expect(
+            evaluateFormulaForRow(
+                header("IF", [fieldArg("flag"), constArg("yes"), constArg("no")]),
+                {
+                    flag: 0,
+                },
+            ),
+        ).toBe("no");
+        expect(evaluateFormulaForRow(header("NOT", [fieldArg("flag")]), { flag: 0 })).toBe(true);
+    });
+
+    it('a typed constant "0" is a non-empty string, so it is truthy — a real gotcha for anyone expecting numeric semantics', () => {
+        expect(
+            evaluateFormulaForRow(
+                header("IF", [constArg("0"), constArg("yes"), constArg("no")]),
+                {},
+            ),
+        ).toBe("yes");
+        expect(evaluateFormulaForRow(header("NOT", [constArg("0")]), {})).toBe(false);
+    });
+
+    it("AND/OR short-circuit on real falsy values only (empty string, 0, null)", () => {
+        expect(evaluateFormulaForRow(header("AND", [constArg("x"), constArg("")]), {})).toBe(false);
+        expect(evaluateFormulaForRow(header("OR", [constArg(""), constArg("y")]), {})).toBe(true);
+    });
+});
+
+describe("evaluateFormulaForRow — string functions", () => {
+    it("CONCATENATE/LEFT/RIGHT/MID/LEN/TRIM/UPPER/LOWER", () => {
+        expect(
+            evaluateFormulaForRow(header("CONCATENATE", [constArg("foo"), constArg("bar")]), {}),
+        ).toBe("foobar");
+        expect(evaluateFormulaForRow(header("LEFT", [constArg("hello"), constArg(3)]), {})).toBe(
+            "hel",
+        );
+        expect(evaluateFormulaForRow(header("RIGHT", [constArg("hello"), constArg(3)]), {})).toBe(
+            "llo",
+        );
+        expect(
+            evaluateFormulaForRow(header("MID", [constArg("hello"), constArg(2), constArg(3)]), {}),
+        ).toBe("ell");
+        expect(evaluateFormulaForRow(header("LEN", [constArg("hello")]), {})).toBe(5);
+        expect(evaluateFormulaForRow(header("TRIM", [constArg("  a   b  ")]), {})).toBe("a b");
+        expect(evaluateFormulaForRow(header("UPPER", [constArg("abc")]), {})).toBe("ABC");
+        expect(evaluateFormulaForRow(header("LOWER", [constArg("ABC")]), {})).toBe("abc");
+    });
+});
+
+describe("evaluateFormulaForRow — date functions", () => {
+    it("DATE/YEAR/MONTH/DAY", () => {
+        const d = evaluateFormulaForRow(
+            header("DATE", [constArg(2026), constArg(3), constArg(15)]),
+            {},
+        );
+
+        expect(d).toBeInstanceOf(Date);
+        expect(d.getFullYear()).toBe(2026);
+        expect(d.getMonth()).toBe(2);
+        expect(d.getDate()).toBe(15);
+
+        expect(evaluateFormulaForRow(header("YEAR", [constArg("2026-03-15")]), {})).toBe(2026);
+        expect(evaluateFormulaForRow(header("MONTH", [constArg("2026-03-15")]), {})).toBe(3);
+        expect(evaluateFormulaForRow(header("DAY", [constArg("2026-03-15")]), {})).toBe(15);
+    });
+
+    it("DATEDIF computes whole days/months/years between two dates", () => {
+        const args = (unit) => [fieldArg("start"), fieldArg("end"), constArg(unit)];
+        const row = { start: "2026-01-01", end: "2026-03-15" };
+
+        expect(evaluateFormulaForRow(header("DATEDIF", args("D")), row)).toBe(73);
+        expect(evaluateFormulaForRow(header("DATEDIF", args("M")), row)).toBe(2);
+        expect(evaluateFormulaForRow(header("DATEDIF", args("Y")), row)).toBe(0);
+    });
+
+    it("DATEDIF handles a month/year boundary crossing", () => {
+        const args = (unit) => [fieldArg("start"), fieldArg("end"), constArg(unit)];
+        const row = { start: "2025-12-20", end: "2026-01-05" };
+
+        expect(evaluateFormulaForRow(header("DATEDIF", args("D")), row)).toBe(16);
+        expect(evaluateFormulaForRow(header("DATEDIF", args("M")), row)).toBe(0);
+        expect(evaluateFormulaForRow(header("DATEDIF", args("Y")), row)).toBe(0);
+    });
+
+    it("WEEKDAY supports both numbering types", () => {
+        // Derive the expected weekday from the platform's own Date, so this
+        // doesn't depend on recalling which day of the week a date fell on.
+        const jsDay = new Date(2026, 2, 15).getDay(); // 0=Sun..6=Sat
+
+        expect(
+            evaluateFormulaForRow(header("WEEKDAY", [constArg("2026-03-15"), constArg(1)]), {}),
+        ).toBe(jsDay + 1); // type 1: Sun=1..Sat=7
+        expect(
+            evaluateFormulaForRow(header("WEEKDAY", [constArg("2026-03-15"), constArg(2)]), {}),
+        ).toBe(jsDay === 0 ? 7 : jsDay); // type 2: Mon=1..Sun=7
+    });
+
+    it("TODAY returns midnight today; NOW returns the current moment", () => {
+        const today = evaluateFormulaForRow(header("TODAY", []), {});
+
+        expect(today).toBeInstanceOf(Date);
+        expect(today.getHours()).toBe(0);
+        expect(today.getMinutes()).toBe(0);
+
+        expect(evaluateFormulaForRow(header("NOW", []), {})).toBeInstanceOf(Date);
+    });
+});
+
+describe("evaluateFormulaForRow — no general expression parser", () => {
+    it("falls back to an empty string for an unrecognized function name", () => {
+        // Confirms there is no infix arithmetic/comparison syntax: a name
+        // that isn't one of the ~25 built-ins is simply unsupported.
+        expect(evaluateFormulaForRow(header("MULTIPLY", [constArg(2), constArg(3)]), {})).toBe("");
+    });
+
+    it("is empty when no formula, or no formula name, is configured", () => {
+        expect(evaluateFormulaForRow({ formula: null }, {})).toBe("");
+        expect(evaluateFormulaForRow({}, {})).toBe("");
+        expect(evaluateFormulaForRow(header("", []), {})).toBe("");
+    });
+});
+
 describe("formulaArgsFor", () => {
     const headers = [{ name: "c1" }, { header_name: "c2", name: "x" }];
 
@@ -157,5 +335,80 @@ describe("formulaArgsFor", () => {
         const spec = { args: [{ value: "c2" }, { value: undefined }] };
 
         expect(formulaArgsFor(formula, spec, headers)).toEqual([headers[1], ""]);
+    });
+});
+
+describe("fieldRefLabel / resolveFieldRef", () => {
+    const price = { name: "price", display_name: "Price" };
+    const price2 = { name: "price_usd", display_name: "Price" };
+    const qty = { name: "qty", display_name: "Qty" };
+
+    it("uses the plain display label when it's unique", () => {
+        expect(fieldRefLabel(qty, [qty, price])).toBe("Qty");
+    });
+
+    it("disambiguates with the internal name when two fields share a label", () => {
+        expect(fieldRefLabel(price, [price, price2, qty])).toBe("Price (price)");
+        expect(fieldRefLabel(price2, [price, price2, qty])).toBe("Price (price_usd)");
+    });
+
+    it("resolves a plain label back to its header when unique", () => {
+        expect(resolveFieldRef("Qty", [qty, price])).toBe(qty);
+    });
+
+    it("resolves a disambiguated 'Label (internal)' reference by internal name", () => {
+        expect(resolveFieldRef("Price (price_usd)", [price, price2, qty])).toBe(price2);
+    });
+
+    it("returns null for an ambiguous label with no disambiguation", () => {
+        expect(resolveFieldRef("Price", [price, price2, qty])).toBe(null);
+    });
+
+    it("returns null for a reference that matches nothing", () => {
+        expect(resolveFieldRef("Nope", [qty, price])).toBe(null);
+    });
+});
+
+describe("evaluateFormulaForRow — Advanced (expression) formulas", () => {
+    it("evaluates an expression formula against the row via field labels", () => {
+        const qty = { name: "qty", display_name: "Qty" };
+        const price = { name: "price", display_name: "Price" };
+        const header = { formula: { type: "expression", source: "[Qty] * [Price]" } };
+
+        expect(evaluateFormulaForRow(header, { qty: 3, price: 2.5 }, [qty, price])).toBe(7.5);
+    });
+
+    it("returns an empty string when the expression fails to resolve or parse", () => {
+        const header = { formula: { type: "expression", source: "[Nope] * 2" } };
+
+        expect(evaluateFormulaForRow(header, {}, [])).toBe("");
+    });
+
+    it("returns an empty string for an expression formula with no source", () => {
+        const header = { formula: { type: "expression", source: "" } };
+
+        expect(evaluateFormulaForRow(header, {}, [])).toBe("");
+    });
+
+    it("calculateRowValueForRow computes an expression formula on a calculations field", () => {
+        const qty = { name: "qty", display_name: "Qty" };
+        const price = { name: "price", display_name: "Price" };
+        const header = {
+            header_usage: "calculations",
+            formula: { type: "expression", source: "[Qty] * [Price]" },
+        };
+
+        expect(calculateRowValueForRow(header, { qty: 2, price: 5 }, [qty, price])).toBe(10);
+    });
+
+    it("columnTotal sums an expression formula's per-row values", () => {
+        const qty = { name: "qty", display_name: "Qty" };
+        const header = {
+            header_usage: "calculations",
+            formula: { type: "expression", source: "[Qty] * 2" },
+        };
+        const rows = [{ qty: 1 }, { qty: 2 }, { qty: 3 }];
+
+        expect(columnTotal(header, rows, [qty])).toBe(12);
     });
 });

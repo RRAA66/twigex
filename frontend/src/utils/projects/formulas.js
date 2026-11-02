@@ -1,7 +1,42 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-const headerKey = (h) => h?.header_name || h?.name || "";
+import { fieldLabel } from "./rows";
+import { evaluateExpression } from "./expressionParser";
+import { coerceDate, datedif } from "./dateCoercion";
+
+export const headerKey = (h) => h?.header_name || h?.name || "";
+
+// The label an Advanced-mode formula uses for a field inside [brackets]: its
+// display label, plus its internal name in parentheses when that label isn't
+// unique among the table's other fields (internal names always are).
+export function fieldRefLabel(header, allHeaders) {
+    const label = fieldLabel(header);
+    const collides = (allHeaders || []).some(
+        (h) => h !== header && headerKey(h) !== headerKey(header) && fieldLabel(h) === label,
+    );
+
+    return collides ? `${label} (${headerKey(header)})` : label;
+}
+
+// Resolves a [bracket] reference typed in an Advanced formula back to the
+// header it names: by "Label (internal_name)" first, else by a (unique)
+// display label.
+export function resolveFieldRef(refText, allHeaders) {
+    const headers = allHeaders || [];
+    const text = (refText || "").trim();
+    const m = /^(.*) \(([^()]+)\)$/.exec(text);
+
+    if (m) {
+        const byInternal = headers.find((h) => headerKey(h) === m[2]);
+
+        if (byInternal) return byInternal;
+    }
+
+    const matches = headers.filter((h) => fieldLabel(h) === text);
+
+    return matches.length === 1 ? matches[0] : null;
+}
 
 const stripQuotes = (s) =>
     typeof s === "string" &&
@@ -9,6 +44,8 @@ const stripQuotes = (s) =>
     ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
         ? s.slice(1, -1)
         : s;
+
+const round2 = (n) => Math.round(n * 100) / 100;
 
 export const toNumber = (v) => {
     if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
@@ -22,79 +59,9 @@ export const toNumber = (v) => {
     return NaN;
 };
 
-const coerceDate = (v) => {
-    if (v == null || v === "") return null;
-    if (v instanceof Date && !Number.isNaN(v.getTime())) return v;
-
-    if (typeof v === "string") v = stripQuotes(v.trim());
-
-    if (typeof v === "number" || /^-?\d+(\.\d+)?$/.test(String(v))) {
-        const n = Number(v);
-
-        if (Number.isFinite(n)) {
-            const ms = n >= 1e12 ? n : n * 1000;
-            const d = new Date(ms);
-
-            return Number.isNaN(d.getTime()) ? null : d;
-        }
-    }
-
-    // A date field comes as its day at midnight UTC, which is that day
-    // wherever the user is, not the moment it names.
-    if (typeof v === "string") {
-        const m = v.match(/^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.0+)?Z)?$/);
-
-        if (m) {
-            const y = parseInt(m[1], 10);
-            const mo = parseInt(m[2], 10) - 1;
-            const d = parseInt(m[3], 10);
-            const dt = new Date(y, mo, d);
-
-            return Number.isNaN(dt.getTime()) ? null : dt;
-        }
-    }
-
-    const dt = new Date(v);
-
-    return Number.isNaN(dt.getTime()) ? null : dt;
-};
-
-const datedif = (start, end, unit) => {
-    const s = coerceDate(start);
-    const e = coerceDate(end);
-
-    if (!s || !e) return null;
-
-    const u = String(unit || "D").toUpperCase();
-
-    if (u === "D") return Math.floor((e - s) / 86400000);
-
-    if (u === "M") {
-        let months = (e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth());
-
-        if (e.getDate() < s.getDate()) months -= 1;
-
-        return months;
-    }
-
-    if (u === "Y") {
-        let years = e.getFullYear() - s.getFullYear();
-
-        if (
-            e.getMonth() < s.getMonth() ||
-            (e.getMonth() === s.getMonth() && e.getDate() < s.getDate())
-        )
-            years -= 1;
-
-        return years;
-    }
-
-    return null;
-};
-
 // Whether a formula reads any field. A field slot left empty when it was set
 // up reads none.
-export const readsFields = (spec) =>
+const readsFields = (spec) =>
     Array.isArray(spec?.args) &&
     spec.args.some((a) => a?.type === "field" && String(stripQuotes(a.value ?? "")).trim() !== "");
 
@@ -148,10 +115,25 @@ const resolveArg = (argSpec, row) => {
     return null;
 };
 
-export const evaluateFormulaForRow = (header, row) => {
+export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     const spec = header?.formula;
 
-    if (!spec || !spec.name) return "";
+    if (!spec || (!spec.name && spec.type !== "expression")) return "";
+
+    if (spec.type === "expression") {
+        if (!spec.source) return "";
+        const result = evaluateExpression(spec.source, (refText) => {
+            const field = resolveFieldRef(refText, allHeaders);
+
+            return field ? row?.[headerKey(field)] : undefined;
+        });
+
+        if (!result.ok) return "";
+
+        return typeof result.value === "number" && !Number.isFinite(result.value)
+            ? ""
+            : result.value;
+    }
 
     const rawArgs = Array.isArray(spec.args) ? spec.args.map((a) => resolveArg(a, row)) : [];
     const fn = String(spec.name).toUpperCase();
@@ -255,6 +237,24 @@ export const evaluateFormulaForRow = (header, row) => {
             const exp = toNumber(rawArgs[1]);
 
             return Number.isFinite(base) && Number.isFinite(exp) ? Math.pow(base, exp) : "";
+        }
+
+        // qty * price * (1 + taxRate/100) -- the tax-inclusive total.
+        case "TAX_TOTAL": {
+            const [qty, price, taxRate] = rawArgs.map(toNumber);
+
+            if (![qty, price, taxRate].every(Number.isFinite)) return "";
+
+            return round2(qty * price * (1 + taxRate / 100));
+        }
+
+        // qty * price * taxRate/100 -- the tax portion only.
+        case "TAX_AMOUNT": {
+            const [qty, price, taxRate] = rawArgs.map(toNumber);
+
+            if (![qty, price, taxRate].every(Number.isFinite)) return "";
+
+            return round2(qty * price * (taxRate / 100));
         }
 
         case "IF": {
@@ -389,15 +389,15 @@ export const evaluateFormulaForRow = (header, row) => {
     }
 };
 
-export const calculateRowValueForRow = (header, row) => {
+export const calculateRowValueForRow = (header, row, allHeaders = []) => {
     if (!row) return "";
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
 
     const spec = normalizeFormulaSpec(header?.formula);
 
-    if (!spec || !spec.name) return "";
+    if (!spec || (!spec.name && spec.type !== "expression")) return "";
 
-    return evaluateFormulaForRow({ ...header, formula: spec }, row);
+    return evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
 };
 
 export const formatCellValue = (v, header) => {
@@ -462,13 +462,23 @@ const combineTotals = (name, nums) => {
 };
 
 // The value a calculations column shows under its rows.
-export const columnTotal = (header, rows) => {
+export const columnTotal = (header, rows, allHeaders = []) => {
     if (!Array.isArray(rows)) return "";
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
 
     const spec = normalizeFormulaSpec(header?.formula);
 
-    if (!spec || !spec.name) return "";
+    if (!spec || (!spec.name && spec.type !== "expression")) return "";
+
+    if (spec.type === "expression") {
+        const nums = rows
+            .map((row) =>
+                toNumber(evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders)),
+            )
+            .filter(Number.isFinite);
+
+        return nums.length ? nums.reduce((a, b) => a + b, 0) : "";
+    }
 
     const name = String(spec.name).toUpperCase();
     const AGGREGATORS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT"]);
