@@ -102,15 +102,24 @@ func TestAppSessionAccess_RoleGrantsViewSubmissions(t *testing.T) {
 
 type fakeRoleAppPermStore struct {
 	fakeAppExportStore
-	saved []model.AppPermission
+	editedRole string
+	saved      []model.AppPermission
 }
 
 func (f *fakeRoleAppPermStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
-	return []model.ProjectWorkspaceRole{{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateRoles}}}, nil
+	roles := make([]model.ProjectWorkspaceRole, 0, len(names))
+	for _, name := range names {
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, Permissions: []string{model.PermissionUpdateRoles}})
+	}
+	return roles, nil
 }
 
 func (f *fakeRoleAppPermStore) GetRoleByID(string, string) (*model.ProjectWorkspaceRole, error) {
-	return &model.ProjectWorkspaceRole{ID: "r-sales"}, nil
+	name := f.editedRole
+	if name == "" {
+		name = "sales"
+	}
+	return &model.ProjectWorkspaceRole{ID: "r-" + name, Name: name}, nil
 }
 
 func (f *fakeRoleAppPermStore) GetAppsByWorkspace(context.Context, string) ([]model.WorkspaceApp, error) {
@@ -151,5 +160,20 @@ func TestUpdateRoleAppPermissions_Validates(t *testing.T) {
 				t.Error("an invalid entry must not be saved")
 			}
 		})
+	}
+}
+
+func TestUpdateRoleAppPermissions_CannotEditOwnRole(t *testing.T) {
+	ws := &fakeRoleAppPermStore{fakeAppExportStore: fakeAppExportStore{memberRole: "editor"}, editedRole: "editor"}
+	a := exportAppTestApp(nil)
+	a.Store.Workspace = ws
+
+	perms := []model.AppPermission{{AppID: "app1", Action: "view", Level: 5}}
+	appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-editor", perms)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for a non-admin editing a role they hold", appErr)
+	}
+	if ws.saved != nil {
+		t.Error("nothing should be saved")
 	}
 }

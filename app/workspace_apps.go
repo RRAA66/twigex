@@ -1856,6 +1856,10 @@ func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, wor
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
 	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
