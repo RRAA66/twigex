@@ -31,9 +31,14 @@ type fakeAppExportStore struct {
 	appMembers            map[string]int
 	appMembersCanViewSubs map[string]bool
 	appPerms              []model.AppPermission
+	perTableRole          bool
+	notMember             bool
 }
 
 func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMember, error) {
+	if f.notMember {
+		return nil, nil
+	}
 	role := f.memberRole
 	if role == "" {
 		role = "admin"
@@ -52,9 +57,13 @@ func (f *fakeAppExportStore) GetRolesByName(names []string, _ string) ([]model.P
 			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateApp}})
 			continue
 		}
-		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name})
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, PerTableMode: f.perTableRole})
 	}
 	return roles, nil
+}
+
+func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]model.TablePermission, error) {
+	return nil, nil
 }
 
 func (f *fakeAppExportStore) GetAppPermissionsForRoles([]string, string) ([]model.AppPermission, error) {
@@ -296,9 +305,9 @@ func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
 		}
 	})
 
-	t.Run("member without can_view_submissions does not grant GetAppSessions", func(t *testing.T) {
+	t.Run("per-table member without can_view_submissions does not get GetAppSessions", func(t *testing.T) {
 		ws := &fakeAppExportStore{
-			app: app, memberRole: "member",
+			app: app, memberRole: "member", perTableRole: true,
 			appMembers: map[string]int{"u1": 0}, appMembersCanViewSubs: map[string]bool{"u1": false},
 		}
 		a := exportAppTestApp(ws)
@@ -310,7 +319,7 @@ func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
 	})
 
 	t.Run("non-member without workspace permission is refused", func(t *testing.T) {
-		ws := &fakeAppExportStore{app: app, memberRole: "member"}
+		ws := &fakeAppExportStore{app: app, notMember: true}
 		a := exportAppTestApp(ws)
 
 		_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)

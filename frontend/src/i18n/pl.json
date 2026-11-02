@@ -1614,7 +1614,7 @@
     "projects.create_role.visibility.custom": "Niestandardowe",
     "projects.create_role.visibility.visible_header": "Widoczne",
     "projects.create_role.apps.title": "Dostęp do aplikacji",
-    "projects.create_role.apps.description": "Domyślnie ta rola może otwierać wszystkie aplikacje. Przełącz na Niestandardowe, aby wybrać, które aplikacje widzi, najwyższy poziom sekcji, który widzi, oraz czy może przeglądać zgłoszenia. Wysyłanie zależy od uprawnień roli do tabel: rola może wysłać sekcję, jeśli może wyświetlać tę tabelę i tworzyć w niej zadania.",
+    "projects.create_role.apps.description": "Domyślnie ta rola może otwierać wszystkie aplikacje. Przełącz na Niestandardowe, aby wybrać, które aplikacje widzi, oraz najwyższy poziom sekcji, który widzi. Wysyłanie zależy od uprawnień roli do tabel: rola może wysłać sekcję, jeśli może tworzyć zadania w tej tabeli. Rola na poziomie obszaru roboczego widzi zgłoszenia każdej aplikacji, którą może otworzyć; zaznacz Przeglądanie zgłoszeń, aby przyznać je roli z uprawnieniami do tabel.",
     "projects.create_role.apps.all_apps": "Wszystkie aplikacje",
     "projects.create_role.apps.custom": "Niestandardowe",
     "projects.create_role.apps.app_header": "Aplikacja",

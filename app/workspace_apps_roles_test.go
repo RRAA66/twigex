@@ -121,7 +121,7 @@ func TestSubmitPublicApp_OutsiderIsRefused(t *testing.T) {
 }
 
 func TestAppSessionAccess_RoleGrantsViewSubmissions(t *testing.T) {
-	ws := &fakeAppExportStore{app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}, memberRole: "member"}
+	ws := &fakeAppExportStore{app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}, memberRole: "member", perTableRole: true}
 	a := exportAppTestApp(ws)
 
 	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr == nil {
@@ -301,5 +301,45 @@ func TestPublicApp_HiddenTableWithoutCreateStaysHidden(t *testing.T) {
 	}
 	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
 		t.Errorf("sections = %v, want only sec-form", got)
+	}
+}
+
+type ownTasksOnlyAccess struct{ openAccess }
+
+func (ownTasksOnlyAccess) AssignedOnlyAll() bool { return true }
+
+type fixedRoles struct{ access interfaces.WorkspaceAccess }
+
+func (f fixedRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f.access }
+
+// A workspace-level role already shows every row of the app's tables in Grid,
+// so it sees the app's submissions without a separate grant, unless the role
+// hides the app or shows the member only their own tasks.
+func TestAppSessionAccess_WorkspaceLevelRoles(t *testing.T) {
+	cases := []struct {
+		name  string
+		roles interfaces.WorkspaceRoles
+		ok    bool
+	}{
+		{"app visible", nil, true},
+		{"app hidden by the role", fixedRoles{hideOneAppAccess{hiddenAppID: "app1"}}, false},
+		{"role shows only assigned tasks", fixedRoles{ownTasksOnlyAccess{}}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ws := &fakeAppExportStore{app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}, memberRole: "member"}
+			a := exportAppTestApp(ws)
+			if c.roles != nil {
+				a.WorkspaceRoles = c.roles
+			}
+
+			_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
+			if c.ok && appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !c.ok && (appErr == nil || appErr.Status != http.StatusForbidden) {
+				t.Fatalf("got %+v, want 403", appErr)
+			}
+		})
 	}
 }

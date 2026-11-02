@@ -372,8 +372,10 @@ func (a *App) enforceAccessModeAndLevel(ctx context.Context, app *model.Workspac
 // entries. Those entries are read only here, so table checks elsewhere don't
 // pay for the extra query.
 func (a *App) appAccess(user model.User, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
-	in := a.buildAccessInput(user, workspaceID)
+	return a.appAccessFromInput(a.buildAccessInput(user, workspaceID), workspaceID)
+}
 
+func (a *App) appAccessFromInput(in interfaces.AccessInput, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
 	roleIDs := make([]string, 0, len(in.Roles))
 	for _, r := range in.Roles {
 		roleIDs = append(roleIDs, r.ID)
@@ -411,7 +413,8 @@ func (a *App) enforceAccessMode(ctx context.Context, app *model.WorkspaceApp, us
 }
 
 // appMemberCanViewSubmissions reports whether a user's app_members row has
-// can_view_submissions set, or one of their roles grants view_submissions —
+// can_view_submissions set, one of their roles grants view_submissions, or
+// their roles are all workspace-level and leave the app visible —
 // additive to (never a replacement for) the workspace-level
 // PermissionUpdateApp check: it lets a member view and export an app's
 // submissions without needing full workspace admin rights.
@@ -421,8 +424,33 @@ func (a *App) appMemberCanViewSubmissions(ctx context.Context, appID, workspaceI
 		return true
 	}
 
-	access, appErr := a.appAccess(user, workspaceID)
-	return appErr == nil && access.CanViewAppSubmissions(appID)
+	in := a.buildAccessInput(user, workspaceID)
+	access, appErr := a.appAccessFromInput(in, workspaceID)
+	if appErr != nil {
+		return false
+	}
+
+	if access.CanViewAppSubmissions(appID) {
+		return true
+	}
+
+	// Roles that are all workspace-level already show every row of the app's
+	// tables in Grid, so its submissions reveal nothing more.
+	return onlyWorkspaceLevelRoles(in.Roles) && !access.AssignedOnlyAll() && access.AppVisible(appID)
+}
+
+func onlyWorkspaceLevelRoles(roles []model.ProjectWorkspaceRole) bool {
+	if len(roles) == 0 {
+		return false
+	}
+
+	for _, r := range roles {
+		if r.PerTableMode {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (a *App) getAppForWorkspace(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, *model.AppError) {

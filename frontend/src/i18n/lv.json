@@ -1614,7 +1614,7 @@
     "projects.create_role.visibility.custom": "Pielāgots",
     "projects.create_role.visibility.visible_header": "Redzams",
     "projects.create_role.apps.title": "Piekļuve lietotnēm",
-    "projects.create_role.apps.description": "Pēc noklusējuma šī loma var atvērt visas lietotnes. Pārslēdziet uz Pielāgots, lai izvēlētos, kuras lietotnes tā redz, augstāko sadaļu līmeni, ko tā redz, un vai tā var skatīt iesniegumus. Iesniegšana seko lomas tabulu atļaujām: sadaļu var iesniegt, ja loma var skatīt šo tabulu un veidot tajā uzdevumus.",
+    "projects.create_role.apps.description": "Pēc noklusējuma šī loma var atvērt visas lietotnes. Pārslēdziet uz Pielāgots, lai izvēlētos, kuras lietotnes tā redz, un augstāko sadaļu līmeni, ko tā redz. Iesniegšana seko lomas tabulu atļaujām: sadaļu var iesniegt, ja loma var veidot uzdevumus šajā tabulā. Darbvietas līmeņa loma redz visu lietotņu iesniegumus, kuras tā var atvērt; atzīmējiet Skatīt iesniegumus, lai tos dotu lomai ar tabulu atļaujām.",
     "projects.create_role.apps.all_apps": "Visas lietotnes",
     "projects.create_role.apps.custom": "Pielāgots",
     "projects.create_role.apps.app_header": "Lietotne",
