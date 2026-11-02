@@ -1607,6 +1607,7 @@
     "projects.create_role.per_table.action.create_fields": "Tworzenie pól",
     "projects.create_role.per_table.action.edit_fields": "Edycja pól",
     "projects.create_role.per_table.action.manage_views": "Widoki",
+    "projects.create_role.per_table.action.edit_locked_fields": "Edycja zablokowanych pól",
     "projects.create_role.per_table.action.assigned_only": "Pokazuj tylko przypisane zadania",
     "projects.create_role.visibility.title": "Widoczność tabel",
     "projects.create_role.visibility.description": "Domyślnie wszystkie tabele są widoczne dla tej roli. Przełącz na Niestandardowe, aby ukryć wybrane tabele.",

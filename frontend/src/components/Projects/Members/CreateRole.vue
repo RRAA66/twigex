@@ -696,6 +696,10 @@ const tableActions = [
         label: t.value("projects.create_role.per_table.action.manage_views"),
     },
     {
+        value: "edit_locked_fields",
+        label: t.value("projects.create_role.per_table.action.edit_locked_fields"),
+    },
+    {
         value: "show_assigned_tasks_only",
         label: t.value("projects.create_role.per_table.action.assigned_only"),
     },

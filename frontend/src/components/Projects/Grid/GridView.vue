@@ -1529,7 +1529,7 @@ const canManageFields = computed(() => {
 // default — this is an explicit grant only, never implied by an empty
 // permission list.
 const canOverrideLockedFields = computed(() =>
-    rolesStore.userPermissions.includes("edit_locked_fields"),
+    rolesStore.canEditLockedFields(props.isDialog ? dialogTableID.value : route.params.tid),
 );
 const tableUniqueId = ref(`table-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
 

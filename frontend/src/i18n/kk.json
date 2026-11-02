@@ -1607,6 +1607,7 @@
     "projects.create_role.per_table.action.create_fields": "Өрістер жасау",
     "projects.create_role.per_table.action.edit_fields": "Өрістерді өңдеу",
     "projects.create_role.per_table.action.manage_views": "Көріністер",
+    "projects.create_role.per_table.action.edit_locked_fields": "Құлыпталған өрістерді өңдеу",
     "projects.create_role.per_table.action.assigned_only": "Тек тағайындалған тапсырмаларды көрсету",
     "projects.create_role.visibility.title": "Кесте көрінуі",
     "projects.create_role.visibility.description": "Әдепкі бойынша барлық кестелер осы рөлге көрінеді. Белгілі бір кестелерді жасыру үшін «Реттелетін» режиміне ауысыңыз.",

@@ -2283,7 +2283,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
 		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
 	}
-	if locked && (!override || !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionEditLockedFields)) {
+	if locked && (!override || !a.canEditLockedFields(user, workspaceID, tableID)) {
 		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
 	}
 
@@ -3517,7 +3517,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
 		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
 	}
-	if locked && (!override || !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionEditLockedFields)) {
+	if locked && (!override || !a.canEditLockedFields(user, workspaceID, tableID)) {
 		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
 	}
 
@@ -4394,6 +4394,22 @@ func (a *App) taskDeleteCascades(tableID string, isSingleSelect bool) []model.De
 	}
 
 	return cascades
+}
+
+// canEditLockedFields is an explicit grant only: the workspace-wide
+// permission, or, for a user holding a per-table role, that table's own
+// edit_locked_fields entry.
+func (a *App) canEditLockedFields(user model.User, workspaceID, tableID string) bool {
+	if a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionEditLockedFields) {
+		return true
+	}
+
+	in := a.buildAccessInput(user, workspaceID)
+	if onlyWorkspaceLevelRoles(in.Roles) || len(in.Roles) == 0 {
+		return false
+	}
+
+	return a.resolveAccess(in).CanPerformRowAction(tableID, model.PermissionEditLockedFields, model.PermissionEditLockedFields)
 }
 
 func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, tableID string, taskID string, user model.User) (bool, *model.AppError) {

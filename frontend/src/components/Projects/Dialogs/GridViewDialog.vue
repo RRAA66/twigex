@@ -222,9 +222,7 @@ const checkIfTaskShouldBeVisible = (taskId) =>
     matchesShownFilter(route.params.id, route.params.tid, taskId);
 
 const rolesStore = useWorkspaceRolesStore();
-const canOverrideLockedFields = computed(() =>
-    rolesStore.userPermissions.includes("edit_locked_fields"),
-);
+const canOverrideLockedFields = computed(() => rolesStore.canEditLockedFields(props.tableId));
 const lockConfirmOpen = ref(false);
 const pendingLinkOverride = ref(null);
 
