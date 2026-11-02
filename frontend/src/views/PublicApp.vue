@@ -609,7 +609,14 @@
                         </div>
                     </div>
 
+                    <p
+                        v-if="app.access_incomplete"
+                        class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800"
+                    >
+                        {{ t("projects.app_builder.access_incomplete") }}
+                    </p>
                     <button
+                        v-else
                         type="submit"
                         :disabled="isSubmitting"
                         class="w-full rounded-md py-2.5 text-sm font-semibold text-white disabled:opacity-50"

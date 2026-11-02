@@ -2619,6 +2619,7 @@
     "projects.app_builder.submissions.showing": "Wyświetlanie {from}–{to} z {total}",
     "projects.app_builder.submissions_empty": "Brak zgłoszeń",
     "projects.app_builder.submit": "Wyślij",
+    "projects.app_builder.access_incomplete": "Nie możesz wysłać tej aplikacji: niektóre jej części wymagają dostępu, którego Twoja rola nie ma. Poproś administratora obszaru roboczego.",
     "projects.app_builder.tab_build": "Buduj",
     "projects.app_builder.tab_preview": "Podgląd",
     "projects.app_builder.tab_settings": "Ustawienia",

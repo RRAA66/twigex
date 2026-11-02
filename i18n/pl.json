@@ -1640,6 +1640,10 @@
     "translation": "Uprawnienia aplikacji zawierają nieznaną aplikację, akcję lub poziom."
   },
   {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "Nie możesz wysłać tej aplikacji: wymaga części, do których Twoja rola nie ma dostępu. Poproś administratora obszaru roboczego."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Nie udało się załadować danych kanban. Spróbuj ponownie."
   },

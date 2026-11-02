@@ -719,6 +719,9 @@ type WorkspaceApp struct {
 	Sections       []WorkspaceAppSection `json:"sections,omitempty"`
 	Members        []WorkspaceMember     `json:"members,omitempty"`
 	LinkTables     []FormLinkTable       `json:"link_tables,omitempty"`
+	// AccessIncomplete marks an app the viewer cannot submit because a part
+	// they may use depends on a part their roles keep from them.
+	AccessIncomplete bool `json:"access_incomplete,omitempty"`
 }
 
 type WorkspaceAppMember struct {

@@ -20,6 +20,7 @@ type stubAppAccess struct {
 	noCreate    bool
 	hiddenTable string
 	ownOnly     string
+	noCreateIn  string
 	viewSubs    bool
 	roleLevel   int
 }
@@ -40,8 +41,11 @@ func (s stubAppAccess) VisibleTables(tables []model.WorkspaceTable) []model.Work
 	return visible
 }
 
-func (s stubAppAccess) CanPerformRowAction(_, _, action string) bool {
-	return !(s.noCreate && action == model.PermissionCreateTask)
+func (s stubAppAccess) CanPerformRowAction(tableID, _, action string) bool {
+	if action != model.PermissionCreateTask {
+		return true
+	}
+	return !s.noCreate && tableID != s.noCreateIn
 }
 
 type stubAppRoles struct{ access stubAppAccess }
@@ -298,7 +302,7 @@ func TestPublicApp_AddOnlyThroughAppOnHiddenTable(t *testing.T) {
 func TestPublicApp_HiddenTableWithoutCreateStaysHidden(t *testing.T) {
 	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", noCreate: true}}
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", noCreateIn: "t-items"}}
 
 	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
 	if appErr != nil {
@@ -443,5 +447,76 @@ func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
 		if sec.SectionID == "sec-rep" && len(sec.Tasks) != 1 {
 			t.Errorf("items section has %d rows, want only the viewer's own", len(sec.Tasks))
 		}
+	}
+}
+
+func TestPublicApp_VisibleTableWithoutCreateIsHidden(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form: the member cannot add to t-items", got)
+	}
+	if app.AccessIncomplete {
+		t.Error("nothing kept depends on the hidden section, so the app is complete")
+	}
+}
+
+func linkedInvoiceApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "total", SourceSectionID: "sec-rep", SourceField: "amount", Op: "SUM"}},
+			},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "order", Visible: true, LinkedID: "l1", ParentTableID: "t-order"}},
+			},
+		},
+	}
+}
+
+// Parts of an app that depend on each other must not be split by roles: the
+// page warns and the server refuses the whole submission before writing.
+func TestPublicApp_IncompleteWhenADependencyIsDropped(t *testing.T) {
+	cases := []struct{ name, noCreateIn string }{
+		{"lines kept, their invoice form dropped", "t-order"},
+		{"invoice kept, the lines its total sums dropped", "t-items"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake := &fakeAppSubmitStore{app: linkedInvoiceApp(), workspaceMembers: map[string]bool{"u1": true}}
+			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+			a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: c.noCreateIn}}
+
+			app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+			if appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !app.AccessIncomplete {
+				t.Errorf("sections %v: want the app marked incomplete", sectionIDs(app))
+			}
+
+			fake.app = linkedInvoiceApp()
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+				},
+			}
+			_, appErr = a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+			if appErr == nil || appErr.ID != "workspace.app_submit_incomplete_access" {
+				t.Fatalf("got %+v, want workspace.app_submit_incomplete_access", appErr)
+			}
+			if len(fake.rows) != 0 || len(fake.sessions) != 0 {
+				t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
+			}
+		})
 	}
 }

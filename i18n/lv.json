@@ -1640,6 +1640,10 @@
     "translation": "Lietotnes atļaujās ir nezināma lietotne, darbība vai līmenis."
   },
   {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "Jūs nevarat iesniegt šo lietotni: tai vajadzīgas daļas, kurām jūsu lomai nav piekļuves. Vērsieties pie darbvietas administratora."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Neizdevās ielādēt kanban datus. Lūdzu, mēģiniet vēlreiz."
   },

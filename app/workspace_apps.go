@@ -122,12 +122,14 @@ func (a *App) canCreateInAppSection(ctx context.Context, user model.User, worksp
 		a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask)
 }
 
-// sectionsInVisibleTables keeps the sections whose table the user's workspace
-// roles show, the same filter the builder applies, plus the sections that only
-// add rows to a table the user may add to without seeing it.
-func (a *App) sectionsInVisibleTables(ctx context.Context, user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+// sectionsForUser keeps the sections the user's workspace roles let them use:
+// a section that adds rows needs create_task on its table, even a table they
+// cannot see, and any other section needs the table to be visible. The app is
+// incomplete when a kept section depends on one that was dropped, such as
+// repeating rows whose parent form is gone or a total over hidden rows.
+func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) ([]model.WorkspaceAppSection, bool) {
 	if user == nil {
-		return sections
+		return sections, false
 	}
 
 	withWorkspace := sectionsWithWorkspace(app, sections)
@@ -138,14 +140,61 @@ func (a *App) sectionsInVisibleTables(ctx context.Context, user *model.User, app
 	}
 
 	kept := make([]model.WorkspaceAppSection, 0, len(withWorkspace))
+	dropped := make(map[string]bool)
 	for _, s := range withWorkspace {
-		addsRows := s.SectionType != "list" && s.AllowCreate
-		if visible[s.ID] || (addsRows && a.canCreateInAppSection(ctx, *user, s.WorkspaceID, s.TableID)) {
+		usable := visible[s.ID]
+		if s.SectionType != "list" && s.AllowCreate {
+			usable = a.canCreateInAppSection(ctx, *user, s.WorkspaceID, s.TableID)
+		}
+
+		if usable {
 			kept = append(kept, s)
+		} else {
+			dropped[s.ID] = true
 		}
 	}
 
-	return kept
+	for _, s := range kept {
+		for _, dep := range sectionDependencies(s, withWorkspace) {
+			if dropped[dep] {
+				return kept, true
+			}
+		}
+	}
+
+	return kept, false
+}
+
+// sectionDependencies lists the sections whose submitted values the section
+// needs: the sources of its totals, the section its row names are copied
+// from, and, for repeating rows, the form sections their links point at.
+func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSection) []string {
+	var deps []string
+	for _, rule := range s.AggregationRules {
+		deps = append(deps, rule.SourceSectionID)
+	}
+
+	if s.NameFillSectionID != "" {
+		deps = append(deps, s.NameFillSectionID)
+	}
+
+	if s.SectionType != "repeating" {
+		return deps
+	}
+
+	for _, f := range s.Fields {
+		if f.ParentTableID == "" {
+			continue
+		}
+
+		for _, other := range all {
+			if other.SectionType == "form" && other.TableID == f.ParentTableID {
+				deps = append(deps, other.ID)
+			}
+		}
+	}
+
+	return deps
 }
 
 // readableAppSections keeps the sections whose table the user's workspace
@@ -652,7 +701,7 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 			visible = append(visible, s)
 		}
 	}
-	app.Sections = a.sectionsInVisibleTables(ctx, user, app, visible)
+	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, user, app, visible)
 
 	if user != nil {
 		if isMember, _ := a.Store.Workspace.IsMember(app.WorkspaceID, user.ID); isMember {
@@ -743,7 +792,7 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 	if appErr2 != nil {
 		return nil, appErr2
 	}
-	sections := a.sectionsInVisibleTables(ctx, user, app, app.Sections)
+	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
 	var section *model.WorkspaceAppSection
 	for i := range sections {
 		if sections[i].ID == sectionID && sections[i].SectionType == "list" && sections[i].PermLevel <= userLevel {
@@ -803,7 +852,8 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	// never a full-row projection (see GetAppLinkedTableRows).
 	allowed := false
 	var extraCols []string
-	for _, s := range a.sectionsInVisibleTables(ctx, user, app, app.Sections) {
+	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
+	for _, s := range sections {
 		if s.PermLevel > userLevel {
 			continue
 		}
@@ -986,6 +1036,17 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	if appErr2 != nil {
 		return nil, appErr2
 	}
+
+	reachable := make([]model.WorkspaceAppSection, 0, len(app.Sections))
+	for _, s := range app.Sections {
+		if s.PermLevel <= userLevel {
+			reachable = append(reachable, s)
+		}
+	}
+	if _, incomplete := a.sectionsForUser(ctx, user, app, reachable); incomplete {
+		return nil, model.NewAppError("workspace.app_submit_incomplete_access", http.StatusForbidden)
+	}
+
 	sessionID := model.NewID()
 	now := time.Now().Unix()
 	session := &model.WorkspaceAppSession{

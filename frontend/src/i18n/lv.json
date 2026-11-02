@@ -2619,6 +2619,7 @@
     "projects.app_builder.submissions.showing": "Rāda {from}–{to} no {total}",
     "projects.app_builder.submissions_empty": "Vēl nav iesniegumu",
     "projects.app_builder.submit": "Iesniegt",
+    "projects.app_builder.access_incomplete": "Jūs nevarat iesniegt šo lietotni: dažām tās daļām vajadzīga piekļuve, kuras jūsu lomai nav. Vērsieties pie darbvietas administratora.",
     "projects.app_builder.tab_build": "Veidot",
     "projects.app_builder.tab_preview": "Priekšskatījums",
     "projects.app_builder.tab_settings": "Iestatījumi",

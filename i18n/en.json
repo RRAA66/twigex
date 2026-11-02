@@ -1700,6 +1700,10 @@
     "translation": "The app permissions contain an unknown app, action or level."
   },
   {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "You cannot submit this app: it needs parts your role does not give you access to. Ask a workspace admin."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Failed to load kanban data. Please try again."
   },

@@ -2619,6 +2619,7 @@
     "projects.app_builder.submissions.showing": "Showing {from}–{to} of {total}",
     "projects.app_builder.submissions_empty": "No submissions yet",
     "projects.app_builder.submit": "Submit",
+    "projects.app_builder.access_incomplete": "You cannot submit this app: some of its parts need access your role does not have. Ask a workspace admin.",
     "projects.app_builder.tab_build": "Build",
     "projects.app_builder.tab_preview": "Preview",
     "projects.app_builder.tab_settings": "Settings",
