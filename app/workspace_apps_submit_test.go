@@ -156,6 +156,14 @@ func (f *fakeAppSubmitStore) GetAppPermissionsForRoles([]string, string) ([]mode
 	return f.appPerms, nil
 }
 
+func (f *fakeAppSubmitStore) GetAllTablesBasic(string) ([]model.WorkspaceTable, error) {
+	var tables []model.WorkspaceTable
+	for _, sec := range f.app.Sections {
+		tables = append(tables, model.WorkspaceTable{ID: sec.TableID})
+	}
+	return tables, nil
+}
+
 func (f *fakeAppSubmitStore) UserHasAnyGroupAccess(string, string) (bool, error) {
 	return false, nil
 }

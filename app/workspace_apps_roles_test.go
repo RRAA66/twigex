@@ -14,15 +14,26 @@ import (
 
 type stubAppAccess struct {
 	openAccess
-	hidden    bool
-	noCreate  bool
-	viewSubs  bool
-	roleLevel int
+	hidden      bool
+	noCreate    bool
+	hiddenTable string
+	viewSubs    bool
+	roleLevel   int
 }
 
 func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }
 func (s stubAppAccess) AppLevel(string) int               { return s.roleLevel }
 func (s stubAppAccess) CanViewAppSubmissions(string) bool { return s.viewSubs }
+
+func (s stubAppAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	visible := make([]model.WorkspaceTable, 0, len(tables))
+	for _, t := range tables {
+		if t.ID != s.hiddenTable {
+			visible = append(visible, t)
+		}
+	}
+	return visible
+}
 
 func (s stubAppAccess) CanPerformRowAction(_, _, action string) bool {
 	return !(s.noCreate && action == model.PermissionCreateTask)
@@ -198,5 +209,51 @@ func TestUpdateRoleAppPermissions_CannotEditOwnRole(t *testing.T) {
 	}
 	if ws.saved != nil {
 		t.Error("nothing should be saved")
+	}
+}
+
+func twoSectionApp(accessMode string) *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: accessMode,
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form"},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating"},
+		},
+	}
+}
+
+func sectionIDs(app *model.WorkspaceApp) []string {
+	var ids []string
+	for _, s := range app.Sections {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
+func TestGetPublicApp_HidesSectionsInTablesTheMemberCannotSee(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: twoSectionApp("workspace"), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form, since the member's role hides t-items", got)
+	}
+}
+
+func TestGetPublicApp_OutsiderSeesEverySection(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: twoSectionApp("public"), workspaceMembers: map[string]bool{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 2 {
+		t.Errorf("sections = %v, want both: an outsider holds no workspace roles to hide a table", got)
 	}
 }

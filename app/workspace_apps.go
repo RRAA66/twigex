@@ -132,6 +132,25 @@ func (a *App) canCreateInAppSection(user *model.User, workspaceID, tableID strin
 	return access.CanPerformRowAction(tableID, model.PermissionCreateTask, model.PermissionCreateTask)
 }
 
+// sectionsInVisibleTables drops the sections whose table the user's workspace
+// roles hide, the same filter the builder applies. Someone outside the
+// workspace holds no roles there, so every section stays for them.
+func (a *App) sectionsInVisibleTables(user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+	if user == nil || !a.IsWorkspaceMemberOrGroupMember(app.WorkspaceID, user.ID) {
+		return sections
+	}
+
+	withWorkspace := make([]model.WorkspaceAppSection, len(sections))
+	for i, s := range sections {
+		if s.WorkspaceID == "" {
+			s.WorkspaceID = app.WorkspaceID
+		}
+		withWorkspace[i] = s
+	}
+
+	return a.filterAppSectionsByTableVisibility(*user, withWorkspace)
+}
+
 // filterAppSectionsByTableVisibility hides a section when the caller's role
 // for the section's own workspace is in per-table mode and doesn't grant
 // view access to the section's table. A workspace-level role (including
@@ -613,7 +632,7 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 			visible = append(visible, s)
 		}
 	}
-	app.Sections = visible
+	app.Sections = a.sectionsInVisibleTables(user, app, visible)
 
 	if user != nil {
 		if isMember, _ := a.Store.Workspace.IsMember(app.WorkspaceID, user.ID); isMember {
@@ -704,10 +723,11 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 	if appErr2 != nil {
 		return nil, appErr2
 	}
+	sections := a.sectionsInVisibleTables(user, app, app.Sections)
 	var section *model.WorkspaceAppSection
-	for i := range app.Sections {
-		if app.Sections[i].ID == sectionID && app.Sections[i].SectionType == "list" && app.Sections[i].PermLevel <= userLevel {
-			section = &app.Sections[i]
+	for i := range sections {
+		if sections[i].ID == sectionID && sections[i].SectionType == "list" && sections[i].PermLevel <= userLevel {
+			section = &sections[i]
 			break
 		}
 	}
@@ -763,7 +783,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	// never a full-row projection (see GetAppLinkedTableRows).
 	allowed := false
 	var extraCols []string
-	for _, s := range app.Sections {
+	for _, s := range a.sectionsInVisibleTables(user, app, app.Sections) {
 		if s.PermLevel > userLevel {
 			continue
 		}
