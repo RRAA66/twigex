@@ -195,10 +195,7 @@ onMounted(async () => {
 
         initializeWs({ chat: false });
         stopProjectChange = onProjectChange((change) => {
-            if (
-                change.type === "FORM_CONFIG_CHANGED" &&
-                change.workspace_id === form.value?.workspace_id
-            ) {
+            if (change.type === "FORM_CONFIG_CHANGED" && change.form_id === form.value?.id) {
                 onFormConfigChanged();
             }
         });

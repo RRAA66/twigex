@@ -6402,7 +6402,12 @@ func (a *App) UpdateForm(ctx context.Context, workspaceID string, form model.Wor
 	}
 
 	if result.PublicToken != "" {
-		a.publishProjectChange(ctx, projectChange{kind: "FORM_CONFIG_CHANGED", workspaceID: workspaceID})
+		a.publishProjectChange(ctx, projectChange{
+			kind:        "FORM_CONFIG_CHANGED",
+			workspaceID: workspaceID,
+			tableID:     result.TableID,
+			data:        map[string]any{"form_id": result.ID},
+		})
 	}
 
 	return result, nil
