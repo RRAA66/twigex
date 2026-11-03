@@ -14,6 +14,8 @@ import (
 	"github.com/twigex/twigex/store"
 )
 
+var testFormUser = &model.User{ID: "u1"}
+
 type fakeFormSubmitStore struct {
 	store.WorkspaceStore
 	form       *model.WorkspaceFormWithFields
@@ -93,7 +95,7 @@ func TestSubmitForm_RequiredFieldMissing(t *testing.T) {
 	formData := []model.WorkspaceHeaders{
 		{Name: "amount", Value: ""},
 	}
-	_, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4")
+	_, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "", "1.2.3.4")
 	if appErr == nil {
 		t.Fatal("expected an error for a missing required field")
 	}
@@ -115,7 +117,7 @@ func TestSubmitForm_RequiredFieldPresent(t *testing.T) {
 	formData := []model.WorkspaceHeaders{
 		{Name: "amount", Value: "42"},
 	}
-	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
+	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "", "1.2.3.4"); appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 	if len(ws.rows) != 1 {
@@ -136,7 +138,7 @@ func TestSubmitForm_HiddenRequiredFieldNotEnforced(t *testing.T) {
 	a := newSubmitFormTestApp(ws, &fakeFormAuthCounter{})
 
 	formData := []model.WorkspaceHeaders{}
-	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
+	if _, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "", "1.2.3.4"); appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 }
@@ -149,7 +151,7 @@ func TestSubmitForm_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 	a := newSubmitFormTestApp(ws, &fakeFormAuthCounter{})
 
 	formData := []model.WorkspaceHeaders{{Name: "name", Value: "Order 1"}}
-	created, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "I am a bot", "1.2.3.4")
+	created, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "I am a bot", "1.2.3.4")
 	if appErr != nil {
 		t.Fatalf("expected no error (fake success) for a filled honeypot, got %v", appErr)
 	}
@@ -226,7 +228,7 @@ func TestSubmitForm_ConditionallyRequiredField(t *testing.T) {
 	t.Run("trigger not met: hidden required field doesn't block submission", func(t *testing.T) {
 		a := newSubmitFormTestApp(&fakeFormSubmitStore{form: makeForm()}, &fakeFormAuthCounter{})
 		formData := []model.WorkspaceHeaders{{Name: "status", Value: "approved"}}
-		if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
+		if _, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "", "1.2.3.4"); appErr != nil {
 			t.Fatalf("unexpected error: %+v", appErr)
 		}
 	})
@@ -234,7 +236,7 @@ func TestSubmitForm_ConditionallyRequiredField(t *testing.T) {
 	t.Run("trigger met, field missing: submission rejected", func(t *testing.T) {
 		a := newSubmitFormTestApp(&fakeFormSubmitStore{form: makeForm()}, &fakeFormAuthCounter{})
 		formData := []model.WorkspaceHeaders{{Name: "status", Value: "rejected"}}
-		_, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4")
+		_, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "", "1.2.3.4")
 		if appErr == nil || appErr.ID != "workspace.form_submit_required_field" {
 			t.Fatalf("expected workspace.form_submit_required_field, got %+v", appErr)
 		}
@@ -246,7 +248,7 @@ func TestSubmitForm_ConditionallyRequiredField(t *testing.T) {
 			{Name: "status", Value: "rejected"},
 			{Name: "rejection_reason", Value: "Out of stock"},
 		}
-		if _, appErr := a.SubmitForm(context.Background(), "tok", formData, "", "", "1.2.3.4"); appErr != nil {
+		if _, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "", "1.2.3.4"); appErr != nil {
 			t.Fatalf("unexpected error: %+v", appErr)
 		}
 	})

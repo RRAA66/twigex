@@ -6115,7 +6115,13 @@ func (a *App) GetForm(ctx context.Context, formID, workspaceID string, user mode
 	return form, nil
 }
 
-func (a *App) GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, *model.AppError) {
+// Anonymous access is disabled for all forms for now, regardless of
+// RequiresLogin, until public submission gets its own hardening pass.
+func (a *App) GetFormByToken(ctx context.Context, token string, user *model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+	if user == nil {
+		return nil, model.NewAppError("workspace.form_login_required", http.StatusUnauthorized)
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 	form, err := a.Store.Workspace.GetFormByToken(ctx, token)
@@ -6129,15 +6135,15 @@ func (a *App) GetFormByToken(ctx context.Context, token string) (*model.Workspac
 
 	if members, err := a.Store.Workspace.GetMembers(form.WorkspaceID); err == nil {
 		for _, m := range members {
-			user, err := a.Store.User.Get(m.UserID)
-			if err != nil || user == nil {
+			memberUser, err := a.Store.User.Get(m.UserID)
+			if err != nil || memberUser == nil {
 				continue
 			}
 			form.Members = append(form.Members, model.FormMember{
-				ID:       user.ID,
-				Name:     user.Name,
-				Lastname: user.LastName,
-				Photo:    user.Photo,
+				ID:       memberUser.ID,
+				Name:     memberUser.Name,
+				Lastname: memberUser.LastName,
+				Photo:    memberUser.Photo,
 			})
 		}
 	}
@@ -6158,7 +6164,13 @@ type LinkedItemsResponse struct {
 	Limit int                      `json:"limit"`
 }
 
-func (a *App) GetPublicLinkedItems(ctx context.Context, token, linkedTableID, search string, page, limit int) (*LinkedItemsResponse, *model.AppError) {
+// Anonymous access is disabled for all forms for now, regardless of
+// RequiresLogin, until public submission gets its own hardening pass.
+func (a *App) GetPublicLinkedItems(ctx context.Context, token, linkedTableID string, user *model.User, search string, page, limit int) (*LinkedItemsResponse, *model.AppError) {
+	if user == nil {
+		return nil, model.NewAppError("workspace.form_login_required", http.StatusUnauthorized)
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 	tableName, singleSelect, err := a.Store.Workspace.GetLinkedTableInfo(ctx, token, linkedTableID)
@@ -6280,7 +6292,7 @@ func visibilityRuleMet(rule *model.VisibilityRule, fields map[string]interface{}
 	}
 }
 
-func (a *App) SubmitForm(ctx context.Context, token string, formData []model.WorkspaceHeaders, submittedBy, honeypot, clientIP string) (*map[string]interface{}, *model.AppError) {
+func (a *App) SubmitForm(ctx context.Context, token string, formData []model.WorkspaceHeaders, user *model.User, honeypot, clientIP string) (*map[string]interface{}, *model.AppError) {
 	if honeypot != "" {
 		return nil, nil
 	}
@@ -6296,13 +6308,14 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	form, appErr := a.GetFormByToken(ctx, token)
+	form, appErr := a.GetFormByToken(ctx, token, user)
 	if appErr != nil {
 		return nil, appErr
 	}
 
-	if form.RequiresLogin && submittedBy == "" {
-		return nil, model.NewAppError("workspace.form_login_required", http.StatusUnauthorized)
+	var submittedBy string
+	if user != nil {
+		submittedBy = user.ID
 	}
 
 	fieldMeta := make(map[string]model.WorkspaceFormField, len(form.Fields))
@@ -6628,7 +6641,13 @@ var allowedUploadExtensions = map[string]bool{
 	".zip": true, ".mp4": true, ".mov": true, ".mp3": true, ".wav": true,
 }
 
-func (a *App) UploadPublicFormFiles(token string, r *http.Request) ([]model.ProjectFileMetadata, *model.AppError) {
+// Anonymous access is disabled for all forms for now, regardless of
+// RequiresLogin, until public submission gets its own hardening pass.
+func (a *App) UploadPublicFormFiles(token string, r *http.Request, user *model.User) ([]model.ProjectFileMetadata, *model.AppError) {
+	if user == nil {
+		return nil, model.NewAppError("workspace.form_login_required", http.StatusUnauthorized)
+	}
+
 	form, err := a.Store.Workspace.GetFormByToken(r.Context(), token)
 	if err != nil || form == nil {
 		return nil, model.NewAppError("workspace.form_not_found", http.StatusNotFound)

@@ -2495,24 +2495,21 @@ func (a *API) getFormSubmissions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getPublicForm(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
 	params := mux.Vars(r)
-	form, appErr := a.app.GetFormByToken(r.Context(), params["token"])
+	form, appErr := a.app.GetFormByToken(r.Context(), params["token"], user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
-	}
-	if form.RequiresLogin {
-		user, _ := a.app.GetCurrentUser(r)
-		if user == nil {
-			respondAppError(w, r, model.NewAppError("workspace.form_login_required", http.StatusUnauthorized))
-			return
-		}
 	}
 
 	respondJSON(w, http.StatusOK, form)
 }
 
 func (a *API) getPublicLinkedItems(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
 	params := mux.Vars(r)
 	search := r.URL.Query().Get("search")
 	page := parse.Int(r.URL.Query().Get("page"), 1)
@@ -2521,7 +2518,7 @@ func (a *API) getPublicLinkedItems(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 
-	items, appErr := a.app.GetPublicLinkedItems(r.Context(), params["token"], params["tableId"], search, page, limit)
+	items, appErr := a.app.GetPublicLinkedItems(r.Context(), params["token"], params["tableId"], user, search, page, limit)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2530,12 +2527,9 @@ func (a *API) getPublicLinkedItems(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) submitPublicForm(w http.ResponseWriter, r *http.Request) {
-	params := mux.Vars(r)
+	user, _ := a.app.GetCurrentUser(r)
 
-	var submittedBy string
-	if user, appErr := a.app.GetCurrentUser(r); appErr == nil {
-		submittedBy = user.ID
-	}
+	params := mux.Vars(r)
 
 	var body struct {
 		Fields   []model.WorkspaceHeaders `json:"fields"`
@@ -2545,7 +2539,7 @@ func (a *API) submitPublicForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	submission, appErr := a.app.SubmitForm(r.Context(), params["token"], body.Fields, submittedBy, body.Honeypot, a.app.ClientIP(r))
+	submission, appErr := a.app.SubmitForm(r.Context(), params["token"], body.Fields, user, body.Honeypot, a.app.ClientIP(r))
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2555,6 +2549,8 @@ func (a *API) submitPublicForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) uploadPublicFormFiles(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
 	params := mux.Vars(r)
 
 	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
@@ -2563,7 +2559,7 @@ func (a *API) uploadPublicFormFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	files, appErr := a.app.UploadPublicFormFiles(params["token"], r)
+	files, appErr := a.app.UploadPublicFormFiles(params["token"], r, user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
