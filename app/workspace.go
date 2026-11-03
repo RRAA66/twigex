@@ -6805,7 +6805,11 @@ func (a *App) UploadPublicFormFiles(token string, r *http.Request, user *model.U
 	}
 
 	form, err := a.Store.Workspace.GetFormByToken(r.Context(), token)
-	if err != nil || form == nil {
+	if err != nil {
+		tlog.Errorw("Failed to retrieve form by token", "error", err)
+		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
+	}
+	if form == nil {
 		return nil, model.NewAppError("workspace.form_not_found", http.StatusNotFound)
 	}
 
