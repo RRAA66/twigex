@@ -276,3 +276,57 @@ func TestSubmitForm_ConditionallyRequiredField(t *testing.T) {
 		}
 	})
 }
+
+func TestSubmitForm_TaskDatesStoredAsDays(t *testing.T) {
+	form := &model.WorkspaceFormWithFields{
+		WorkspaceForm: model.WorkspaceForm{ID: "form1", WorkspaceID: "ws1", TableID: "t-order", Active: true},
+		Fields: []model.WorkspaceFormField{
+			{HeaderName: "start_date", FieldType: "default_date", Visible: true},
+			{HeaderName: "due_date", FieldType: "default_date", Visible: true},
+		},
+	}
+
+	tests := []struct {
+		name      string
+		start     string
+		due       string
+		wantErr   string
+		wantStart interface{}
+		wantDue   interface{}
+	}{
+		{name: "days", start: "2026-11-10", due: "2026-11-15", wantStart: "2026-11-10", wantDue: "2026-11-15"},
+		{name: "empty", start: "", due: "2026-11-15", wantStart: nil, wantDue: "2026-11-15"},
+		{name: "not a date", start: "", due: "soon", wantErr: "request.invalid"},
+		{name: "start after due", start: "2026-11-16", due: "2026-11-15", wantErr: "workspace.task_dates_reversed"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ws := &fakeFormSubmitStore{form: form}
+			a := newSubmitFormTestApp(ws, &fakeFormAuthCounter{})
+
+			formData := []model.WorkspaceHeaders{
+				{Name: "start_date", Value: tt.start},
+				{Name: "due_date", Value: tt.due},
+			}
+			_, appErr := a.SubmitForm(context.Background(), "tok", formData, testFormUser, "", "1.2.3.4")
+
+			if tt.wantErr != "" {
+				if appErr == nil || appErr.ID != tt.wantErr || appErr.Status != http.StatusBadRequest {
+					t.Fatalf("got %+v, want %s/%d", appErr, tt.wantErr, http.StatusBadRequest)
+				}
+
+				return
+			}
+
+			if appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			row := ws.rows[0]
+			if row["start_date"] != tt.wantStart || row["due_date"] != tt.wantDue {
+				t.Errorf("stored start %v, due %v; want %v, %v", row["start_date"], row["due_date"], tt.wantStart, tt.wantDue)
+			}
+		})
+	}
+}

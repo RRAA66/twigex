@@ -6538,10 +6538,14 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 		switch meta.FieldType {
 		case "default_date":
 			if s, ok := h.Value.(string); ok {
-				if s == "" {
-					h.Value = nil
-				} else if t, err := time.Parse("2006-01-02", s); err == nil {
-					h.Value = t.Unix()
+				day, valid := taskDay(s)
+				if !valid {
+					return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+				}
+
+				h.Value = nil
+				if day != "" {
+					h.Value = day
 				}
 			}
 		case "date":
@@ -6577,6 +6581,13 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 	for _, h := range formData {
 		submitted[h.Name] = h.Value
 	}
+
+	start, _ := submitted["start_date"].(string)
+	due, _ := submitted["due_date"].(string)
+	if start != "" && due != "" && start > due {
+		return nil, model.NewAppError("workspace.task_dates_reversed", http.StatusBadRequest)
+	}
+
 	for _, f := range form.Fields {
 		if !f.Required || !f.Visible || !visibilityRuleMet(f.VisibilityRule, submitted) {
 			continue
