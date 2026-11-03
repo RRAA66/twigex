@@ -12,6 +12,7 @@ import (
 	"image"
 	"io"
 	"maps"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path"
@@ -6054,6 +6055,170 @@ type pendingFileMeta struct {
 	Name     string `json:"name"`
 	Size     int64  `json:"size"`
 	MimeType string `json:"mime_type"`
+	Ext      string `json:"ext"`
+	// StorageID is empty for a pending upload saved straight to local disk
+	// (no primary storage configured at upload time); set, it names which
+	// backend in FileStorageObjects actually holds the file.
+	StorageID string `json:"storage_id,omitempty"`
+}
+
+// savePendingUpload writes uploaded files not yet linked to a row to a
+// pending area, using the configured primary storage backend when there is
+// one and falling back to local disk otherwise - the same choice
+// UploadWorkspaceFiles makes for a permanent attachment. The small JSON
+// metadata sidecar always stays on local disk regardless, since it is only
+// ever read back by this same server process before the row is submitted.
+func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir string, files []*multipart.FileHeader) ([]model.ProjectFileMetadata, *model.AppError) {
+	primary, err := a.Store.Storage.GetPrimary()
+	if err != nil {
+		tlog.Errorw("Failed to get primary storage", "error", err)
+		return nil, model.NewAppError("server.error", http.StatusInternalServerError)
+	}
+
+	if err := os.MkdirAll(localDir, 0700); err != nil {
+		tlog.Errorw("Failed to create pending upload directory", "dir", localDir, "error", err)
+		return nil, model.NewAppError("server.error", http.StatusInternalServerError)
+	}
+
+	const maxFileSize = 25 << 20 // 25 MB per file
+	uploaded := make([]model.ProjectFileMetadata, 0, len(files))
+	for _, fh := range files {
+		if fh.Size > maxFileSize {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(fh.Filename))
+		if !allowedUploadExtensions[ext] {
+			continue
+		}
+
+		f, err := fh.Open()
+		if err != nil {
+			continue
+		}
+
+		// Detect real MIME from first 512 bytes instead of trusting client header.
+		buf := make([]byte, 512)
+		n, _ := f.Read(buf)
+		mimeType := http.DetectContentType(buf[:n])
+		if _, serr := f.Seek(0, io.SeekStart); serr != nil {
+			f.Close()
+			continue
+		}
+
+		fileID := model.NewID()
+		meta := pendingFileMeta{Name: fh.Filename, Size: fh.Size, MimeType: mimeType, Ext: ext}
+
+		if primary != nil {
+			backend, exists := a.FileStorageObjects[primary.ID]
+			if !exists {
+				tlog.Errorw("Primary storage backend not available", "storage_id", primary.ID)
+				f.Close()
+				continue
+			}
+			filePath, pathErr := a.BuildFilePath(primary.ID, backendSubDir+"/"+fileID+ext, model.AppProjects)
+			if pathErr != nil {
+				f.Close()
+				continue
+			}
+			writeErr := backend.WriteFile(ctx, filePath, f, fh.Size)
+			f.Close()
+			if writeErr != nil {
+				tlog.Errorw("Failed to write pending file to storage", "file_id", fileID, "error", writeErr)
+				continue
+			}
+			meta.StorageID = primary.ID
+		} else {
+			dst, createErr := os.Create(filepath.Join(localDir, fileID+ext))
+			if createErr != nil {
+				f.Close()
+				continue
+			}
+			_, copyErr := io.Copy(dst, f)
+			dst.Close()
+			f.Close()
+			if copyErr != nil {
+				continue
+			}
+		}
+
+		if b, jerr := json.Marshal(meta); jerr == nil {
+			_ = os.WriteFile(filepath.Join(localDir, fileID+".json"), b, 0600)
+		}
+
+		uploaded = append(uploaded, model.ProjectFileMetadata{
+			ID:   fileID,
+			Name: fh.Filename,
+			Size: fh.Size,
+			Type: mimeType,
+		})
+	}
+
+	if len(uploaded) == 0 {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+	return uploaded, nil
+}
+
+// promotePendingFile moves one pending upload — identified by its JSON
+// metadata sidecar, always on local disk — to its permanent location,
+// through the storage backend it was written to when savePendingUpload used
+// one, or by renaming on local disk otherwise. ok is false when no pending
+// file with this ID exists (already promoted, or never uploaded).
+func (a *App) promotePendingFile(ctx context.Context, localPendingDir, backendPendingSubDir, localFinalDir, backendFinalSubDir, fileID string) (meta pendingFileMeta, ok bool) {
+	sidecarPath := filepath.Join(localPendingDir, fileID+".json")
+	b, err := os.ReadFile(sidecarPath)
+	if err != nil {
+		return pendingFileMeta{}, false
+	}
+	if err := json.Unmarshal(b, &meta); err != nil || meta.Ext == "" {
+		return pendingFileMeta{}, false
+	}
+
+	if meta.StorageID != "" {
+		backend, exists := a.FileStorageObjects[meta.StorageID]
+		if !exists {
+			tlog.Warnw("Storage backend for pending file not available", "storage_id", meta.StorageID, "file_id", fileID)
+			return pendingFileMeta{}, false
+		}
+		src, srcErr := a.BuildFilePath(meta.StorageID, backendPendingSubDir+"/"+fileID+meta.Ext, model.AppProjects)
+		dst, dstErr := a.BuildFilePath(meta.StorageID, backendFinalSubDir+"/"+fileID+meta.Ext, model.AppProjects)
+		if srcErr != nil || dstErr != nil {
+			return pendingFileMeta{}, false
+		}
+		if err := backend.MoveFile(ctx, src, dst); err != nil {
+			tlog.Warnw("Failed to move pending file to its permanent location", "file_id", fileID, "error", err)
+			return pendingFileMeta{}, false
+		}
+	} else {
+		srcPath := filepath.Join(localPendingDir, fileID+meta.Ext)
+		if err := os.MkdirAll(localFinalDir, 0700); err != nil {
+			tlog.Warnw("Failed to create attachment directory", "dir", localFinalDir, "error", err)
+			return pendingFileMeta{}, false
+		}
+		dstPath := filepath.Join(localFinalDir, fileID+meta.Ext)
+		if err := os.Rename(srcPath, dstPath); err != nil {
+			// Rename fails across filesystems/devices; fall back to copy+remove.
+			in, openErr := os.Open(srcPath)
+			if openErr != nil {
+				return pendingFileMeta{}, false
+			}
+			out, createErr := os.Create(dstPath)
+			if createErr != nil {
+				in.Close()
+				return pendingFileMeta{}, false
+			}
+			_, copyErr := io.Copy(out, in)
+			out.Close()
+			in.Close()
+			if copyErr != nil {
+				return pendingFileMeta{}, false
+			}
+			os.Remove(srcPath)
+		}
+	}
+
+	os.Remove(sidecarPath)
+	return meta, true
 }
 
 func (a *App) CreateForm(ctx context.Context, workspaceID, tableID string, form model.WorkspaceForm, fields []model.WorkspaceFormField, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
@@ -6500,8 +6665,10 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 	}
 
 	if taskID != "" {
-		pendingDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, "pending")
-		taskDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, taskID)
+		localPendingDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, "pending")
+		backendPendingSubDir := form.WorkspaceID + "/" + form.TableID + "/pending"
+		localFinalDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, taskID)
+		backendFinalSubDir := form.WorkspaceID + "/" + form.TableID + "/" + taskID
 		now := time.Now().Unix()
 		for _, h := range formData {
 			meta := fieldMeta[h.Name]
@@ -6518,33 +6685,10 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 					continue
 				}
 
-				globPattern := filepath.Join(pendingDir, fileID+".*")
-				matches, _ := filepath.Glob(globPattern)
-				var srcPath, ext string
-				for _, m := range matches {
-					if filepath.Ext(m) != ".json" {
-						srcPath = m
-						ext = filepath.Ext(m)
-						break
-					}
-				}
-				if srcPath == "" {
+				fmeta, ok := a.promotePendingFile(ctx, localPendingDir, backendPendingSubDir, localFinalDir, backendFinalSubDir, fileID)
+				if !ok {
 					continue
 				}
-
-				var fmeta pendingFileMeta
-				if b, rerr := os.ReadFile(path.Join(pendingDir, fileID+".json")); rerr == nil {
-					_ = json.Unmarshal(b, &fmeta)
-				}
-
-				if err := os.MkdirAll(taskDir, 0700); err != nil {
-					continue
-				}
-				dstPath := path.Join(taskDir, fileID+ext)
-				if err := os.Rename(srcPath, dstPath); err != nil {
-					continue
-				}
-				os.Remove(path.Join(pendingDir, fileID+".json"))
 
 				attachment := &model.WorkspaceAttachment{
 					ID:          fileID,
@@ -6556,6 +6700,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, formData []model.Wor
 					Name:        fmeta.Name,
 					Size:        fmeta.Size,
 					MimeType:    fmeta.MimeType,
+					StorageID:   fmeta.StorageID,
 					CreatedAt:   now,
 					UpdatedAt:   now,
 				}
@@ -6666,68 +6811,9 @@ func (a *App) UploadPublicFormFiles(token string, r *http.Request, user *model.U
 		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 	}
 
-	targetDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, "pending")
-	if err := os.MkdirAll(targetDir, 0700); err != nil {
-		tlog.Errorw("Failed to create pending upload directory", "dir", targetDir, "error", err)
-		return nil, model.NewAppError("server.error", http.StatusInternalServerError)
-	}
-
-	const maxFileSize = 25 << 20 // 25 MB per file
-	uploaded := make([]model.ProjectFileMetadata, 0, len(files))
-	for _, fh := range files {
-		if fh.Size > maxFileSize {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(fh.Filename))
-		if !allowedUploadExtensions[ext] {
-			continue
-		}
-
-		f, err := fh.Open()
-		if err != nil {
-			continue
-		}
-
-		// Detect real MIME from first 512 bytes instead of trusting client header.
-		buf := make([]byte, 512)
-		n, _ := f.Read(buf)
-		mimeType := http.DetectContentType(buf[:n])
-		if _, serr := f.Seek(0, io.SeekStart); serr != nil {
-			f.Close()
-			continue
-		}
-
-		fileID := model.NewID()
-		filePath := filepath.Join(targetDir, fileID+ext)
-		dst, err := os.Create(filePath)
-		if err != nil {
-			f.Close()
-			continue
-		}
-		_, copyErr := io.Copy(dst, f)
-		dst.Close()
-		f.Close()
-		if copyErr != nil {
-			continue
-		}
-
-		meta := pendingFileMeta{Name: fh.Filename, Size: fh.Size, MimeType: mimeType}
-		if b, jerr := json.Marshal(meta); jerr == nil {
-			_ = os.WriteFile(filepath.Join(targetDir, fileID+".json"), b, 0600)
-		}
-
-		uploaded = append(uploaded, model.ProjectFileMetadata{
-			ID:   fileID,
-			Name: fh.Filename,
-			Size: fh.Size,
-			Type: mimeType,
-		})
-	}
-
-	if len(uploaded) == 0 {
-		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
-	}
-	return uploaded, nil
+	backendSubDir := form.WorkspaceID + "/" + form.TableID + "/pending"
+	localDir := filepath.Join("data", "projects", form.WorkspaceID, form.TableID, "pending")
+	return a.savePendingUpload(r.Context(), backendSubDir, localDir, files)
 }
 
 func (a *App) UploadFormImage(workspaceID string, user model.User, r *http.Request) (string, *model.AppError) {
