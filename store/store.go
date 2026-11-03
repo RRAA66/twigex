@@ -536,7 +536,7 @@ type WorkspaceStore interface {
 	ConvertTaskDatesToDays() error
 	RenameTaskAndKanbanSectionTx(workspaceID, tableID, taskID, field, newName, oldName, linkedTableName, linkedTableID string) error
 	CreateTask(workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
-	SyncTaskKanban(workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
+	SyncTaskKanban(ctx context.Context, workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
 	CreateTx(workspaceID, userID, name, description, prefix string, adminRole, userRole model.ProjectWorkspaceRole, member model.WorkspaceMember) error
 	UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool) (*map[string]interface{}, error)
 	GenerateUniquePrefix() (string, error)
@@ -700,6 +700,15 @@ type WorkspaceStore interface {
 	UpdateGroupRoles(ctx context.Context, workspaceID, groupID string, roles []string) error
 	SearchMembers(ctx context.Context, workspaceIDs []string, query string, limit, offset int) ([]model.User, error)
 	GetGroupRolesForUser(userID, workspaceID string) ([]string, error)
+
+	CreateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) error
+	GetForm(ctx context.Context, formID string) (*model.WorkspaceFormWithFields, error)
+	UpdateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) error
+	DeleteForm(ctx context.Context, formID string) error
+	GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, error)
+	GetLinkableTables(ctx context.Context, workspaceID, excludeTableID string) ([]model.FormLinkTable, error)
+	CreateFormTask(ctx context.Context, workspaceID, tableID string, task model.FormTask, submission model.WorkspaceFormSubmission) (map[string]any, error)
+	GetFormSubmissions(ctx context.Context, formID string) ([]model.WorkspaceFormSubmission, error)
 }
 
 type UploadSessionStore interface {
