@@ -198,7 +198,6 @@ export function mergeFormFields(allHeaders, formFields, formId) {
     // Sort saved fields by their stored sort_order, new ones go last.
     merged.sort((a, b) => a.sort_order - b.sort_order);
 
-    // Always enforce name: required + visible.
     const nameField = merged.find((f) => f.header_name === "name");
 
     if (nameField) {

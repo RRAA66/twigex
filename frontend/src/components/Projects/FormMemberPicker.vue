@@ -81,7 +81,6 @@ const props = defineProps({
     modelValue: { type: String, default: "" },
     workspaceId: { type: String, default: "" },
     placeholder: { type: String, default: "" },
-    // Optional pre-loaded members list (used when caller already has them)
     members: { type: Array, default: null },
 });
 

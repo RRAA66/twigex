@@ -114,7 +114,6 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.Use(a.RequireTableInWorkspace)
 	a.BaseRoutes.Workspaces.Use(a.RecordOriginClient)
 
-	// Public form routes — no authentication required
 	a.BaseRoutes.PublicSharedFiles.HandleFunc("/forms/{token}", a.getPublicForm).Methods("GET")
 	a.BaseRoutes.PublicSharedFiles.HandleFunc("/forms/{token}/submit", a.submitPublicForm).Methods("POST")
 	a.BaseRoutes.PublicSharedFiles.HandleFunc("/forms/{token}/files", a.uploadPublicFormFiles).Methods("POST")

@@ -23,7 +23,6 @@ export function useFormBuilder() {
 
     const formData = ref(emptyFormData(route));
 
-    // Form fields (WorkspaceFormField objects)
     const formFields = ref([]);
 
     const nameDialogOpen = ref(false);
@@ -35,7 +34,6 @@ export function useFormBuilder() {
 
     const pendingUpload = ref(null);
 
-    // Cover image drag-to-reposition
     const repositionMode = ref(false);
     const reposDragStart = ref(null); // { y, position }
 
@@ -145,7 +143,6 @@ export function useFormBuilder() {
     }
 
     function saveForm() {
-        // New form. Ask for a name first via dialog.
         if (!formData.value.id) {
             saveAsNewMode.value = false;
             newFormName.value = "";
@@ -267,7 +264,6 @@ export function useFormBuilder() {
         formData.value = emptyFormData(route);
         formFields.value = [];
 
-        // Load table headers and populate workspace store so LinkedTableDialog can find tables
         try {
             const res = await workspaceService.getWorkspaceNav(route.params.id);
             const ws = res.data;
@@ -281,7 +277,6 @@ export function useFormBuilder() {
             alertStore.showError(t.value("projects.form_view.error.fields_load_failed"));
         }
 
-        // Load existing form if editing
         if (route.params.fid) {
             // Pre-fill the ID so Save always tries to update, even if the load fails
             formData.value.id = route.params.fid;

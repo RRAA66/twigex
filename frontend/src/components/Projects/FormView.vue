@@ -1003,14 +1003,12 @@ function handlePreviewFileChange(field, files) {
     align-items: center;
 }
 
-/* BUILD LAYOUT */
 .build-layout {
     display: flex;
     flex: 1;
     overflow: hidden;
 }
 
-/* FORM BUILDER CENTER */
 .form-builder {
     flex: 1;
     overflow-y: auto;
@@ -1102,7 +1100,6 @@ function handlePreviewFileChange(field, files) {
     margin-bottom: 4px;
 }
 
-/* App Builder-style field list */
 .fv-field-list {
     list-style: none;
     margin: 0;
@@ -1185,7 +1182,6 @@ function handlePreviewFileChange(field, files) {
     flex-shrink: 0;
 }
 
-/* Toggle switch */
 .fv-toggle {
     position: relative;
     display: inline-flex;
@@ -1218,7 +1214,6 @@ function handlePreviewFileChange(field, files) {
     transform: translateX(12px);
 }
 
-/* Expanded panel */
 .fv-field-panel {
     padding: 4px 16px 12px;
     background: #f9fafb;
@@ -1287,7 +1282,6 @@ function handlePreviewFileChange(field, files) {
     padding: 40px 0;
 }
 
-/* RIGHT SETTINGS PANEL */
 .settings-panel {
     width: 240px;
     flex-shrink: 0;
@@ -1413,7 +1407,6 @@ function handlePreviewFileChange(field, files) {
     cursor: not-allowed;
 }
 
-/* PREVIEW TAB */
 .preview-layout {
     flex: 1;
     overflow-y: auto;
@@ -1572,7 +1565,6 @@ function handlePreviewFileChange(field, files) {
     font-weight: 500;
 }
 
-/* SUBMISSIONS TAB */
 .submissions-layout {
     flex: 1;
     overflow-y: auto;
@@ -1625,7 +1617,6 @@ function handlePreviewFileChange(field, files) {
     max-width: 200px;
 }
 
-/* SHARE MODAL */
 .modal-overlay {
     position: fixed;
     inset: 0;
