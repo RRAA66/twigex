@@ -8457,8 +8457,13 @@ func (w *workspaceRepository) InsertFormTask(ctx context.Context, workspaceID, t
 		return nil, err
 	}
 
-	columns := []string{"id"}
-	values := []interface{}{taskID}
+	var createdBy any
+	if userID != "" {
+		createdBy = userID
+	}
+
+	columns := []string{"id", "created_at", "created_by"}
+	values := []interface{}{taskID, time.Now().Unix(), createdBy}
 
 	for _, header := range formData {
 		columns = append(columns, escapeIdentifier(header.Name))
