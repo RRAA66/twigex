@@ -661,7 +661,7 @@ func TestFormSubmissionsAreOpenToWhoManagesTheTablesViews(t *testing.T) {
 	ws.fakeAccessWorkspaceStore = memberWithoutViewPermissions()
 	a.WorkspaceRoles = formRoles{viewsTable: tbl1}
 
-	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, accessUser()); appErr != nil {
+	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, accessUser()); appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}
 }
