@@ -4267,12 +4267,15 @@ func (a *App) DeleteWorkspaceTableView(ctx context.Context, workspaceID string, 
 		deleted.onlyUsers = audience
 	}
 
-	formImages, appErr := a.viewFormImages(ctx, workspaceID, tableID, viewID)
+	dbCtx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	formImages, appErr := a.viewFormImages(dbCtx, workspaceID, tableID, viewID)
 	if appErr != nil {
 		return false, appErr
 	}
 
-	ok, err := a.Store.Workspace.DeleteTableView(workspaceID, tableID, viewID)
+	ok, err := a.Store.Workspace.DeleteTableView(dbCtx, workspaceID, tableID, viewID)
 	if err != nil {
 		tlog.Errorw("Failed to delete table view",
 			"workspace_id", workspaceID,
@@ -4695,10 +4698,7 @@ func (a *App) DeleteWorkspaceAttachment(ctx context.Context, fileID, workspaceID
 	return nil
 }
 
-// GetWorkspaceAttachment answers an attachment the user may open. A form's
-// cover and logo are shown to whoever may open the form, which includes
-// members through a group and members who see only their own tasks.
-func (a *App) GetWorkspaceAttachment(fileID, workspaceID string, user model.User) (*model.WorkspaceAttachment, *model.AppError) {
+func (a *App) GetWorkspaceAttachment(ctx context.Context, fileID, workspaceID string, user model.User) (*model.WorkspaceAttachment, *model.AppError) {
 	isMember, appErr := a.IsWorkspaceMember(workspaceID, user.ID)
 	if appErr != nil {
 		return nil, appErr
@@ -4713,9 +4713,12 @@ func (a *App) GetWorkspaceAttachment(fileID, workspaceID string, user model.User
 		return nil, appErr
 	}
 
-	ctx, cancel := a.dbCtx(context.Background())
+	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	// A form's cover and logo are shown to whoever may open the form, which
+	// includes members through a group and members who see only their own
+	// tasks.
 	if form := a.formOfImage(ctx, attachment); form != nil {
 		if appErr := a.requireFormOpen(ctx, user, form); appErr != nil {
 			return nil, appErr
