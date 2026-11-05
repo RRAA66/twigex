@@ -192,7 +192,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	fileFields := map[string]model.WorkspaceFormField{}
 	for _, f := range form.Fields {
 		switch {
-		case !f.Visible || model.IsServerKeptColumn(f.HeaderName):
+		case !f.Visible || isCalculationField(f) || model.IsServerKeptColumn(f.HeaderName):
 		case isFileField(f):
 			fileFields[f.HeaderName] = f
 		default:
@@ -756,6 +756,10 @@ func formFileIDs(value any) ([]string, bool) {
 	}
 
 	return ids, len(ids) <= maxFormFiles
+}
+
+func isCalculationField(f model.WorkspaceFormField) bool {
+	return f.FieldType == "calculations"
 }
 
 func isAssigneeField(f model.WorkspaceFormField) bool {
