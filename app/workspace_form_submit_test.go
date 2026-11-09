@@ -32,6 +32,7 @@ type fakeFormSubmitStore struct {
 	rows              []map[string]any
 	meta              *model.TableHeaderMeta
 	submissionsFilter model.FormSubmissionsFilter
+	meta              *model.TableHeaderMeta
 	linkedRows        int
 	linkedLimit       int
 	linkedOffset      int
