@@ -176,7 +176,6 @@ const props = defineProps({
     // Lists a linked field's options in place of the form link, as the
     // builder does for a default.
     rowsLoader: { type: Function, default: null },
-    // Every answer on the form, which a calculation is worked out from.
     answers: { type: Object, default: () => ({}) },
     linkTables: { type: Array, default: () => [] },
     error: { type: String, default: "" },
@@ -236,8 +235,6 @@ const tableOptions = computed(() => [
     })),
 ]);
 
-// A read-only field shows its default as the submissions list shows an
-// answer, with the rows or option a linked default picks.
 const readOnlyValue = computed(() => {
     if (type.value === "link") return props.field.default_items || [];
     if (type.value === "single-select") return props.field.default_items?.[0] ?? null;
