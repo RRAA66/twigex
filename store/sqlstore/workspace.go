@@ -2575,7 +2575,6 @@ func (w *workspaceRepository) GetTableList(ctx context.Context, workspaceID, use
 			&t.Linked,
 			&t.SingleSelect,
 			&folderID,
-			&t.Icon,
 		); err != nil {
 			return nil, err
 		}
