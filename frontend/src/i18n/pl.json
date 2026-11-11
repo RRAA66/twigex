@@ -2322,6 +2322,7 @@
     "settings.channel_settings.members.subtitle": "Kto może widzieć ten kanał i pisać w nim.",
     "common.label.loading": "Ładowanie…",
     "common.label.unknown_user": "Nieznany użytkownik",
+    "common.label.details": "Szczegóły",
     "common.error.something_went_wrong": "Coś poszło nie tak. Spróbuj ponownie.",
     "projects.kanban_view.assignee": "Osoba przypisana",
     "projects.kanban_view.section_name_placeholder": "Nazwa sekcji",

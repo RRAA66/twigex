@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import appService from "@/services/appService";
 import workspaceService from "@/services/workspaceService";
 import officeService from "@/services/officeService";
@@ -12,18 +12,15 @@ import { useMediaStore } from "@/store/media";
 import { extractErrorMessage } from "@/utils/errors";
 import { getFileExtension, getFileName, isViewable } from "@/utils/projects/files";
 import { toNumber } from "@/utils/projects/formulas";
-import useDateOperations from "@/composables/useDateOperations.js";
 
-// App Builder's Submissions tab: session list/filter/pagination, CSV export,
-// session detail (with its own read-only totals), and submitted-file
-// opening — extracted from AppBuilderView.vue. currentApp is the live
-// computed app (for aggregation-rule lookups in formSectionTotals).
+// App Builder's Submissions tab: the sessions a page at a time between two
+// days, one session's detail with its totals, and opening what it links to.
+// currentApp is the app being built, whose aggregation rules name the totals.
 export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     const alertStore = useAlertStore();
     const workspaceStore = useWorkspaceStore();
     const officeStore = useOfficeStore();
     const mediaStore = useMediaStore();
-    const dateOps = useDateOperations();
 
     const sessions = ref([]);
     const sessionsTotal = ref(0);
@@ -35,9 +32,20 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     const expandedSession = ref(null);
     const sessionDetail = ref(null);
     const sessionDetailLoading = ref(false);
+    let sessionsRequest = 0;
+    let detailRequest = 0;
+
+    const sessionPage = computed(() => Math.floor(sessionOffset.value / sessionLimit.value) + 1);
+
+    const exportUrl = computed(
+        () => `/api/workspaces/${workspaceId.value}/apps/${appId.value}/sessions/export`,
+    );
 
     async function loadSessions() {
         if (!appId.value || !workspaceId.value) return;
+
+        const current = ++sessionsRequest;
+
         sessionsLoading.value = true;
         try {
             const params = {
@@ -56,57 +64,29 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
 
             const res = await appService.getAppSessions(workspaceId.value, appId.value, params);
 
+            if (current !== sessionsRequest) return;
+
             sessions.value = res?.data?.sessions || [];
             sessionsTotal.value = res?.data?.total || 0;
         } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
+            if (current === sessionsRequest) alertStore.showError(extractErrorMessage(err));
         } finally {
-            sessionsLoading.value = false;
+            if (current === sessionsRequest) sessionsLoading.value = false;
         }
     }
 
-    function applySessionFilter() {
-        sessionOffset.value = 0;
+    function goToSessionPage(page) {
+        sessionOffset.value = (page - 1) * sessionLimit.value;
         loadSessions();
-    }
-
-    function clearSessionFilter() {
-        sessionDateFrom.value = "";
-        sessionDateTo.value = "";
-        sessionOffset.value = 0;
-        loadSessions();
-    }
-
-    function prevSessionPage() {
-        sessionOffset.value = Math.max(0, sessionOffset.value - sessionLimit.value);
-        loadSessions();
-    }
-
-    function nextSessionPage() {
-        sessionOffset.value = sessionOffset.value + sessionLimit.value;
-        loadSessions();
-    }
-
-    async function exportSessionsCSV() {
-        try {
-            const { data } = await appService.exportAppSessionsCSV(workspaceId.value, appId.value);
-            const blob = new Blob([data], { type: "text/csv" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-
-            a.href = url;
-            a.download = "submissions.csv";
-            a.click();
-            URL.revokeObjectURL(url);
-        } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
-        }
     }
 
     async function toggleSessionDetail(sessionId) {
+        const current = ++detailRequest;
+
         if (expandedSession.value === sessionId) {
             expandedSession.value = null;
             sessionDetail.value = null;
+            sessionDetailLoading.value = false;
 
             return;
         }
@@ -121,11 +101,11 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
                 sessionId,
             );
 
-            sessionDetail.value = res?.data || null;
+            if (current === detailRequest) sessionDetail.value = res?.data || null;
         } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
+            if (current === detailRequest) alertStore.showError(extractErrorMessage(err));
         } finally {
-            sessionDetailLoading.value = false;
+            if (current === detailRequest) sessionDetailLoading.value = false;
         }
     }
 
@@ -192,22 +172,6 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
         }
     }
 
-    function formatDetailDate(val) {
-        if (!val) return "—";
-
-        return dateOps.getDate(dateOps.getTimestampFromDateString(val)) || "—";
-    }
-
-    function formatDetailCell(val) {
-        if (val === null || val === undefined) return "";
-        if (typeof val === "object" && !Array.isArray(val) && val?.name !== undefined)
-            return [val.name, val.lastname].filter(Boolean).join(" ") || val.name;
-        if (typeof val === "object" && !Array.isArray(val) && val?.name) return val.name;
-        if (Array.isArray(val)) return val.map((v) => v?.name || String(v)).join(", ");
-
-        return String(val);
-    }
-
     // Read-only totals for a submitted session's detail view — distinct from
     // appSectionSync's live-edit totals (these read one already-submitted
     // task row, not an editable array of rows).
@@ -259,28 +223,28 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
         return totals;
     }
 
+    watch([sessionDateFrom, sessionDateTo], () => {
+        sessionOffset.value = 0;
+        loadSessions();
+    });
+
     return {
         sessions,
         sessionsTotal,
         sessionsLoading,
         sessionLimit,
-        sessionOffset,
+        sessionPage,
         sessionDateFrom,
         sessionDateTo,
+        exportUrl,
         expandedSession,
         sessionDetail,
         sessionDetailLoading,
         loadSessions,
-        applySessionFilter,
-        clearSessionFilter,
-        prevSessionPage,
-        nextSessionPage,
-        exportSessionsCSV,
+        goToSessionPage,
         toggleSessionDetail,
         openLinkedTask,
         openSubmissionFile,
-        formatDetailDate,
-        formatDetailCell,
         sessionDetailTotals,
         formSectionTotals,
         secNumericTotals,

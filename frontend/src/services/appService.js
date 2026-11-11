@@ -36,12 +36,6 @@ const appService = {
         return axios.get(`/workspaces/${workspaceId}/apps/${appId}/sessions`, { params });
     },
 
-    exportAppSessionsCSV(workspaceId, appId) {
-        return axios.get(`/workspaces/${workspaceId}/apps/${appId}/sessions/export`, {
-            responseType: "blob",
-        });
-    },
-
     getSessionDetail(workspaceId, appId, sessionId) {
         return axios.get(`/workspaces/${workspaceId}/apps/${appId}/sessions/${sessionId}/detail`);
     },

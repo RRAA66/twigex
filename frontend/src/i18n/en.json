@@ -2322,6 +2322,7 @@
     "settings.channel_settings.members.subtitle": "Who can see and post in this channel.",
     "common.label.loading": "Loading…",
     "common.label.unknown_user": "Unknown user",
+    "common.label.details": "Details",
     "common.error.something_went_wrong": "Something went wrong. Please try again.",
     "projects.kanban_view.assignee": "Assignee",
     "projects.kanban_view.section_name_placeholder": "Section name",

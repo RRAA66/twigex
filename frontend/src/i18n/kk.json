@@ -2322,6 +2322,7 @@
     "settings.channel_settings.members.subtitle": "Бұл арнаны кім көре алады және онда жаза алады.",
     "common.label.loading": "Жүктелуде…",
     "common.label.unknown_user": "Белгісіз пайдаланушы",
+    "common.label.details": "Толығырақ",
     "common.error.something_went_wrong": "Бірдеңе дұрыс болмады. Қайталап көріңіз.",
     "projects.kanban_view.assignee": "Орындаушы",
     "projects.kanban_view.section_name_placeholder": "Бөлім атауы",

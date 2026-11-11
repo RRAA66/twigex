@@ -52,12 +52,15 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </button>
                                 <template v-else>{{ column.label }}</template>
                             </th>
+                            <th v-if="expandable" scope="col" class="w-12 py-3.5 pl-3 pr-4 sm:pr-6">
+                                <span class="sr-only">{{ t("common.label.details") }}</span>
+                            </th>
                         </tr>
                     </thead>
 
                     <tbody class="divide-y divide-gray-200">
                         <tr v-if="loading && rows.length === 0">
-                            <td :colspan="columns.length" class="py-10">
+                            <td :colspan="columnCount" class="py-10">
                                 <div class="flex justify-center">
                                     <BaseSpinner />
                                 </div>
@@ -65,33 +68,59 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </tr>
                         <tr v-else-if="rows.length === 0">
                             <td
-                                :colspan="columns.length"
+                                :colspan="columnCount"
                                 class="px-6 py-10 text-center text-sm text-gray-500"
                             >
                                 <slot name="empty">{{ t("common.label.no_results") }}</slot>
                             </td>
                         </tr>
-                        <tr
-                            v-for="item in rows"
-                            :key="item[itemKey]"
-                            :class="clickable ? 'cursor-pointer hover:bg-gray-50' : ''"
-                            @click="onRowClick(item)"
-                        >
-                            <td
-                                v-for="(column, index) in columns"
-                                :key="column.key"
-                                :class="[
-                                    cellPadding(index),
-                                    alignClass(column),
-                                    hiddenClass(column),
-                                    'whitespace-nowrap py-4 text-sm text-gray-500',
-                                ]"
+                        <template v-for="item in rows" :key="item[itemKey]">
+                            <tr
+                                :class="clickable ? 'cursor-pointer hover:bg-gray-50' : ''"
+                                @click="onRowClick(item)"
                             >
-                                <slot :name="column.key" :item="item">
-                                    {{ valueOf(item, column.key) }}
-                                </slot>
-                            </td>
-                        </tr>
+                                <td
+                                    v-for="(column, index) in columns"
+                                    :key="column.key"
+                                    :class="[
+                                        cellPadding(index),
+                                        alignClass(column),
+                                        hiddenClass(column),
+                                        'whitespace-nowrap py-4 text-sm text-gray-500',
+                                    ]"
+                                >
+                                    <slot :name="column.key" :item="item">
+                                        {{ valueOf(item, column.key) }}
+                                    </slot>
+                                </td>
+                                <td
+                                    v-if="expandable"
+                                    class="w-12 py-4 pl-3 pr-4 text-right sm:pr-6"
+                                >
+                                    <button
+                                        type="button"
+                                        class="rounded p-1 text-gray-400 hover:text-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
+                                        :aria-expanded="isExpanded(item) ? 'true' : 'false'"
+                                        :aria-controls="expandedId(item)"
+                                        :aria-label="t('common.label.details')"
+                                        @click.stop="toggleExpanded(item)"
+                                    >
+                                        <ChevronRightIcon
+                                            :class="[
+                                                'size-5 transition-transform',
+                                                isExpanded(item) ? 'rotate-90' : '',
+                                            ]"
+                                            aria-hidden="true"
+                                        />
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr v-if="expandable && isExpanded(item)" :id="expandedId(item)">
+                                <td :colspan="columnCount" class="bg-gray-50 px-4 py-4 sm:px-6">
+                                    <slot name="expanded" :item="item" />
+                                </td>
+                            </tr>
+                        </template>
                     </tbody>
                 </table>
             </div>
@@ -110,10 +139,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { t } from "@/i18n/index";
 
-import { computed, ref } from "vue";
+import { computed, ref, useId, useSlots } from "vue";
 import BasePagination from "@/components/BasePagination.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
-import { ChevronDownIcon, ChevronUpIcon } from "@heroicons/vue/20/solid";
+import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from "@heroicons/vue/20/solid";
 
 const props = defineProps({
     columns: {
@@ -153,9 +182,17 @@ const props = defineProps({
         type: Number,
         default: null,
     },
+    // With an expanded slot, the row whose key this is shows it below itself.
+    expandedKey: {
+        type: [String, Number],
+        default: null,
+    },
 });
 
-const emit = defineEmits(["row-click", "update:sort", "update:currentPage"]);
+const emit = defineEmits(["row-click", "update:sort", "update:currentPage", "update:expandedKey"]);
+
+const slots = useSlots();
+const id = useId();
 
 const HIDDEN_BELOW = {
     sm: "hidden sm:table-cell",
@@ -167,6 +204,8 @@ const internalSort = ref({ key: "", desc: false });
 const internalPage = ref(1);
 
 const serverSide = computed(() => props.totalItems !== null);
+const expandable = computed(() => Boolean(slots.expanded));
+const columnCount = computed(() => props.columns.length + (expandable.value ? 1 : 0));
 const activeSort = computed(() => props.sort ?? internalSort.value);
 const totalCount = computed(() => (serverSide.value ? props.totalItems : props.items.length));
 
@@ -239,9 +278,21 @@ function onRowClick(item) {
     if (props.clickable) emit("row-click", item);
 }
 
+function isExpanded(item) {
+    return props.expandedKey !== null && item[props.itemKey] === props.expandedKey;
+}
+
+function expandedId(item) {
+    return `${id}-${item[props.itemKey]}-expanded`;
+}
+
+function toggleExpanded(item) {
+    emit("update:expandedKey", isExpanded(item) ? null : item[props.itemKey]);
+}
+
 function cellPadding(index) {
     if (index === 0) return "pl-4 pr-3 sm:pl-6";
-    if (index === props.columns.length - 1) return "pl-3 pr-4 sm:pr-6";
+    if (index === props.columns.length - 1 && !expandable.value) return "pl-3 pr-4 sm:pr-6";
 
     return "px-3";
 }

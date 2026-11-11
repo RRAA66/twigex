@@ -2322,6 +2322,7 @@
     "settings.channel_settings.members.subtitle": "Kas var redzēt šo kanālu un rakstīt tajā.",
     "common.label.loading": "Ielādē…",
     "common.label.unknown_user": "Nezināms lietotājs",
+    "common.label.details": "Detaļas",
     "common.error.something_went_wrong": "Kaut kas nogāja greizi. Lūdzu, mēģiniet vēlreiz.",
     "projects.kanban_view.assignee": "Atbildīgais",
     "projects.kanban_view.section_name_placeholder": "Sadaļas nosaukums",
