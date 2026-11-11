@@ -50,8 +50,8 @@ describe("useAppSubmissionsTab", () => {
     });
 
     it("filters from the first page between the start of one local day and the end of another", async () => {
-        const tz = process.env.TZ;
-        process.env.TZ = "Europe/Riga";
+        vi.stubEnv("TZ", "Europe/Riga");
+
         const tab = setup();
 
         tab.goToSessionPage(2);
@@ -61,7 +61,7 @@ describe("useAppSubmissionsTab", () => {
         await nextTick();
         await flushPromises();
 
-        process.env.TZ = tz;
+        vi.unstubAllEnvs();
 
         const from = Date.UTC(2026, 10, 1) / 1000 - 2 * 3600;
         const to = Date.UTC(2026, 10, 2, 23, 59, 59) / 1000 - 2 * 3600;

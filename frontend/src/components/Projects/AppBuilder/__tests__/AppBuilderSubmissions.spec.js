@@ -160,7 +160,7 @@ describe("AppBuilderSubmissions", () => {
         expect(appService.getAppSessions).toHaveBeenLastCalledWith("w1", "a1", {
             limit: 50,
             offset: 0,
-            date_from: Math.floor(new Date("2026-11-01").getTime() / 1000),
+            date_from: Math.floor(new Date("2026-11-01T00:00:00").getTime() / 1000),
         });
         w.unmount();
     });
