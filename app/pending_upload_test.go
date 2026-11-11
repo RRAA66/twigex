@@ -18,9 +18,6 @@ import (
 	"github.com/twigex/twigex/store"
 )
 
-// fakeUploadStorageStore reuses the shape already proven out by
-// fakePhotoStorageStore/files_move_test.go's disk-move tests, kept local to
-// this file so these tests don't depend on another test file's fixtures.
 type fakeUploadStorageStore struct {
 	store.StorageStore
 	primary  *model.Storage
@@ -35,8 +32,6 @@ func (f *fakeUploadStorageStore) GetByID(id string) (*model.Storage, error) {
 	return f.storages[id], nil
 }
 
-// fakeFileHeaders builds real *multipart.FileHeader values from in-memory
-// content, the same way parsing an actual upload request would.
 func fakeFileHeaders(t *testing.T, name, content string) []*multipart.FileHeader {
 	t.Helper()
 

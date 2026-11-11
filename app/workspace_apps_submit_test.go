@@ -57,10 +57,8 @@ func (f *fakeAppSubmitStore) GetTableName(tableID string) (string, error) {
 	return tableID, nil
 }
 
-// GetTableMeta and GetTableRowByID are reached by publishTaskRow's live
-// notification after a successful insert; GetTableColumnTypes below already
-// deliberately errors to skip the rest of that hydration, so these only need
-// to get loadTaskRow that far without panicking on an unimplemented method.
+// Reached by publishTaskRow after an insert; GetTableColumnTypes errors
+// below, so loadTaskRow only needs to get this far.
 func (f *fakeAppSubmitStore) GetTableMeta(tableID string) (string, bool, error) {
 	return tableID, false, nil
 }
@@ -119,16 +117,12 @@ func (f *fakeAppSubmitStore) GetAppSectionRow(_ context.Context, _, id string) (
 	return map[string]interface{}{"id": id}, nil
 }
 
-// Returning an error here deliberately skips the optimistic-push hydration
-// step (header/link/attachment lookups) in SubmitPublicApp, which isn't
-// exercised by these tests.
+// Erroring skips the row hydration these tests don't exercise.
 func (f *fakeAppSubmitStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
 	return nil, errors.New("not implemented in test fake")
 }
 
-// GetMembers is reached asynchronously by SubmitPublicApp's best-effort
-// creator notification (app/notifications.go); every test hits this
-// regardless of what it's actually checking.
+// Reached asynchronously by the creator notification in every test.
 func (f *fakeAppSubmitStore) GetMembers(string) ([]model.WorkspaceMember, error) {
 	return nil, nil
 }
@@ -228,10 +222,7 @@ func (f *fakeAuthCounter) Incr(key string, _ time.Duration) (int64, error) {
 
 func (f *fakeAuthCounter) Delete(string) error { return nil }
 
-// fakeAppSubmitUserStore only needs to satisfy the best-effort creator
-// notification SubmitPublicApp fires off asynchronously on success; with no
-// workspace members (fakeAppSubmitStore.GetMembers returns none), it's
-// called with an empty id list in every test here.
+// Serves the asynchronous creator notification, called with no ids here.
 type fakeAppSubmitUserStore struct {
 	store.UserStore
 }
@@ -462,11 +453,8 @@ func TestVisibilityRuleMet(t *testing.T) {
 	}
 }
 
-// A save payload must use snake_case keys matching these JSON tags exactly:
-// Go's json.Unmarshal does not fold "triggerField" onto "trigger_field"
-// (case-insensitive matching does not cross a case-style boundary like
-// that) — a camelCase payload silently unmarshals to an empty TriggerField
-// instead of an error, defeating the rule without failing loudly anywhere.
+// json.Unmarshal does not fold "triggerField" onto "trigger_field", so a
+// camelCase payload would silently drop the rule.
 func TestVisibilityRule_JSONRoundTrip(t *testing.T) {
 	t.Run("legacy single-condition shape", func(t *testing.T) {
 		raw := `{"trigger_field":"status","operator":"equals","value":"approved"}`
@@ -510,8 +498,6 @@ func TestVisibilityRule_JSONRoundTrip(t *testing.T) {
 	})
 }
 
-// A field's own Required flag should only be enforced when its
-// visibility_rule (if any) currently holds against the same submission.
 func TestSubmitPublicApp_ConditionallyRequiredField(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -557,8 +543,7 @@ func TestSubmitPublicApp_ConditionallyRequiredField(t *testing.T) {
 	})
 
 	t.Run("a client cannot bypass by lying about the trigger field in a separate request", func(t *testing.T) {
-		// Submitting status=rejected with rejection_reason filled must succeed,
-		// proving the check is a real gate and not always-pass/always-fail.
+		// Proves the check is a real gate, not always-pass or always-fail.
 		req := model.AppSubmitRequest{
 			Sections: []model.AppSectionSubmit{
 				{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{
@@ -572,8 +557,6 @@ func TestSubmitPublicApp_ConditionallyRequiredField(t *testing.T) {
 	})
 }
 
-// A repeating row's parent is only unambiguous when the app has exactly one
-// form section; see app/workspace_apps.go's repeatingParentTaskID comment.
 func TestSubmitPublicApp_ParentTaskIDLinking(t *testing.T) {
 	oneFormSection := []model.WorkspaceAppSection{
 		{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
@@ -641,11 +624,8 @@ func TestSubmitPublicApp_ParentTaskIDLinking(t *testing.T) {
 	})
 }
 
-// When a repeating section has a multi-select linked field pointing at the
-// (single, unambiguous) parent form section's table, the repeating row
-// should be connected to the just-created parent row via the junction-table
-// mechanism — the client can never supply this id itself, since the parent
-// row doesn't exist until this same request creates it.
+// The client cannot send this link: the parent row is created by the same
+// request.
 func TestSubmitPublicApp_AutoLinksRepeatingRowToParent(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -699,9 +679,7 @@ func TestSubmitPublicApp_AutoLinksRepeatingRowToParent(t *testing.T) {
 	}
 }
 
-// A hidden auto-link field (the admin doesn't want the submitter to see or
-// fill it in themselves) must still get auto-linked — Visible only controls
-// what the public form renders/accepts, not whether this field is tracked.
+// Visible controls what the form shows, not whether the link is tracked.
 func TestSubmitPublicApp_AutoLinksHiddenField(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -739,8 +717,6 @@ func TestSubmitPublicApp_AutoLinksHiddenField(t *testing.T) {
 	}
 }
 
-// A linked field that targets some other table (not the sibling form
-// section's) must not be touched by the auto-link logic.
 func TestSubmitPublicApp_DoesNotAutoLinkUnrelatedField(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -774,11 +750,8 @@ func TestSubmitPublicApp_DoesNotAutoLinkUnrelatedField(t *testing.T) {
 	}
 }
 
-// A "link" field constrained to one record (single_link) is still backed by
-// a junction table, same as an unconstrained one — SingleSelect is folded
-// true for it too (see loadSectionFields), which must not be mistaken for
-// "this is a plain column, skip ChangeTaskLinks": doing so drops the
-// submitted value entirely instead of writing it.
+// A single_link field is still backed by a junction table, so it must go
+// through ChangeTaskLinks or the submitted value is dropped.
 func TestSubmitPublicApp_WritesLinkForSingleLinkConstrainedField(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -817,9 +790,7 @@ func TestSubmitPublicApp_WritesLinkForSingleLinkConstrainedField(t *testing.T) {
 	t.Errorf("expected a ChangeTaskLinks call adding client-123 to field \"client\", got calls: %+v", ws.linkCalls)
 }
 
-// The counterpart: a true dedicated "status" field also has LinkedID set
-// (its own small built-in options table) but is NOT a junction-table link —
-// it must never go through ChangeTaskLinks.
+// A status field also has LinkedID set but is a plain column.
 func TestSubmitPublicApp_DoesNotWriteLinkForStatusField(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -857,9 +828,7 @@ func TestSubmitPublicApp_DoesNotWriteLinkForStatusField(t *testing.T) {
 	}
 }
 
-// The aggregation sum must be computed server-side from the submitted
-// repeating rows, not trusted from whatever the client put in the target
-// field — otherwise a direct API call can submit any total it wants.
+// Otherwise a direct API call could submit any total it wants.
 func TestSubmitPublicApp_ServerRecomputesAggregationSum(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -878,7 +847,6 @@ func TestSubmitPublicApp_ServerRecomputesAggregationSum(t *testing.T) {
 
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
-			// Client claims the total is 999, but the real line items sum to 15.5.
 			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"grand_total": "999"}},
 			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "10"}},
 			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "5.5"}},

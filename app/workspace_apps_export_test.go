@@ -23,10 +23,7 @@ type fakeAppExportStore struct {
 	sessions    []model.WorkspaceAppSession
 	submissions []model.WorkspaceAppSubmission
 	rows        map[string]map[string]interface{} // taskID -> row
-	// memberRole defaults to "admin" (workspace PermissionUpdateApp) when
-	// unset, so existing tests keep their original behavior unchanged; set
-	// to any other name (e.g. "member") for a workspace user without that
-	// permission, to exercise the additive app-editor path.
+	// memberRole defaults to "admin", which holds PermissionUpdateApp.
 	memberRole            string
 	appMembers            map[string]int
 	appMembersCanViewSubs map[string]bool
@@ -160,9 +157,8 @@ func exportAppTestApp(ws *fakeAppExportStore) *App {
 	}
 }
 
-// Each repeating-section row must expand into its own CSV row, with the
-// form section's values repeated on each — collapsing them into one row
-// would silently lose every row's data but the last per column.
+// Collapsing repeating rows into one CSV row would keep only the last
+// row's values per column.
 func TestExportAppSessionsCSV_ExpandsRepeatingRows(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -262,9 +258,6 @@ func TestExportAppSessionsCSV_SingleRowWhenNoRepeatingSections(t *testing.T) {
 	}
 }
 
-// A linked field's value is a {"id", "name"} map (or a slice of them for a
-// multi-select), not a plain scalar; the CSV cell must show the display
-// name(s) rather than Go's default map/slice formatting.
 func TestExportAppSessionsCSV_RendersLinkedFieldDisplayName(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -323,9 +316,6 @@ func TestExportAppSessionsCSV_RendersLinkedFieldDisplayName(t *testing.T) {
 	}
 }
 
-// An app-member's can_view_submissions flag should additively grant
-// viewing/exporting submissions without needing full workspace
-// PermissionUpdateApp.
 func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
 	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 

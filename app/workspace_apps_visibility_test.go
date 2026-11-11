@@ -12,10 +12,8 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
-// Extends fakeAppExportStore (workspace_apps_export_test.go) with per-app
-// membership and multi-app listing — fakeAppExportStore's own IsAppMember
-// keys only on userID, which is fine for its single-app tests but not for
-// GetWorkspaceApps, which must tell several apps' membership apart.
+// fakeAppExportStore's IsAppMember keys only on userID; GetWorkspaceApps
+// must tell several apps' membership apart.
 type fakeAppVisibilityStore struct {
 	fakeAppExportStore
 	apps []model.WorkspaceApp
@@ -48,10 +46,8 @@ func (f *fakeAppVisibilityStore) GetAppsByWorkspace(context.Context, string) ([]
 	return f.apps, nil
 }
 
-// Every real workspace role (including the default "user" role) carries
-// views_grid, so GetWorkspaceApp/GetWorkspaceApps' baseline permission check
-// passes for any named role here — these tests are about who may open an
-// app, not the views_grid check.
+// Every real role carries views_grid, so the baseline check passes for any
+// role named here.
 func (f *fakeAppVisibilityStore) GetRolesByName(names []string, workspaceID string) ([]model.ProjectWorkspaceRole, error) {
 	roles, err := f.fakeAppExportStore.GetRolesByName(names, workspaceID)
 	for i := range roles {

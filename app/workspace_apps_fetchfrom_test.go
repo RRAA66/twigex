@@ -10,8 +10,6 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
-// A field with no "fetch from" configured must not contribute a column —
-// most fields in a section have nothing to do with the linked field at all.
 func TestFetchFromColsForLinkedField_IgnoresUnrelatedFields(t *testing.T) {
 	section := model.WorkspaceAppSection{
 		Fields: []model.WorkspaceAppSectionField{
@@ -26,8 +24,6 @@ func TestFetchFromColsForLinkedField_IgnoresUnrelatedFields(t *testing.T) {
 	}
 }
 
-// Two sibling fields fetching from the same linked field each contribute
-// their own configured column, in field order.
 func TestFetchFromColsForLinkedField_CollectsConfiguredFields(t *testing.T) {
 	section := model.WorkspaceAppSection{
 		Fields: []model.WorkspaceAppSectionField{
@@ -45,8 +41,6 @@ func TestFetchFromColsForLinkedField_CollectsConfiguredFields(t *testing.T) {
 	}
 }
 
-// A field configured to fetch from a DIFFERENT linked field (elsewhere in
-// the same section) must not leak its column into this one's list.
 func TestFetchFromColsForLinkedField_ScopedToTheRightLinkedField(t *testing.T) {
 	section := model.WorkspaceAppSection{
 		Fields: []model.WorkspaceAppSectionField{
