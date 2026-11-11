@@ -1,8 +1,6 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// rulesByTable groups a role's row rules, one {table_id, field_name,
-// record_id} entry per allowed record, into one rule per table and field.
 export function rulesByTable(rules) {
     const groups = [];
 
@@ -20,8 +18,7 @@ export function rulesByTable(rules) {
     return groups;
 }
 
-// setTableRule replaces whatever rule the table had with one on field
-// allowing recordIds; no records removes the table's rule.
+// No records removes the table's rule.
 export function setTableRule(rules, tableId, field, recordIds) {
     const others = rules.filter((r) => r.table_id !== tableId);
 

@@ -3,9 +3,8 @@
 
 import { watch, onBeforeUnmount } from "vue";
 
-// targetRef may also be an array of refs (e.g. a trigger and a popover
-// rendered via `<Teleport to="body">`, which sits outside the trigger's own
-// DOM subtree) — callback fires only when the click lands outside all of them.
+// targetRef may be an array, such as a trigger and its teleported popover;
+// the callback fires only outside all of them.
 export function useConditionalClickOutside(targetRef, isOpen, callback) {
     const refs = Array.isArray(targetRef) ? targetRef : [targetRef];
     let listener = null;

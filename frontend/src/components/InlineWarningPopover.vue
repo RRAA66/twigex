@@ -27,9 +27,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { ref, computed, onBeforeUnmount } from "vue";
 import { TransitionRoot, TransitionChild } from "@headlessui/vue";
 
-// An imperatively-shown warning bubble, positioned next to whichever element
-// triggered it — same look as BaseTooltip's floating bubble, but shown on an
-// event (an edit that was rejected) rather than on hover.
+// Shown on an event, such as a rejected edit, rather than on hover like
+// BaseTooltip.
 const props = defineProps({
     offset: { type: Number, default: 8 },
     autoHideMs: { type: Number, default: 4000 },

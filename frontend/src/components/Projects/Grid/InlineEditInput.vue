@@ -92,10 +92,8 @@ const updateItemValue = (event) => {
     }
 };
 
-// isActive is set false immediately here, not just in onUnmounted: when a save
-// removes this input, the browser fires blur on it synchronously as part of
-// that removal, before onUnmounted runs — so relying on onUnmounted alone let
-// that blur re-emit a stale second save for whichever of these fired first.
+// Cleared here, not only in onUnmounted: removing the input fires blur
+// synchronously before onUnmounted, which would emit a second, stale save.
 const handleBlur = (event) => {
     if (!isActive.value) return;
     isActive.value = false;

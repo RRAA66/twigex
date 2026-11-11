@@ -34,11 +34,8 @@ var everOpened = false;
 var retries = 0;
 var retryTimer = null;
 var initialized = false;
-// Set only by a caller that wants the chat/notifications/meetings/calls
-// pipeline (MainLayout, the full authenticated app). A page that only cares
-// about project_change (e.g. a public app page, whose viewer is a real user
-// but isn't running the chat UI) initializes without it, so handleEvent must
-// not touch chat-only state for every other event type.
+// Set only by callers that run chat (MainLayout). A public app page connects
+// without it, so handleEvent must not touch chat state.
 var chatInitialized = false;
 
 const MAX_BACKOFF = 30000;
@@ -46,11 +43,8 @@ const MAX_BACKOFF = 30000;
 export var connection = null;
 
 export function initialize({ chat = true } = {}) {
-    // Guarded separately from `initialized`: a page that connected without
-    // chat (chat: false) and is later followed, in the same tab, by a page
-    // that needs it (e.g. navigating from a public app page into the main
-    // app) must still get the chat wiring then, not be skipped because the
-    // connection itself already exists.
+    // Guarded apart from initialized: a page without chat may be followed in the
+    // same tab by one that needs it.
     if (chat && !chatInitialized) {
         const {
             getCurrentChannel: getCurrentChannelFunc,
@@ -222,10 +216,8 @@ export function handleEvent(msg) {
         return;
     }
 
-    // Calls and meeting-live-update only ever touch their own Pinia store
-    // (plus channelsStore, guarded with optional chaining below), so they
-    // work on a connection opened without chat — e.g. the same logged-in
-    // user ringing in while a public app page is open in another tab.
+    // Calls and meeting updates only touch their own stores, so they work on a
+    // connection opened without chat.
     switch (msg.event) {
         case "meeting_started":
         case "meeting_ended":

@@ -241,7 +241,6 @@ async function loadRecords(linkedTableId, params) {
     }
 }
 
-// Loads the field labels and record names the summary lines show.
 async function loadGroupLabels() {
     for (const group of groups.value) {
         await loadFields(group.tableId);

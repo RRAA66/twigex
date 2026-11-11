@@ -1,8 +1,6 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// movesByTable groups a role's status moves, one {table_id, from_status,
-// to_status, locks_row} entry each, by table.
 export function movesByTable(moves) {
     const groups = [];
 
@@ -20,8 +18,7 @@ export function movesByTable(moves) {
     return groups;
 }
 
-// setTableMoves replaces the table's moves; a move without a target status,
-// or one that goes nowhere, is dropped.
+// A move without a target status, or one that goes nowhere, is dropped.
 export function setTableMoves(moves, tableId, tableMoves) {
     const others = moves.filter((m) => m.table_id !== tableId);
     const kept = tableMoves

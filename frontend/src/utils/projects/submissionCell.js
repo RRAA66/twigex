@@ -1,9 +1,6 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// submissionCellText renders a submitted value for reading: a linked record
-// by its name, several of them as a list, a day as its date, and anything
-// else as text.
 export function submissionCellText(value) {
     if (value === null || value === undefined) return "";
 

@@ -21,9 +21,8 @@ export function useFormulaEditor(tableHeaders) {
     const formulaArgs = ref([]);
     const useMultipleFields = ref(false);
 
-    // "simple" is the function-picker UI above; "advanced" is a free-text
-    // infix expression (see utils/projects/expressionParser.js). Both save
-    // to the same `formula` column under different shapes — see payload().
+    // Both modes save to the formula column, in the two shapes payload()
+    // returns.
     const mode = ref("simple");
     const expressionSource = ref("");
     const expressionValidation = computed(() =>
@@ -65,9 +64,7 @@ export function useFormulaEditor(tableHeaders) {
     const boolFields = fieldsOf(["bool"]);
     const textFields = fieldsOf(["text", "url"]);
 
-    // A ready-to-adapt Advanced-mode example built from this table's own
-    // fields, so the hint shown is something real rather than a generic
-    // [Price]/[Qty] stand-in that may not exist on this table at all.
+    // Built from this table's own fields so the hint names fields that exist.
     const exampleExpression = computed(() => {
         const [a, b] = numberFields.value;
 
@@ -112,9 +109,6 @@ export function useFormulaEditor(tableHeaders) {
         if (formula?.arity === "variadic") formulaArgs.value = [];
     });
 
-    // payload is the formula as it is saved: its name, and its arguments as
-    // fields by name or as typed values — or, in Advanced mode, the raw
-    // expression source, in a shape evaluateFormulaForRow branches on.
     const payload = () => {
         if (mode.value === "advanced") {
             const source = expressionSource.value.trim();

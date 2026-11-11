@@ -148,10 +148,8 @@ const props = defineProps({
     tableId: String,
     currentLinkedIDs: Array,
     singleSelect: Boolean,
-    // Only the pick-replace behavior in onItemSelected() reads this — every
-    // other use of singleSelect in this file means "the target table is the
-    // small auto-created options list," which a real link field constrained
-    // to one record (single_link) is not.
+    // Only onItemSelected's replace-on-pick reads this. singleSelect elsewhere
+    // means the target is an options table, which a single_link field is not.
     limitToOne: Boolean,
     field: String,
     editItemLink: Object,

@@ -420,13 +420,9 @@ const { floatingStyles: fieldPopupStyles, anchorTo: anchorFieldPopup } = useAnch
 });
 const handleClickOutside = (event) => {
     if (!popoverContent.value) return;
-    // The single-link confirm dialog is a separate Teleported element, not a
-    // descendant of popoverContent — without this guard, clicking its own
-    // Confirm/Cancel button fires this handler first (mousedown precedes
-    // click), tearing down editingField/selected before
-    // confirmSingleLinkTruncate() runs, so it silently no-ops instead of
-    // saving. The dialog's own buttons are solely responsible for resolving
-    // this state while it's open.
+    // The confirm dialog is teleported outside popoverContent, and mousedown
+    // precedes click, so without this its own buttons would close the popover
+    // before confirmSingleLinkTruncate runs.
     if (showSingleLinkConfirm.value) return;
 
     const popoverContentElement =
@@ -588,8 +584,7 @@ function createNewField() {
             };
 
             if (selected.value.value === "link" && singleLink.value) {
-                // A brand-new field has no rows yet, so there's nothing to
-                // truncate — force skips the pointless confirmation check.
+                // A new field has no rows to truncate.
                 workspaceService
                     .setFieldSingleLink(
                         route.params.id,
@@ -669,12 +664,8 @@ async function handleEditField(field, anchor) {
     editingField.value = field;
 
     const usage = (field.header_usage || "").toLowerCase();
-    // A real relationship (field.linked_id set) is a "link" field even when
-    // header_usage was never recorded — seen on real data (e.g. a
-    // "Customer" field), which picks and fetches items correctly everywhere
-    // else. Without this, matching purely on usage falls through to the
-    // default "text" type, showing the wrong type and hiding the
-    // single-link checkbox entirely.
+    // A field with linked_id is a link even when header_usage was never
+    // recorded.
     const isUnrecordedLink = !usage && !!field.linked_id;
     const isLink = usage === "link" || isUnrecordedLink;
     const matchedType = isUnrecordedLink
@@ -811,12 +802,8 @@ async function saveFieldFormula() {
     popoverVisible.value = false;
 }
 
-// Saves the "only one linked record" toggle if it differs from the stored
-// value. Returns false on error, or when turning it on would truncate rows
-// that already hold more than one linked record — that pauses here and
-// shows a confirm dialog instead; the caller doesn't close the popover
-// until confirmSingleLinkTruncate() (or cancelSingleLinkConfirm()) resolves
-// it. Only meaningful for link fields.
+// Returns false on error, or when turning it on would truncate rows: the
+// confirm dialog then resolves it and the popover stays open until it does.
 async function saveSingleLinkIfChanged(force = false) {
     if (selectedType.value !== "link") return true;
     const original = !!editingField.value.single_link;

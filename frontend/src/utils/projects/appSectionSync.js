@@ -1,11 +1,8 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Shared by the builder's Preview tab and the public app page: the same
-// section-sync/totals logic applied to the rows each of them holds. Field/
-// section accessors fall back between the builder's internal camelCase shape
-// and the public API's raw snake_case shape. Each function takes the section
-// list to operate over as a parameter rather than assuming one.
+// Accessors accept both the builder's camelCase and the API's snake_case
+// shapes.
 
 import { formFieldType } from "./forms";
 import { evaluateFormulaForRow, headerKey, toNumber } from "./formulas";
@@ -32,10 +29,7 @@ const parentTableIdOf = (f) => f.parent_table_id || f.parentTableId;
 
 const COLUMN_POSITIONS = ["full", "left", "right"];
 
-// Repeating-table column width, in px: a field's own saved width if it's
-// ever been resized, else a sensible default for its type — a linked/
-// assignee picker needs more room than a checkbox, for instance. Mirrors
-// how Airtable/monday-style tables pick a default before the user resizes.
+// A field's saved width in px, else a default for its type.
 const DEFAULT_TABLE_COLUMN_WIDTHS = {
     "single-select": 160,
     link: 180,
@@ -55,16 +49,14 @@ export function formatAutoNumberPreview(prefix, padding) {
     return (prefix || "") + String(1).padStart(padding || 4, "0");
 }
 
-// A repeating section's table columns, in display order — shared by the
-// header row and every data row so both stay in sync, and by the resize
-// handler so it can look a column up by field.
+// Shared by the header, every row and the resize handler so they stay in
+// step.
 export function tableColumns(section) {
     return (section.fields || []).filter(
         (f) => f.visible && !SYSTEM_FIELDS.includes(headerKey(f)) && tableColumnOf(f) !== false,
     );
 }
 
-// The fields a row shows, in order, once its conditions are applied.
 export function rowFields(section, row) {
     return (section.fields || []).filter(
         (f) => f.visible && !SYSTEM_FIELDS.includes(headerKey(f)) && isFieldVisible(f, row),
@@ -107,8 +99,6 @@ export function appFieldType(field) {
     return formFieldType(appFormField(field));
 }
 
-// Recomputes every "calculations"-type field in a section's rows via the
-// formula engine, writing the result back onto each row in place.
 export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     const rows = dataStore[sectionId] || [];
     const calcFields = (section.fields || []).filter((f) => fieldTypeOf(f) === "calculations");
@@ -123,20 +113,17 @@ export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     }
 }
 
-// Reduces a list of numbers the same way for every aggregation op, so the
-// client-side live preview and the server's authoritative recompute
-// (app/workspace_apps.go) agree on the exact same result.
+// Must match reduceAggregateValues in app/workspace_apps.go, or the preview
+// and the saved total disagree.
 export function reduceAggregateValues(op, values) {
     if (!values.length) return 0;
     if (op === "AVERAGE") return values.reduce((a, b) => a + b, 0) / values.length;
     if (op === "MIN") return Math.min(...values);
     if (op === "MAX") return Math.max(...values);
 
-    return values.reduce((a, b) => a + b, 0); // SUM, and the default for an unknown op
+    return values.reduce((a, b) => a + b, 0);
 }
 
-// Aggregates a repeating section's rows into a (usually hidden) field on a
-// form section, per that form section's configured aggregation rules.
 export function syncCrossSectionAggregation(dataStore, sections) {
     for (const section of sections) {
         const rules = aggregationRules(section);
@@ -155,10 +142,8 @@ export function syncCrossSectionAggregation(dataStore, sections) {
     }
 }
 
-// A name-fill (or fetch-from) source field can be a linked-record picker,
-// whose value is the picked item's object (or, for multi-select, an array of
-// them) rather than a plain scalar — fall back to the item's own display
-// name instead of stringifying the object itself.
+// A linked picker's value is the picked record, so use its name rather than
+// stringify it.
 function displayValueOf(val) {
     const item = Array.isArray(val) ? val[val.length - 1] : val;
 
@@ -167,8 +152,6 @@ function displayValueOf(val) {
     return item;
 }
 
-// If a section's "name" field is hidden and a name-fill source is
-// configured, copies that source value into "name" on each row.
 export function syncNameFill(dataStore, sections) {
     for (const section of sections) {
         const fillSectionId = nameFillSectionId(section);
@@ -198,8 +181,6 @@ export function syncNameFill(dataStore, sections) {
     }
 }
 
-// [{label, value}] for the form section's aggregation rules, zero values
-// filtered out — what the "totals" summary block displays.
 export function computeAggregatedTotals(dataStore, sections) {
     const formSection = sections.find((s) => sectionType(s) === "form");
 
@@ -220,8 +201,8 @@ export function computeAggregatedTotals(dataStore, sections) {
         .filter((item) => item.value !== 0);
 }
 
-// {fields, totals} for a repeating section's footer row — sums only visible
-// "calculations"-type fields, since summing raw qty/price is meaningless.
+// Only calculations fields are summed: a sum of raw qty or price means
+// nothing.
 export function computeSectionTotals(dataStore, section) {
     const rows = dataStore[section.id] || [];
 
@@ -242,7 +223,6 @@ export function computeSectionTotals(dataStore, section) {
     return { fields: numFields, totals };
 }
 
-// computeSectionTotals as the footer's [{label, value}] lines.
 export function sectionTotalItems(dataStore, section) {
     const result = computeSectionTotals(dataStore, section);
 
@@ -254,9 +234,6 @@ export function sectionTotalItems(dataStore, section) {
     }));
 }
 
-// A field's value as the backend submission payload expects it: a linked
-// field's {id, name} (or array of them) flattened to an id/comma-joined-ids
-// string, anything else passed through as-is.
 export function normalizeFieldValue(v) {
     if (v && typeof v === "object" && !Array.isArray(v)) {
         return v.id || v.name || "";
@@ -290,9 +267,7 @@ function conditionMet(triggerField, operator, value, row) {
     }
 }
 
-// Mirrors app/workspace.go's visibilityRuleMet exactly, including the
-// AND/OR multi-condition shape — see VisibilityRule's doc there for the
-// two mutually-exclusive shapes a rule can hold.
+// Must match visibilityRuleMet in app/workspace.go.
 export function isFieldVisible(field, row) {
     const rule = visibilityRuleOf(field);
 
@@ -315,13 +290,8 @@ export function isFieldVisible(field, row) {
     return conditionMet(triggerFieldOf(rule), rule.operator, rule.value, row);
 }
 
-// Applies a linked/single-select field's new value to a row. The field's own
-// value is always exactly what the picker emitted (the full array for a
-// multi-select field, matching Grid view's own linked fields, which store a
-// set of ids via a junction table, not a single value). If the picked value
-// resolves to an object (the single-select case, or the last-picked item for
-// multi-select), any sibling field configured to "fetch from" this one has
-// its value copied from that object's matching column.
+// A multi-select keeps the whole picked array, as Grid's junction-table
+// links do; fetch-from fields copy from the last picked record.
 export function applyLinkedFieldChange(dataStore, section, rowIdx, field, newValue) {
     const key = headerKey(field);
     const row = dataStore[section.id][rowIdx];

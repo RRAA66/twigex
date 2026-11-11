@@ -11,7 +11,6 @@ const SEARCH_DELAY_MS = 300;
 
 const emptyPage = () => ({ columns: [], rows: [], total: 0, page: 1, limit: PAGE_SIZE });
 
-// One list section's rows, a page at a time and searchable on the server.
 export function usePublicAppListSection(token, sectionId) {
     const alertStore = useAlertStore();
 

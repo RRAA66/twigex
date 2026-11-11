@@ -13,9 +13,6 @@ import { extractErrorMessage } from "@/utils/errors";
 import { getFileExtension, getFileName, isViewable } from "@/utils/projects/files";
 import { toNumber } from "@/utils/projects/formulas";
 
-// App Builder's Submissions tab: the sessions a page at a time between two
-// days, one session's detail with its totals, and opening what it links to.
-// currentApp is the app being built, whose aggregation rules name the totals.
 export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     const alertStore = useAlertStore();
     const workspaceStore = useWorkspaceStore();
@@ -175,9 +172,7 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
         }
     }
 
-    // Read-only totals for a submitted session's detail view — distinct from
-    // appSectionSync's live-edit totals (these read one already-submitted
-    // task row, not an editable array of rows).
+    // Unlike appSectionSync's live totals, these read one submitted row.
     function formSectionTotals(sec) {
         if (sec.section_type !== "form" || !sec.tasks?.length) return null;
         const appSec = currentApp.value?.sections?.find((s) => s.id === sec.section_id);
@@ -196,7 +191,6 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
         return items.length ? items : null;
     }
 
-    // Returns [{label, value}] driven by aggregation_rules on the matching app section.
     const sessionDetailTotals = computed(() => {
         if (!sessionDetail.value) return [];
         const formSec = sessionDetail.value.sections?.find((s) => s.section_type === "form");

@@ -8,15 +8,9 @@ import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 
-// visibility_rule's inner keys are NOT auto-converted by the generic
-// snake_case<->camelCase field mapping below (that only ever renames the
-// field's OWN key, not an object's nested keys) — these two converters are
-// required, not cosmetic: the backend's VisibilityRule struct is tagged
-// trigger_field/operator/value/conditions/combinator, and Go's JSON
-// unmarshal does not fold "triggerField" onto "trigger_field" (case-folding
-// doesn't cross a naming-convention boundary like that), so a rule saved
-// without this conversion would silently keep an empty TriggerField in the
-// database — no error, just a condition that never matches.
+// The field mapping below renames only a field's own keys, and Go's JSON
+// decoding does not match triggerField to trigger_field, so without these
+// the rule would be saved empty.
 export function visibilityRuleFromApi(r) {
     if (!r) return null;
     if (Array.isArray(r.conditions) && r.conditions.length) {
@@ -90,9 +84,8 @@ function mapSectionFromApi(s) {
             fetchFromCol: f.fetch_from_col || "",
             formula: f.formula || null,
             tableColumn: f.table_column !== undefined ? !!f.table_column : true,
-            // Repeating-table column width in px; distinct from columnWidth
-            // above (that's the single-row form layout's full/left/right
-            // position, an unrelated concept despite the similar name).
+            // Repeating-table column width in px, unrelated to columnWidth's
+            // full/left/right position.
             columnWidthPx: f.column_width || 0,
             visibilityRule: visibilityRuleFromApi(f.visibility_rule),
         })),
@@ -166,8 +159,8 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
     const currentApp = ref({ name: "", sections: [] });
     const status = ref("loading");
     const savePending = ref(false);
-    const fieldExpandRequest = reactive({}); // sectionId → field name to force-expand
-    const nameFillErrors = reactive({}); // sectionId → bool, show inline error on auto-fill
+    const fieldExpandRequest = reactive({});
+    const nameFillErrors = reactive({});
     const availableTables = ref([]);
     const loadingTables = ref(false);
     const previewMembers = ref([]);
@@ -216,7 +209,6 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
         const app = currentApp.value;
 
         if (status.value !== "ready" || savePending.value) return;
-        // Validate: if the name field is hidden, auto-fill or auto-number must be configured.
         for (const s of app.sections) {
             const nameField = s.fields.find((f) => f.name === "name");
 
@@ -229,7 +221,7 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
                 fieldExpandRequest[s.id] = "name";
                 nextTick(() => {
                     delete fieldExpandRequest[s.id];
-                }); // reset so it can re-trigger next save
+                });
                 alertStore.showError(
                     t.value("projects.app_builder.error.name_hidden", { section: s.tableName }),
                 );
@@ -402,7 +394,6 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
         const section = findSection(sectionId);
 
         if (!section || section.hasSubmissions) return;
-        // Warn if the app has been saved and sessions exist (submissions could be affected).
         if (section.sectionType !== newType && sessionsCount.value > 0) {
             typeChangeConfirm.show = true;
             typeChangeConfirm.sectionId = sectionId;

@@ -48,8 +48,6 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
-    // See GridViewDialog.vue's limitToOne prop for why this is separate
-    // from singleSelect.
     limitToOne: {
         type: Boolean,
         default: false,

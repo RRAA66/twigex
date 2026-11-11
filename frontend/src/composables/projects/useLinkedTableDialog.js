@@ -100,11 +100,8 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         const value = item[header.name];
 
         if (!value) return [];
-        // Only the dedicated single-select field type stores its value as a
-        // bare {id, name} object. A "link" field's row value is always an
-        // array (0 or more items) regardless of single_link — it's still
-        // backed by the same junction table either way, just constrained to
-        // at most one by the picker's own replace-on-select behavior.
+        // Only the single select type stores a bare {id, name}; a link field's
+        // value is always an array, single_link or not.
         if (header.single_select) return value.id ? [value.id] : [];
 
         return Array.isArray(value) ? value.filter((v) => v?.id).map((v) => v.id) : [];
@@ -156,13 +153,8 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         if (stack.value.length >= 2) propsLinkedUpdate.value = true;
 
         editItemLink.value = item;
-        // singleSelect must stay the target table's own schema-shape flag only
-        // (id/name/color auto-created options list) — GridViewDialog.vue uses
-        // it to choose the save endpoint (plain column update vs. the
-        // junction-table ChangeTaskLinks), column widths, and more.
-        // limitToOne is the narrower "replace instead of add" picking
-        // behavior, which a single_link field needs without being that
-        // schema shape.
+        // singleSelect means the target is an options table and picks the save
+        // endpoint; limitToOne is only replace-on-pick, which single_link needs.
         singleSelect.value = header.single_select;
         limitToOne.value = header.single_select || header.single_link;
         field.value = header.name;

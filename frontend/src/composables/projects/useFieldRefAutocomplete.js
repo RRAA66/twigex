@@ -9,15 +9,8 @@ import { fieldRefLabel } from "@/utils/projects/formulas";
 // of the field's label so far.
 const FIELD_REF_AT_CARET = /\[([^[\]]*)$/;
 
-// useFieldRefAutocomplete is the list of fields an Advanced formula's [
-// offers while typing: every field whose label contains what follows the [,
-// read from the table's own header list (no fetch — it's already in memory).
-// Choosing one puts its [Label] (or [Label (internal_name)] when the label
-// collides with another field's) in place of what was typed.
-//
-// text is the box's text, input returns its element, and fields is the
-// table's header list (a ref/computed), the same one the formula's resolver
-// needs to turn a chosen label back into a field at evaluation time.
+// A label that collides with another field's is inserted as
+// [Label (internal_name)].
 export function useFieldRefAutocomplete({ text, input, fields }) {
     const visible = ref(false);
     const query = ref("");
@@ -38,8 +31,6 @@ export function useFieldRefAutocomplete({ text, input, fields }) {
         query.value = "";
     }
 
-    // onInput looks before the cursor for a field reference being typed, and
-    // opens or closes the list to match.
     function onInput() {
         const el = input();
         const caret = el?.selectionStart ?? text.value.length;
@@ -56,8 +47,6 @@ export function useFieldRefAutocomplete({ text, input, fields }) {
         visible.value = true;
     }
 
-    // insert puts [Label] in place of the reference being typed, and leaves
-    // the cursor just after the closing bracket.
     function insert(entry) {
         const el = input();
         const caret = el?.selectionStart ?? text.value.length;
@@ -86,8 +75,8 @@ export function useFieldRefAutocomplete({ text, input, fields }) {
         if (n) selected.value = (selected.value + direction + n) % n;
     }
 
-    // chooseSelected takes the highlighted entry when the list is open, and
-    // reports whether it did, so Enter/Tab can fall back to their usual job.
+    // Reports whether it took one, so Enter and Tab can fall back to their
+    // usual job.
     function chooseSelected() {
         if (!visible.value || entries.value.length === 0) return false;
         choose(entries.value[selected.value]);

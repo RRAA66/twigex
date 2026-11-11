@@ -1,12 +1,8 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// A small recursive-descent parser/evaluator for infix arithmetic and
-// comparison expressions, layered on top of (not replacing) formulas.js's
-// existing curated function-call library. Every formula stored as
-// {name, args} keeps evaluating exactly as before via evaluateFormulaForRow;
-// this is a second, independent formula shape — {type: "expression", source}
-// — for the cases that flat function calls can't express, e.g.
+// Advanced-mode formulas, stored as {type: "expression", source}, for what the
+// flat function calls in formulas.js cannot express, such as
 // "([Price] - [Discount]) * [Qty] * (1 + [TaxRate] / 100)".
 //
 // Grammar (standard precedence, lowest to highest binding):
@@ -26,11 +22,8 @@
 
 import { coerceDate, datedif } from "./dateCoercion";
 
-// Kept at parity with formulas.js's own function library (same names, same
-// semantics — LEFT/RIGHT/MID 1-indexed, ROUNDUP/ROUNDDOWN directional,
-// TAX_TOTAL/TAX_AMOUNT's exact formulas, date functions via the coerceDate/
-// datedif helpers shared through dateCoercion.js) wherever a function makes
-// sense without row/column context Advanced mode doesn't have.
+// Same names and semantics as formulas.js's functions, where a function
+// makes sense without row or column context.
 const BUILTIN_FUNCTIONS = {
     ROUND: (args) => {
         const n = toNum(args[0]);
@@ -229,8 +222,6 @@ function tokenize(source) {
     return tokens;
 }
 
-// parse is a recursive-descent parser producing an AST per the grammar
-// documented at the top of this file.
 function parse(tokens) {
     let pos = 0;
     const peek = () => tokens[pos];
@@ -460,13 +451,7 @@ function evaluateNode(node, resolveField) {
     }
 }
 
-// Parses and evaluates an expression in one step. resolveField(name) is
-// called for each [Field Name] reference and should return that field's
-// current raw value (string/number) for the row being evaluated — the same
-// shape evaluateFormulaForRow's callers already have on hand.
-// Returns { ok: true, value } on success, { ok: false, error } on a parse
-// or evaluation error — never throws, so a bad formula can't break the UI
-// it's rendered in.
+// Never throws, so a bad formula cannot break the UI it renders in.
 export function evaluateExpression(source, resolveField) {
     try {
         const ast = parse(tokenize(source));
@@ -478,9 +463,6 @@ export function evaluateExpression(source, resolveField) {
     }
 }
 
-// Validates an expression without needing row data — used by the formula
-// editor to show a syntax error as the user types, before any field values
-// exist to evaluate against.
 export function validateExpression(source) {
     try {
         parse(tokenize(source));

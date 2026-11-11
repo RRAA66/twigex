@@ -7,9 +7,8 @@ import { coerceDate, datedif } from "./dateCoercion";
 
 export const headerKey = (h) => h?.header_name || h?.name || "";
 
-// The label an Advanced-mode formula uses for a field inside [brackets]: its
-// display label, plus its internal name in parentheses when that label isn't
-// unique among the table's other fields (internal names always are).
+// Internal names are always unique, so a label shared with another field
+// gets its internal name added.
 export function fieldRefLabel(header, allHeaders) {
     const label = fieldLabel(header);
     const collides = (allHeaders || []).some(
@@ -19,9 +18,6 @@ export function fieldRefLabel(header, allHeaders) {
     return collides ? `${label} (${headerKey(header)})` : label;
 }
 
-// Resolves a [bracket] reference typed in an Advanced formula back to the
-// header it names: by "Label (internal_name)" first, else by a (unique)
-// display label.
 export function resolveFieldRef(refText, allHeaders) {
     const headers = allHeaders || [];
     const text = (refText || "").trim();

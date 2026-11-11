@@ -16,9 +16,8 @@ import {
     syncNameFill,
 } from "@/utils/projects/appSectionSync";
 
-// Owns the rows typed into an app's sections and sends them. sections is
-// every section of the app, so totals and name fills also reach sections
-// the page does not draw.
+// sections is every section of the app, so totals and name fills also reach
+// sections the page does not draw.
 export function usePublicAppSubmit(sections) {
     const formData = reactive({});
     const fieldErrors = reactive({});

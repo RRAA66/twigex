@@ -1,12 +1,8 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Shared by formulas.js and expressionParser.js, which otherwise couldn't
-// both use the same date logic without one importing the other — formulas.js
-// already imports evaluateExpression from expressionParser.js, so having
-// expressionParser.js import this (not formulas.js) keeps the dependency
-// graph a DAG instead of a cycle. Kept dependency-free itself for the same
-// reason.
+// Kept apart from formulas.js, and dependency-free, so expressionParser.js
+// can use it without an import cycle.
 
 const stripQuotes = (s) =>
     typeof s === "string" &&

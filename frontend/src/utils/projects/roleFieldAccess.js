@@ -1,8 +1,6 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// fieldAccessByTable groups a role's field access, one {table_id, field_name,
-// access} entry per limited field, into one map of field to access per table.
 export function fieldAccessByTable(perms) {
     const groups = [];
 
@@ -20,8 +18,7 @@ export function fieldAccessByTable(perms) {
     return groups;
 }
 
-// setTableFieldAccess replaces the table's limits with accessByField; an
-// editable field needs no entry.
+// An editable field needs no entry.
 export function setTableFieldAccess(perms, tableId, accessByField) {
     const others = perms.filter((p) => p.table_id !== tableId);
     const limited = Object.entries(accessByField)

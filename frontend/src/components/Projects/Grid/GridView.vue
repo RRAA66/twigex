@@ -1388,11 +1388,8 @@ const props = defineProps({
     tableHeaders: Array,
     tableData: Array,
     isSingleSelect: Boolean,
-    // Same "replace instead of append" behavior isSingleSelect drives here,
-    // without implying the target is the small auto-created options table
-    // (isSingleSelect also gates addNewTask vs. addNewSection — see
-    // GridViewDialog.vue's own limitToOne prop for why these can't share a
-    // flag). Used only by handleCheckboxClick's uncheck-the-rest logic.
+    // Replace-on-pick for a single_link field, without implying an options
+    // table as isSingleSelect does.
     limitToOne: Boolean,
     columnWidths: Array,
     totalCount: Number, // total rows from backend (dialog mode)
@@ -1525,9 +1522,8 @@ const canManageFields = computed(() => {
 
     return permissions.includes("update_workspace_table") || permissions.includes("create_fields");
 });
-// Unlike the checks above, a field an app submission locked stays locked by
-// default — this is an explicit grant only, never implied by an empty
-// permission list.
+// A locked field stays locked unless explicitly granted; an empty
+// permission list grants nothing.
 const canOverrideLockedFields = computed(() =>
     rolesStore.canEditLockedFields(props.isDialog ? dialogTableID.value : route.params.tid),
 );
@@ -2040,10 +2036,8 @@ const startCellEdit = (colIndex, item, opts = {}, event = null) => {
 
     const header = tableHeaders.value[colIndex];
 
-    // A default user can't edit a locked field at all. An admin
-    // (canOverrideLockedFields) is asked to confirm before any editor opens,
-    // rather than opening it and only rejecting the save afterwards — see
-    // guardLockedField.
+    // An admin confirms before any editor opens, rather than having the save
+    // rejected afterwards.
     guardLockedField(header, item, event, () => openCellEditor(colIndex, item, opts));
 };
 
@@ -2153,9 +2147,8 @@ const lockWarningRef = ref(null);
 const lockConfirmOpen = ref(false);
 const pendingLockOverride = ref(null);
 
-// One confirmed override is approved for exactly one upcoming save of that
-// field, then consumed — so saveValue doesn't have to ask again right after
-// guardLockedField already asked before the editor opened.
+// One confirmed override covers exactly one save of that field, so
+// saveValue does not ask again.
 const lockOverrideApprovedKey = ref(null);
 
 const consumeLockOverrideApproval = (item, fieldName) => {
@@ -2168,10 +2161,6 @@ const consumeLockOverrideApproval = (item, fieldName) => {
     return true;
 };
 
-// Gates any cell-editing UI (inline input, linked/master-link dialog, date
-// picker, etc.) behind the lock check before it opens, instead of opening it
-// and only rejecting the save afterwards: a default user is blocked outright,
-// an admin is asked to confirm first.
 const guardLockedField = (header, item, event, onApproved) => {
     if (!item?.locked_fields?.includes(header?.name)) {
         onApproved();
@@ -3010,10 +2999,8 @@ function patchHeader(name, patch) {
         tableHeaders.value[idx] = { ...tableHeaders.value[idx], ...patch };
     }
 
-    // Constraining a field to single_link can truncate rows server-side
-    // (SetFieldSingleLink drops every linked record past the first) without
-    // telling this page's already-loaded tableData which ones — only a
-    // refetch shows the real row data instead of the pre-truncation values.
+    // Turning on single_link may drop links server-side, so refetch rather than
+    // trust the loaded rows.
     if (patch.single_link !== undefined) {
         fetchPage(currentPage.value, { reuseCount: true });
     }
