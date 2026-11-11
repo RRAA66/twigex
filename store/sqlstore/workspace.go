@@ -8894,9 +8894,8 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 	baseWhere := "deleted_at = 0 OR deleted_at IS NULL"
 	var args []interface{}
 	if search != "" {
-		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
-		baseWhere = fmt.Sprintf("(deleted_at = 0 OR deleted_at IS NULL) AND %s LIKE ? ESCAPE '\\'", escapeIdentifier("name"))
-		args = append(args, "%"+escapedSearch+"%")
+		baseWhere = fmt.Sprintf("(deleted_at = 0 OR deleted_at IS NULL) AND %s LIKE ?", escapeIdentifier("name"))
+		args = append(args, "%"+escapeLike(search)+"%")
 	}
 
 	var total int
