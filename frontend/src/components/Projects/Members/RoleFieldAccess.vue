@@ -125,6 +125,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import workspaceService from "@/services/workspaceService";
+import { useAlertStore } from "@/store/alerts";
+import { extractErrorMessage } from "@/utils/errors";
 import { fieldAccessByTable, setTableFieldAccess } from "@/utils/projects/roleFieldAccess";
 
 const props = defineProps({
@@ -134,6 +136,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["update:modelValue"]);
+
+const alertStore = useAlertStore();
 
 const accessOptions = ["editable", "read_only", "hidden"];
 const groups = computed(() => fieldAccessByTable(props.modelValue));
@@ -167,8 +171,8 @@ async function loadFields(tableId) {
         const res = await workspaceService.getTableFieldsForRoleEditor(props.workspaceId, tableId);
 
         fieldsByTable[tableId] = res.data || [];
-    } catch {
-        fieldsByTable[tableId] = [];
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
     }
 }
 
@@ -195,6 +199,9 @@ function accessFor(tableId) {
 
 async function openEditor(tableId) {
     await loadFields(tableId);
+
+    if (tableId && !fieldsByTable[tableId]) return;
+
     editor.value = { tableId, access: accessFor(tableId) };
 }
 
@@ -205,6 +212,9 @@ async function onTableChange() {
 
 function saveEditor() {
     const { tableId, access } = editor.value;
+
+    // Saving without the table's fields would drop every limit it has.
+    if (!fieldsByTable[tableId]) return;
 
     update(setTableFieldAccess(props.modelValue, tableId, access));
     editor.value = null;
