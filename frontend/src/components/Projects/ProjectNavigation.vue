@@ -284,7 +284,15 @@ const realoadUI = computed({
 const route = useRoute();
 const router = useRouter();
 
+// Guards selectWorkspace's own async completion against being superseded by
+// a newer call (e.g. two quick clicks, or the route watcher firing again
+// before this fetch resolves) — route.params.id can't be used for this,
+// since this same call is what's responsible for setting it.
+let selectWorkspaceToken = 0;
+
 const selectWorkspace = async (workspace) => {
+    const requestToken = ++selectWorkspaceToken;
+
     workspaceStore.setSavedFlatFilters([
         { field: "", operator: "is", value: "", operatorBetween: "AND" },
     ]);
@@ -300,6 +308,10 @@ const selectWorkspace = async (workspace) => {
             workspaceService.me(workspace.id).catch(() => null),
         ]);
         const fullWorkspace = res.data;
+
+        // A newer call may have started while this fetch was in flight;
+        // don't let this stale response overwrite what it's already set up.
+        if (requestToken !== selectWorkspaceToken) return;
 
         if (meRes?.data) {
             rolesStore.setUser(meRes.data);

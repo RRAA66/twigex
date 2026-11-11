@@ -62,6 +62,18 @@ func (f *fakeAccessWorkspaceStore) GetRolesByName(names []string, _ string) ([]m
 	}
 	return out, nil
 }
+func (*fakeAccessWorkspaceStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetStatusMovesForRoleIDs(context.Context, []string) ([]model.StatusMove, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetTablePermissionsForRoles(_ []string, _ string) ([]model.TablePermission, error) {
 	return f.tablePerms, nil
 }

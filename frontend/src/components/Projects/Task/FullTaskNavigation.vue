@@ -1462,7 +1462,10 @@ const isNumberInput = (header) =>
     (header.header_usage || "").toLowerCase() === "calculations";
 
 const calculatedValue = (header) =>
-    formatCellValue(calculateRowValueForRow(header, fieldValues), header).trim();
+    formatCellValue(
+        calculateRowValueForRow(header, fieldValues, workspaceStore.getFullViewHeaders || []),
+        header,
+    ).trim();
 
 const selectedTask = ref(null);
 const selectedAssigneTable = ref(null);

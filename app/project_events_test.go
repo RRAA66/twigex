@@ -83,6 +83,13 @@ func (a changeAccess) VisibleTables(tables []model.WorkspaceTable) []model.Works
 
 func (a changeAccess) AssignedOnly(string) bool { return a.roles.assignedOnly[a.name()] }
 
+func (a changeAccess) OwnerColumn(table string) string {
+	if a.AssignedOnly(table) {
+		return "assignee"
+	}
+	return ""
+}
+
 // perUserRoleStore gives each user a role whose display name is their id, so
 // changeAccess can tell them apart.
 type perUserRoleStore struct {
@@ -482,16 +489,20 @@ func (fakeLinkOwnersStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
 }
 
-func (fakeLinkOwnersStore) GetTaskAssignees(_ context.Context, _ string, ids []string) (map[string]string, error) {
-	owners := map[string]string{}
+func (fakeLinkOwnersStore) IsTableSingleSelect(string) (bool, error) {
+	return false, nil
+}
+
+func (fakeLinkOwnersStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	owners := map[string]map[string]string{}
 	for _, id := range ids {
 		if id == "theirs" {
-			owners[id] = "assigned"
+			owners[id] = map[string]string{"assignee": "assigned"}
 		} else {
-			owners[id] = "member"
+			owners[id] = map[string]string{"assignee": "member"}
 		}
 	}
-	return owners, nil
+	return ownerFilterMatches(owners, ids, filter), nil
 }
 
 func TestATaskChangeHidesLinksAUserMayNotSee(t *testing.T) {

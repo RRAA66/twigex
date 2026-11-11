@@ -248,6 +248,23 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </span>
                     </div>
 
+                    <div v-if="selectedType === 'link'" class="mt-2">
+                        <div class="flex items-center">
+                            <input
+                                type="checkbox"
+                                v-model="singleLink"
+                                id="single-link"
+                                class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                            />
+                            <span class="ml-2 text-gray-900 sm:text-sm sm:leading-6">
+                                {{ t("projects.grid_view.single_link") }}
+                            </span>
+                        </div>
+                        <p class="mt-1 text-xs text-gray-400">
+                            {{ t("projects.grid_view.single_link_hint") }}
+                        </p>
+                    </div>
+
                     <div
                         v-if="selected.value === 'link' && linkBothDirections"
                         class="mt-2 flex items-center"
@@ -302,6 +319,17 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </Teleport>
     </Popover>
+
+    <ConfirmDialog
+        :open="showSingleLinkConfirm"
+        :title="t('projects.grid_view.single_link_confirm_title')"
+        :message="
+            t('projects.grid_view.single_link_confirm_message', { count: singleLinkAffectedRows })
+        "
+        :confirm-label="t('common.button.confirm')"
+        @confirm="confirmSingleLinkTruncate"
+        @close="cancelSingleLinkConfirm"
+    />
 </template>
 
 <script setup>
@@ -319,6 +347,7 @@ import {
 } from "@headlessui/vue";
 import { CheckIcon, ChevronUpDownIcon } from "@heroicons/vue/20/solid";
 import BaseButton from "@/components/BaseButton.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 import { useAnchoredPopup } from "@/composables/useAnchoredPopup";
 import { useFormulaEditor } from "@/composables/projects/useFormulaEditor";
@@ -344,6 +373,9 @@ const route = useRoute();
 const workspaceStore = useWorkspaceStore();
 
 const linkBothDirections = ref(false);
+const singleLink = ref(false);
+const showSingleLinkConfirm = ref(false);
+const singleLinkAffectedRows = ref(0);
 const inputName = ref(t.value("projects.grid_view.link_table_both_directions"));
 const fieldNameInSecondTable = ref("");
 let newField = ref("");
@@ -388,6 +420,14 @@ const { floatingStyles: fieldPopupStyles, anchorTo: anchorFieldPopup } = useAnch
 });
 const handleClickOutside = (event) => {
     if (!popoverContent.value) return;
+    // The single-link confirm dialog is a separate Teleported element, not a
+    // descendant of popoverContent — without this guard, clicking its own
+    // Confirm/Cancel button fires this handler first (mousedown precedes
+    // click), tearing down editingField/selected before
+    // confirmSingleLinkTruncate() runs, so it silently no-ops instead of
+    // saving. The dialog's own buttons are solely responsible for resolving
+    // this state while it's open.
+    if (showSingleLinkConfirm.value) return;
 
     const popoverContentElement =
         popoverContent.value instanceof Element
@@ -470,9 +510,15 @@ const {
     chosenFormula,
     formulaArgs,
     useMultipleFields,
+    mode: formulaMode,
+    expressionSource,
     allHeaders,
     payload: getFormulaPayload,
 } = formulaEditor;
+
+// A formula spec is complete once it names a simple-mode function or holds
+// an Advanced-mode expression — the two shapes payload() can return.
+const isValidFormulaSpec = (spec) => !!spec && (!!spec.name || spec.type === "expression");
 
 function createNewField() {
     if (!props.canManageFields) {
@@ -488,7 +534,7 @@ function createNewField() {
     const linkedTableID = selected.value.value === "link" ? selectedTable.value?.id || null : null;
     const formulaSpec = isCalculations ? getFormulaPayload() : null;
 
-    if (isCalculations && (!formulaSpec || !formulaSpec.name)) {
+    if (isCalculations && !isValidFormulaSpec(formulaSpec)) {
         useAlertStore().showError(t.value("projects.grid_view.pick_formula_alert"));
 
         return;
@@ -527,16 +573,42 @@ function createNewField() {
                 newFieldData.formula = formulaSpec;
             }
 
-            emit("created", newFieldData);
+            const finish = () => {
+                emit("created", newFieldData);
 
-            linkBothDirections.value = false;
-            popoverVisible.value = false;
+                linkBothDirections.value = false;
+                singleLink.value = false;
+                popoverVisible.value = false;
 
-            nextTick(() => {
-                newField.value = "";
-                selected.value = types[0];
-                selectedTable.value = null;
-            });
+                nextTick(() => {
+                    newField.value = "";
+                    selected.value = types[0];
+                    selectedTable.value = null;
+                });
+            };
+
+            if (selected.value.value === "link" && singleLink.value) {
+                // A brand-new field has no rows yet, so there's nothing to
+                // truncate — force skips the pointless confirmation check.
+                workspaceService
+                    .setFieldSingleLink(
+                        route.params.id,
+                        route.params.tid,
+                        newFieldData.name,
+                        true,
+                        true,
+                    )
+                    .then(() => {
+                        newFieldData.single_link = true;
+                        finish();
+                    })
+                    .catch((error) => {
+                        useAlertStore().showError(extractErrorMessage(error));
+                        finish();
+                    });
+            } else {
+                finish();
+            }
         })
         .catch((error) => {
             popoverVisible.value = false;
@@ -597,7 +669,17 @@ async function handleEditField(field, anchor) {
     editingField.value = field;
 
     const usage = (field.header_usage || "").toLowerCase();
-    const matchedType = types.find((t) => t.value === usage) || types[0];
+    // A real relationship (field.linked_id set) is a "link" field even when
+    // header_usage was never recorded — seen on real data (e.g. a
+    // "Customer" field), which picks and fetches items correctly everywhere
+    // else. Without this, matching purely on usage falls through to the
+    // default "text" type, showing the wrong type and hiding the
+    // single-link checkbox entirely.
+    const isUnrecordedLink = !usage && !!field.linked_id;
+    const isLink = usage === "link" || isUnrecordedLink;
+    const matchedType = isUnrecordedLink
+        ? types.find((t) => t.value === "link")
+        : types.find((t) => t.value === usage) || types[0];
 
     selected.value = matchedType;
 
@@ -606,7 +688,7 @@ async function handleEditField(field, anchor) {
     // For link fields: load available tables then pre-select the linked one.
     // field.linked_id is the junction table ID (created for the link).
     // The junction table has parent_table_id = the actual target table ID.
-    if (usage === "link") {
+    if (isLink) {
         await loadTables(matchedType);
         if (field.linked_id) {
             try {
@@ -627,6 +709,7 @@ async function handleEditField(field, anchor) {
         }
 
         linkBothDirections.value = !!field.link_both_directions;
+        singleLink.value = !!field.single_link;
         // linked_name is the other side's column, so its name is looked up.
         const otherSide = selectedTable.value?.headers?.find((h) => h.name === field.linked_name);
 
@@ -639,13 +722,22 @@ async function handleEditField(field, anchor) {
     let pendingFormulaArgs = [];
 
     const spec = usage === "calculations" ? normalizeFormulaSpec(field.formula) : null;
-    const formula = spec?.name ? POPULAR_FORMULAS.find((f) => f.name === spec.name) : null;
 
-    if (formula) {
-        chosenFormula.value = formula;
-        if (spec.args?.length) {
-            pendingUseMultipleFields = formula.arity === "variadic";
-            pendingFormulaArgs = formulaArgsFor(formula, spec, allHeaders.value);
+    if (spec?.type === "expression") {
+        formulaMode.value = "advanced";
+        expressionSource.value = spec.source || "";
+    } else {
+        formulaMode.value = "simple";
+        expressionSource.value = "";
+
+        const formula = spec?.name ? POPULAR_FORMULAS.find((f) => f.name === spec.name) : null;
+
+        if (formula) {
+            chosenFormula.value = formula;
+            if (spec.args?.length) {
+                pendingUseMultipleFields = formula.arity === "variadic";
+                pendingFormulaArgs = formulaArgsFor(formula, spec, allHeaders.value);
+            }
         }
     }
 
@@ -693,7 +785,7 @@ async function saveDisplayNameIfChanged() {
 async function saveFieldFormula() {
     const formulaSpec = getFormulaPayload();
 
-    if (!formulaSpec || !formulaSpec.name) {
+    if (!isValidFormulaSpec(formulaSpec)) {
         useAlertStore().showError(t.value("projects.grid_view.pick_formula_alert"));
 
         return;
@@ -719,10 +811,61 @@ async function saveFieldFormula() {
     popoverVisible.value = false;
 }
 
-async function saveFieldEdit() {
-    const ok = await saveDisplayNameIfChanged();
+// Saves the "only one linked record" toggle if it differs from the stored
+// value. Returns false on error, or when turning it on would truncate rows
+// that already hold more than one linked record — that pauses here and
+// shows a confirm dialog instead; the caller doesn't close the popover
+// until confirmSingleLinkTruncate() (or cancelSingleLinkConfirm()) resolves
+// it. Only meaningful for link fields.
+async function saveSingleLinkIfChanged(force = false) {
+    if (selectedType.value !== "link") return true;
+    const original = !!editingField.value.single_link;
+
+    if (!force && singleLink.value === original) return true;
+
+    try {
+        const response = await workspaceService.setFieldSingleLink(
+            route.params.id,
+            route.params.tid,
+            editingField.value.name,
+            singleLink.value,
+            force,
+        );
+
+        if (response.data?.needs_confirmation) {
+            singleLinkAffectedRows.value = response.data.affected_rows;
+            showSingleLinkConfirm.value = true;
+
+            return false;
+        }
+
+        emit("update-header", editingField.value.name, { single_link: singleLink.value });
+
+        return true;
+    } catch (error) {
+        useAlertStore().showError(extractErrorMessage(error));
+
+        return false;
+    }
+}
+
+async function confirmSingleLinkTruncate() {
+    showSingleLinkConfirm.value = false;
+    const ok = await saveSingleLinkIfChanged(true);
 
     if (ok) popoverVisible.value = false;
+}
+
+function cancelSingleLinkConfirm() {
+    showSingleLinkConfirm.value = false;
+    singleLink.value = !!editingField.value.single_link;
+}
+
+async function saveFieldEdit() {
+    const nameOk = await saveDisplayNameIfChanged();
+    const singleLinkOk = await saveSingleLinkIfChanged();
+
+    if (nameOk && singleLinkOk) popoverVisible.value = false;
 }
 
 onBeforeUnmount(() => {

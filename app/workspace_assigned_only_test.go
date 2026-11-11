@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,13 @@ type assignedOnlyAccess struct {
 }
 
 func (a assignedOnlyAccess) AssignedOnly(tableID string) bool { return a.tables[tableID] }
+
+func (a assignedOnlyAccess) OwnerColumn(tableID string) string {
+	if a.tables[tableID] {
+		return "assignee"
+	}
+	return ""
+}
 
 type fakeAssignedOnlyStore struct {
 	fakeReadAccessStore
@@ -210,8 +218,8 @@ func TestAssignedOnlyRefusesAnotherUsersTaskByID(t *testing.T) {
 	_, checks["read its subtasks"] = a.GetSubtasks(ctx, "ws-a", "t-mine", "bobs", anna)
 	_, checks["check its completion"] = a.GetTaskCompletion(ctx, "ws-a", "t-mine", "bobs", anna)
 	_, checks["complete its subtasks"] = a.CompleteSubtasks(ctx, "ws-a", "t-mine", "bobs", "done", anna)
-	_, checks["change a field"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-mine", "bobs", "name", "mine now", anna, "")
-	_, checks["change its links"] = a.ChangeTaskLinks(ctx, "ws-a", "t-mine", "bobs", "links", []string{"x"}, nil, anna)
+	_, checks["change a field"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-mine", "bobs", "name", "mine now", anna, "", false)
+	_, checks["change its links"] = a.ChangeTaskLinks(ctx, "ws-a", "t-mine", "bobs", "links", []string{"x"}, nil, anna, false)
 	_, checks["assign someone"] = a.AddMemberToTask(ctx, "ws-a", "t-mine", "bobs", "anna", "assignee", anna)
 	checks["move its card"] = a.MoveKanbanCard(ctx, "ws-a", "t-mine", "v-kanban", "bobs", "s1", "", anna)
 
@@ -255,14 +263,27 @@ func TestAssignedOnlyLeavesOptionTablesWhole(t *testing.T) {
 	}
 }
 
-func (f *fakeAssignedOnlyStore) GetTaskAssignees(_ context.Context, _ string, ids []string) (map[string]string, error) {
-	owners := map[string]string{}
+func (f *fakeAssignedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	owners := map[string]map[string]string{}
 	for _, id := range ids {
 		if assignee, err := f.GetTaskAssigneeID("", id); err == nil {
-			owners[id] = assignee
+			owners[id] = map[string]string{"assignee": assignee}
 		}
 	}
-	return owners, nil
+	return ownerFilterMatches(owners, ids, filter), nil
+}
+
+// ownerFilterMatches is a fake RowsMatching for an owner condition: it reads
+// the column from "`column` = ?" and keeps the ids whose owner is the argument.
+func ownerFilterMatches(owners map[string]map[string]string, ids []string, filter model.SQLFilter) map[string]bool {
+	visible := map[string]bool{}
+	column := strings.TrimSuffix(strings.TrimPrefix(filter.SQL, "`"), "` = ?")
+	for _, id := range ids {
+		if row, ok := owners[id]; ok && len(filter.Args) == 1 && row[column] == filter.Args[0] {
+			visible[id] = true
+		}
+	}
+	return visible
 }
 
 func TestLinksToOthersTasksLoseTheirNames(t *testing.T) {

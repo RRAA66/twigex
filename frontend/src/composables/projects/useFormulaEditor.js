@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { computed, ref, watch } from "vue";
+import { validateExpression } from "@/utils/projects/expressionParser";
+import { fieldRefLabel } from "@/utils/projects/formulas";
 
 const EXCLUDED_USAGE = new Set(["link", "master link", "status", "assignee", "default_assignee"]);
 const USAGE_KEY = "calc_header_usage_v1";
@@ -18,6 +20,15 @@ export function useFormulaEditor(tableHeaders) {
     const chosenFormula = ref(null);
     const formulaArgs = ref([]);
     const useMultipleFields = ref(false);
+
+    // "simple" is the function-picker UI above; "advanced" is a free-text
+    // infix expression (see utils/projects/expressionParser.js). Both save
+    // to the same `formula` column under different shapes — see payload().
+    const mode = ref("simple");
+    const expressionSource = ref("");
+    const expressionValidation = computed(() =>
+        expressionSource.value.trim() ? validateExpression(expressionSource.value) : { ok: true },
+    );
 
     const usageCounts = ref({});
 
@@ -54,6 +65,19 @@ export function useFormulaEditor(tableHeaders) {
     const boolFields = fieldsOf(["bool"]);
     const textFields = fieldsOf(["text", "url"]);
 
+    // A ready-to-adapt Advanced-mode example built from this table's own
+    // fields, so the hint shown is something real rather than a generic
+    // [Price]/[Qty] stand-in that may not exist on this table at all.
+    const exampleExpression = computed(() => {
+        const [a, b] = numberFields.value;
+
+        if (a && b)
+            return `[${fieldRefLabel(a, allHeaders.value)}] * [${fieldRefLabel(b, allHeaders.value)}]`;
+        if (a) return `[${fieldRefLabel(a, allHeaders.value)}] * 1.2`;
+
+        return "([Price] - [Discount]) * [Qty]";
+    });
+
     const fieldOptionsForArg = (arg) => {
         const typ = (arg?.type || "").toLowerCase();
 
@@ -89,8 +113,15 @@ export function useFormulaEditor(tableHeaders) {
     });
 
     // payload is the formula as it is saved: its name, and its arguments as
-    // fields by name or as typed values.
+    // fields by name or as typed values — or, in Advanced mode, the raw
+    // expression source, in a shape evaluateFormulaForRow branches on.
     const payload = () => {
+        if (mode.value === "advanced") {
+            const source = expressionSource.value.trim();
+
+            return source ? { type: "expression", source } : null;
+        }
+
         const f = chosenFormula.value;
 
         if (!f) return null;
@@ -122,12 +153,18 @@ export function useFormulaEditor(tableHeaders) {
         chosenFormula.value = null;
         formulaArgs.value = [];
         useMultipleFields.value = false;
+        mode.value = "simple";
+        expressionSource.value = "";
     };
 
     return {
         chosenFormula,
         formulaArgs,
         useMultipleFields,
+        mode,
+        expressionSource,
+        expressionValidation,
+        exampleExpression,
         allHeaders,
         fieldOptionsForArg,
         payload,

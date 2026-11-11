@@ -265,6 +265,10 @@ func (a *App) MoveKanbanCard(ctx context.Context, workspaceID, tableID, viewID, 
 		return invalid
 	}
 
+	if appErr := a.requireEditableField(user, workspaceID, tableID, grouping.Section); appErr != nil {
+		return appErr
+	}
+
 	_, err = a.Store.Workspace.ChangeViewOrder(ctx, viewID, workspaceID, tableID, func(stored string) (string, error) {
 		var shape kanbanViewOrder
 		if err := json.Unmarshal([]byte(stored), &shape); err != nil {

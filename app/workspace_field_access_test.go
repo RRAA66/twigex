@@ -1,0 +1,193 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+)
+
+type fieldAccessRoles struct {
+	openAccess
+	restricted map[string]string
+}
+
+func (f fieldAccessRoles) RestrictedFields(string) map[string]string                 { return f.restricted }
+func (f fieldAccessRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f }
+
+func TestGridRefusesChangesToLimitedFields(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"priority": "read_only", "status": "hidden"}}
+	ctx := context.Background()
+
+	_, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "priority", "high", workspaceAdmin, "", false)
+	if appErr == nil || appErr.ID != "workspace.field_not_editable" || ws.writes != 0 {
+		t.Errorf("editing a read-only field: %v after %d writes, want field_not_editable and no write", appErr, ws.writes)
+	}
+
+	_, appErr = a.CreateWorkspaceTask(ctx, "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "todo"}, workspaceAdmin, "")
+	if appErr == nil || appErr.ID != "workspace.field_not_editable" || ws.writes != 0 {
+		t.Errorf("a new task setting a hidden field: %v after %d writes, want field_not_editable and no write", appErr, ws.writes)
+	}
+}
+
+func TestSubmitPublicApp_LimitedFieldIsNeitherTakenNorRequired(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "discount", Visible: true, Required: true},
+				{HeaderName: "notes", Visible: true},
+			},
+		}},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"discount": "read_only"}}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"discount": "50", "notes": "hi"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("got %+v, want the submission accepted: a read-only field is not required of the submitter", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(fake.rows))
+	}
+	if _, set := fake.rows[0]["discount"]; set {
+		t.Errorf("discount was written from the submission, want it left out")
+	}
+	if fake.rows[0]["notes"] != "hi" {
+		t.Errorf("notes = %v, want the editable field kept", fake.rows[0]["notes"])
+	}
+}
+
+func TestRequireEditableField(t *testing.T) {
+	a, _ := taskWriteApp()
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+
+	if appErr := a.requireEditableField(workspaceAdmin, "ws", "t-a", "cost"); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("hidden field: %v, want 403", appErr)
+	}
+	if appErr := a.requireEditableField(workspaceAdmin, "ws", "t-a", "name"); appErr != nil {
+		t.Errorf("unlimited field: %v, want allowed", appErr)
+	}
+}
+
+func TestWithoutHiddenFiltersDropsConditionsAndSorts(t *testing.T) {
+	hidden := map[string]bool{"cost": true}
+	got := withoutHiddenFilters(model.FilterPayload{
+		FlatFilters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}, {Field: "name", Operator: "is", Value: "x"}},
+		Groups:      []model.FilterGroup{{Filters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}}}},
+		Sort:        []model.SortParam{{Field: "cost"}, {Field: "name"}},
+	}, hidden)
+
+	if len(got.FlatFilters) != 1 || got.FlatFilters[0].Field != "name" {
+		t.Errorf("flat filters = %+v, want only name", got.FlatFilters)
+	}
+	if len(got.Groups) != 1 || len(got.Groups[0].Filters) != 0 {
+		t.Errorf("groups = %+v, want the cost condition gone", got.Groups)
+	}
+	if len(got.Sort) != 1 || got.Sort[0].Field != "name" {
+		t.Errorf("sort = %+v, want only name", got.Sort)
+	}
+}
+
+func TestHiddenValuesAndHeadersAreLeftOut(t *testing.T) {
+	hidden := map[string]bool{"cost": true}
+	rows := []map[string]interface{}{{"id": "1", "name": "A", "cost": 5}}
+	headers := []model.WorkspaceHeaders{{Name: "name"}, {Name: "cost"}}
+
+	stripHiddenValues(rows, hidden)
+	if _, still := rows[0]["cost"]; still || rows[0]["name"] != "A" {
+		t.Errorf("row = %v, want cost removed and name kept", rows[0])
+	}
+	if got := withoutHiddenHeaders(headers, hidden); len(got) != 1 || got[0].Name != "name" {
+		t.Errorf("headers = %+v, want only name", got)
+	}
+}
+
+func TestUsableSectionFields(t *testing.T) {
+	fields := []model.WorkspaceAppSectionField{{HeaderName: "cost"}, {HeaderName: "discount"}, {HeaderName: "notes"}}
+	restricted := map[string]string{"cost": "hidden", "discount": "read_only"}
+
+	names := func(fs []model.WorkspaceAppSectionField) []string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.HeaderName)
+		}
+		return out
+	}
+
+	if got := names(usableSectionFields(fields, restricted, true)); len(got) != 1 || got[0] != "notes" {
+		t.Errorf("a section adding rows keeps %v, want only notes", got)
+	}
+	if got := names(usableSectionFields(fields, restricted, false)); len(got) != 2 || got[0] != "discount" {
+		t.Errorf("a list section keeps %v, want discount and notes", got)
+	}
+}
+
+func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	ws.viewTable = "t-mine"
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"status": "hidden"}}
+
+	_, appErr := a.GetKanbanData(context.Background(), "ws-a", "t-mine", "v-kanban", "", "", 50, model.FilterPayload{}, anna)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("got %v, want 403 for a board grouped by a hidden field", appErr)
+	}
+}
+
+type statusMoveRoles struct {
+	openAccess
+	moves []model.StatusMove
+}
+
+func (s statusMoveRoles) StatusMoves(string) ([]model.StatusMove, bool)             { return s.moves, true }
+func (s statusMoveRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return s }
+
+func TestStatusMoveAllowed(t *testing.T) {
+	a, _ := taskWriteApp()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{
+		{FromStatus: "draft", ToStatus: "submitted"},
+		{FromStatus: "", ToStatus: "draft"},
+		{FromStatus: "submitted", ToStatus: "approved", LocksRow: true},
+	}}
+
+	cases := []struct {
+		from, to      string
+		allowed, lock bool
+	}{
+		{"draft", "submitted", true, false},
+		{"submitted", "approved", true, true},
+		{"draft", "approved", false, false},
+		{"", "draft", true, false},
+		{"approved", "draft", true, false},
+		{"approved", "approved", true, false},
+	}
+	for _, c := range cases {
+		allowed, lock := a.statusMoveAllowed(workspaceAdmin, "ws", "t-a", c.from, c.to)
+		if allowed != c.allowed || lock != c.lock {
+			t.Errorf("%q → %q: got %v, %v; want %v, %v", c.from, c.to, allowed, lock, c.allowed, c.lock)
+		}
+	}
+}
+
+func TestANewTaskStartsOnlyInAStatusTheRoleMayReach(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{FromStatus: "", ToStatus: "todo"}}}
+
+	_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "high"}, workspaceAdmin, "")
+	if appErr == nil || appErr.ID != "workspace.status_move_not_allowed" || ws.writes != 0 {
+		t.Errorf("starting in a status the role cannot reach: %v after %d writes, want status_move_not_allowed", appErr, ws.writes)
+	}
+}

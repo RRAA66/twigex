@@ -32,7 +32,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 item.isFolder
                                     ? 'bg-indigo-50 text-indigo-600'
                                     : 'bg-sky-50 text-sky-600',
-                                'flex h-10 w-10 flex-none items-center justify-center rounded-lg',
+                                'flex h-10 w-10 flex-none items-center justify-center rounded-lg relative',
                             ]"
                         >
                             <FolderIcon v-if="item.isFolder" class="h-6 w-6" aria-hidden="true" />
@@ -80,6 +80,41 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ t("projects.folder_view.empty_hint") }}
                     </p>
                 </div>
+
+                <ul
+                    v-if="workspaceApps.length"
+                    role="list"
+                    class="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4"
+                >
+                    <li
+                        v-for="app in workspaceApps"
+                        :key="app.id"
+                        class="group relative flex cursor-pointer items-center gap-x-3 rounded-lg p-4 shadow-sm ring-1 ring-black/5 transition-shadow hover:shadow-md"
+                        @click="
+                            router.push({
+                                name: 'app-builder',
+                                params: { id: route.params.id, appId: app.id },
+                            })
+                        "
+                    >
+                        <div
+                            class="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"
+                        >
+                            <RectangleGroupIcon class="h-6 w-6" aria-hidden="true" />
+                        </div>
+                        <div class="min-w-0 flex-auto">
+                            <p
+                                class="truncate text-sm font-semibold text-gray-900"
+                                :title="app.name"
+                            >
+                                {{ app.name }}
+                            </p>
+                            <p class="mt-0.5 truncate text-xs text-gray-500">
+                                {{ t("projects.app_builder.app_label") }}
+                            </p>
+                        </div>
+                    </li>
+                </ul>
             </div>
         </div>
 
@@ -109,7 +144,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, shallowRef, computed, watch, nextTick } from "vue";
+import { ref, shallowRef, computed, watch, nextTick, onMounted } from "vue";
 import { anchorFromEvent } from "@/composables/useAnchoredPopup";
 import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
@@ -118,10 +153,11 @@ import NavigationItemMenu from "@/components/Projects/Menu/NavigationItemMenu.vu
 import ItemActionsMenu from "@/components/Projects/Menu/ItemActionsMenu.vue";
 
 import { t } from "@/i18n/index.js";
-import { FolderIcon, FolderOpenIcon } from "@heroicons/vue/24/outline";
+import { FolderIcon, FolderOpenIcon, RectangleGroupIcon } from "@heroicons/vue/24/outline";
 import { tableIcons } from "@/constants/tableIcons";
 import TableIconPicker from "@/components/Projects/TableIconPicker.vue";
 import workspaceService from "@/services/workspaceService";
+import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import PaginationProjectFolder from "@/components/Projects/Navigation/PaginationProjectFolder.vue";
@@ -140,6 +176,22 @@ const itemsPerPage = ref(20);
 
 const movingItem = ref(null);
 const { dragged, pressItem } = useMoveProjectItem();
+
+const workspaceApps = ref([]);
+
+async function loadWorkspaceApps() {
+    if (!route.params.id) return;
+    try {
+        const res = await appService.getWorkspaceApps(route.params.id);
+
+        workspaceApps.value = res?.data || [];
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
+    }
+}
+
+onMounted(loadWorkspaceApps);
+watch(() => route.params.id, loadWorkspaceApps);
 
 async function changeTableIcon(item, icon) {
     const previous = item.icon || "";

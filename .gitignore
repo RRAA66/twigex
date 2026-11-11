@@ -38,3 +38,26 @@ pnpm-debug.log*
 
 # Left behind if "make tidy" is interrupted between its two mv steps
 enterprise/*.orig
+
+# Local-only planning/scratch docs and dumps, not meant to be pushed
+/APP_BUILDER_PORT_PLAN.md
+/APP_BUILDER_MOVE_AND_REFACTOR_PLAN.md
+/BRANCH_MIGRATION_PLAN.md
+/PR_SPLIT_PLAN.md
+/FORM_VIEW_PORT_PLAN.md
+/FORM_VIEW_REFACTOR_NOTES.md
+/COMPETITIVE_GAP_CLOSURE_PLAN.md
+/CLEANUP_AND_MERGE_READINESS_PLAN.md
+/NEXT_SESSION_PLAN.md
+/STYLE_CONSISTENCY_AUDIT_PLAN.md
+/SALES_DEMO.md
+/BIG_AUDIT_RESULTS.md
+/research_notes/
+/reports/
+/app_builder_snapshot_*.sql
+*.code-workspace
+.vite/
+/APP_ROLE_SYSTEM_REDESIGN_PLAN.md
+/ROLES_CHANGELOG.md
+/roles-plan-with-samples.md
+/roles-plan-samples/

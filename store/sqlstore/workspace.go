@@ -2249,7 +2249,7 @@ func (w *workspaceRepository) GetTaskNameByID(workspaceID string, tableID string
 		return nil, err
 	}
 
-	query = fmt.Sprintf(`SELECT name FROM %s WHERE id = ?`, table)
+	query = fmt.Sprintf(`SELECT COALESCE(name, '') FROM %s WHERE id = ?`, table)
 	var taskName string
 	err = w.Db.QueryRow(query, taskID).Scan(&taskName)
 	if err != nil {
@@ -2575,6 +2575,7 @@ func (w *workspaceRepository) GetTableList(ctx context.Context, workspaceID, use
 			&t.Linked,
 			&t.SingleSelect,
 			&folderID,
+			&t.Icon,
 		); err != nil {
 			return nil, err
 		}
@@ -2680,6 +2681,83 @@ func (w *workspaceRepository) linkTable(tableID string, tableName string) string
 	return linkedTableID
 }
 
+// UpdateRelationshipSingleLink constrains (or un-constrains) an existing
+// "link" field to one record at a time — see singleLinkField.
+func (w *workspaceRepository) UpdateRelationshipSingleLink(ctx context.Context, tableID, fieldName string, singleLink bool) error {
+	_, err := w.Db.ExecContext(ctx,
+		`UPDATE workspace_relationships SET single_link = ? WHERE table_id = ? AND table_name = ? AND deleted_at = 0`,
+		singleLink, tableID, fieldName,
+	)
+
+	return err
+}
+
+// resolveLinkTable finds the junction table backing a "link" field's
+// relationship, returning its physical table name and id. Mirrors the
+// resolution ChangeTaskLinks already does for reading/writing links.
+func (w *workspaceRepository) resolveLinkTable(ctx context.Context, workspaceID, tableID, field string) (string, string, error) {
+	var linkTableID string
+	if err := w.Db.QueryRowContext(ctx, `SELECT linked_table_id FROM workspace_relationships
+		WHERE workspace_id = ? AND table_id = ? AND table_name = ? AND deleted_at = 0
+		ORDER BY created_at DESC LIMIT 1`,
+		workspaceID, tableID, field).Scan(&linkTableID); err != nil {
+		return "", "", err
+	}
+
+	var linkTable string
+	if err := w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+		linkTableID, workspaceID).Scan(&linkTable); err != nil {
+		return "", "", err
+	}
+
+	return linkTable, linkTableID, nil
+}
+
+// CountMultiLinkedRows reports how many rows in tableID currently hold more
+// than one linked record in field — the rows a new single_link constraint
+// would need to truncate.
+func (w *workspaceRepository) CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error) {
+	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
+	if err != nil {
+		return 0, err
+	}
+
+	if err := checkIdents(linkTable); err != nil {
+		return 0, err
+	}
+
+	var count int
+	err = w.Db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM (SELECT table_item_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id HAVING COUNT(*) > 1) t",
+		tableID, linkTableID,
+	).Scan(&count)
+
+	return count, err
+}
+
+// TruncateMultiLinkedRows keeps one linked record per row in field and
+// removes the rest, for every row that currently holds more than one. The
+// junction table has no creation-order column, so which one survives is
+// arbitrary (the lowest id), not necessarily the first one ever linked.
+func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error {
+	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
+	if err != nil {
+		return err
+	}
+
+	if err := checkIdents(linkTable); err != nil {
+		return err
+	}
+
+	_, err = w.Db.ExecContext(ctx,
+		"DELETE FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? AND id NOT IN ("+
+			"SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id) x)",
+		tableID, linkTableID, tableID, linkTableID,
+	)
+
+	return err
+}
+
 // Public wrappers for private single-query helpers
 
 func (w *workspaceRepository) GetTableParentID(tableID string) string {
@@ -2768,7 +2846,7 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 	}
 
 	var total int
-	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", table, where), args...).Scan(&total)
+	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s AS main WHERE %s", table, where), args...).Scan(&total)
 	if err != nil {
 		// Tables without date columns (linked/status tables) return empty, not an error.
 		if strings.Contains(err.Error(), "Unknown column") {
@@ -2779,7 +2857,7 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 	}
 
 	q := fmt.Sprintf(`
-		SELECT id, name, start_date, due_date FROM %s
+		SELECT id, name, start_date, due_date FROM %s AS main
 		WHERE %s
 		ORDER BY ABS(DATEDIFF(COALESCE(start_date, due_date), CURDATE())), id
 	`, table, where)
@@ -2891,7 +2969,7 @@ func (w *workspaceRepository) GetLinkedRecordsLite(ctx context.Context, tableNam
 		selected += ", color"
 	}
 
-	rows, err := w.Db.QueryContext(ctx, "SELECT "+selected+" FROM "+table+" WHERE "+strings.Join(where, " AND ")+
+	rows, err := w.Db.QueryContext(ctx, "SELECT "+selected+" FROM "+table+" AS main WHERE "+strings.Join(where, " AND ")+
 		" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, err
@@ -2944,7 +3022,7 @@ func (w *workspaceRepository) GetTasksByCalendarRange(ctx context.Context, table
 	}
 
 	q := fmt.Sprintf(`
-		SELECT id, name, start_date, due_date FROM %s
+		SELECT id, name, start_date, due_date FROM %s AS main
 		WHERE (deleted_at IS NULL OR deleted_at = 0)
 		AND (
 			start_date BETWEEN ? AND ?
@@ -4100,7 +4178,7 @@ func (w *workspaceRepository) createLinkTableDDLTx(tx *sql.Tx, tableName string)
 		table_item_id VARCHAR(36) NOT NULL,
 		parent_table_id VARCHAR(36) NOT NULL,
 		parent_table_item_id VARCHAR(36) NOT NULL
-	);`)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`)
 	if err != nil {
 		return err
 	}
@@ -4127,7 +4205,7 @@ func (w *workspaceRepository) createTaskTableDDLTx(tx *sql.Tx, tableName string)
 		deleted_at BIGINT,
 		created_by VARCHAR(255),
 		parent_task_id VARCHAR(36) DEFAULT NULL
-	);`)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`)
 	if err != nil {
 		return err
 	}
@@ -4258,7 +4336,7 @@ func (w *workspaceRepository) createSingleSelectTableTx(tx *sql.Tx, workspaceID,
 		id VARCHAR(36) NOT NULL PRIMARY KEY,
 		name VARCHAR(255),
 		color VARCHAR(255)
-	);`); err != nil {
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;`); err != nil {
 		return err
 	}
 
@@ -4360,7 +4438,7 @@ func (w *workspaceRepository) GetStatusTypeMap(tableID string) (map[string]strin
 	return w.getStatusTypeMap(tableID), nil
 }
 
-// GetStatusOptions returns all status options (id, name, status_type) for the given table.
+// GetStatusOptions returns all status options (id, name, status_type, color) for the given table.
 func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID string) ([]map[string]string, error) {
 	var statusTableID string
 	err := w.Db.QueryRowContext(ctx, `
@@ -4382,7 +4460,7 @@ func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID stri
 		return nil, err
 	}
 
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`SELECT id, name, COALESCE(status_type,'') FROM %s`, statusTable))
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`SELECT id, name, COALESCE(status_type,''), COALESCE(color,'') FROM %s`, statusTable))
 	if err != nil {
 		return nil, err
 	}
@@ -4390,9 +4468,9 @@ func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID stri
 	defer rows.Close()
 	var result []map[string]string
 	for rows.Next() {
-		var id, name, st string
-		if err := rows.Scan(&id, &name, &st); err == nil {
-			result = append(result, map[string]string{"id": id, "name": name, "status_type": st})
+		var id, name, st, color string
+		if err := rows.Scan(&id, &name, &st, &color); err == nil {
+			result = append(result, map[string]string{"id": id, "name": name, "status_type": st, "color": color})
 		}
 	}
 
@@ -4775,6 +4853,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		Links:            map[string]string{},
 		LinkedTables:     map[string]model.LinkedTableMeta{},
 		LinkedFieldNames: map[string]string{},
+		SingleLinkFields: map[string]bool{},
 	}
 
 	rows, err := w.Db.Query(`
@@ -4813,7 +4892,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		return nil, err
 	}
 
-	rows, err = w.Db.Query(`SELECT table_name, linked_table_id FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
+	rows, err = w.Db.Query(`SELECT table_name, linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
 	if err != nil {
 		return nil, err
 	}
@@ -4821,13 +4900,15 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 	var linkedIDs []any
 	for rows.Next() {
 		var name, linked string
-		if err := rows.Scan(&name, &linked); err != nil {
+		var singleLink bool
+		if err := rows.Scan(&name, &linked, &singleLink); err != nil {
 			rows.Close()
 			return nil, err
 		}
 
 		if _, seen := meta.Links[name]; !seen {
 			meta.Links[name] = linked
+			meta.SingleLinkFields[name] = singleLink
 			linkedIDs = append(linkedIDs, linked)
 		}
 	}
@@ -7792,4 +7873,1506 @@ func (w *workspaceRepository) UpdateTableIcon(ctx context.Context, workspaceID, 
 	_, err := w.Db.ExecContext(ctx, `UPDATE workspace_tables SET icon = ? WHERE workspace_id = ? AND id = ?`, icon, workspaceID, tableID)
 
 	return err
+}
+
+func scanAppPermissions(rows *sql.Rows) ([]model.AppPermission, error) {
+	defer rows.Close()
+
+	perms := make([]model.AppPermission, 0)
+	for rows.Next() {
+		var p model.AppPermission
+		if err := rows.Scan(&p.ID, &p.RoleID, &p.WorkspaceID, &p.AppID, &p.Action, &p.Level, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			return nil, err
+		}
+
+		perms = append(perms, p)
+	}
+
+	return perms, rows.Err()
+}
+
+func (w *workspaceRepository) GetAppPermissionsForRole(roleID, workspaceID string) ([]model.AppPermission, error) {
+	rows, err := w.Db.Query(`
+		SELECT id, role_id, workspace_id, app_id, action, level, created_at, updated_at
+		FROM workspace_app_permissions
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanAppPermissions(rows)
+}
+
+func (w *workspaceRepository) UpdateAppPermissionsForRole(roleID, workspaceID string, perms []model.AppPermission) error {
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM workspace_app_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, p := range perms {
+		if _, err = tx.Exec(`
+			INSERT INTO workspace_app_permissions (id, role_id, workspace_id, app_id, action, level, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, p.ID, roleID, workspaceID, p.AppID, p.Action, p.Level, now, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetAppPermissionsForRoles(roleIDs []string, workspaceID string) ([]model.AppPermission, error) {
+	if len(roleIDs) == 0 {
+		return []model.AppPermission{}, nil
+	}
+
+	args := make([]interface{}, len(roleIDs)+1)
+	for i, id := range roleIDs {
+		args[i] = id
+	}
+
+	args[len(roleIDs)] = workspaceID
+
+	stmt := `SELECT id, role_id, workspace_id, app_id, action, level, created_at, updated_at
+	         FROM workspace_app_permissions
+	         WHERE role_id IN (?` + strings.Repeat(",?", len(roleIDs)-1) + `) AND workspace_id = ?`
+
+	rows, err := w.Db.Query(stmt, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanAppPermissions(rows)
+}
+
+func scanRowRules(rows *sql.Rows) ([]model.RowRule, error) {
+	defer rows.Close()
+
+	rules := make([]model.RowRule, 0)
+	for rows.Next() {
+		var r model.RowRule
+		if err := rows.Scan(&r.ID, &r.RoleID, &r.WorkspaceID, &r.TableID, &r.FieldName, &r.RecordID, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		rules = append(rules, r)
+	}
+
+	return rules, rows.Err()
+}
+
+func (w *workspaceRepository) GetRowRulesForRole(roleID, workspaceID string) ([]model.RowRule, error) {
+	rows, err := w.Db.Query(`
+		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
+		FROM workspace_role_row_rules
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanRowRules(rows)
+}
+
+func (w *workspaceRepository) UpdateRowRulesForRole(roleID, workspaceID string, rules []model.RowRule) error {
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM workspace_role_row_rules WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, r := range rules {
+		if _, err = tx.Exec(`
+			INSERT INTO workspace_role_row_rules (id, role_id, workspace_id, table_id, field_name, record_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, r.ID, roleID, workspaceID, r.TableID, r.FieldName, r.RecordID, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error) {
+	if len(roleIDs) == 0 {
+		return []model.RowRule{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
+		FROM workspace_role_row_rules
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanRowRules(rows)
+}
+
+func scanFieldPermissions(rows *sql.Rows) ([]model.FieldPermission, error) {
+	defer rows.Close()
+
+	perms := make([]model.FieldPermission, 0)
+	for rows.Next() {
+		var p model.FieldPermission
+		if err := rows.Scan(&p.ID, &p.RoleID, &p.WorkspaceID, &p.TableID, &p.FieldName, &p.Access, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		perms = append(perms, p)
+	}
+
+	return perms, rows.Err()
+}
+
+func (w *workspaceRepository) GetFieldPermissionsForRole(roleID, workspaceID string) ([]model.FieldPermission, error) {
+	rows, err := w.Db.Query(`
+		SELECT id, role_id, workspace_id, table_id, field_name, access, created_at
+		FROM workspace_field_permissions
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanFieldPermissions(rows)
+}
+
+func (w *workspaceRepository) UpdateFieldPermissionsForRole(roleID, workspaceID string, perms []model.FieldPermission) error {
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM workspace_field_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, p := range perms {
+		if _, err = tx.Exec(`
+			INSERT INTO workspace_field_permissions (id, role_id, workspace_id, table_id, field_name, access, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, p.ID, roleID, workspaceID, p.TableID, p.FieldName, p.Access, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetFieldPermissionsForRoleIDs(ctx context.Context, roleIDs []string) ([]model.FieldPermission, error) {
+	if len(roleIDs) == 0 {
+		return []model.FieldPermission{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, access, created_at
+		FROM workspace_field_permissions
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanFieldPermissions(rows)
+}
+
+func scanStatusMoves(rows *sql.Rows) ([]model.StatusMove, error) {
+	defer rows.Close()
+
+	moves := make([]model.StatusMove, 0)
+	for rows.Next() {
+		var m model.StatusMove
+		if err := rows.Scan(&m.ID, &m.RoleID, &m.WorkspaceID, &m.TableID, &m.FromStatus, &m.ToStatus, &m.LocksRow, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		moves = append(moves, m)
+	}
+
+	return moves, rows.Err()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRole(roleID, workspaceID string) ([]model.StatusMove, error) {
+	rows, err := w.Db.Query(`
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
+}
+
+func (w *workspaceRepository) UpdateStatusMovesForRole(roleID, workspaceID string, moves []model.StatusMove) error {
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.Exec(`DELETE FROM workspace_role_status_moves WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, m := range moves {
+		if _, err = tx.Exec(`
+			INSERT INTO workspace_role_status_moves (id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, m.ID, roleID, workspaceID, m.TableID, m.FromStatus, m.ToStatus, m.LocksRow, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.StatusMove, error) {
+	if len(roleIDs) == 0 {
+		return []model.StatusMove{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
+}
+
+// RowsMatching reports which of ids are rows of the table that meet filter, a
+// condition written against the table aliased as main.
+func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	matching := map[string]bool{}
+	for chunk := range slices.Chunk(ids, 1000) {
+		where := "main.id IN (" + sqlPlaceholders(len(chunk)) + ")"
+		args := toInterfaceSlice(chunk)
+		if filter.SQL != "" {
+			where += " AND " + filter.SQL
+			args = append(args, filter.Args...)
+		}
+
+		rows, err := w.Db.QueryContext(ctx, "SELECT main.id FROM "+table+" AS main WHERE "+where, args...)
+		if err != nil {
+			return nil, err
+		}
+
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+
+			matching[id] = true
+		}
+
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	return matching, nil
+}
+
+func escapeIdentifier(identifier string) string {
+	return fmt.Sprintf("`%s`", identifier)
+}
+
+// GetLinkedTableRows fetches id+name rows from a physical table. For
+// single-select tables the deleted_at column does not exist.
+// queryLinkedTableRows runs the paginated, searchable linked-table query
+// shared by the form and app builder linked-record pickers, returning the
+// matching page of selectCols and the total row count the WHERE clause
+// matches (ignoring pagination) for the caller to scan.
+// queryLinkedTableRows pages a table's rows for a picker. access, written
+// against the table aliased as main, limits them to the rows the user may see.
+func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search, selectCols string, page, limit int, access model.SQLFilter) (*sql.Rows, int, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if page <= 0 {
+		page = 1
+	}
+	offset := (page - 1) * limit
+	table := escapeIdentifier(tableName)
+
+	var where []string
+	args := []interface{}{}
+	if !singleSelect {
+		where = append(where, "(deleted_at = 0 OR deleted_at IS NULL)")
+	}
+	if search != "" {
+		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+		where = append(where, `name LIKE ? ESCAPE '\\'`)
+		args = append(args, "%"+escapedSearch+"%")
+	}
+	if access.SQL != "" {
+		where = append(where, "("+access.SQL+")")
+		args = append(args, access.Args...)
+	}
+
+	baseWhere := ""
+	if len(where) > 0 {
+		baseWhere = "WHERE " + strings.Join(where, " AND ")
+	}
+
+	var total int
+	if err := w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s AS main %s", table, baseWhere), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	pageArgs := append(append([]interface{}{}, args...), limit, offset)
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s AS main %s ORDER BY name ASC LIMIT ? OFFSET ?", selectCols, table, baseWhere), pageArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	return rows, total, nil
+}
+
+// queryLinkTables runs the id/name/display_name table-picker query shared by
+// the form and app builder "which table does this field link to" pickers,
+// which filter workspace_tables by different criteria (excluding the form's
+// own table vs. excluding soft-deleted/junction tables) but otherwise select
+// and scan identically.
+func (w *workspaceRepository) queryLinkTables(ctx context.Context, whereClause string, args ...interface{}) ([]model.FormLinkTable, error) {
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT id, name, COALESCE(display_name, '')
+		FROM workspace_tables
+		WHERE %s
+		ORDER BY name ASC`, whereClause), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	tables := make([]model.FormLinkTable, 0)
+	for rows.Next() {
+		var t model.FormLinkTable
+		if err := rows.Scan(&t.ID, &t.Name, &t.DisplayName); err != nil {
+			return nil, err
+		}
+		tables = append(tables, t)
+	}
+	return tables, rows.Err()
+}
+
+func joinStrings(strs []string, separator string) string {
+	result := ""
+	for i, s := range strs {
+		if i > 0 {
+			result += separator
+		}
+		result += s
+	}
+	return result
+}
+
+func makePlaceholders(count int) string {
+	placeholders := ""
+	for i := 0; i < count; i++ {
+		if i > 0 {
+			placeholders += ", "
+		}
+		placeholders += "?"
+	}
+	return placeholders
+}
+
+func reconcileLinkedItems(desired, current []string) (toAdd, toDelete []string) {
+	currentSet := make(map[string]struct{}, len(current))
+	for _, id := range current {
+		currentSet[id] = struct{}{}
+	}
+	desiredSet := make(map[string]struct{}, len(desired))
+	for _, id := range desired {
+		desiredSet[id] = struct{}{}
+		if _, exists := currentSet[id]; !exists {
+			toAdd = append(toAdd, id)
+		}
+	}
+	for _, id := range current {
+		if _, exists := desiredSet[id]; !exists {
+			toDelete = append(toDelete, id)
+		}
+	}
+	return
+}
+
+func (w *workspaceRepository) UpdateWorkspaceTaskLinkTx(ctx context.Context, tx *sql.Tx, workspaceID string, tableID string, taskID string, linkedItemIDs []string, parentTableID string) (*map[string]interface{}, error) {
+	var tableName, secondTableID, secondTableName string
+	var bothDirectionLink bool
+
+	secondLinkedItemsToAdd := []map[string]string{}
+	secondLinkedItemsToDelete := []map[string]string{}
+
+	err := tx.QueryRowContext(ctx, `
+		SELECT name, both_direction_link, second_table_id
+		FROM workspace_tables
+		WHERE id = ?
+	`, parentTableID).Scan(&tableName, &bothDirectionLink, &secondTableID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var secondTableFieldName string
+	var secondParentTableID string
+	if bothDirectionLink {
+		if err = tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, secondTableID).Scan(&secondTableName); err != nil {
+			return nil, err
+		}
+		if err = tx.QueryRowContext(ctx, `SELECT parent_table_id FROM workspace_tables WHERE id = ?`, parentTableID).Scan(&secondParentTableID); err != nil {
+			return nil, err
+		}
+		added, fieldName, err := w.reconcileBidirectionalLinksTx(tx, workspaceID, tableID, taskID, secondParentTableID, secondTableID, secondTableName, linkedItemIDs)
+		if err != nil {
+			return nil, err
+		}
+		secondLinkedItemsToAdd = added
+		secondTableFieldName = fieldName
+	}
+
+	currentLinkedItems, err := w.getCurrentLinkedItemsTx(tx, tableID, taskID, parentTableID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	itemsToAdd, itemsToDelete := reconcileLinkedItems(linkedItemIDs, currentLinkedItems.LinkedItems)
+
+	for _, linkedItemID := range itemsToAdd {
+		var count int
+		err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(1) FROM `+tableName+`
+			WHERE table_id = ? AND table_item_id = ? AND parent_table_id = ? AND parent_table_item_id = ?
+		`, tableID, taskID, parentTableID, linkedItemID).Scan(&count)
+		if err != nil {
+			return nil, err
+		}
+		if count > 0 {
+			continue
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO `+tableName+` (id, table_id, table_item_id, parent_table_id, parent_table_item_id)
+			VALUES (UUID(), ?, ?, ?, ?)
+		`, tableID, taskID, parentTableID, linkedItemID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	type deletedEntry struct{ taskID, linkedItemID string }
+	var deletedItems []deletedEntry
+	for _, linkedItemID := range itemsToDelete {
+		_, err := tx.ExecContext(ctx, `
+			DELETE FROM `+tableName+`
+			WHERE table_id = ? AND table_item_id = ? AND parent_table_id = ? AND parent_table_item_id = ?
+		`, tableID, taskID, parentTableID, linkedItemID)
+		if err != nil {
+			return nil, err
+		}
+		deletedItems = append(deletedItems, deletedEntry{taskID, linkedItemID})
+	}
+
+	if bothDirectionLink {
+		for _, item := range deletedItems {
+			_, err := tx.ExecContext(ctx, `
+				DELETE FROM `+secondTableName+`
+				WHERE parent_table_item_id = ? AND table_item_id = ?
+			`, item.taskID, item.linkedItemID)
+			if err != nil {
+				return nil, err
+			}
+			secondLinkedItemsToDelete = append(secondLinkedItemsToDelete, map[string]string{
+				"taskID":        item.taskID,
+				"linkedItemID":  item.linkedItemID,
+				"secondTableID": secondParentTableID,
+			})
+		}
+	}
+
+	newLinkedItems, err := w.getCurrentLinkedItemsTx(tx, tableID, taskID, parentTableID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	response := map[string]interface{}{
+		"newLinkedItems":            newLinkedItems,
+		"secondLinkedItemsToAdd":    secondLinkedItemsToAdd,
+		"secondLinkedItemsToDelete": secondLinkedItemsToDelete,
+		"bothDirection":             fmt.Sprintf("%t", bothDirectionLink),
+		"secondTableFieldName":      secondTableFieldName,
+		"secondTableID":             secondParentTableID,
+	}
+	return &response, nil
+}
+
+// GetTableFieldsForApp returns name+display_name for every non-system field in a workspace table.
+// If tableID is a link/junction table, it has a parent_table_id pointing to the real data table
+// (e.g. Products) — resolve through that instead.
+func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT wf.field_name, COALESCE(wf.field_display_name, wf.field_name), COALESCE(wf.field_type,'')
+		FROM workspace_fields wf
+		INNER JOIN workspace_tables wt ON wt.id = ?
+		WHERE wf.table_id = COALESCE(NULLIF(wt.parent_table_id, ''), wt.id)
+		  AND wf.deleted_at = 0
+		ORDER BY wf.field_name`, tableID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	fields := make([]model.TableFieldInfo, 0)
+	for rows.Next() {
+		var f model.TableFieldInfo
+		if err := rows.Scan(&f.Name, &f.DisplayName, &f.FieldType); err != nil {
+			return nil, err
+		}
+		fields = append(fields, f)
+	}
+	return fields, rows.Err()
+}
+
+// NextAutoNumber atomically increments the sequence for sectionID and returns the new value,
+// using the LAST_INSERT_ID trick so it is safe under concurrent submissions without a transaction.
+func (w *workspaceRepository) NextAutoNumber(ctx context.Context, sectionID string) (int64, error) {
+	if _, err := w.Db.ExecContext(ctx,
+		`INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, 1)
+		 ON DUPLICATE KEY UPDATE current_val = LAST_INSERT_ID(current_val + 1)`,
+		sectionID,
+	); err != nil {
+		return 0, err
+	}
+	var val int64
+	if err := w.Db.QueryRowContext(ctx, `SELECT LAST_INSERT_ID()`).Scan(&val); err != nil {
+		return 0, err
+	}
+	if val == 0 {
+		val = 1
+	}
+	return val, nil
+}
+
+func (w *workspaceRepository) TableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error) {
+	var count int
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+		tableID, workspaceID,
+	).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.WorkspaceApp) error {
+	now := time.Now().Unix()
+	app.CreatedAt = now
+	app.UpdatedAt = now
+
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO workspace_apps (id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, success_message, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		app.ID, app.WorkspaceID, app.Name, app.Description, app.CoverImage, app.CoverPosition,
+		app.Logo, app.AccentColor, app.PublicToken, app.RequiresLogin, app.Active,
+		app.SuccessMessage,
+		app.CreatedBy, app.CreatedAt, app.UpdatedAt,
+	); err != nil {
+		return err
+	}
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// upsertAppSectionsTx replaces an app's sections and fields within the
+// caller's transaction, so a failure here rolls back the app row write too.
+func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID, workspaceID string, sections []model.WorkspaceAppSection) error {
+	kept := make(map[string]bool, len(sections))
+	for i := range sections {
+		if sections[i].ID != "" {
+			kept[sections[i].ID] = true
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM workspace_app_sections WHERE app_id = ?`, appID)
+	if err != nil {
+		return err
+	}
+	var removedIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		if !kept[id] {
+			removedIDs = append(removedIDs, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	// A section no longer in the saved list is gone for good; its auto-number
+	// sequence would otherwise sit here forever, orphaned.
+	if len(removedIDs) > 0 {
+		placeholders := make([]string, len(removedIDs))
+		args := make([]interface{}, len(removedIDs))
+		for i, id := range removedIDs {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+		query := fmt.Sprintf(`DELETE FROM workspace_app_sequences WHERE section_id IN (%s)`, joinStrings(placeholders, ","))
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_sections WHERE app_id = ?`, appID); err != nil {
+		return err
+	}
+	for i := range sections {
+		s := &sections[i]
+		if s.ID == "" {
+			s.ID = model.NewID()
+		}
+		s.AppID = appID
+		s.CreatedAt = time.Now().Unix()
+		aggJSON, _ := json.Marshal(s.AggregationRules)
+		padding := s.AutoNumberPadding
+		if padding == 0 {
+			padding = 4
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, perm_level, created_at, name_fill_section_id, name_fill_field, aggregation_rules, auto_number_enabled, auto_number_field, auto_number_prefix, auto_number_padding, display_mode)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			s.ID, s.AppID, s.WorkspaceID, s.TableID, s.Name, s.SectionType, s.SortOrder,
+			s.AllowCreate, s.AllowEdit, s.AllowDelete, s.Columns, s.PermLevel, s.CreatedAt,
+			s.NameFillSectionID, s.NameFillField, string(aggJSON),
+			s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, padding, s.DisplayMode,
+		); err != nil {
+			return err
+		}
+		for j := range s.Fields {
+			f := &s.Fields[j]
+			if f.ID == "" {
+				f.ID = model.NewID()
+			}
+			f.SectionID = s.ID
+			var visRuleJSON []byte
+			if f.VisibilityRule != nil {
+				visRuleJSON, _ = json.Marshal(f.VisibilityRule)
+			}
+			var columnWidth interface{}
+			if f.ColumnWidth > 0 {
+				columnWidth = f.ColumnWidth
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO workspace_app_section_fields (id, section_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, fetch_from_field, fetch_from_col, table_column, column_width, visibility_rule)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				f.ID, f.SectionID, f.HeaderName, f.Label, f.Placeholder, f.Description,
+				f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
+				f.FetchFromField, f.FetchFromCol, f.TableColumn, columnWidth, string(visRuleJSON),
+			); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// scanApp runs a single-row workspace_apps query and loads its sections,
+// shared by GetApp and GetAppByToken the way scanFormWithFields already
+// does for the form equivalents.
+func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ...interface{}) (*model.WorkspaceApp, error) {
+	var app model.WorkspaceApp
+	err := w.Db.QueryRowContext(ctx, query, args...).Scan(
+		&app.ID, &app.WorkspaceID, &app.Name, &app.Description, &app.CoverImage, &app.CoverPosition,
+		&app.Logo, &app.AccentColor, &app.PublicToken, &app.AccessMode, &app.RequiresLogin, &app.Active,
+		&app.SuccessMessage, &app.CreatedBy, &app.CreatedAt, &app.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	sections, err := w.loadAppSections(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+	app.Sections = sections
+	return &app, nil
+}
+
+func (w *workspaceRepository) GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error) {
+	return w.scanApp(ctx,
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, COALESCE(access_mode,'public'), requires_login, active, success_message, created_by, created_at, updated_at
+		 FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
+}
+
+func (w *workspaceRepository) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error) {
+	return w.scanApp(ctx,
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, COALESCE(access_mode,'public'), requires_login, active, success_message, created_by, created_at, updated_at
+		 FROM workspace_apps WHERE public_token = ? AND active = 1`, token)
+}
+
+func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string) ([]model.WorkspaceAppSection, error) {
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT s.id, s.app_id, COALESCE(s.workspace_id,''), s.table_id,
+		        COALESCE(wt.display_name,''),
+		        s.name, s.section_type, s.sort_order, s.allow_create, s.allow_edit, s.allow_delete, s.columns, COALESCE(s.perm_level,0), s.created_at,
+		        COALESCE(s.name_fill_section_id,''), COALESCE(s.name_fill_field,''),
+		        COALESCE(s.aggregation_rules,'[]'),
+		        COALESCE(s.auto_number_enabled,0), COALESCE(s.auto_number_field,''), COALESCE(s.auto_number_prefix,''), COALESCE(s.auto_number_padding,4),
+		        COALESCE(s.display_mode,'vertical'),
+		        EXISTS(
+		            SELECT 1 FROM workspace_app_submissions sub WHERE sub.section_id = s.id
+		            UNION ALL
+		            SELECT 1 FROM workspace_app_submission_links lnk WHERE lnk.section_id = s.id
+		        ) AS has_submissions
+		 FROM workspace_app_sections s
+		 LEFT JOIN workspace_tables wt ON wt.id = s.table_id
+		 WHERE s.app_id = ? ORDER BY s.sort_order`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sections := make([]model.WorkspaceAppSection, 0)
+	for rows.Next() {
+		var s model.WorkspaceAppSection
+		var aggJSON string
+		if err := rows.Scan(&s.ID, &s.AppID, &s.WorkspaceID, &s.TableID, &s.TableDisplayName, &s.Name, &s.SectionType, &s.SortOrder,
+			&s.AllowCreate, &s.AllowEdit, &s.AllowDelete, &s.Columns, &s.PermLevel, &s.CreatedAt,
+			&s.NameFillSectionID, &s.NameFillField, &aggJSON,
+			&s.AutoNumberEnabled, &s.AutoNumberField, &s.AutoNumberPrefix, &s.AutoNumberPadding, &s.DisplayMode,
+			&s.HasSubmissions); err != nil {
+			return nil, err
+		}
+		if aggJSON != "" && aggJSON != "[]" {
+			_ = json.Unmarshal([]byte(aggJSON), &s.AggregationRules)
+		}
+		sections = append(sections, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range sections {
+		fields, err := w.loadSectionFields(ctx, sections[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		for j := range fields {
+			if fields[j].FieldType == "text" {
+				if sys := model.SystemFieldData(sections[i].TableID, fields[j].HeaderName); sys != nil {
+					fields[j].FieldType = sys.FieldType
+				}
+			}
+		}
+		existingNames := make([]string, len(fields))
+		for j, f := range fields {
+			existingNames[j] = f.HeaderName
+		}
+		// Best-effort: new table columns added after the section was saved appear automatically.
+		if newFields, err := w.loadMissingTableFields(ctx, sections[i].ID, sections[i].TableID, existingNames, len(fields)); err == nil {
+			fields = append(fields, newFields...)
+		}
+		sections[i].Fields = fields
+	}
+	return sections, nil
+}
+
+func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID string) ([]model.WorkspaceAppSectionField, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT f.id, f.section_id, f.header_name, f.label, f.placeholder, COALESCE(f.description,''),
+		       f.required, f.visible, f.sort_order, f.column_position,
+		       COALESCE(wf.field_type, 'text') AS field_type,
+		       COALESCE(wr.linked_table_id, '') AS linked_id,
+		       COALESCE(wt_l.parent_table_id, '') AS parent_table_id,
+		       (COALESCE(wt_l.single_select, 0) OR COALESCE(wr.single_link, 0)) AS single_select,
+		       COALESCE(wf.id, '') AS workspace_field_id,
+		       COALESCE(wf.formula, '') AS formula,
+		       COALESCE(f.fetch_from_field, '') AS fetch_from_field,
+		       COALESCE(f.fetch_from_col, '') AS fetch_from_col,
+		       COALESCE(f.table_column, 1) AS table_column,
+		       COALESCE(f.column_width, 0) AS column_width,
+		       COALESCE(f.visibility_rule, '') AS visibility_rule
+		FROM workspace_app_section_fields f
+		JOIN workspace_app_sections s ON s.id = f.section_id
+		LEFT JOIN workspace_fields wf ON wf.table_id = s.table_id AND wf.field_name = f.header_name AND wf.deleted_at = 0
+		LEFT JOIN workspace_relationships wr ON wr.table_id = s.table_id AND wr.table_name = f.header_name
+		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
+		WHERE f.section_id = ?
+		  AND f.header_name NOT IN ('created_by','created_at','updated_at','deleted_at','id')
+		ORDER BY f.sort_order`, sectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	fields := make([]model.WorkspaceAppSectionField, 0)
+	for rows.Next() {
+		var f model.WorkspaceAppSectionField
+		var rawFormula, rawVisRule string
+		if err := rows.Scan(&f.ID, &f.SectionID, &f.HeaderName, &f.Label, &f.Placeholder,
+			&f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition,
+			&f.FieldType, &f.LinkedID, &f.ParentTableID, &f.SingleSelect, &f.WorkspaceFieldID,
+			&rawFormula, &f.FetchFromField, &f.FetchFromCol, &f.TableColumn, &f.ColumnWidth, &rawVisRule); err != nil {
+			return nil, err
+		}
+		if rawFormula != "" {
+			var parsed interface{}
+			if err := json.Unmarshal([]byte(rawFormula), &parsed); err == nil {
+				f.Formula = parsed
+			} else {
+				f.Formula = rawFormula
+			}
+		}
+		if rawVisRule != "" {
+			var rule model.AppVisibilityRule
+			if err := json.Unmarshal([]byte(rawVisRule), &rule); err == nil {
+				f.VisibilityRule = &rule
+			}
+		}
+		fields = append(fields, f)
+	}
+	return fields, rows.Err()
+}
+
+func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectionID, tableID string, existingNames []string, startOrder int) ([]model.WorkspaceAppSectionField, error) {
+	systemFields := []string{"id", "created_by", "created_at", "updated_at", "deleted_at", "parent_task_id"}
+	excluded := append(systemFields, existingNames...)
+
+	// Default columns on every workspace task table are never stored in workspace_fields.
+	// Add them as synthetic fields so the App Builder can show and configure them.
+	type defaultCol struct {
+		name      string
+		label     string
+		fieldType string
+	}
+	defaults := []defaultCol{
+		{"name", "Name", "text"},
+		{"status", "Status", "text"},
+		{"assignee", "Assignee", "assignee"},
+		{"start_date", "Start Date", "date"},
+		{"due_date", "Due Date", "date"},
+		{"description", "Description", "text"},
+	}
+	existingSet := make(map[string]bool, len(existingNames))
+	for _, n := range existingNames {
+		existingSet[n] = true
+	}
+	syntheticFields := make([]model.WorkspaceAppSectionField, 0)
+	for _, col := range defaults {
+		if existingSet[col.name] {
+			continue
+		}
+		syntheticFields = append(syntheticFields, model.WorkspaceAppSectionField{
+			SectionID:  sectionID,
+			HeaderName: col.name,
+			Label:      col.label,
+			FieldType:  col.fieldType,
+			SortOrder:  startOrder,
+		})
+		startOrder++
+	}
+	placeholders := make([]string, len(excluded))
+	args := make([]interface{}, 0, len(excluded)+1)
+	args = append(args, tableID)
+	for i, n := range excluded {
+		placeholders[i] = "?"
+		args = append(args, n)
+	}
+	q := fmt.Sprintf(`
+		SELECT wf.field_name, COALESCE(wf.field_display_name,''), COALESCE(wf.field_type,'text'),
+		       COALESCE(wr.linked_table_id,''), COALESCE(wt_l.parent_table_id,''),
+		       COALESCE(wf.formula,'')
+		FROM workspace_fields wf
+		LEFT JOIN workspace_relationships wr ON wr.table_id = wf.table_id AND wr.table_name = wf.field_name
+		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
+		WHERE wf.table_id = ?
+		  AND wf.deleted_at = 0
+		  AND wf.field_name NOT IN (%s)
+		ORDER BY wf.field_name`, strings.Join(placeholders, ","))
+
+	rows, err := w.Db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	fields := syntheticFields
+	for rows.Next() {
+		var f model.WorkspaceAppSectionField
+		var rawFormula string
+		if err := rows.Scan(&f.HeaderName, &f.Label, &f.FieldType, &f.LinkedID, &f.ParentTableID, &rawFormula); err != nil {
+			return nil, err
+		}
+		if rawFormula != "" {
+			var parsed interface{}
+			if err := json.Unmarshal([]byte(rawFormula), &parsed); err == nil {
+				f.Formula = parsed
+			}
+		}
+		f.SectionID = sectionID
+		f.SortOrder = startOrder + len(fields) - len(syntheticFields)
+		fields = append(fields, f)
+	}
+	return fields, rows.Err()
+}
+
+func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error) {
+	if len(columns) == 0 {
+		return []map[string]interface{}{}, 0, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if page <= 0 {
+		page = 1
+	}
+	offset := (page - 1) * limit
+
+	baseWhere := "deleted_at = 0 OR deleted_at IS NULL"
+	var args []interface{}
+	if search != "" {
+		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+		baseWhere = fmt.Sprintf("(deleted_at = 0 OR deleted_at IS NULL) AND %s LIKE ? ESCAPE '\\'", escapeIdentifier("name"))
+		args = append(args, "%"+escapedSearch+"%")
+	}
+
+	var total int
+	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", escapeIdentifier(tableName), baseWhere)
+	if err := w.Db.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	cols := make([]string, 0, len(columns)+1)
+	cols = append(cols, escapeIdentifier("id"))
+	for _, c := range columns {
+		cols = append(cols, escapeIdentifier(c))
+	}
+	colStr := joinStrings(cols, ", ")
+	q := fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, escapeIdentifier(tableName), baseWhere)
+	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	colNames, err := rows.Columns()
+	if err != nil {
+		return nil, 0, err
+	}
+	result := make([]map[string]interface{}, 0)
+	for rows.Next() {
+		vals := make([]interface{}, len(colNames))
+		ptrs := make([]interface{}, len(colNames))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			return nil, 0, err
+		}
+		row := make(map[string]interface{}, len(colNames))
+		for i, name := range colNames {
+			if b, ok := vals[i].([]byte); ok {
+				row[name] = string(b)
+			} else {
+				row[name] = vals[i]
+			}
+		}
+		result = append(result, row)
+	}
+	return result, total, rows.Err()
+}
+
+// GetAppLinkedTableRows is the app builder's paginated, searchable linked-item picker. It is
+// distinct from GetLinkedTableRows, which returns every row with no search or pagination.
+func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+	cols := []string{"id", "name"}
+	if singleSelect {
+		cols = append(cols, "COALESCE(color, '') AS color")
+	}
+
+	seen := map[string]bool{"id": true, "name": true, "color": true}
+	for _, c := range extraCols {
+		if seen[c] {
+			continue
+		}
+		quoted, err := quoteIdent(c)
+		if err != nil {
+			continue
+		}
+		seen[c] = true
+		cols = append(cols, quoted)
+	}
+
+	rows, total, err := w.queryLinkedTableRows(ctx, tableName, singleSelect, search, strings.Join(cols, ", "), page, limit, access)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	items, err := scanRowsToMaps(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	if items == nil {
+		items = []map[string]interface{}{}
+	}
+	return items, total, nil
+}
+
+func (w *workspaceRepository) GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error) {
+	var tableName string
+	var singleSelect bool
+	err := w.Db.QueryRowContext(ctx, `
+		SELECT wt.name, wt.single_select
+		FROM workspace_tables wt
+		WHERE wt.id = ?
+		LIMIT 1`, linkedTableID,
+	).Scan(&tableName, &singleSelect)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return tableName, singleSelect, err
+}
+
+func (w *workspaceRepository) CreateAppSession(ctx context.Context, s *model.WorkspaceAppSession) error {
+	_, err := w.Db.ExecContext(ctx,
+		`INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at, submitter_info) VALUES (?, ?, ?, ?, ?)`,
+		s.ID, s.AppID, s.SubmittedBy, s.SubmittedAt, s.SubmitterInfo,
+	)
+	return err
+}
+
+func (w *workspaceRepository) CreateAppSubmission(ctx context.Context, sub *model.WorkspaceAppSubmission) error {
+	_, err := w.Db.ExecContext(ctx,
+		`INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id, parent_task_id, submitted_by, submitted_at, submitter_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sub.ID, sub.SessionID, sub.AppID, sub.SectionID, sub.TaskID, sub.ParentTaskID, sub.SubmittedBy, sub.SubmittedAt, sub.SubmitterInfo,
+	)
+	return err
+}
+
+func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
+	_, err := w.Db.ExecContext(ctx, `
+		INSERT INTO workspace_app_members (id, app_id, user_id, can_view_submissions, max_perm_level, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE can_view_submissions=VALUES(can_view_submissions), max_perm_level=VALUES(max_perm_level)`,
+		m.ID, m.AppID, m.UserID, m.CanViewSubmissions, m.MaxPermLevel, m.CreatedAt)
+	return err
+}
+
+func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error) {
+	var canViewSubmissions bool
+	var level int
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT can_view_submissions, max_perm_level FROM workspace_app_members WHERE app_id=? AND user_id=?`, appID, userID,
+	).Scan(&canViewSubmissions, &level)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, 0, nil
+	}
+	if err != nil {
+		return false, false, 0, err
+	}
+	return true, canViewSubmissions, level, nil
+}
+
+func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, error) {
+	var args []interface{}
+	where := "app_id = ?"
+	args = append(args, appID)
+	if dateFrom > 0 {
+		where += " AND submitted_at >= ?"
+		args = append(args, dateFrom)
+	}
+	if dateTo > 0 {
+		where += " AND submitted_at <= ?"
+		args = append(args, dateTo)
+	}
+
+	var total int
+	if err := w.Db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM workspace_app_sessions WHERE "+where,
+		args...,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	queryArgs := append(args, limit, offset)
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
+		 FROM workspace_app_sessions WHERE `+where+` ORDER BY submitted_at DESC LIMIT ? OFFSET ?`,
+		queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	sessions := make([]model.WorkspaceAppSession, 0)
+	for rows.Next() {
+		var s model.WorkspaceAppSession
+		if err := rows.Scan(&s.ID, &s.AppID, &s.SubmittedBy, &s.SubmittedAt, &s.SubmitterInfo); err != nil {
+			return nil, 0, err
+		}
+		sessions = append(sessions, s)
+	}
+	return sessions, total, rows.Err()
+}
+
+// GetAppSessionsBySubmitter lists the app's sessions one user submitted,
+// newest first.
+func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error) {
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
+		 FROM workspace_app_sessions WHERE app_id = ? AND submitted_by = ? ORDER BY submitted_at DESC LIMIT ?`,
+		appID, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	sessions := make([]model.WorkspaceAppSession, 0)
+	for rows.Next() {
+		var s model.WorkspaceAppSession
+		if err := rows.Scan(&s.ID, &s.AppID, &s.SubmittedBy, &s.SubmittedAt, &s.SubmitterInfo); err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, s)
+	}
+
+	return sessions, rows.Err()
+}
+
+// GetAppSessionSubmitter names who submitted the app's session, or "" when
+// the app has no such session.
+func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error) {
+	var submitter string
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT COALESCE(submitted_by, '') FROM workspace_app_sessions WHERE id = ? AND app_id = ?`,
+		sessionID, appID).Scan(&submitter)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	return submitter, err
+}
+
+func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID string) ([]model.WorkspaceAppSession, error) {
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
+		 FROM workspace_app_sessions WHERE app_id = ? ORDER BY submitted_at DESC`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sessions := make([]model.WorkspaceAppSession, 0)
+	for rows.Next() {
+		var s model.WorkspaceAppSession
+		if err := rows.Scan(&s.ID, &s.AppID, &s.SubmittedBy, &s.SubmittedAt, &s.SubmitterInfo); err != nil {
+			return nil, err
+		}
+		sessions = append(sessions, s)
+	}
+	return sessions, rows.Err()
+}
+
+func (w *workspaceRepository) CreateAppSubmissionLink(ctx context.Context, link *model.WorkspaceAppSubmissionLink) error {
+	_, err := w.Db.ExecContext(ctx,
+		`INSERT INTO workspace_app_submission_links (id, session_id, app_id, section_id, workspace_id, table_id, record_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		link.ID, link.SessionID, link.AppID, link.SectionID, link.WorkspaceID, link.TableID, link.RecordID, link.CreatedAt,
+	)
+	return err
+}
+
+func (w *workspaceRepository) GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, session_id, app_id, section_id, task_id, COALESCE(parent_task_id,''), submitted_by, submitted_at
+		 FROM workspace_app_submissions WHERE session_id = ? AND app_id = ? ORDER BY submitted_at ASC`, sessionID, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	subs := make([]model.WorkspaceAppSubmission, 0)
+	for rows.Next() {
+		var s model.WorkspaceAppSubmission
+		if err := rows.Scan(&s.ID, &s.SessionID, &s.AppID, &s.SectionID, &s.TaskID, &s.ParentTaskID, &s.SubmittedBy, &s.SubmittedAt); err != nil {
+			return nil, err
+		}
+		subs = append(subs, s)
+	}
+	return subs, rows.Err()
+}
+
+func (w *workspaceRepository) GetAppSessionLinkedItems(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmissionLink, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, session_id, app_id, section_id, workspace_id, table_id, record_id, created_at
+		 FROM workspace_app_submission_links WHERE session_id = ? AND app_id = ? ORDER BY created_at ASC`, sessionID, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	links := make([]model.WorkspaceAppSubmissionLink, 0)
+	for rows.Next() {
+		var l model.WorkspaceAppSubmissionLink
+		if err := rows.Scan(&l.ID, &l.SessionID, &l.AppID, &l.SectionID, &l.WorkspaceID, &l.TableID, &l.RecordID, &l.CreatedAt); err != nil {
+			return nil, err
+		}
+		links = append(links, l)
+	}
+	return links, rows.Err()
+}
+
+func (w *workspaceRepository) GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error) {
+	return w.queryLinkTables(ctx,
+		"workspace_id = ? AND deleted_at = 0 AND single_select = 0 AND linked = 0 AND (parent_table_id IS NULL OR parent_table_id = '')",
+		workspaceID)
+}
+
+func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error) {
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, COALESCE(access_mode,'public'), requires_login, active, created_by, created_at, updated_at
+		 FROM workspace_apps WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	apps := make([]model.WorkspaceApp, 0)
+	for rows.Next() {
+		var app model.WorkspaceApp
+		if err := rows.Scan(&app.ID, &app.WorkspaceID, &app.Name, &app.Description, &app.CoverImage, &app.CoverPosition,
+			&app.Logo, &app.AccentColor, &app.PublicToken, &app.AccessMode, &app.RequiresLogin, &app.Active,
+			&app.CreatedBy, &app.CreatedAt, &app.UpdatedAt); err != nil {
+			return nil, err
+		}
+		apps = append(apps, app)
+	}
+	return apps, rows.Err()
+}
+
+func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.WorkspaceApp) error {
+	app.UpdatedAt = time.Now().Unix()
+
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE workspace_apps SET name=?, description=?, cover_image=?, cover_position=?, logo=?, accent_color=?, access_mode=?, requires_login=?, active=?, success_message=?, updated_at=?
+		 WHERE id=? AND workspace_id=?`,
+		app.Name, app.Description, app.CoverImage, app.CoverPosition, app.Logo, app.AccentColor,
+		app.AccessMode, app.RequiresLogin, app.Active,
+		app.SuccessMessage,
+		app.UpdatedAt, app.ID, app.WorkspaceID,
+	); err != nil {
+		return err
+	}
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID string) error {
+	if _, err := w.Db.ExecContext(ctx,
+		`DELETE FROM workspace_app_sequences WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID,
+	); err != nil {
+		return err
+	}
+	if _, err := w.Db.ExecContext(ctx,
+		`DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID,
+	); err != nil {
+		return err
+	}
+	if _, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_app_sections WHERE app_id = ?`, appID); err != nil {
+		return err
+	}
+	_, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
+	return err
+}
+
+func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error) {
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM %s WHERE id = ?", escapeIdentifier(tableName)), rowID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	if !rows.Next() {
+		return nil, nil
+	}
+	vals := make([]interface{}, len(cols))
+	ptrs := make([]interface{}, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	if err := rows.Scan(ptrs...); err != nil {
+		return nil, err
+	}
+	result := make(map[string]interface{}, len(cols))
+	for i, col := range cols {
+		if b, ok := vals[i].([]byte); ok {
+			result[col] = string(b)
+		} else {
+			result[col] = vals[i]
+		}
+	}
+	return result, nil
+}
+
+func (w *workspaceRepository) CreateAppSectionRow(ctx context.Context, tableName string, fields map[string]interface{}) (string, error) {
+	id := model.NewID()
+	columns := []string{"id", "created_at"}
+	values := []interface{}{id, time.Now().Unix()}
+	for col, val := range fields {
+		if col == "" || val == nil {
+			continue
+		}
+		columns = append(columns, escapeIdentifier(col))
+		values = append(values, val)
+	}
+	colStr := fmt.Sprintf("(%s)", joinStrings(columns, ", "))
+	placeholders := makePlaceholders(len(values))
+	query := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", escapeIdentifier(tableName), colStr, placeholders)
+	_, err := w.Db.ExecContext(ctx, query, values...)
+	return id, err
+}
+
+// LockRowFields marks fields on an existing row as locked — written once at
+// App Builder submission time, for the fields the submitting app section
+// owns. A later direct edit to one of them (Grid View, the link-update
+// endpoint) is rejected unless the editor holds PermissionEditLockedFields.
+// Fields outside the app's own section (added to the table separately, e.g.
+// Status) are never locked, since they were never passed here.
+func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error {
+	if len(fieldNames) == 0 {
+		return nil
+	}
+
+	placeholders := make([]string, len(fieldNames))
+	args := make([]interface{}, 0, len(fieldNames)*5)
+	now := time.Now().Unix()
+
+	for i, field := range fieldNames {
+		placeholders[i] = "(?, ?, ?, ?, ?, ?)"
+		args = append(args, model.NewID(), workspaceID, tableID, rowID, field, now)
+	}
+
+	query := "INSERT IGNORE INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES " +
+		joinStrings(placeholders, ", ")
+	_, err := w.Db.ExecContext(ctx, query, args...)
+
+	return err
+}
+
+// IsFieldLocked reports whether field has been locked on a specific row.
+func (w *workspaceRepository) IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error) {
+	var exists int
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT 1 FROM workspace_row_locks WHERE table_id = ? AND row_id = ? AND field_name = ? LIMIT 1`,
+		tableID, rowID, field,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return exists == 1, err
+}
+
+// GetLockedFieldsForRows batches the per-field lookup IsFieldLocked does, for
+// every row a grid page is about to display at once.
+func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error) {
+	locked := make(map[string][]string)
+	if len(rowIDs) == 0 {
+		return locked, nil
+	}
+
+	args := make([]interface{}, 0, len(rowIDs)+1)
+	args = append(args, tableID)
+	for _, id := range rowIDs {
+		args = append(args, id)
+	}
+
+	query := fmt.Sprintf(
+		`SELECT row_id, field_name FROM workspace_row_locks WHERE table_id = ? AND row_id IN (%s)`,
+		makePlaceholders(len(rowIDs)),
+	)
+	rows, err := w.Db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var rowID, field string
+		if err := rows.Scan(&rowID, &field); err != nil {
+			return nil, err
+		}
+		locked[rowID] = append(locked[rowID], field)
+	}
+
+	return locked, rows.Err()
 }

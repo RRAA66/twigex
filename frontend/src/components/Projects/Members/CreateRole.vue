@@ -309,6 +309,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 :checked="hasTablePerm(table.id, action.value)"
                                                 :disabled="
                                                     action.value !== 'view' &&
+                                                    action.value !== 'create_task' &&
                                                     !hasTablePerm(table.id, 'view')
                                                 "
                                                 @change="
@@ -335,6 +336,27 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </tbody>
                             </table>
                         </div>
+                        <p v-if="tableRestrictEnabled" class="text-xs text-gray-500 mt-2">
+                            {{ t("projects.create_role.per_table.create_without_view_hint") }}
+                        </p>
+                        <RoleFieldAccess
+                            v-if="tableRestrictEnabled"
+                            v-model="fieldPerms"
+                            :workspace-id="route.params.id"
+                            :tables="workspaceTables"
+                        />
+                        <RoleStatusMoves
+                            v-if="tableRestrictEnabled"
+                            v-model="statusMoves"
+                            :workspace-id="route.params.id"
+                            :tables="workspaceTables"
+                        />
+                        <RoleRowRules
+                            v-if="tableRestrictEnabled"
+                            v-model="rowRules"
+                            :workspace-id="route.params.id"
+                            :tables="workspaceTables"
+                        />
                     </div>
                     <!-- Section D: Table Visibility -->
                     <div class="mt-8 mb-6">
@@ -554,6 +576,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </table>
                         </div>
                     </div>
+
+                    <RoleAppPermissions
+                        v-if="workspaceApps.length > 0"
+                        v-model="appPerms"
+                        :apps="workspaceApps"
+                    />
                 </div>
             </div>
         </div>
@@ -593,6 +621,10 @@ import { useRoute, useRouter } from "vue-router";
 import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
 import ErrorDialog from "@/components/Collimato/Dialogs/ErrorDialog.vue";
+import RoleAppPermissions from "@/components/Projects/Members/RoleAppPermissions.vue";
+import RoleRowRules from "@/components/Projects/Members/RoleRowRules.vue";
+import RoleFieldAccess from "@/components/Projects/Members/RoleFieldAccess.vue";
+import RoleStatusMoves from "@/components/Projects/Members/RoleStatusMoves.vue";
 import { useAlertStore } from "@/store/alerts";
 import workspaceService from "@/services/workspaceService";
 import { extractErrorMessage } from "@/utils/errors";
@@ -689,15 +721,33 @@ const tableActions = [
         label: t.value("projects.create_role.per_table.action.manage_views"),
     },
     {
+        value: "edit_locked_fields",
+        label: t.value("projects.create_role.per_table.action.edit_locked_fields"),
+    },
+    {
         value: "show_assigned_tasks_only",
         label: t.value("projects.create_role.per_table.action.assigned_only"),
     },
+    {
+        value: "show_created_tasks_only",
+        label: t.value("projects.create_role.per_table.action.created_only"),
+    },
 ];
+
+// A table shows a role either the tasks assigned to them or the ones they
+// created, never both at once.
+const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
 
 // tablePerms holds per-table permissions as {table_id, action} objects.
 // These are saved/loaded via the dedicated table-permissions endpoint,
 // separate from the workspace-level permissions array.
 const tablePerms = ref([]);
+
+const workspaceApps = ref([]);
+const appPerms = ref([]);
+const rowRules = ref([]);
+const fieldPerms = ref([]);
+const statusMoves = ref([]);
 
 function hasTablePerm(tableId, action) {
     return tablePerms.value.some((p) => p.table_id === tableId && p.action === action);
@@ -716,7 +766,12 @@ function someTablesHavePerm(action) {
 
 function toggleAllTablesPerm(action, checked) {
     for (const table of workspaceTables.value) {
-        if (checked && action !== "view" && !hasTablePerm(table.id, "view")) {
+        if (
+            checked &&
+            action !== "view" &&
+            action !== "create_task" &&
+            !hasTablePerm(table.id, "view")
+        ) {
             toggleTablePerm(table.id, "view", true);
         }
 
@@ -725,7 +780,9 @@ function toggleAllTablesPerm(action, checked) {
 }
 
 function allActionsForTable(tableId) {
-    return tableActions.every((a) => hasTablePerm(tableId, a.value));
+    return tableActions
+        .filter((a) => !rowScopeActions.includes(a.value))
+        .every((a) => hasTablePerm(tableId, a.value));
 }
 
 function someActionsForTable(tableId) {
@@ -735,7 +792,7 @@ function someActionsForTable(tableId) {
 function toggleAllActionsForTable(tableId, checked) {
     if (checked) {
         for (const action of tableActions) {
-            if (action.value === "show_assigned_tasks_only") continue;
+            if (rowScopeActions.includes(action.value)) continue;
             toggleTablePerm(tableId, action.value, true);
         }
     } else {
@@ -745,6 +802,17 @@ function toggleAllActionsForTable(tableId, checked) {
 
 function toggleTablePerm(tableId, action, checked) {
     if (checked) {
+        if (rowScopeActions.includes(action)) {
+            tablePerms.value = tablePerms.value.filter(
+                (p) =>
+                    !(
+                        p.table_id === tableId &&
+                        p.action !== action &&
+                        rowScopeActions.includes(p.action)
+                    ),
+            );
+        }
+
         if (!tablePerms.value.some((p) => p.table_id === tableId && p.action === action)) {
             tablePerms.value.push({ table_id: tableId, action });
         }
@@ -774,6 +842,9 @@ watch(tableRestrictEnabled, (enabled) => {
         tablePerms.value = tablePerms.value.filter(
             (p) => p.action === "view" || p.action === "hidden",
         );
+        rowRules.value = [];
+        fieldPerms.value = [];
+        statusMoves.value = [];
     }
 });
 
@@ -900,6 +971,62 @@ async function createWorkspaceRole() {
         }
     }
 
+    if (createdRoleId.value && appPerms.value.length > 0) {
+        try {
+            await workspaceService.updateRoleAppPermissions(
+                route.params.id,
+                createdRoleId.value,
+                appPerms.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.app_permissions_not_saved"));
+
+            return;
+        }
+    }
+
+    if (createdRoleId.value && fieldPerms.value.length > 0) {
+        try {
+            await workspaceService.updateRoleFieldPermissions(
+                route.params.id,
+                createdRoleId.value,
+                fieldPerms.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.field_access.not_saved"));
+
+            return;
+        }
+    }
+
+    if (createdRoleId.value && statusMoves.value.length > 0) {
+        try {
+            await workspaceService.updateRoleStatusMoves(
+                route.params.id,
+                createdRoleId.value,
+                statusMoves.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.status_moves.not_saved"));
+
+            return;
+        }
+    }
+
+    if (createdRoleId.value && rowRules.value.length > 0) {
+        try {
+            await workspaceService.updateRoleRowRules(
+                route.params.id,
+                createdRoleId.value,
+                rowRules.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.row_rules.not_saved"));
+
+            return;
+        }
+    }
+
     router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
 }
 
@@ -922,6 +1049,14 @@ async function updateRole(roleId) {
             roleId,
             tablePerms.value,
         );
+        await workspaceService.updateRoleAppPermissions(route.params.id, roleId, appPerms.value);
+        await workspaceService.updateRoleFieldPermissions(
+            route.params.id,
+            roleId,
+            fieldPerms.value,
+        );
+        await workspaceService.updateRoleStatusMoves(route.params.id, roleId, statusMoves.value);
+        await workspaceService.updateRoleRowRules(route.params.id, roleId, rowRules.value);
         router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
     } catch (err) {
         showError(extractErrorMessage(err, t.value("projects.create_role.failed_to_create_role")));
@@ -943,11 +1078,30 @@ onMounted(async () => {
         workspaceTables.value = [];
     }
 
+    try {
+        const res = await workspaceService.getAppsForRoleEditor(route.params.id);
+
+        workspaceApps.value = res.data || [];
+    } catch {
+        workspaceApps.value = [];
+    }
+
     if (route.params.rid !== undefined) {
         try {
-            const [rolesRes, tablePermsRes] = await Promise.all([
+            const [
+                rolesRes,
+                tablePermsRes,
+                appPermsRes,
+                rowRulesRes,
+                fieldPermsRes,
+                statusMovesRes,
+            ] = await Promise.all([
                 workspaceService.getWorkspaceRoles(route.params.id),
                 workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
+                workspaceService.getRoleAppPermissions(route.params.id, route.params.rid),
+                workspaceService.getRoleRowRules(route.params.id, route.params.rid),
+                workspaceService.getRoleFieldPermissions(route.params.id, route.params.rid),
+                workspaceService.getRoleStatusMoves(route.params.id, route.params.rid),
             ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
 
@@ -959,6 +1113,25 @@ onMounted(async () => {
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
+                appPerms.value = (appPermsRes.data || []).map(({ app_id, action, level }) => ({
+                    app_id,
+                    action,
+                    level,
+                }));
+                fieldPerms.value = (fieldPermsRes.data || []).map(
+                    ({ table_id, field_name, access }) => ({ table_id, field_name, access }),
+                );
+                statusMoves.value = (statusMovesRes.data || []).map(
+                    ({ table_id, from_status, to_status, locks_row }) => ({
+                        table_id,
+                        from_status,
+                        to_status,
+                        locks_row,
+                    }),
+                );
+                rowRules.value = (rowRulesRes.data || []).map(
+                    ({ table_id, field_name, record_id }) => ({ table_id, field_name, record_id }),
+                );
                 tableRestrictEnabled.value = !!roleData.per_table_mode;
                 tableVisibilityCustom.value = tablePerms.value.some(
                     (p) => p.action === "view" || p.action === "hidden",

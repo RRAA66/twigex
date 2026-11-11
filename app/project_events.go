@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"maps"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
@@ -59,7 +60,7 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 
-	recipients, ownTasksOnly := a.projectChangeRecipients(ctx, change)
+	recipients, ownTasksOnly, hiddenFields := a.projectChangeRecipients(ctx, change)
 	if len(recipients) == 0 {
 		return
 	}
@@ -84,13 +85,25 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		return
 	}
 
-	hub.send(message, func(c *Client) bool { return recipients[c.user] && ownTasksOnly[c.user] == nil })
+	personal := make(map[string]bool, len(ownTasksOnly)+len(hiddenFields))
+	for userID := range ownTasksOnly {
+		personal[userID] = true
+	}
+	for userID := range hiddenFields {
+		personal[userID] = true
+	}
+
+	hub.send(message, func(c *Client) bool { return recipients[c.user] && !personal[c.user] })
 
 	// A user who sees only their own tasks in a linked table gets a copy
-	// whose links to others' tasks have no names.
-	for userID, seesOwnOnly := range ownTasksOnly {
+	// whose links to others' tasks have no names, and one kept from some of
+	// the table's fields gets a copy without them.
+	for userID := range personal {
 		task := maps.Clone(change.task)
-		a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
+		if seesOwnOnly := ownTasksOnly[userID]; seesOwnOnly != nil {
+			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
+		}
+		stripHiddenValues([]map[string]interface{}{task}, hiddenFields[userID])
 		data["task"] = task
 
 		message, err := json.Marshal(model.WebsocketEvent{Event: model.NOTIFICATION_PROJECT_CHANGE, App: model.AppProjects, Data: data})
@@ -106,23 +119,24 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 // projectChangeRecipients returns who may hear of a change and, for the
 // recipients who see only their own tasks in a table the changed task links
 // to, which tables those are, so their copy hides the links to others' tasks.
-func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) bool) {
-	ownTasksOnly := map[string]func(string) bool{}
+func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter, map[string]map[string]bool) {
+	ownTasksOnly := map[string]func(string) model.SQLFilter{}
+	hiddenFields := map[string]map[string]bool{}
 	connected := a.Server.NotificationHub.connectedUsers()
 	if len(connected) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	users, err := a.Store.User.GetByIDs(connected)
 	if err != nil {
 		tlog.Errorw("Failed to load connected users for a project change", "workspace_id", change.workspaceID, "error", err)
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	memberIDs, err := a.Store.Workspace.GetMemberUserIDs(ctx, change.workspaceID, connected)
 	if err != nil {
 		tlog.Errorw("Failed to load workspace members for a project change", "workspace_id", change.workspaceID, "error", err)
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	members := make(map[string]bool, len(memberIDs))
@@ -147,10 +161,9 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			recipients[user.ID] = true
 		}
 
-		return recipients, ownTasksOnly
+		return recipients, ownTasksOnly, hiddenFields
 	}
 
-	assignee, _ := change.task["assignee"].(string)
 	inputs := a.buildAccessInputs(ctx, candidates, change.workspaceID)
 	for _, user := range candidates {
 		access := a.resolveAccess(inputs[user.ID])
@@ -158,17 +171,53 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
-		if change.task != nil && access.AssignedOnly(change.tableID) && assignee != user.ID {
+		if change.task != nil && !a.taskInScope(ctx, change, access, user.ID) {
 			continue
 		}
 
 		recipients[user.ID] = true
-		if change.task != nil && linksToOwnTasksOnly(change.headers, access.AssignedOnly) {
-			ownTasksOnly[user.ID] = access.AssignedOnly
+		if hidden := hiddenOnly(access.RestrictedFields(change.tableID)); change.task != nil && len(hidden) > 0 {
+			hiddenFields[user.ID] = hidden
+		}
+		scoped := func(tableID string) bool {
+			return access.OwnerColumn(tableID) != "" || len(access.RowConditions(tableID)) > 0
+		}
+		if change.task != nil && linksToOwnTasksOnly(change.headers, scoped) {
+			ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
 		}
 	}
 
-	return recipients, ownTasksOnly
+	return recipients, ownTasksOnly, hiddenFields
+}
+
+// taskInScope reports whether the changed task is one the user's row scope
+// lets them see. The assignee travels with the change, so assigned-only is
+// decided from it; a creator or a row rule is checked against the table.
+func (a *App) taskInScope(ctx context.Context, change projectChange, access interfaces.WorkspaceAccess, userID string) bool {
+	column := access.OwnerColumn(change.tableID)
+	if len(access.RowConditions(change.tableID)) == 0 {
+		switch column {
+		case "":
+			return true
+		case "assignee":
+			assignee, _ := change.task["assignee"].(string)
+			return assignee == userID
+		}
+	}
+
+	scope := a.rowScopeFilter(access, userID, change.tableID)
+	if scope.SQL == "" {
+		return true
+	}
+
+	taskID, _ := change.task["id"].(string)
+	tableName, err := a.Store.Workspace.GetTableName(change.tableID)
+	if err != nil || taskID == "" {
+		return false
+	}
+
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+	return err == nil && visible[taskID]
 }
 
 // linksToOwnTasksOnly reports whether a link field among headers leads to a
@@ -346,7 +395,7 @@ func (a *App) seesOnlyOwnTasks(userID, workspaceID, tableID string) bool {
 		return false
 	}
 
-	return a.resolveAccess(a.buildAccessInput(users[0], workspaceID)).AssignedOnly(tableID)
+	return a.resolveAccess(a.buildAccessInput(users[0], workspaceID)).OwnerColumn(tableID) == "assignee"
 }
 
 func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[string]interface{}, []model.WorkspaceHeaders, bool, bool) {

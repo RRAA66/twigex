@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :tableId="props.parentTableID"
             :currentLinkedIDs="selectedItems"
             :singleSelect="props.singleSelect"
+            :limitToOne="props.limitToOne"
             :field="props.field"
             :editItemLink="props.editItemLink"
             :linkedID="props.linkedID"
@@ -44,6 +45,12 @@ const props = defineProps({
         default: () => ({}),
     },
     singleSelect: {
+        type: Boolean,
+        default: false,
+    },
+    // See GridViewDialog.vue's limitToOne prop for why this is separate
+    // from singleSelect.
+    limitToOne: {
         type: Boolean,
         default: false,
     },

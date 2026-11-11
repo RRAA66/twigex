@@ -16,6 +16,7 @@ func respondAppError(w http.ResponseWriter, r *http.Request, appErr *model.AppEr
 
 	b, err := json.Marshal(map[string]string{
 		"error": appErr.Translate(locale),
+		"id":    appErr.ID,
 	})
 	if err != nil {
 		tlog.Errorw("Failed to marshal app error", "error", err)

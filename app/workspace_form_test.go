@@ -128,10 +128,13 @@ func formApp(access fakeAccessWorkspaceStore, licensed bool) (*App, *fakeFormSto
 type formRoles struct{ hiddenTable, viewsTable string }
 
 func (r formRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess {
-	return formAccess(r)
+	return formAccess{hiddenTable: r.hiddenTable, viewsTable: r.viewsTable}
 }
 
-type formAccess struct{ hiddenTable, viewsTable string }
+type formAccess struct {
+	openAccess
+	hiddenTable, viewsTable string
+}
 
 func (formAccess) AssignedOnlyAll() bool                   { return false }
 func (formAccess) AssignedOnly(string) bool                { return false }

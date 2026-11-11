@@ -173,6 +173,7 @@ type WorkspaceTable struct {
 	Filters           []SavedFilterWithPayload `json:"filters,omitempty"`
 	Total             int                      `json:"total,omitempty"`
 	RootTotal         int                      `json:"root_total,omitempty"`
+	CreatedAt         int64                    `json:"created_at,omitempty"`
 }
 
 // AllWorkspaceTasksPage is one page of the task report. Total and RootTotal
@@ -298,12 +299,17 @@ type WorkspaceFolder struct {
 }
 
 type WorkspaceHeaders struct {
-	ID                 string          `json:"id,omitempty"`
-	Name               string          `json:"name"`
-	HeaderType         string          `json:"header_type"`
-	LinkedID           string          `json:"linked_id"`
-	Value              interface{}     `json:"value,omitempty"`
-	SingleSelect       bool            `json:"single_select"`
+	ID           string      `json:"id,omitempty"`
+	Name         string      `json:"name"`
+	HeaderType   string      `json:"header_type"`
+	LinkedID     string      `json:"linked_id"`
+	Value        interface{} `json:"value,omitempty"`
+	SingleSelect bool        `json:"single_select"`
+	// SingleLink marks a "link" field explicitly constrained to one record,
+	// distinct from SingleSelect (which marks the TARGET table itself as a
+	// small auto-created options list, e.g. status). Both mean "render as
+	// pick-one," but only SingleSelect implies the id/name/color-only schema.
+	SingleLink         bool            `json:"single_link,omitempty"`
 	ParentTableID      string          `json:"parent_table_id,omitempty"`
 	ParentLinkTableID  string          `json:"parent_link_table_id,omitempty"`
 	HeaderUsage        string          `json:"header_usage,omitempty"`
@@ -360,6 +366,16 @@ type WorkspaceFieldData struct {
 	DeletedAt     int64        `json:"deleted_at"`
 }
 
+// SingleLinkUpdateResult is the response to constraining a link field to one
+// record. NeedsConfirmation is set when rows already hold more than one
+// linked record and the caller did not pass force=true — AffectedRows is how
+// many would be truncated to one if the caller confirms and retries with
+// force=true. Both are zero-value once the change actually applied.
+type SingleLinkUpdateResult struct {
+	NeedsConfirmation bool `json:"needs_confirmation,omitempty"`
+	AffectedRows      int  `json:"affected_rows,omitempty"`
+}
+
 // LinkedTableMeta is what a table's headers need to know about a table one
 // of its columns links to.
 type LinkedTableMeta struct {
@@ -377,6 +393,9 @@ type TableHeaderMeta struct {
 	// LinkedFieldNames maps a table id and a parent field id, joined by "/",
 	// to the name of the field in that table that links back to it.
 	LinkedFieldNames map[string]string
+	// SingleLinkFields marks, by column name, a "link" field explicitly
+	// constrained to one record — see WorkspaceHeaders.SingleLink.
+	SingleLinkFields map[string]bool
 }
 
 // systemFields maps built-in column names to their field type and display name.
@@ -787,4 +806,190 @@ type FormSubmissionsFilter struct {
 type FormSubmissionsPage struct {
 	Items []WorkspaceFormSubmission `json:"items"`
 	Total int                       `json:"total"`
+}
+
+type WorkspaceApp struct {
+	ID             string                `json:"id"`
+	WorkspaceID    string                `json:"workspace_id"`
+	Name           string                `json:"name"`
+	Description    string                `json:"description"`
+	CoverImage     string                `json:"cover_image"`
+	CoverPosition  int                   `json:"cover_position"`
+	Logo           string                `json:"logo"`
+	AccentColor    string                `json:"accent_color"`
+	PublicToken    string                `json:"public_token"`
+	AccessMode     string                `json:"access_mode"`
+	RequiresLogin  bool                  `json:"requires_login"`
+	Active         bool                  `json:"active"`
+	SuccessMessage *string               `json:"success_message"`
+	CreatedBy      string                `json:"created_by"`
+	CreatedAt      int64                 `json:"created_at"`
+	UpdatedAt      int64                 `json:"updated_at"`
+	Sections       []WorkspaceAppSection `json:"sections,omitempty"`
+	Members        []WorkspaceMember     `json:"members,omitempty"`
+	LinkTables     []FormLinkTable       `json:"link_tables,omitempty"`
+	// AccessIncomplete marks an app the viewer cannot submit because a part
+	// they may use depends on a part their roles keep from them.
+	AccessIncomplete bool `json:"access_incomplete,omitempty"`
+}
+
+type WorkspaceAppMember struct {
+	ID                 string `json:"id"`
+	AppID              string `json:"app_id"`
+	UserID             string `json:"user_id"`
+	CanViewSubmissions bool   `json:"can_view_submissions"`
+	MaxPermLevel       int    `json:"max_perm_level"`
+	CreatedAt          int64  `json:"created_at"`
+	// hydrated from users table
+	Name     string `json:"name,omitempty"`
+	LastName string `json:"lastname,omitempty"`
+	Photo    string `json:"photo,omitempty"`
+}
+
+type TableFieldInfo struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+	FieldType   string `json:"field_type"`
+}
+
+type AggregationRule struct {
+	TargetField     string `json:"target_field"`
+	SourceSectionID string `json:"source_section_id"`
+	SourceField     string `json:"source_field"`
+	Op              string `json:"op"` // "SUM", "AVERAGE", "MIN", or "MAX"
+}
+
+type WorkspaceAppSection struct {
+	ID                string                     `json:"id"`
+	AppID             string                     `json:"app_id"`
+	WorkspaceID       string                     `json:"workspace_id"`
+	TableID           string                     `json:"table_id"`
+	TableDisplayName  string                     `json:"table_display_name,omitempty"`
+	Name              string                     `json:"name"`
+	NameFillSectionID string                     `json:"name_fill_section_id,omitempty"`
+	NameFillField     string                     `json:"name_fill_field,omitempty"`
+	AggregationRules  []AggregationRule          `json:"aggregation_rules,omitempty"`
+	AutoNumberEnabled bool                       `json:"auto_number_enabled,omitempty"`
+	AutoNumberField   string                     `json:"auto_number_field,omitempty"`
+	AutoNumberPrefix  string                     `json:"auto_number_prefix,omitempty"`
+	AutoNumberPadding int                        `json:"auto_number_padding,omitempty"`
+	DisplayMode       string                     `json:"display_mode,omitempty"`
+	SectionType       string                     `json:"section_type"`
+	PermLevel         int                        `json:"perm_level"`
+	SortOrder         int                        `json:"sort_order"`
+	AllowCreate       bool                       `json:"allow_create"`
+	AllowEdit         bool                       `json:"allow_edit"`
+	AllowDelete       bool                       `json:"allow_delete"`
+	Columns           int                        `json:"columns"`
+	CreatedAt         int64                      `json:"created_at"`
+	HasSubmissions    bool                       `json:"has_submissions"`
+	Fields            []WorkspaceAppSectionField `json:"fields,omitempty"`
+}
+
+type WorkspaceAppSectionField struct {
+	ID               string             `json:"id"`
+	SectionID        string             `json:"section_id"`
+	HeaderName       string             `json:"header_name"`
+	Label            string             `json:"label"`
+	Placeholder      string             `json:"placeholder"`
+	Description      string             `json:"description"`
+	Required         bool               `json:"required"`
+	Visible          bool               `json:"visible"`
+	SortOrder        int                `json:"sort_order"`
+	ColumnPosition   int                `json:"column_position"`
+	FieldType        string             `json:"field_type"`
+	LinkedID         string             `json:"linked_id"`
+	ParentTableID    string             `json:"parent_table_id"`
+	SingleSelect     bool               `json:"single_select"`
+	WorkspaceFieldID string             `json:"workspace_field_id,omitempty"`
+	Formula          interface{}        `json:"formula,omitempty"`
+	FetchFromField   string             `json:"fetch_from_field,omitempty"` // header_name of linked picker in same section
+	FetchFromCol     string             `json:"fetch_from_col,omitempty"`   // column in linked table to copy from
+	TableColumn      bool               `json:"table_column"`               // show as column in table-mode repeating sections
+	ColumnWidth      int                `json:"column_width,omitempty"`     // px; 0 means use the type-based default
+	VisibilityRule   *AppVisibilityRule `json:"visibility_rule,omitempty"`
+}
+
+// AppVisibilityRule makes an app field's Required flag depend on other
+// fields: one condition, or several Conditions joined by Combinator ("and"
+// unless "or"), in which case the single condition is unused.
+type AppVisibilityRule struct {
+	TriggerField string                `json:"trigger_field,omitempty"`
+	Operator     string                `json:"operator,omitempty"`
+	Value        string                `json:"value,omitempty"`
+	Conditions   []VisibilityCondition `json:"conditions,omitempty"`
+	Combinator   string                `json:"combinator,omitempty"`
+}
+
+type VisibilityCondition struct {
+	TriggerField string `json:"trigger_field"`
+	Operator     string `json:"operator"`
+	Value        string `json:"value,omitempty"`
+}
+
+type WorkspaceAppSession struct {
+	ID            string          `json:"id"`
+	AppID         string          `json:"app_id"`
+	SubmittedBy   string          `json:"submitted_by"`
+	SubmittedAt   int64           `json:"submitted_at"`
+	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
+}
+
+type WorkspaceAppSubmission struct {
+	ID            string          `json:"id"`
+	SessionID     string          `json:"session_id"`
+	AppID         string          `json:"app_id"`
+	SectionID     string          `json:"section_id"`
+	TaskID        string          `json:"task_id"`
+	ParentTaskID  string          `json:"parent_task_id"`
+	SubmittedBy   string          `json:"submitted_by"`
+	SubmittedAt   int64           `json:"submitted_at"`
+	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
+}
+
+type WorkspaceAppSubmissionLink struct {
+	ID          string `json:"id"`
+	SessionID   string `json:"session_id"`
+	AppID       string `json:"app_id"`
+	SectionID   string `json:"section_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+	RecordID    string `json:"record_id"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+type SessionDetailLinkedItem struct {
+	RecordID    string `json:"record_id"`
+	Name        string `json:"name"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+}
+
+type SessionDetailSection struct {
+	SectionID   string                     `json:"section_id"`
+	SectionName string                     `json:"section_name"`
+	SectionType string                     `json:"section_type"`
+	WorkspaceID string                     `json:"workspace_id"`
+	TableID     string                     `json:"table_id"`
+	Headers     []WorkspaceAppSectionField `json:"headers,omitempty"`
+	Tasks       []map[string]interface{}   `json:"tasks,omitempty"`
+	LinkedItems []SessionDetailLinkedItem  `json:"linked_items,omitempty"`
+}
+
+type SessionDetail struct {
+	SessionID string                 `json:"session_id"`
+	Sections  []SessionDetailSection `json:"sections"`
+}
+
+type AppSubmitRequest struct {
+	Sections []AppSectionSubmit `json:"sections"`
+	Honeypot string             `json:"honeypot,omitempty"`
+}
+
+type AppSectionSubmit struct {
+	SectionID   string                 `json:"section_id"`
+	TableID     string                 `json:"table_id"`
+	WorkspaceID string                 `json:"workspace_id"`
+	Fields      map[string]interface{} `json:"fields"`
+	LinkedItems []string               `json:"linked_items,omitempty"`
 }

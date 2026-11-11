@@ -63,6 +63,23 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 {{ t("projects.menu.project_creation_menu.new_folder") }}
                             </div>
                         </MenuItem>
+
+                        <!-- Create New App -->
+                        <MenuItem v-slot="{ active }">
+                            <div
+                                @click="createApp"
+                                :class="[
+                                    active ? 'bg-gray-100 text-gray-900' : 'text-gray-700',
+                                    'group flex items-center px-4 py-2 text-sm cursor-pointer',
+                                ]"
+                            >
+                                <RectangleGroupIcon
+                                    class="mr-3 h-5 w-5 text-indigo-500 group-hover:text-indigo-600"
+                                    aria-hidden="true"
+                                />
+                                {{ t("projects.menu.project_creation_menu.new_app") }}
+                            </div>
+                        </MenuItem>
                     </div>
                 </MenuItems>
             </transition>
@@ -108,10 +125,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { t } from "@/i18n/index.js";
 import { computed, ref } from "vue";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/vue";
-import { PlusIcon, FolderIcon, TableCellsIcon } from "@heroicons/vue/20/solid";
-import { useRoute } from "vue-router";
+import { PlusIcon, FolderIcon, TableCellsIcon, RectangleGroupIcon } from "@heroicons/vue/20/solid";
+import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
+import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { findTreeNode } from "@/utils/projects/tree";
@@ -119,6 +137,7 @@ import FormDialog from "@/components/FormDialog.vue";
 
 const workspaceStore = useWorkspaceStore();
 const route = useRoute();
+const router = useRouter();
 const createSubtasks = ref(false);
 
 const currentWorkspace = computed({
@@ -388,6 +407,26 @@ const createWorkspaceFolder = () => {
             closeFolderModal();
         });
 };
+
+function createApp() {
+    appService
+        .createWorkspaceApp(route.params.id, {
+            name: t.value("projects.app_builder.untitled"),
+            description: "",
+            requires_login: false,
+            accent_color: "#4F46E5",
+            sections: [],
+        })
+        .then((response) => {
+            router.push({
+                name: "app-builder",
+                params: { id: route.params.id, appId: response.data.id },
+            });
+        })
+        .catch((error) => {
+            useAlertStore().showError(extractErrorMessage(error));
+        });
+}
 
 function closeTableModal() {
     tableDialog.value = false;

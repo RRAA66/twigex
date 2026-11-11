@@ -1,0 +1,551 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"encoding/csv"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+)
+
+type stubAppAccess struct {
+	openAccess
+	hidden      bool
+	noCreate    bool
+	hiddenTable string
+	ownOnly     string
+	noCreateIn  string
+	viewSubs    bool
+	roleLevel   int
+}
+
+func (s stubAppAccess) AssignedOnly(tableID string) bool { return tableID == s.ownOnly }
+
+func (s stubAppAccess) OwnerColumn(tableID string) string {
+	if tableID == s.ownOnly {
+		return "assignee"
+	}
+	return ""
+}
+
+func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }
+func (s stubAppAccess) AppLevel(string) int               { return s.roleLevel }
+func (s stubAppAccess) CanViewAppSubmissions(string) bool { return s.viewSubs }
+
+func (s stubAppAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	visible := make([]model.WorkspaceTable, 0, len(tables))
+	for _, t := range tables {
+		if t.ID != s.hiddenTable {
+			visible = append(visible, t)
+		}
+	}
+	return visible
+}
+
+func (s stubAppAccess) CanPerformRowAction(tableID, _, action string) bool {
+	if action != model.PermissionCreateTask {
+		return true
+	}
+	return !s.noCreate && tableID != s.noCreateIn
+}
+
+type stubAppRoles struct{ access stubAppAccess }
+
+func (s stubAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return s.access }
+
+func roleTestApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+		},
+	}
+}
+
+func TestEnforceAccessModeAndLevel_RoleHidesApp(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+
+	_, appErr := a.enforceAccessModeAndLevel(context.Background(), fake.app, testAppUser)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 when the user's roles hide the app", appErr)
+	}
+}
+
+func TestEnforceAccessModeAndLevel_RoleRaisesLevel(t *testing.T) {
+	fake := &fakeAppSubmitStore{
+		app:              roleTestApp(),
+		workspaceMembers: map[string]bool{"u1": true},
+		appMembers:       map[string]int{"u1": 1},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{roleLevel: 3}}
+
+	level, appErr := a.enforceAccessModeAndLevel(context.Background(), fake.app, testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if level != 3 {
+		t.Errorf("level = %d, want 3, the higher of the member level and the role level", level)
+	}
+}
+
+func TestSubmitPublicApp_MemberWhoCannotAddToTableWritesNothing(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreate: true}}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		},
+	}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for a member whose role may not add items to the section's table", appErr)
+	}
+	if len(fake.rows) != 0 || len(fake.sessions) != 0 {
+		t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
+	}
+}
+
+func TestSubmitPublicApp_OutsiderIsRefused(t *testing.T) {
+	app := roleTestApp()
+	app.AccessMode = "public"
+	fake := &fakeAppSubmitStore{app: app, workspaceMembers: map[string]bool{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		},
+	}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for someone outside the workspace", appErr)
+	}
+	if len(fake.rows) != 0 {
+		t.Errorf("got %d rows, want none", len(fake.rows))
+	}
+}
+
+func TestAppSessionAccess_RoleGrantsViewSubmissions(t *testing.T) {
+	ws := &fakeAppExportStore{app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}, memberRole: "member", perTableRole: true}
+	a := exportAppTestApp(ws)
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr == nil {
+		t.Fatal("without a grant the member should be refused")
+	}
+
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{viewSubs: true}}
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+		t.Fatalf("a role granting view_submissions should allow it, got %+v", appErr)
+	}
+}
+
+type fakeRoleAppPermStore struct {
+	fakeAppExportStore
+	editedRole string
+	saved      []model.AppPermission
+}
+
+func (f *fakeRoleAppPermStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
+	roles := make([]model.ProjectWorkspaceRole, 0, len(names))
+	for _, name := range names {
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, Permissions: []string{model.PermissionUpdateRoles}})
+	}
+	return roles, nil
+}
+
+func (f *fakeRoleAppPermStore) GetRoleByID(string, string) (*model.ProjectWorkspaceRole, error) {
+	name := f.editedRole
+	if name == "" {
+		name = "sales"
+	}
+	return &model.ProjectWorkspaceRole{ID: "r-" + name, Name: name}, nil
+}
+
+func (f *fakeRoleAppPermStore) GetAppsByWorkspace(context.Context, string) ([]model.WorkspaceApp, error) {
+	return []model.WorkspaceApp{{ID: "app1", WorkspaceID: "ws1"}}, nil
+}
+
+func (f *fakeRoleAppPermStore) UpdateAppPermissionsForRole(_, _ string, perms []model.AppPermission) error {
+	f.saved = perms
+	return nil
+}
+
+func TestUpdateRoleAppPermissions_Validates(t *testing.T) {
+	cases := []struct {
+		name string
+		perm model.AppPermission
+		ok   bool
+	}{
+		{"view with level", model.AppPermission{AppID: "app1", Action: "view", Level: 5}, true},
+		{"app from another workspace", model.AppPermission{AppID: "other", Action: "view"}, false},
+		{"unknown action", model.AppPermission{AppID: "app1", Action: "delete_app"}, false},
+		{"level above 5", model.AppPermission{AppID: "app1", Action: "view", Level: 6}, false},
+		{"negative level", model.AppPermission{AppID: "app1", Action: "view", Level: -1}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ws := &fakeRoleAppPermStore{}
+			a := exportAppTestApp(nil)
+			a.Store.Workspace = ws
+
+			appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-sales", []model.AppPermission{c.perm})
+			if c.ok && appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !c.ok && (appErr == nil || appErr.Status != http.StatusBadRequest) {
+				t.Fatalf("got %+v, want 400", appErr)
+			}
+			if !c.ok && ws.saved != nil {
+				t.Error("an invalid entry must not be saved")
+			}
+		})
+	}
+}
+
+func TestUpdateRoleAppPermissions_CannotEditOwnRole(t *testing.T) {
+	ws := &fakeRoleAppPermStore{fakeAppExportStore: fakeAppExportStore{memberRole: "editor"}, editedRole: "editor"}
+	a := exportAppTestApp(nil)
+	a.Store.Workspace = ws
+
+	perms := []model.AppPermission{{AppID: "app1", Action: "view", Level: 5}}
+	appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-editor", perms)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for a non-admin editing a role they hold", appErr)
+	}
+	if ws.saved != nil {
+		t.Error("nothing should be saved")
+	}
+}
+
+func twoSectionApp(accessMode string) *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: accessMode,
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form"},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating"},
+		},
+	}
+}
+
+func sectionIDs(app *model.WorkspaceApp) []string {
+	var ids []string
+	for _, s := range app.Sections {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
+func TestGetPublicApp_HidesSectionsInTablesTheMemberCannotSee(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: twoSectionApp("workspace"), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form, since the member's role hides t-items", got)
+	}
+}
+
+func TestGetPublicApp_OutsiderIsRefused(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: twoSectionApp("public"), workspaceMembers: map[string]bool{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	_, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for someone outside the workspace", appErr)
+	}
+}
+
+func addOnlyApp() *model.WorkspaceApp {
+	app := twoSectionApp("workspace")
+	for i := range app.Sections {
+		app.Sections[i].AllowCreate = true
+	}
+	return app
+}
+
+// create_task on a table the role hides lets the member add to it only
+// through an app: the section stays on the app page and accepts rows.
+func TestPublicApp_AddOnlyThroughAppOnHiddenTable(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 2 {
+		t.Errorf("sections = %v, want both: the member may add to t-items through the app", got)
+	}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Errorf("got %d rows, want 1", len(fake.rows))
+	}
+}
+
+func TestPublicApp_HiddenTableWithoutCreateStaysHidden(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", noCreateIn: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form", got)
+	}
+}
+
+type ownTasksOnlyAccess struct{ openAccess }
+
+func (ownTasksOnlyAccess) AssignedOnlyAll() bool { return true }
+
+type fixedRoles struct{ access interfaces.WorkspaceAccess }
+
+func (f fixedRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f.access }
+
+// A workspace-level role already shows every row of the app's tables in Grid,
+// so it sees the app's submissions without a separate grant, unless the role
+// hides the app or shows the member only their own tasks.
+func TestAppSessionAccess_WorkspaceLevelRoles(t *testing.T) {
+	cases := []struct {
+		name  string
+		roles interfaces.WorkspaceRoles
+		ok    bool
+	}{
+		{"app visible", nil, true},
+		{"app hidden by the role", fixedRoles{hideOneAppAccess{hiddenAppID: "app1"}}, false},
+		{"role shows only assigned tasks", fixedRoles{ownTasksOnlyAccess{}}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ws := &fakeAppExportStore{app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}, memberRole: "member"}
+			a := exportAppTestApp(ws)
+			if c.roles != nil {
+				a.WorkspaceRoles = c.roles
+			}
+
+			_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
+			if c.ok && appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !c.ok && (appErr == nil || appErr.Status != http.StatusForbidden) {
+				t.Fatalf("got %+v, want 403", appErr)
+			}
+		})
+	}
+}
+
+func exportHiddenItemsApp() (*App, *fakeAppExportStore) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "customer", Label: "Customer", Visible: true}},
+			},
+			{
+				ID: "sec-rep", Name: "Items", TableID: "t-items", SectionType: "repeating",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "line_total", Label: "Line Total", Visible: true}},
+			},
+		},
+	}
+	ws := &fakeAppExportStore{
+		app:      app,
+		sessions: []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{
+			{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"},
+			{ID: "sub2", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-1"},
+			{ID: "sub3", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-2"},
+		},
+		rows: map[string]map[string]interface{}{
+			"order-1": {"id": "order-1", "customer": "Acme Inc"},
+			"item-1":  {"id": "item-1", "line_total": "10"},
+			"item-2":  {"id": "item-2", "line_total": "5.5"},
+		},
+	}
+	a := exportAppTestApp(ws)
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", viewSubs: true}}
+	return a, ws
+}
+
+// Submissions show the viewer only the tables their roles let them see, the
+// same as Grid: a table they may only add to stays out of what they can read.
+func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
+	a, _ := exportHiddenItemsApp()
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("got %d CSV rows (incl. header), want header + 1, without the hidden items: %v", len(records), records)
+	}
+	for _, h := range records[0] {
+		if strings.HasPrefix(h, "Items:") {
+			t.Errorf("header has %q from a hidden table: %v", h, records[0])
+		}
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	for _, sec := range detail.Sections {
+		if sec.SectionID == "sec-rep" {
+			t.Errorf("session detail includes sec-rep from a hidden table")
+		}
+	}
+}
+
+// A table that shows the viewer only their own tasks in Grid shows them only
+// their own rows in the app's submissions too.
+func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items", viewSubs: true}}
+	ws.rows["item-1"]["assignee"] = "u1"
+	ws.rows["item-2"]["assignee"] = "someone-else"
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 || records[1][len(records[1])-1] != "10" {
+		t.Fatalf("got %v, want header + only item-1 (assigned to the viewer)", records)
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	for _, sec := range detail.Sections {
+		if sec.SectionID == "sec-rep" && len(sec.Tasks) != 1 {
+			t.Errorf("items section has %d rows, want only the viewer's own", len(sec.Tasks))
+		}
+	}
+}
+
+func TestPublicApp_VisibleTableWithoutCreateIsHidden(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form: the member cannot add to t-items", got)
+	}
+	if app.AccessIncomplete {
+		t.Error("nothing kept depends on the hidden section, so the app is complete")
+	}
+}
+
+func linkedInvoiceApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "total", SourceSectionID: "sec-rep", SourceField: "amount", Op: "SUM"}},
+			},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "order", Visible: true, LinkedID: "l1", ParentTableID: "t-order"}},
+			},
+		},
+	}
+}
+
+// Parts of an app that depend on each other must not be split by roles: the
+// page warns and the server refuses the whole submission before writing.
+func TestPublicApp_IncompleteWhenADependencyIsDropped(t *testing.T) {
+	cases := []struct{ name, noCreateIn string }{
+		{"lines kept, their invoice form dropped", "t-order"},
+		{"invoice kept, the lines its total sums dropped", "t-items"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake := &fakeAppSubmitStore{app: linkedInvoiceApp(), workspaceMembers: map[string]bool{"u1": true}}
+			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+			a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: c.noCreateIn}}
+
+			app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+			if appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !app.AccessIncomplete {
+				t.Errorf("sections %v: want the app marked incomplete", sectionIDs(app))
+			}
+
+			fake.app = linkedInvoiceApp()
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+				},
+			}
+			_, appErr = a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+			if appErr == nil || appErr.ID != "workspace.app_submit_incomplete_access" {
+				t.Fatalf("got %+v, want workspace.app_submit_incomplete_access", appErr)
+			}
+			if len(fake.rows) != 0 || len(fake.sessions) != 0 {
+				t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
+			}
+		})
+	}
+}
+
+func TestMySubmissions_OnlyTheUsersOwn(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true, "u2": true}}
+	fake.sessions = []*model.WorkspaceAppSession{
+		{ID: "mine", AppID: "app1", SubmittedBy: "u1"},
+		{ID: "theirs", AppID: "app1", SubmittedBy: "u2"},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	sessions, appErr := a.GetMyAppSubmissions(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(sessions) != 1 || sessions[0].ID != "mine" {
+		t.Errorf("got %+v, want only the user's own session", sessions)
+	}
+
+	_, appErr = a.GetMyAppSubmission(context.Background(), "tok", "theirs", testAppUser)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("someone else's session: %v, want 404", appErr)
+	}
+}

@@ -2054,5 +2054,157 @@
   {
     "id": "workspace.form_image_type_not_allowed",
     "translation": "Use a JPEG, PNG, GIF or WebP image."
+  },
+  {
+    "id": "workspace.field_locked",
+    "translation": "This field was set by an app submission and can't be edited directly."
+  },
+  {
+    "id": "workspace.field_update_failed",
+    "translation": "Failed to update field. Please try again."
+  },
+  {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Failed to retrieve app permissions. Please try again."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Failed to update app permissions. Please try again."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "The app permissions contain an unknown app, action or level."
+  },
+  {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Failed to retrieve row rules. Please try again."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Failed to update row rules. Please try again."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "A row rule names a table, field or record that is not valid here."
+  },
+  {
+    "id": "workspace.field_permissions_retrieval_failed",
+    "translation": "Failed to retrieve field access. Please try again."
+  },
+  {
+    "id": "workspace.field_permissions_update_failed",
+    "translation": "Failed to update field access. Please try again."
+  },
+  {
+    "id": "workspace.field_permissions_invalid",
+    "translation": "Field access names a table, field or setting that is not valid here."
+  },
+  {
+    "id": "workspace.field_not_editable",
+    "translation": "You cannot change this field."
+  },
+  {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Your role cannot move this row to that status."
+  },
+  {
+    "id": "workspace.record_not_allowed",
+    "translation": "You cannot link to that record."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Failed to retrieve status changes. Please try again."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Failed to update status changes. Please try again."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "A status change names a table or status that is not valid here."
+  },
+  {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "You cannot submit this app: it needs parts your role does not give you access to. Ask a workspace admin."
+  },
+  {
+    "id": "server.error",
+    "translation": "Server error. Please try again."
+  },
+  {
+    "id": "workspace.table_icon_update_failed",
+    "translation": "Failed to update table icon"
+  },
+  {
+    "id": "workspace.app_create_failed",
+    "translation": "Failed to create app"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Failed to load app"
+  },
+  {
+    "id": "workspace.app_not_found",
+    "translation": "App not found"
+  },
+  {
+    "id": "workspace.app_list_failed",
+    "translation": "Failed to load apps"
+  },
+  {
+    "id": "workspace.app_update_failed",
+    "translation": "Failed to update app"
+  },
+  {
+    "id": "workspace.app_delete_failed",
+    "translation": "Failed to delete app"
+  },
+  {
+    "id": "workspace.app_retrieval_failed",
+    "translation": "Failed to retrieve app"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Failed to submit app"
+  },
+  {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Invalid submission"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "This field is required"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "A repeating section can have at most 50 rows per submission"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "This section is not accepting new submissions"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Failed to load linked items"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Linked table not found"
+  },
+  {
+    "id": "workspace.app_access_failed",
+    "translation": "Failed to verify access"
+  },
+  {
+    "id": "workspace.app_section_locked",
+    "translation": "This section cannot be changed because it has existing submissions"
+  },
+  {
+    "id": "workspace.table_fields_failed",
+    "translation": "Failed to load table fields"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Failed to load tables"
   }
 ]
