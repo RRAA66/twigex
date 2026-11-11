@@ -1082,8 +1082,9 @@ onMounted(async () => {
         const res = await workspaceService.getAppsForRoleEditor(route.params.id);
 
         workspaceApps.value = res.data || [];
-    } catch {
+    } catch (err) {
         workspaceApps.value = [];
+        showError(extractErrorMessage(err));
     }
 
     if (route.params.rid !== undefined) {

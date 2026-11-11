@@ -82,12 +82,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { onMounted, reactive, ref, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
+import { useAlertStore } from "@/store/alerts";
+import { extractErrorMessage } from "@/utils/errors";
 import { submissionCellText } from "@/utils/projects/submissionCell";
 
 const props = defineProps({
     token: { type: String, required: true },
 });
 
+const alertStore = useAlertStore();
 const headingId = useId();
 
 const sessions = ref([]);
@@ -117,8 +120,8 @@ async function toggle(sessionId) {
         const res = await appService.getMyAppSubmission(props.token, sessionId);
 
         details[sessionId] = res.data || { sections: [] };
-    } catch {
-        details[sessionId] = { sections: [] };
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
     }
 }
 
@@ -127,8 +130,8 @@ async function load() {
         const res = await appService.getMyAppSubmissions(props.token);
 
         sessions.value = res.data || [];
-    } catch {
-        sessions.value = [];
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
     }
 
     loaded.value = true;

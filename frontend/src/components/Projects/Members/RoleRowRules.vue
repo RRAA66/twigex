@@ -154,6 +154,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import workspaceService from "@/services/workspaceService";
+import { useAlertStore } from "@/store/alerts";
+import { extractErrorMessage } from "@/utils/errors";
 import { rulesByTable, setTableRule } from "@/utils/projects/roleRowRules";
 
 const props = defineProps({
@@ -163,6 +165,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["update:modelValue"]);
+
+const alertStore = useAlertStore();
 
 // A rule without a field limits the records of its own table; the editor
 // needs a value of its own for that choice, as "" means none is chosen.
@@ -211,8 +215,8 @@ async function loadFields(tableId) {
         );
 
         fieldsByTable[tableId] = res.data || [];
-    } catch {
-        fieldsByTable[tableId] = [];
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
     }
 }
 
@@ -230,7 +234,9 @@ async function loadRecords(linkedTableId, params) {
         }
 
         return records;
-    } catch {
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
+
         return [];
     }
 }

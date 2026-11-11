@@ -474,8 +474,8 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
             );
 
             previewMembers.value = (res?.data || []).filter((m) => m?.id);
-        } catch {
-            /* non-fatal */
+        } catch (err) {
+            alertStore.showError(extractErrorMessage(err));
         }
     }
 

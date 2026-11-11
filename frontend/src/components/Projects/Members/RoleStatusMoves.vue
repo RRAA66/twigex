@@ -162,6 +162,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import workspaceService from "@/services/workspaceService";
+import { useAlertStore } from "@/store/alerts";
+import { extractErrorMessage } from "@/utils/errors";
 import { movesByTable, setTableMoves } from "@/utils/projects/roleStatusMoves";
 
 const props = defineProps({
@@ -171,6 +173,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["update:modelValue"]);
+
+const alertStore = useAlertStore();
 
 const groups = computed(() => movesByTable(props.modelValue));
 const statusesByTable = reactive({});
@@ -202,8 +206,8 @@ async function loadStatuses(tableId) {
         );
 
         statusesByTable[tableId] = res.data || [];
-    } catch {
-        statusesByTable[tableId] = [];
+    } catch (err) {
+        alertStore.showError(extractErrorMessage(err));
     }
 }
 
