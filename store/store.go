@@ -732,7 +732,6 @@ type WorkspaceStore interface {
 	GetFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter, limit, offset int) ([]model.WorkspaceFormSubmission, error)
 	CountFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter) (int, error)
 
-	// App builder
 	TableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
 	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
@@ -745,12 +744,8 @@ type WorkspaceStore interface {
 	UpdateApp(ctx context.Context, app *model.WorkspaceApp) error
 	DeleteApp(ctx context.Context, appID, workspaceID string) error
 	GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error)
-	// GetAppLinkedTableRows is distinct from GetLinkedTableRows above: this
-	// one serves the app builder's own linked-item picker, which paginates
-	// and searches server-side rather than returning every row. extraCols
-	// are additional columns to select beyond id/name(/color) — the public,
-	// token-scoped caller must keep this to exactly the columns a "fetch
-	// from" field needs, never a full-row projection.
+	// extraCols must stay exactly the columns a fetch-from field needs: the
+	// public caller is only token-scoped.
 	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error)
 	CreateAppSession(ctx context.Context, session *model.WorkspaceAppSession) error

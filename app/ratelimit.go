@@ -32,9 +32,6 @@ func (a *App) appSubmitLimiter() ratelimit.Limiter {
 	return ratelimit.New(a.Store.Auth, "app_submit", 20, time.Minute)
 }
 
-// checkSubmitRateLimit enforces a public submission rate limit, shared by
-// Form and App Builder's own limiters, logging and wrapping a store failure
-// the same way for both.
 func (a *App) checkSubmitRateLimit(limiter ratelimit.Limiter, clientIP, token, logMsg string) *model.AppError {
 	allowed, err := limiter.Allow(clientIP, token)
 	if err != nil {

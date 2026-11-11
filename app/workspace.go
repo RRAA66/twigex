@@ -514,10 +514,7 @@ func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) m
 	return a.rowScopeFilter(a.resolveAccess(a.buildAccessInput(user, workspaceID)), user.ID, tableID)
 }
 
-// rowScopeFilter is the condition a row of the table must meet for the user
-// to see it: their own row, by assignee or by creator, where their roles
-// show them only their own, and a row meeting the table's row rules. It is
-// written against the table aliased as main, with the owner column left
+// Written against the table aliased as main, with the owner column left
 // unqualified for the queries that read a single table.
 func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
 	column := access.OwnerColumn(tableID)
@@ -552,9 +549,8 @@ func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID 
 	return filter
 }
 
-// recordLimitFilter keeps the rows whose links to a table with limited
-// records point only at allowed ones; a row with no such link stays, as a
-// record rule limits what a row links to, not that it links at all.
+// A row with no such link stays: a record rule limits what a row links to,
+// not that it links at all.
 func (a *App) recordLimitFilter(tableID string, limits map[string][]string) model.SQLFilter {
 	noMatch := model.SQLFilter{SQL: "1 = 0"}
 
@@ -583,8 +579,6 @@ func (a *App) recordLimitFilter(tableID string, limits map[string][]string) mode
 	return filter
 }
 
-// limitedLinkFields lists the table's link fields that point at a table whose
-// records are limited.
 func (a *App) limitedLinkFields(tableID string, limits map[string][]string) []model.WorkspaceHeaders {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -606,8 +600,6 @@ func (a *App) limitedLinkFields(tableID string, limits map[string][]string) []mo
 	return fields
 }
 
-// requireAllowedRecords refuses linking a row, through field, to records the
-// user's record rules keep from them.
 func (a *App) requireAllowedRecords(user model.User, workspaceID, tableID, field string, ids []string) *model.AppError {
 	limits := a.resolveAccess(a.buildAccessInput(user, workspaceID)).RecordLimits()
 	if len(limits) == 0 || len(ids) == 0 {
@@ -644,9 +636,8 @@ func stringArgs(values []string) []any {
 	return args
 }
 
-// rowRuleFilter keeps the rows linked to any of the conditions' records,
-// built the way Grid filters a link field. A rule that no longer resolves,
-// such as one on a deleted field, matches nothing rather than everything.
+// A rule that no longer resolves, such as one on a deleted field, matches
+// nothing rather than everything.
 func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) model.SQLFilter {
 	noMatch := model.SQLFilter{SQL: "1 = 0"}
 
@@ -676,7 +667,6 @@ func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) mod
 	return filter
 }
 
-// keepVisibleRows drops the rows outside the user's row scope for the table.
 func (a *App) keepVisibleRows(ctx context.Context, items []map[string]interface{}, tableName string, scope model.SQLFilter) []map[string]interface{} {
 	if scope.SQL == "" || len(items) == 0 {
 		return items
@@ -914,9 +904,7 @@ func (a *App) hydrateLinkedAndSingleSelect(ctx context.Context, items []map[stri
 	}
 }
 
-// hydrateLockedFields marks, on each item, which of its fields an App
-// Builder submission locked — Grid View's own hint that an edit there will
-// be rejected, before the editor tries and gets a 403 back.
+// Lets Grid warn that an edit will be rejected before the editor gets a 403.
 func (a *App) hydrateLockedFields(ctx context.Context, items []map[string]interface{}, tableID string) {
 	taskIDs := make([]string, 0, len(items))
 	for _, item := range items {
@@ -2790,15 +2778,9 @@ func (a *App) AddFieldValue(ctx context.Context, workspaceID string, tableID str
 	return value, nil
 }
 
-// SetFieldSingleLink constrains (or un-constrains) an existing "link" field
-// to one record at a time — distinct from the dedicated "single select"
-// field type, which always points at its own small auto-created options
-// table. Lets an existing link field (e.g. one pointing at a real Products
-// table) be limited to one record without recreating it.
-//
-// force is required only to confirm discarding data from rows that already
-// hold more than one linked record; it is ignored when turning the
-// constraint off.
+// Unlike the single select type, this limits an existing link field to one
+// record without recreating it. force confirms discarding links from rows
+// holding more than one; it is ignored when turning the limit off.
 func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableID string, field string, singleLink bool, force bool, user model.User) (*model.SingleLinkUpdateResult, *model.AppError) {
 	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionEditFields, model.PermissionEditFields) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -4698,8 +4680,6 @@ func (a *App) taskDeleteCascades(tableID string, isSingleSelect bool) []model.De
 	return cascades
 }
 
-// hiddenFieldsFor lists the table's fields the user's per-table roles keep
-// from them entirely.
 func (a *App) hiddenFieldsFor(user model.User, workspaceID, tableID string) map[string]bool {
 	return hiddenOnly(a.restrictedFieldsFor(user, workspaceID, tableID))
 }
@@ -4715,8 +4695,8 @@ func hiddenOnly(restricted map[string]string) map[string]bool {
 	return hidden
 }
 
-// withoutHiddenHeaders leaves the hidden fields out of a table's headers, so
-// nothing built from them, a filter or a sort included, can reach them.
+// Filters and sorts are built from the headers, so this keeps them off
+// hidden fields too.
 func withoutHiddenHeaders(headers []model.WorkspaceHeaders, hidden map[string]bool) []model.WorkspaceHeaders {
 	if len(hidden) == 0 {
 		return headers
@@ -4732,8 +4712,6 @@ func withoutHiddenHeaders(headers []model.WorkspaceHeaders, hidden map[string]bo
 	return kept
 }
 
-// stripHiddenValues removes the hidden fields' values from rows about to be
-// sent.
 func stripHiddenValues(rows []map[string]interface{}, hidden map[string]bool) {
 	if len(hidden) == 0 {
 		return
@@ -4746,9 +4724,7 @@ func stripHiddenValues(rows []map[string]interface{}, hidden map[string]bool) {
 	}
 }
 
-// withoutHiddenFilters drops the filter conditions and sorts on hidden
-// fields: they only narrow what the user may see, and would let them guess
-// the values.
+// They would let the user guess the hidden values.
 func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) model.FilterPayload {
 	if len(hidden) == 0 {
 		return filters
@@ -4783,10 +4759,8 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 	return filters
 }
 
-// statusMoveAllowed reports whether the user's per-table roles let them move a
-// row's status in the table from one option to another, and whether that move
-// locks the row. A new row has no status yet, so only a move listed from any
-// status can start it at one.
+// A new row has no status yet, so only a move listed from any status can
+// start it at one.
 func (a *App) statusMoveAllowed(user model.User, workspaceID, tableID, from, to string) (allowed, locks bool) {
 	if from == to {
 		return true, false
@@ -4807,8 +4781,7 @@ func (a *App) statusMoveAllowed(user model.User, workspaceID, tableID, from, to 
 	return allowed, locks
 }
 
-// lockRowOnArrival locks every field of a row except its status, so the row
-// keeps moving through the workflow while its content stays as approved.
+// The status stays editable so the row keeps moving through the workflow.
 func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID string) {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -4833,7 +4806,6 @@ func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID
 	}
 }
 
-// fieldNameByID names the table's field with id, or "" when it has none.
 func (a *App) fieldNameByID(tableID, fieldID string) string {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -4854,14 +4826,10 @@ func (a *App) fieldNameByID(tableID, fieldID string) string {
 	return ""
 }
 
-// restrictedFieldsFor maps the table's fields the user's per-table roles let
-// them only read, or not see, to read_only or hidden.
 func (a *App) restrictedFieldsFor(user model.User, workspaceID, tableID string) map[string]string {
 	return a.resolveAccess(a.buildAccessInput(user, workspaceID)).RestrictedFields(tableID)
 }
 
-// requireEditableField refuses a change to a field the user may only read,
-// or not see.
 func (a *App) requireEditableField(user model.User, workspaceID, tableID, field string) *model.AppError {
 	if _, limited := a.restrictedFieldsFor(user, workspaceID, tableID)[field]; limited {
 		return model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
@@ -4870,9 +4838,8 @@ func (a *App) requireEditableField(user model.User, workspaceID, tableID, field 
 	return nil
 }
 
-// canEditLockedFields is an explicit grant only: the workspace-wide
-// permission, or, for a user holding a per-table role, that table's own
-// edit_locked_fields entry.
+// An explicit grant only: the workspace-wide permission or, under a
+// per-table role, that table's own edit_locked_fields entry.
 func (a *App) canEditLockedFields(user model.User, workspaceID, tableID string) bool {
 	if a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionEditLockedFields) {
 		return true
@@ -5061,9 +5028,8 @@ func (a *App) GetLinkingTables(ctx context.Context, workspaceID, tableID, folder
 	return tables, nil
 }
 
-// publishLinkedFieldsGone tells whoever has another table open that its link
-// columns to a deleted table went with it. The tab that deleted it is told
-// too, as nothing else takes those columns off its grid.
+// The deleting tab is told too, as nothing else takes those columns off its
+// grid.
 func (a *App) publishLinkedFieldsGone(ctx context.Context, workspaceID string, linkedFields []map[string]interface{}) {
 	ctx = WithOriginClient(ctx, "")
 	for _, group := range linkedFields {
@@ -5174,16 +5140,12 @@ func (a *App) UpdateRoleTablePermissions(user model.User, workspaceID, roleID st
 	return nil
 }
 
-// RoleRuleField is a link field a row rule can name, with the table its
-// records come from.
 type RoleRuleField struct {
 	Name          string `json:"name"`
 	DisplayName   string `json:"display_name"`
 	LinkedTableID string `json:"linked_table_id"`
 }
 
-// linkFieldsOf lists the table's link fields to other tables, leaving out
-// option fields such as statuses.
 func (a *App) linkFieldsOf(tableID string) ([]RoleRuleField, error) {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -5229,7 +5191,6 @@ func (a *App) GetTableLinkFieldsForRoleEditor(ctx context.Context, user model.Us
 	return fields, nil
 }
 
-// RoleFieldInfo is a field a role's field access can limit.
 type RoleFieldInfo struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
@@ -5242,8 +5203,6 @@ var unlimitableFields = map[string]bool{
 	"updated_at": true, "deleted_at": true, "parent_task_id": true,
 }
 
-// limitableFieldsOf lists the table's fields a role may be kept from editing
-// or seeing.
 func (a *App) limitableFieldsOf(tableID string) ([]RoleFieldInfo, error) {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -5307,9 +5266,6 @@ func (a *App) GetRoleFieldPermissions(user model.User, workspaceID, roleID strin
 	return perms, nil
 }
 
-// UpdateRoleFieldPermissions replaces the role's field access. Each entry
-// must name a table of the workspace, one of its limitable fields and
-// read_only or hidden.
 func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, workspaceID, roleID string, perms []model.FieldPermission) *model.AppError {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -5362,7 +5318,6 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 	return nil
 }
 
-// RoleStatusOption is one of a table's statuses a status move can name.
 type RoleStatusOption struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -5418,8 +5373,7 @@ func (a *App) GetRoleStatusMoves(user model.User, workspaceID, roleID string) ([
 	return moves, nil
 }
 
-// UpdateRoleStatusMoves replaces the role's status moves. Each must name a
-// table of the workspace and two of its statuses; an empty from means any.
+// An empty from means any status.
 func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, workspaceID, roleID string, moves []model.StatusMove) *model.AppError {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -5486,8 +5440,6 @@ func (a *App) GetRoleRowRules(user model.User, workspaceID, roleID string) ([]mo
 	return rules, nil
 }
 
-// UpdateRoleRowRules replaces the role's row rules. Each must name a table of
-// the workspace, one of that table's link fields, and a record.
 func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspaceID, roleID string, rules []model.RowRule) *model.AppError {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -7178,18 +7130,12 @@ type pendingFileMeta struct {
 	Size     int64  `json:"size"`
 	MimeType string `json:"mime_type"`
 	Ext      string `json:"ext"`
-	// StorageID is empty for a pending upload saved straight to local disk
-	// (no primary storage configured at upload time); set, it names which
-	// backend in FileStorageObjects actually holds the file.
+	// Empty when the upload went straight to local disk.
 	StorageID string `json:"storage_id,omitempty"`
 }
 
-// savePendingUpload writes uploaded files not yet linked to a row to a
-// pending area, using the configured primary storage backend when there is
-// one and falling back to local disk otherwise - the same choice
-// UploadWorkspaceFiles makes for a permanent attachment. The small JSON
-// metadata sidecar always stays on local disk regardless, since it is only
-// ever read back by this same server process before the row is submitted.
+// The JSON sidecar always stays on local disk: only this server process
+// reads it back, before the row is submitted.
 func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir string, files []*multipart.FileHeader) ([]model.ProjectFileMetadata, *model.AppError) {
 	primary, err := a.Store.Storage.GetPrimary()
 	if err != nil {
@@ -7202,7 +7148,7 @@ func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir str
 		return nil, model.NewAppError("server.error", http.StatusInternalServerError)
 	}
 
-	const maxFileSize = 25 << 20 // 25 MB per file
+	const maxFileSize = 25 << 20
 	uploaded := make([]model.ProjectFileMetadata, 0, len(files))
 	for _, fh := range files {
 		if fh.Size > maxFileSize {
@@ -7218,7 +7164,7 @@ func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir str
 			continue
 		}
 
-		// Detect real MIME from first 512 bytes instead of trusting client header.
+		// Sniff the type rather than trust the client's header.
 		buf := make([]byte, 512)
 		n, _ := f.Read(buf)
 		mimeType := http.DetectContentType(buf[:n])
@@ -7281,11 +7227,8 @@ func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir str
 	return uploaded, nil
 }
 
-// promotePendingFile moves one pending upload — identified by its JSON
-// metadata sidecar, always on local disk — to its permanent location,
-// through the storage backend it was written to when savePendingUpload used
-// one, or by renaming on local disk otherwise. ok is false when no pending
-// file with this ID exists (already promoted, or never uploaded).
+// ok is false when no pending file has this ID: already promoted, or never
+// uploaded.
 func (a *App) promotePendingFile(ctx context.Context, localPendingDir, backendPendingSubDir, localFinalDir, backendFinalSubDir, fileID string) (meta pendingFileMeta, ok bool) {
 	sidecarPath := filepath.Join(localPendingDir, fileID+".json")
 	b, err := os.ReadFile(sidecarPath)
@@ -7343,8 +7286,6 @@ func (a *App) promotePendingFile(ctx context.Context, localPendingDir, backendPe
 	return meta, true
 }
 
-// LinkedItemsResponse is a paginated page of a linked table's rows, as
-// served to a public form/app's linked-record picker.
 type LinkedItemsResponse struct {
 	Items []map[string]interface{} `json:"items"`
 	Total int                      `json:"total"`
@@ -7373,12 +7314,8 @@ func conditionMet(triggerField, operator, value string, fields map[string]interf
 	}
 }
 
-// visibilityRuleMet reports whether a field's conditional-requirement rule
-// currently holds. A nil rule, or one with no conditions and an empty
-// TriggerField, always holds. A multi-condition rule (set once a second
-// condition is added in the builder) combines every VisibilityCondition
-// with Combinator ("and"/"or", default "and") rather than evaluating the
-// legacy single TriggerField/Operator/Value — see VisibilityRule's doc.
+// A multi-condition rule combines its conditions and ignores the legacy
+// single TriggerField.
 func visibilityRuleMet(rule *model.AppVisibilityRule, fields map[string]interface{}) bool {
 	if rule == nil {
 		return true
@@ -7399,9 +7336,8 @@ func visibilityRuleMet(rule *model.AppVisibilityRule, fields map[string]interfac
 	return conditionMet(rule.TriggerField, rule.Operator, rule.Value, fields)
 }
 
-// coerceFieldValue converts a submitted value to the shape its column
-// expects, shared by Form and App Builder submission so the two paths never
-// disagree on how a field type is stored.
+// Shared by Form and App Builder so the two never store a field type
+// differently.
 func coerceFieldValue(fieldType string, value interface{}) interface{} {
 	switch fieldType {
 	case "default_date":
@@ -7442,11 +7378,7 @@ func coerceFieldValue(fieldType string, value interface{}) interface{} {
 	}
 }
 
-// requiredFieldMissing reports whether a required field counts as missing
-// for submission validation: hidden by its own visibility rule, absent,
-// nil, an empty string, or an empty slice (a required multi-select/link
-// field with nothing selected). Shared by Form and App Builder so a
-// required check never diverges between the two submission paths.
+// Shared by Form and App Builder so a required check never diverges.
 func requiredFieldMissing(rule *model.AppVisibilityRule, fields map[string]interface{}, name string) bool {
 	if !visibilityRuleMet(rule, fields) {
 		return false

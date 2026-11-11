@@ -190,9 +190,8 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 	return recipients, ownTasksOnly, hiddenFields
 }
 
-// taskInScope reports whether the changed task is one the user's row scope
-// lets them see. The assignee travels with the change, so assigned-only is
-// decided from it; a creator or a row rule is checked against the table.
+// The assignee travels with the change, so assigned-only is decided from it;
+// a creator or a row rule is checked against the table.
 func (a *App) taskInScope(ctx context.Context, change projectChange, access interfaces.WorkspaceAccess, userID string) bool {
 	column := access.OwnerColumn(change.tableID)
 	if len(access.RowConditions(change.tableID)) == 0 {

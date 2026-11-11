@@ -2680,8 +2680,6 @@ func (w *workspaceRepository) linkTable(tableID string, tableName string) string
 	return linkedTableID
 }
 
-// UpdateRelationshipSingleLink constrains (or un-constrains) an existing
-// "link" field to one record at a time — see singleLinkField.
 func (w *workspaceRepository) UpdateRelationshipSingleLink(ctx context.Context, tableID, fieldName string, singleLink bool) error {
 	_, err := w.Db.ExecContext(ctx,
 		`UPDATE workspace_relationships SET single_link = ? WHERE table_id = ? AND table_name = ? AND deleted_at = 0`,
@@ -2691,9 +2689,6 @@ func (w *workspaceRepository) UpdateRelationshipSingleLink(ctx context.Context, 
 	return err
 }
 
-// resolveLinkTable finds the junction table backing a "link" field's
-// relationship, returning its physical table name and id. Mirrors the
-// resolution ChangeTaskLinks already does for reading/writing links.
 func (w *workspaceRepository) resolveLinkTable(ctx context.Context, workspaceID, tableID, field string) (string, string, error) {
 	var linkTableID string
 	if err := w.Db.QueryRowContext(ctx, `SELECT linked_table_id FROM workspace_relationships
@@ -2712,9 +2707,6 @@ func (w *workspaceRepository) resolveLinkTable(ctx context.Context, workspaceID,
 	return linkTable, linkTableID, nil
 }
 
-// CountMultiLinkedRows reports how many rows in tableID currently hold more
-// than one linked record in field — the rows a new single_link constraint
-// would need to truncate.
 func (w *workspaceRepository) CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error) {
 	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
 	if err != nil {
@@ -2734,10 +2726,8 @@ func (w *workspaceRepository) CountMultiLinkedRows(ctx context.Context, workspac
 	return count, err
 }
 
-// TruncateMultiLinkedRows keeps one linked record per row in field and
-// removes the rest, for every row that currently holds more than one. The
-// junction table has no creation-order column, so which one survives is
-// arbitrary (the lowest id), not necessarily the first one ever linked.
+// The junction table has no creation-order column, so the lowest id
+// survives, not necessarily the first one linked.
 func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error {
 	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
 	if err != nil {
@@ -4437,7 +4427,6 @@ func (w *workspaceRepository) GetStatusTypeMap(tableID string) (map[string]strin
 	return w.getStatusTypeMap(tableID), nil
 }
 
-// GetStatusOptions returns all status options (id, name, status_type, color) for the given table.
 func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID string) ([]map[string]string, error) {
 	var statusTableID string
 	err := w.Db.QueryRowContext(ctx, `
@@ -8181,8 +8170,7 @@ func (w *workspaceRepository) GetStatusMovesForRoleIDs(ctx context.Context, role
 	return scanStatusMoves(rows)
 }
 
-// RowsMatching reports which of ids are rows of the table that meet filter, a
-// condition written against the table aliased as main.
+// filter is written against the table aliased as main.
 func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {
@@ -8226,14 +8214,7 @@ func escapeIdentifier(identifier string) string {
 	return fmt.Sprintf("`%s`", identifier)
 }
 
-// GetLinkedTableRows fetches id+name rows from a physical table. For
-// single-select tables the deleted_at column does not exist.
-// queryLinkedTableRows runs the paginated, searchable linked-table query
-// shared by the form and app builder linked-record pickers, returning the
-// matching page of selectCols and the total row count the WHERE clause
-// matches (ignoring pagination) for the caller to scan.
-// queryLinkedTableRows pages a table's rows for a picker. access, written
-// against the table aliased as main, limits them to the rows the user may see.
+// access is written against the table aliased as main.
 func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search, selectCols string, page, limit int, access model.SQLFilter) (*sql.Rows, int, error) {
 	if limit <= 0 {
 		limit = 50
@@ -8277,11 +8258,6 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 	return rows, total, nil
 }
 
-// queryLinkTables runs the id/name/display_name table-picker query shared by
-// the form and app builder "which table does this field link to" pickers,
-// which filter workspace_tables by different criteria (excluding the form's
-// own table vs. excluding soft-deleted/junction tables) but otherwise select
-// and scan identically.
 func (w *workspaceRepository) queryLinkTables(ctx context.Context, whereClause string, args ...interface{}) ([]model.FormLinkTable, error) {
 	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`
 		SELECT id, name, COALESCE(display_name, '')
@@ -8325,9 +8301,7 @@ func makePlaceholders(count int) string {
 	return placeholders
 }
 
-// GetTableFieldsForApp returns name+display_name for every non-system field in a workspace table.
-// If tableID is a link/junction table, it has a parent_table_id pointing to the real data table
-// (e.g. Products) — resolve through that instead.
+// A link table resolves through parent_table_id to the real data table.
 func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error) {
 	rows, err := w.Db.QueryContext(ctx, `
 		SELECT wf.field_name, COALESCE(wf.field_display_name, wf.field_name), COALESCE(wf.field_type,'')
@@ -8405,8 +8379,7 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 	return tx.Commit()
 }
 
-// upsertAppSectionsTx replaces an app's sections and fields within the
-// caller's transaction, so a failure here rolls back the app row write too.
+// Runs in the caller's transaction, so a failure rolls back the app row too.
 func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID, workspaceID string, sections []model.WorkspaceAppSection) error {
 	kept := make(map[string]bool, len(sections))
 	for i := range sections {
@@ -8505,9 +8478,6 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 	return nil
 }
 
-// scanApp runs a single-row workspace_apps query and loads its sections,
-// shared by GetApp and GetAppByToken the way scanFormWithFields already
-// does for the form equivalents.
 func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ...interface{}) (*model.WorkspaceApp, error) {
 	var app model.WorkspaceApp
 	err := w.Db.QueryRowContext(ctx, query, args...).Scan(
@@ -8598,7 +8568,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 		for j, f := range fields {
 			existingNames[j] = f.HeaderName
 		}
-		// Best-effort: new table columns added after the section was saved appear automatically.
+		// Best effort: picks up columns added to the table since the section was saved.
 		if newFields, err := w.loadMissingTableFields(ctx, sections[i].ID, sections[i].TableID, existingNames, len(fields)); err == nil {
 			fields = append(fields, newFields...)
 		}
@@ -8667,8 +8637,8 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 	systemFields := []string{"id", "created_by", "created_at", "updated_at", "deleted_at", "parent_task_id"}
 	excluded := append(systemFields, existingNames...)
 
-	// Default columns on every workspace task table are never stored in workspace_fields.
-	// Add them as synthetic fields so the App Builder can show and configure them.
+	// The default task columns are never stored in workspace_fields, so they
+	// are added here for the App Builder to configure.
 	type defaultCol struct {
 		name      string
 		label     string
@@ -8808,8 +8778,6 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 	return result, total, rows.Err()
 }
 
-// GetAppLinkedTableRows is the app builder's paginated, searchable linked-item picker. It is
-// distinct from GetLinkedTableRows, which returns every row with no search or pagination.
 func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
 	cols := []string{"id", "name"}
 	if singleSelect {
@@ -8941,8 +8909,6 @@ func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, 
 	return sessions, total, rows.Err()
 }
 
-// GetAppSessionsBySubmitter lists the app's sessions one user submitted,
-// newest first.
 func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error) {
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
@@ -8965,8 +8931,6 @@ func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, app
 	return sessions, rows.Err()
 }
 
-// GetAppSessionSubmitter names who submitted the app's session, or "" when
-// the app has no such session.
 func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error) {
 	var submitter string
 	err := w.Db.QueryRowContext(ctx,
@@ -9170,12 +9134,8 @@ func (w *workspaceRepository) CreateAppSectionRow(ctx context.Context, tableName
 	return id, err
 }
 
-// LockRowFields marks fields on an existing row as locked — written once at
-// App Builder submission time, for the fields the submitting app section
-// owns. A later direct edit to one of them (Grid View, the link-update
-// endpoint) is rejected unless the editor holds PermissionEditLockedFields.
-// Fields outside the app's own section (added to the table separately, e.g.
-// Status) are never locked, since they were never passed here.
+// Written once at App Builder submission for the fields the section owns;
+// a later edit to one needs PermissionEditLockedFields.
 func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error {
 	if len(fieldNames) == 0 {
 		return nil
@@ -9197,7 +9157,6 @@ func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, ta
 	return err
 }
 
-// IsFieldLocked reports whether field has been locked on a specific row.
 func (w *workspaceRepository) IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error) {
 	var exists int
 	err := w.Db.QueryRowContext(ctx,
@@ -9211,8 +9170,6 @@ func (w *workspaceRepository) IsFieldLocked(ctx context.Context, tableID, rowID,
 	return exists == 1, err
 }
 
-// GetLockedFieldsForRows batches the per-field lookup IsFieldLocked does, for
-// every row a grid page is about to display at once.
 func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error) {
 	locked := make(map[string][]string)
 	if len(rowIDs) == 0 {

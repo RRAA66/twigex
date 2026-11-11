@@ -51,8 +51,7 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		tlog.Errorw("Failed to create workspace app", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
 	}
-	// The creator must become a member here, not as a best-effort afterthought:
-	// if this fails the app exists with nobody able to access it.
+	// Not best effort: without this row nobody can open the new app.
 	owner := &model.WorkspaceAppMember{
 		ID:                 model.NewID(),
 		AppID:              req.ID,
@@ -89,9 +88,6 @@ func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, us
 	return app, nil
 }
 
-// GetWorkspaceApps filters to apps the caller may see: every app needs the
-// caller in its workspace, and their roles may hide some, per
-// enforceAccessModeAndLevel.
 func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user model.User) ([]model.WorkspaceApp, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -114,19 +110,16 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 	return visible, nil
 }
 
-// canCreateInAppSection reports whether the user's role may add items to the
-// section's table. The table need not be visible to them: create_task on a
-// hidden table is how a role adds only through apps, never in Grid.
+// The table need not be visible: create_task on a hidden table is how a
+// role adds rows only through apps, never in Grid.
 func (a *App) canCreateInAppSection(ctx context.Context, user model.User, workspaceID, tableID string) bool {
 	return a.CheckTableInWorkspace(ctx, workspaceID, tableID) == nil &&
 		a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask)
 }
 
-// sectionsForUser keeps the sections the user's workspace roles let them use:
-// a section that adds rows needs create_task on its table, even a table they
-// cannot see, and any other section needs the table to be visible. The app is
-// incomplete when a kept section depends on one that was dropped, such as
-// repeating rows whose parent form is gone or a total over hidden rows.
+// A section that adds rows needs create_task on its table, even a hidden
+// one; any other needs the table visible. The app is incomplete when a kept
+// section depends on a dropped one.
 func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) ([]model.WorkspaceAppSection, bool) {
 	if user == nil {
 		return sections, false
@@ -167,9 +160,8 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 	return kept, false
 }
 
-// usableSectionFields leaves out the fields the user's roles keep from them:
-// a hidden field everywhere, and a read-only one where the section adds rows,
-// since the user may not set it there.
+// A read-only field is dropped where the section adds rows, since the user
+// may not set it there.
 func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map[string]string, addsRows bool) []model.WorkspaceAppSectionField {
 	if len(restricted) == 0 {
 		return fields
@@ -187,9 +179,6 @@ func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map
 	return kept
 }
 
-// sectionDependencies lists the sections whose submitted values the section
-// needs: the sources of its totals, the section its row names are copied
-// from, and, for repeating rows, the form sections their links point at.
 func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSection) []string {
 	var deps []string
 	for _, rule := range s.AggregationRules {
@@ -219,9 +208,8 @@ func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSe
 	return deps
 }
 
-// readableAppSections keeps the sections whose table the user's workspace
-// roles show. Unlike the app page, a table they may only add to stays out:
-// adding to a table is not reading it.
+// Unlike the app page, a table the user may only add to stays out: adding
+// to a table is not reading it.
 func (a *App) readableAppSections(user model.User, app *model.WorkspaceApp) ([]model.WorkspaceAppSection, map[string]map[string]bool) {
 	sections := a.filterAppSectionsByTableVisibility(user, sectionsWithWorkspace(app, app.Sections))
 	hiddenBySection := make(map[string]map[string]bool, len(sections))
@@ -253,10 +241,8 @@ func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAp
 	return withWorkspace
 }
 
-// filterAppSectionsByTableVisibility hides a section when the caller's role
-// for the section's own workspace is in per-table mode and doesn't grant
-// view access to the section's table. A workspace-level role (including
-// admin) is unrestricted here, exactly like Grid's own table list.
+// A workspace-level role, admin included, is unrestricted here, as in Grid's
+// own table list.
 func (a *App) filterAppSectionsByTableVisibility(user model.User, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
 	if len(sections) == 0 {
 		return sections
@@ -299,8 +285,7 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	req.ID = appID
 	req.WorkspaceID = workspaceID
 
-	// Verify each section's table_id belongs to a workspace the caller can access.
-	// Prevents cross-workspace writes by supplying a foreign table UUID.
+	// A foreign table id would otherwise write across workspaces.
 	for _, sec := range req.Sections {
 		if sec.TableID == "" {
 			continue
@@ -379,10 +364,6 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	return nil
 }
 
-// GetAllTablesForUser lists every table across every workspace the user
-// belongs to, for the app builder's table picker. There is no single store
-// query for this, so it reads the user's workspaces and unions each one's
-// tables, same as if the caller paged through GetWorkspaceTables per workspace.
 func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model.WorkspaceTable, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -449,9 +430,6 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 	return result, nil
 }
 
-// enforceAccessModeAndLevel applies the app's own access mode first, then
-// the user's workspace roles: a role can hide the app or raise the section
-// level the user sees.
 func (a *App) enforceAccessModeAndLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
 	level, appErr := a.accessModeLevel(ctx, app, user)
 	if appErr != nil || user == nil {
@@ -470,9 +448,8 @@ func (a *App) enforceAccessModeAndLevel(ctx context.Context, app *model.Workspac
 	return max(level, access.AppLevel(app.ID)), nil
 }
 
-// appAccess resolves the user's workspace roles together with their app
-// entries. Those entries are read only here, so table checks elsewhere don't
-// pay for the extra query.
+// App entries are read only here, so table checks elsewhere don't pay for
+// the extra query.
 func (a *App) appAccess(user model.User, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
 	return a.appAccessFromInput(a.buildAccessInput(user, workspaceID), workspaceID)
 }
@@ -493,9 +470,8 @@ func (a *App) appAccessFromInput(in interfaces.AccessInput, workspaceID string) 
 	return a.resolveAccess(in), nil
 }
 
-// accessModeLevel requires the user to belong to the app's workspace, whatever
-// access mode the app has stored: who may use an app is set on workspace
-// roles. An app_members row can still raise the section level.
+// Whatever access mode is stored, who may use an app is set on workspace
+// roles; an app_members row can only raise the section level.
 func (a *App) accessModeLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
 	if user == nil {
 		return 0, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
@@ -514,12 +490,8 @@ func (a *App) enforceAccessMode(ctx context.Context, app *model.WorkspaceApp, us
 	return appErr
 }
 
-// appMemberCanViewSubmissions reports whether a user's app_members row has
-// can_view_submissions set, one of their roles grants view_submissions, or
-// their roles are all workspace-level and leave the app visible —
-// additive to (never a replacement for) the workspace-level
-// PermissionUpdateApp check: it lets a member view and export an app's
-// submissions without needing full workspace admin rights.
+// Additive to PermissionUpdateApp: lets a member view and export
+// submissions without workspace admin rights.
 func (a *App) appMemberCanViewSubmissions(ctx context.Context, appID, workspaceID string, user model.User) bool {
 	ok, canView, _, err := a.Store.Workspace.IsAppMember(ctx, appID, user.ID)
 	if err == nil && ok && canView {
@@ -635,8 +607,6 @@ func generateAppToken() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// loadPublicApp resolves a public app by its token for an anonymous or
-// logged-in viewer, reporting a DB failure as 500 rather than a false 404.
 func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
 	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
 	if err != nil {
@@ -815,11 +785,8 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	if appErr != nil {
 		return nil, appErr
 	}
-	// Whitelist: linkedTableID must be referenced by a field in a section the
-	// user can access. While we're there, also collect any "fetch from"
-	// columns sibling fields in that same section need from this link, so
-	// the item list can include exactly those columns and nothing else —
-	// never a full-row projection (see GetAppLinkedTableRows).
+	// linkedTableID must be referenced by a field in a section the user can
+	// access, and only that section's fetch-from columns are added to the items.
 	allowed := false
 	var extraCols []string
 	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
@@ -861,10 +828,8 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	return &LinkedItemsResponse{Items: items, Total: total, Page: page, Limit: limit}, nil
 }
 
-// fetchFromColsForLinkedField returns the distinct linked-table columns that
-// sibling fields in the same section need, for any field configured to
-// "fetch from" the one at linkedFieldHeaderName (fetch-from is scoped to
-// fields within the same section as the linked picker, never cross-section).
+// Fetch-from is scoped to the linked picker's own section, never across
+// sections.
 func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldHeaderName string) []string {
 	var cols []string
 	for _, f := range section.Fields {
@@ -875,10 +840,8 @@ func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldH
 	return cols
 }
 
-// validTableColumns filters cols down to ones that actually exist on
-// tableName, so a stale "fetch from" column (e.g. one renamed or removed
-// after the field was configured) just stops being fetched rather than
-// breaking the linked-item query outright.
+// A fetch-from column renamed or removed since it was configured stops being
+// fetched instead of breaking the query.
 func (a *App) validTableColumns(tableName string, cols []string) []string {
 	if len(cols) == 0 {
 		return nil
@@ -894,8 +857,6 @@ func (a *App) validTableColumns(tableName string, cols []string) []string {
 	return filterKnownColumns(cols, exists)
 }
 
-// filterKnownColumns keeps only the entries of cols present (as a key) in
-// exists, deduplicated and in their original order.
 func filterKnownColumns(cols []string, exists map[string]bool) []string {
 	seen := make(map[string]bool, len(cols))
 	var valid []string
@@ -908,11 +869,8 @@ func filterKnownColumns(cols []string, exists map[string]bool) []string {
 	return valid
 }
 
-// nameFillDisplayValue reads a name-fill source field as a string. A linked
-// picker field's submitted value is the picked record's object (or, for
-// multi-select, an array of them), not a plain string, so this mirrors the
-// frontend's own displayValueOf: fall back to the item's own "name" rather
-// than stringifying the object itself.
+// A linked picker submits the picked record, not a string; use its name as
+// the frontend's displayValueOf does.
 func nameFillDisplayValue(v interface{}) string {
 	if arr, ok := v.([]interface{}); ok {
 		if len(arr) == 0 {
@@ -928,9 +886,7 @@ func nameFillDisplayValue(v interface{}) string {
 	return s
 }
 
-// toFloatValue reads a submitted field value as a number for aggregation,
-// mirroring the frontend's own toNumber: strips everything but digits/./-,
-// treats anything unparseable as 0 rather than erroring the whole request.
+// Must match the frontend's toNumber: anything unparseable counts as 0.
 func toFloatValue(v interface{}) float64 {
 	switch val := v.(type) {
 	case float64:
@@ -953,9 +909,8 @@ func toFloatValue(v interface{}) float64 {
 	}
 }
 
-// reduceAggregateValues mirrors the frontend's reduceAggregateValues in
-// appSectionSync.js exactly, so the live preview and this authoritative
-// server-side recompute never disagree.
+// Must match reduceAggregateValues in appSectionSync.js, or the preview and
+// the saved total disagree.
 func reduceAggregateValues(op string, values []float64) float64 {
 	if len(values) == 0 {
 		return 0
@@ -983,7 +938,7 @@ func reduceAggregateValues(op string, values []float64) float64 {
 			}
 		}
 		return max
-	default: // SUM, and the default for an unknown op
+	default:
 		var sum float64
 		for _, v := range values {
 			sum += v
@@ -1048,10 +1003,10 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		permLevel         int
 		allowed           map[string]bool
 		required          []requiredField
-		fieldTypes        map[string]string // col → field type, for submission coercion
-		fileFields        map[string]bool   // col → is file field
-		fileFieldIDs      map[string]string // col → field ID
-		linkedFieldIDs    map[string]string // col → the field's target data table ID
+		fieldTypes        map[string]string
+		fileFields        map[string]bool
+		fileFieldIDs      map[string]string
+		linkedFieldIDs    map[string]string
 		nameFillSectionID string
 		nameFillField     string
 		aggregationRules  []model.AggregationRule
@@ -1087,18 +1042,9 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 					fileFieldIDs[f.HeaderName] = f.WorkspaceFieldID
 				}
 			}
-			// Tracked regardless of Visible: the repeating-row-to-parent auto-link
-			// (below) fills this in itself via ChangeTaskLinks, so a submitter never
-			// needs to see or fill it in themselves to have it work.
-			//
-			// f.SingleSelect folds together two different things (see
-			// loadSectionFields' query: wt_l.single_select OR wr.single_link)
-			// and only one of them means "not a junction-table link": a "link"
-			// field constrained to one record (single_link) is still backed by
-			// the same junction table as an unconstrained one, so it still
-			// needs ChangeTaskLinks below — only a true dedicated "status" or
-			// "single select" field (its own small built-in options list,
-			// written as a plain column) does not.
+			// Tracked even when hidden: the link to the parent row is filled in below.
+			// A single_link field still uses the junction table; only status and single
+			// select fields are plain columns.
 			if f.LinkedID != "" && f.FieldType != "status" && f.FieldType != "single select" {
 				linkedFieldIDs[f.HeaderName] = f.ParentTableID
 			}
@@ -1109,7 +1055,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		for _, rule := range s.AggregationRules {
 			set[rule.TargetField] = true
 		}
-		set["name"] = true // name column always exists; allow it even when the field is hidden
+		set["name"] = true
 		wsID := s.WorkspaceID
 		if wsID == "" {
 			wsID = app.WorkspaceID
@@ -1163,11 +1109,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
 		for _, rf := range info.required {
-			// A field's own visibility_rule can make it conditionally
-			// required — evaluated server-side against this same
-			// submission, not trusted from the client, so a hidden-by-
-			// condition field can't be used to smuggle past a real
-			// requirement by lying about the trigger field's value.
+			// Evaluated against the submission, so a client cannot skip a requirement
+			// by lying about the trigger field's value.
 			if requiredFieldMissing(rf.rule, sec.Fields, rf.name) {
 				return nil, model.NewAppError("workspace.app_submit_required_field", http.StatusBadRequest)
 			}
@@ -1182,8 +1125,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 
 	var insertedRows []insertedAppRow
 
-	// failAfterInsert removes the rows this submission already wrote, so a
-	// failure part-way through never leaves half a submission behind.
 	failAfterInsert := func() ([]map[string]interface{}, *model.AppError) {
 		a.discardAppRows(ctx, insertedRows)
 		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
@@ -1222,11 +1163,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			return taskID, tableName, err
 		}
 		insertedRows = append(insertedRows, insertedAppRow{workspaceID: info.workspaceID, tableID: info.tableID, taskID: taskID})
-		// Lock every field this app section owns on the new row, so a later
-		// direct Grid View edit can't silently diverge from what the
-		// structured submission actually recorded. A field added to the
-		// table outside this section (e.g. Status) is never in info.allowed,
-		// so it stays freely editable.
+		// Locked so a later Grid edit can't diverge from what the submission
+		// recorded; fields outside this section stay editable.
 		lockFields := make([]string, 0, len(info.allowed))
 		for col := range info.allowed {
 			lockFields = append(lockFields, col)
@@ -1234,7 +1172,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if lerr := a.Store.Workspace.LockRowFields(ctx, info.workspaceID, info.tableID, taskID, lockFields); lerr != nil {
 			tlog.Warnw("Failed to lock app-submitted row fields", "task_id", taskID, "error", lerr)
 		}
-		// Write linked field selections to the junction table (same as grid view does on edit).
 		for col := range info.linkedFieldIDs {
 			raw, _ := sec.Fields[col].(string)
 			if raw == "" {
@@ -1254,8 +1191,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				tlog.Warnw("Failed to write junction table for linked field", "col", col, "task_id", taskID, "error", lerr)
 			}
 		}
-		// Notify anyone with this table open live, the same way a row created
-		// from Grid View itself would.
 		a.publishTaskRow(ctx, "task_created", info.workspaceID, info.tableID, taskID)
 		return taskID, tableName, err
 	}
@@ -1290,7 +1225,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		pendingSubmissions = append(pendingSubmissions, sub)
 	}
 
-	// promoteFiles promotes pending app uploads to workspace attachments (same storage as grid view).
 	promoteFiles := func(sec model.AppSectionSubmit, info sectionInfo, taskID string) {
 		localPendingDir := filepath.Join("data", "projects", app.WorkspaceID, "apps", app.ID, "pending")
 		backendPendingSubDir := app.WorkspaceID + "/apps/" + app.ID + "/pending"
@@ -1321,7 +1255,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 					origName = fileID + meta.Ext
 				}
 
-				// Create workspace attachment record so grid view can serve it.
 				attachment := &model.WorkspaceAttachment{
 					ID:          fileID,
 					WorkspaceID: info.workspaceID,
@@ -1354,9 +1287,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 	}
 
-	// Recompute aggregation sums server-side rather than trusting the
-	// client-submitted value, which the frontend only ever uses as a
-	// convenience default — overwrite before any row is inserted.
+	// The client's total is only a preview default; recompute it before any
+	// row is inserted.
 	for i := range req.Sections {
 		sec := &req.Sections[i]
 		info, ok := sectionMap[sec.SectionID]
@@ -1380,9 +1312,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 	}
 
-	// Pass 1: form sections. Track inserted task IDs for parent linking in Pass 2.
 	seenForm := map[string]bool{}
-	formTaskIDs := map[string]string{} // form sectionID → inserted taskID
+	formTaskIDs := map[string]string{}
 	for i := range req.Sections {
 		sec := &req.Sections[i]
 		info, ok := sectionMap[sec.SectionID]
@@ -1412,7 +1343,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				sec.Fields = make(map[string]interface{})
 			}
 			sec.Fields[cfg.field] = formatted
-			// Also set name so the grid record title shows the invoice number.
+			// The grid shows name as the record title.
 			if _, nameSet := sec.Fields["name"]; !nameSet || sec.Fields["name"] == "" {
 				sec.Fields["name"] = formatted
 			}
@@ -1441,14 +1372,11 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 	}
 
-	// Pass 2: repeating sections. The 50-row-per-section cap was already
-	// enforced above, before any row was inserted.
 	for _, sec := range req.Sections {
 		info, ok := sectionMap[sec.SectionID]
 		if !ok || info.sectionType != "repeating" {
 			continue
 		}
-		// Apply name fill: copy a field value from the linked form section into this row's name.
 		if info.nameFillSectionID != "" && info.nameFillField != "" {
 			existingName, _ := sec.Fields["name"].(string)
 			if existingName == "" {
@@ -1473,10 +1401,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			tlog.Errorw("Failed to insert repeating row", "table_id", info.tableID, "error", err)
 			return failAfterInsert()
 		}
-		// If this row has a linked field pointing at the (single, unambiguous)
-		// parent form section's table, connect it to the just-created parent
-		// row — the client can never submit this itself, since that row
-		// doesn't exist until this request creates it.
+		// The client can't submit this link: the parent row doesn't exist until
+		// this request creates it.
 		if repeatingParentTaskID != "" {
 			for col, linkedTableID := range info.linkedFieldIDs {
 				if linkedTableID != repeatingParentTableID {
@@ -1555,9 +1481,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		"submitterName": submitterName,
 	})
 
-	// Hydrate the inserted rows so the caller's browser tab can push them onto
-	// its own already-open workspace socket, the same way a public form
-	// submission does — there is no backend push for this, by design.
+	// There is no backend push for app submissions; the caller's tab pushes
+	// these rows onto its own workspace socket.
 	var createdRows []map[string]interface{}
 	for wsID, tables := range batchByWS {
 		for _, be := range tables {
@@ -1588,8 +1513,6 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	return createdRows, nil
 }
 
-// GetMyAppSubmissions lists the user's own submissions of the app, newest
-// first.
 func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model.User) ([]model.WorkspaceAppSession, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -1614,8 +1537,6 @@ func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model
 
 const mySubmissionsLimit = 100
 
-// GetMyAppSubmission shows one of the user's own submissions, as far as their
-// roles let them read its tables, rows and fields.
 func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, user *model.User) (*model.SessionDetail, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -1717,9 +1638,8 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	return a.buildSessionDetail(ctx, app, sessionID, a.ownRowsOnly(user), hidden)
 }
 
-// ownRowsOnly gives, per app section, the row scope the viewer's roles set
-// in the section's table, the rule Grid applies; each section is worked out
-// once however many sessions are read.
+// Grid's row scope per app section, worked out once however many sessions
+// are read.
 func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) model.SQLFilter {
 	known := make(map[string]model.SQLFilter)
 	return func(sec model.WorkspaceAppSection) model.SQLFilter {
@@ -1737,10 +1657,6 @@ func (a *App) inRowScope(ctx context.Context, tableName, taskID string, scope mo
 	return err == nil && visible[taskID]
 }
 
-// buildSessionDetail is GetSessionDetail's core, reusable by a caller (like
-// ExportAppSessionsCSV) that already holds the permission-checked app and
-// wants to build detail for many sessions without redoing the permission
-// check and app load on every one.
 func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
 	appID := app.ID
 	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
@@ -1783,7 +1699,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 			if tErr != nil || tableName == "" {
 				break
 			}
-			linkedTableCache := make(map[string]string) // tableID → tableName
+			linkedTableCache := make(map[string]string)
 			own := ownRowsOnly(sec)
 			for _, taskID := range tasksBySec[sec.ID] {
 				if own.SQL != "" && !a.inRowScope(ctx, tableName, taskID, own) {
@@ -1803,14 +1719,9 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 						a.hydrateFileAttachments(ctx, []map[string]interface{}{row}, headers, sec.TableID)
 						a.resolveUserFields(ctx, []map[string]interface{}{row}, headers)
 					}
-					// Hydrate linked picker fields (stored as UUID) → {id, name}
 					for _, f := range sec.Fields {
-						// Same distinction as the submit path: f.SingleSelect
-						// also covers a "link" field merely constrained to one
-						// record (single_link), which still needs this same
-						// {id, name} hydration — only a true dedicated
-						// "status"/"single select" field is already hydrated
-						// above via ssHeaders and must be skipped here.
+						// A single_link field needs this hydration too; status and single select
+						// fields were hydrated above.
 						if f.FieldType == "status" || f.FieldType == "single select" {
 							continue
 						}
@@ -1880,10 +1791,8 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 	return detail, nil
 }
 
-// csvCellText renders a session-detail field value for a CSV cell. Linked
-// fields come back as a {"id", "name"} map, or a slice of them for a
-// multi-select, rather than a plain scalar — reduce those to the display
-// name(s) instead of falling through to Go's default map/slice formatting.
+// Linked fields arrive as {id, name} maps, or slices of them; print the
+// names rather than Go's map formatting.
 func csvCellText(v interface{}) string {
 	switch val := v.(type) {
 	case map[string]interface{}:
@@ -1945,8 +1854,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	_ = w.Write(header)
 
 	for _, s := range sessions {
-		// buildSessionDetail, not GetSessionDetail: the permission check and
-		// app load already happened once above, not once per session.
+		// The permission check and app load already ran once above.
 		detail, appErr := a.buildSessionDetail(ctx, app, s.ID, ownRows, hidden)
 		if appErr != nil {
 			continue
@@ -1960,10 +1868,8 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 			submitter = name + " " + last
 		}
 
-		// "form" sections have exactly one task, so their values repeat on
-		// every expanded row below; "repeating"/"list" sections can have
-		// many, so each becomes its own row instead of collapsing to the
-		// last task's values.
+		// A form section has one row, repeated on every line; repeating and list
+		// sections give a line per row.
 		singleVals := map[string]string{}
 		multiRowVals := make([][]map[string]string, 0)
 		rowCount := 1
@@ -2116,8 +2022,7 @@ func validAppAction(action string) bool {
 	return false
 }
 
-// GetWorkspaceAppsForRoleEditor lists every app in the workspace, unfiltered
-// by the caller's own access, so a role editor can grant any of them.
+// Unfiltered by the caller's own access, so a role editor can grant any app.
 func (a *App) GetWorkspaceAppsForRoleEditor(ctx context.Context, workspaceID string, user model.User) ([]model.WorkspaceApp, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)

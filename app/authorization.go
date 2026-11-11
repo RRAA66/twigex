@@ -243,8 +243,6 @@ func (a *App) restrictLinkedItems(ctx context.Context, rows []map[string]interfa
 	})
 }
 
-// hideUnseenLinks is restrictLinkedItems for a caller that already knows the
-// row scope the user has in each table.
 func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, userID string, rowScope func(tableID string) model.SQLFilter) {
 	for _, header := range headers {
 		if header.LinkedID == "" || header.SingleSelect || header.ParentTableID == "" {

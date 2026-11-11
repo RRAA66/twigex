@@ -305,10 +305,8 @@ type WorkspaceHeaders struct {
 	LinkedID     string      `json:"linked_id"`
 	Value        interface{} `json:"value,omitempty"`
 	SingleSelect bool        `json:"single_select"`
-	// SingleLink marks a "link" field explicitly constrained to one record,
-	// distinct from SingleSelect (which marks the TARGET table itself as a
-	// small auto-created options list, e.g. status). Both mean "render as
-	// pick-one," but only SingleSelect implies the id/name/color-only schema.
+	// SingleLink limits a link field to one record; unlike SingleSelect, its
+	// target keeps its own schema.
 	SingleLink         bool            `json:"single_link,omitempty"`
 	ParentTableID      string          `json:"parent_table_id,omitempty"`
 	ParentLinkTableID  string          `json:"parent_link_table_id,omitempty"`
@@ -366,11 +364,8 @@ type WorkspaceFieldData struct {
 	DeletedAt     int64        `json:"deleted_at"`
 }
 
-// SingleLinkUpdateResult is the response to constraining a link field to one
-// record. NeedsConfirmation is set when rows already hold more than one
-// linked record and the caller did not pass force=true — AffectedRows is how
-// many would be truncated to one if the caller confirms and retries with
-// force=true. Both are zero-value once the change actually applied.
+// NeedsConfirmation is set when rows hold more than one link and force was
+// not passed; AffectedRows is how many would lose links.
 type SingleLinkUpdateResult struct {
 	NeedsConfirmation bool `json:"needs_confirmation,omitempty"`
 	AffectedRows      int  `json:"affected_rows,omitempty"`
@@ -393,8 +388,6 @@ type TableHeaderMeta struct {
 	// LinkedFieldNames maps a table id and a parent field id, joined by "/",
 	// to the name of the field in that table that links back to it.
 	LinkedFieldNames map[string]string
-	// SingleLinkFields marks, by column name, a "link" field explicitly
-	// constrained to one record — see WorkspaceHeaders.SingleLink.
 	SingleLinkFields map[string]bool
 }
 
