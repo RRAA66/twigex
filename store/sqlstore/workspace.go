@@ -8481,24 +8481,19 @@ func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspac
 	return fields, rows.Err()
 }
 
-// NextAutoNumber atomically increments the sequence for sectionID and returns the new value,
-// using the LAST_INSERT_ID trick so it is safe under concurrent submissions without a transaction.
 func (w *workspaceRepository) NextAutoNumber(ctx context.Context, sectionID string) (int64, error) {
-	if _, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, 1)
+	res, err := w.Db.ExecContext(ctx,
+		`INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, LAST_INSERT_ID(1))
 		 ON DUPLICATE KEY UPDATE current_val = LAST_INSERT_ID(current_val + 1)`,
 		sectionID,
-	); err != nil {
+	)
+	if err != nil {
 		return 0, err
 	}
-	var val int64
-	if err := w.Db.QueryRowContext(ctx, `SELECT LAST_INSERT_ID()`).Scan(&val); err != nil {
-		return 0, err
-	}
-	if val == 0 {
-		val = 1
-	}
-	return val, nil
+
+	// LAST_INSERT_ID is per connection, so read it from this statement's
+	// result rather than a second query the pool may run elsewhere.
+	return res.LastInsertId()
 }
 
 func (w *workspaceRepository) TableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error) {
