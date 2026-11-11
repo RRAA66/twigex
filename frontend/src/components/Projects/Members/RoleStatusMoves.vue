@@ -211,16 +211,6 @@ async function loadStatuses(tableId) {
     }
 }
 
-watch(
-    groups,
-    async (current) => {
-        for (const group of current) {
-            await loadStatuses(group.tableId);
-        }
-    },
-    { immediate: true },
-);
-
 function movesFor(tableId) {
     const existing = groups.value.find((g) => g.tableId === tableId);
 
@@ -243,4 +233,14 @@ function saveEditor() {
     update(setTableMoves(props.modelValue, tableId, moves));
     editor.value = null;
 }
+
+watch(
+    groups,
+    async (current) => {
+        for (const group of current) {
+            await loadStatuses(group.tableId);
+        }
+    },
+    { immediate: true },
+);
 </script>

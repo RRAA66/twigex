@@ -254,8 +254,6 @@ async function loadGroupLabels() {
     }
 }
 
-watch(groups, loadGroupLabels, { immediate: true });
-
 async function openEditor(tableId) {
     const existing = groups.value.find((g) => g.tableId === tableId);
 
@@ -321,4 +319,6 @@ function saveEditor() {
     update(setTableRule(props.modelValue, tableId, field === OWN_RECORDS ? "" : field, selected));
     editor.value = null;
 }
+
+watch(groups, loadGroupLabels, { immediate: true });
 </script>

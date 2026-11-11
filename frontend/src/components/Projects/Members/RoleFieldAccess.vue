@@ -176,16 +176,6 @@ async function loadFields(tableId) {
     }
 }
 
-watch(
-    groups,
-    async (current) => {
-        for (const group of current) {
-            await loadFields(group.tableId);
-        }
-    },
-    { immediate: true },
-);
-
 function accessFor(tableId) {
     const existing = groups.value.find((g) => g.tableId === tableId)?.fields || {};
     const access = {};
@@ -219,4 +209,14 @@ function saveEditor() {
     update(setTableFieldAccess(props.modelValue, tableId, access));
     editor.value = null;
 }
+
+watch(
+    groups,
+    async (current) => {
+        for (const group of current) {
+            await loadFields(group.tableId);
+        }
+    },
+    { immediate: true },
+);
 </script>
