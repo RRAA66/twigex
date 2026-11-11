@@ -605,6 +605,7 @@ func (a *API) updateRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 		Level  int    `json:"level"`
 	}
+
 	if !decodeBody(w, r, &items) {
 		return
 	}
@@ -701,6 +702,7 @@ func (a *API) updateRoleFieldPermissions(w http.ResponseWriter, r *http.Request)
 		FieldName string `json:"field_name"`
 		Access    string `json:"access"`
 	}
+
 	if !decodeBody(w, r, &items) {
 		return
 	}
@@ -780,6 +782,7 @@ func (a *API) updateRoleStatusMoves(w http.ResponseWriter, r *http.Request) {
 		ToStatus   string `json:"to_status"`
 		LocksRow   bool   `json:"locks_row"`
 	}
+
 	if !decodeBody(w, r, &items) {
 		return
 	}
@@ -841,6 +844,7 @@ func (a *API) updateRoleRowRules(w http.ResponseWriter, r *http.Request) {
 		FieldName string `json:"field_name"`
 		RecordID  string `json:"record_id"`
 	}
+
 	if !decodeBody(w, r, &items) {
 		return
 	}
@@ -1722,6 +1726,7 @@ func (a *API) setFieldSingleLink(w http.ResponseWriter, r *http.Request) {
 		SingleLink bool   `json:"single_link"`
 		Force      bool   `json:"force"`
 	}
+
 	if !decodeBody(w, r, &s) {
 		return
 	}
@@ -2953,6 +2958,7 @@ func (a *API) getPublicAppListSection(w http.ResponseWriter, r *http.Request) {
 	if limit > 25 {
 		limit = 25
 	}
+
 	search := r.URL.Query().Get("search")
 
 	rows, appErr := a.app.GetPublicAppListSection(r.Context(), params["token"], params["sectionId"], user, page, limit, search)
@@ -2997,6 +3003,7 @@ func (a *API) getAppSessions(w http.ResponseWriter, r *http.Request) {
 	if limit > 200 {
 		limit = 200
 	}
+
 	offset := parse.Int(r.URL.Query().Get("offset"), 0)
 	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
 	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)

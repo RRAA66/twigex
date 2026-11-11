@@ -89,6 +89,7 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 	for userID := range ownTasksOnly {
 		personal[userID] = true
 	}
+
 	for userID := range hiddenFields {
 		personal[userID] = true
 	}
@@ -103,6 +104,7 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		if seesOwnOnly := ownTasksOnly[userID]; seesOwnOnly != nil {
 			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
 		}
+
 		stripHiddenValues([]map[string]interface{}{task}, hiddenFields[userID])
 		data["task"] = task
 
@@ -179,6 +181,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 		if hidden := hiddenOnly(access.RestrictedFields(change.tableID)); change.task != nil && len(hidden) > 0 {
 			hiddenFields[user.ID] = hidden
 		}
+
 		scoped := func(tableID string) bool {
 			return access.OwnerColumn(tableID) != "" || len(access.RowConditions(tableID)) > 0
 		}

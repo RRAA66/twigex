@@ -8219,9 +8219,11 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 	if limit <= 0 {
 		limit = 50
 	}
+
 	if page <= 0 {
 		page = 1
 	}
+
 	offset := (page - 1) * limit
 	table := escapeIdentifier(tableName)
 
@@ -8230,11 +8232,13 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 	if !singleSelect {
 		where = append(where, "(deleted_at = 0 OR deleted_at IS NULL)")
 	}
+
 	if search != "" {
 		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
 		where = append(where, `name LIKE ? ESCAPE '\\'`)
 		args = append(args, "%"+escapedSearch+"%")
 	}
+
 	if access.SQL != "" {
 		where = append(where, "("+access.SQL+")")
 		args = append(args, access.Args...)
@@ -8255,6 +8259,7 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 	if err != nil {
 		return nil, 0, err
 	}
+
 	return rows, total, nil
 }
 
@@ -8267,6 +8272,7 @@ func (w *workspaceRepository) queryLinkTables(ctx context.Context, whereClause s
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	tables := make([]model.FormLinkTable, 0)
 	for rows.Next() {
@@ -8274,8 +8280,10 @@ func (w *workspaceRepository) queryLinkTables(ctx context.Context, whereClause s
 		if err := rows.Scan(&t.ID, &t.Name, &t.DisplayName); err != nil {
 			return nil, err
 		}
+
 		tables = append(tables, t)
 	}
+
 	return tables, rows.Err()
 }
 
@@ -8285,8 +8293,10 @@ func joinStrings(strs []string, separator string) string {
 		if i > 0 {
 			result += separator
 		}
+
 		result += s
 	}
+
 	return result
 }
 
@@ -8296,8 +8306,10 @@ func makePlaceholders(count int) string {
 		if i > 0 {
 			placeholders += ", "
 		}
+
 		placeholders += "?"
 	}
+
 	return placeholders
 }
 
@@ -8313,6 +8325,7 @@ func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspac
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	fields := make([]model.TableFieldInfo, 0)
 	for rows.Next() {
@@ -8320,8 +8333,10 @@ func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspac
 		if err := rows.Scan(&f.Name, &f.DisplayName, &f.FieldType); err != nil {
 			return nil, err
 		}
+
 		fields = append(fields, f)
 	}
+
 	return fields, rows.Err()
 }
 
@@ -8349,6 +8364,7 @@ func (w *workspaceRepository) TableBelongsToWorkspace(ctx context.Context, table
 	if err != nil {
 		return false, err
 	}
+
 	return count > 0, nil
 }
 
@@ -8361,6 +8377,7 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 	if err != nil {
 		return err
 	}
+
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx,
@@ -8373,9 +8390,11 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 	); err != nil {
 		return err
 	}
+
 	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
 		return err
 	}
+
 	return tx.Commit()
 }
 
@@ -8387,10 +8406,12 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			kept[sections[i].ID] = true
 		}
 	}
+
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM workspace_app_sections WHERE app_id = ?`, appID)
 	if err != nil {
 		return err
 	}
+
 	var removedIDs []string
 	for rows.Next() {
 		var id string
@@ -8398,14 +8419,17 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			rows.Close()
 			return err
 		}
+
 		if !kept[id] {
 			removedIDs = append(removedIDs, id)
 		}
 	}
+
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return err
 	}
+
 	rows.Close()
 	// A section no longer in the saved list is gone for good; its auto-number
 	// sequence would otherwise sit here forever, orphaned.
@@ -8416,6 +8440,7 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			placeholders[i] = "?"
 			args[i] = id
 		}
+
 		query := fmt.Sprintf(`DELETE FROM workspace_app_sequences WHERE section_id IN (%s)`, joinStrings(placeholders, ","))
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			return err
@@ -8425,14 +8450,17 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID); err != nil {
 		return err
 	}
+
 	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_sections WHERE app_id = ?`, appID); err != nil {
 		return err
 	}
+
 	for i := range sections {
 		s := &sections[i]
 		if s.ID == "" {
 			s.ID = model.NewID()
 		}
+
 		s.AppID = appID
 		s.CreatedAt = time.Now().Unix()
 		aggJSON, _ := json.Marshal(s.AggregationRules)
@@ -8440,6 +8468,7 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 		if padding == 0 {
 			padding = 4
 		}
+
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, perm_level, created_at, name_fill_section_id, name_fill_field, aggregation_rules, auto_number_enabled, auto_number_field, auto_number_prefix, auto_number_padding, display_mode)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -8450,20 +8479,24 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 		); err != nil {
 			return err
 		}
+
 		for j := range s.Fields {
 			f := &s.Fields[j]
 			if f.ID == "" {
 				f.ID = model.NewID()
 			}
+
 			f.SectionID = s.ID
 			var visRuleJSON []byte
 			if f.VisibilityRule != nil {
 				visRuleJSON, _ = json.Marshal(f.VisibilityRule)
 			}
+
 			var columnWidth interface{}
 			if f.ColumnWidth > 0 {
 				columnWidth = f.ColumnWidth
 			}
+
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO workspace_app_section_fields (id, section_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, fetch_from_field, fetch_from_col, table_column, column_width, visibility_rule)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -8475,6 +8508,7 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -8488,6 +8522,7 @@ func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ..
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -8496,6 +8531,7 @@ func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ..
 	if err != nil {
 		return nil, err
 	}
+
 	app.Sections = sections
 	return &app, nil
 }
@@ -8532,6 +8568,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	sections := make([]model.WorkspaceAppSection, 0)
 	for rows.Next() {
@@ -8544,19 +8581,24 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 			&s.HasSubmissions); err != nil {
 			return nil, err
 		}
+
 		if aggJSON != "" && aggJSON != "[]" {
 			_ = json.Unmarshal([]byte(aggJSON), &s.AggregationRules)
 		}
+
 		sections = append(sections, s)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+
 	for i := range sections {
 		fields, err := w.loadSectionFields(ctx, sections[i].ID)
 		if err != nil {
 			return nil, err
 		}
+
 		for j := range fields {
 			if fields[j].FieldType == "text" {
 				if sys := model.SystemFieldData(sections[i].TableID, fields[j].HeaderName); sys != nil {
@@ -8564,6 +8606,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 				}
 			}
 		}
+
 		existingNames := make([]string, len(fields))
 		for j, f := range fields {
 			existingNames[j] = f.HeaderName
@@ -8572,8 +8615,10 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 		if newFields, err := w.loadMissingTableFields(ctx, sections[i].ID, sections[i].TableID, existingNames, len(fields)); err == nil {
 			fields = append(fields, newFields...)
 		}
+
 		sections[i].Fields = fields
 	}
+
 	return sections, nil
 }
 
@@ -8603,6 +8648,7 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID s
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	fields := make([]model.WorkspaceAppSectionField, 0)
 	for rows.Next() {
@@ -8614,6 +8660,7 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID s
 			&rawFormula, &f.FetchFromField, &f.FetchFromCol, &f.TableColumn, &f.ColumnWidth, &rawVisRule); err != nil {
 			return nil, err
 		}
+
 		if rawFormula != "" {
 			var parsed interface{}
 			if err := json.Unmarshal([]byte(rawFormula), &parsed); err == nil {
@@ -8622,14 +8669,17 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID s
 				f.Formula = rawFormula
 			}
 		}
+
 		if rawVisRule != "" {
 			var rule model.AppVisibilityRule
 			if err := json.Unmarshal([]byte(rawVisRule), &rule); err == nil {
 				f.VisibilityRule = &rule
 			}
 		}
+
 		fields = append(fields, f)
 	}
+
 	return fields, rows.Err()
 }
 
@@ -8644,6 +8694,7 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 		label     string
 		fieldType string
 	}
+
 	defaults := []defaultCol{
 		{"name", "Name", "text"},
 		{"status", "Status", "text"},
@@ -8652,15 +8703,18 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 		{"due_date", "Due Date", "date"},
 		{"description", "Description", "text"},
 	}
+
 	existingSet := make(map[string]bool, len(existingNames))
 	for _, n := range existingNames {
 		existingSet[n] = true
 	}
+
 	syntheticFields := make([]model.WorkspaceAppSectionField, 0)
 	for _, col := range defaults {
 		if existingSet[col.name] {
 			continue
 		}
+
 		syntheticFields = append(syntheticFields, model.WorkspaceAppSectionField{
 			SectionID:  sectionID,
 			HeaderName: col.name,
@@ -8670,6 +8724,7 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 		})
 		startOrder++
 	}
+
 	placeholders := make([]string, len(excluded))
 	args := make([]interface{}, 0, len(excluded)+1)
 	args = append(args, tableID)
@@ -8677,6 +8732,7 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 		placeholders[i] = "?"
 		args = append(args, n)
 	}
+
 	q := fmt.Sprintf(`
 		SELECT wf.field_name, COALESCE(wf.field_display_name,''), COALESCE(wf.field_type,'text'),
 		       COALESCE(wr.linked_table_id,''), COALESCE(wt_l.parent_table_id,''),
@@ -8693,6 +8749,7 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	fields := syntheticFields
 	for rows.Next() {
@@ -8701,16 +8758,19 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 		if err := rows.Scan(&f.HeaderName, &f.Label, &f.FieldType, &f.LinkedID, &f.ParentTableID, &rawFormula); err != nil {
 			return nil, err
 		}
+
 		if rawFormula != "" {
 			var parsed interface{}
 			if err := json.Unmarshal([]byte(rawFormula), &parsed); err == nil {
 				f.Formula = parsed
 			}
 		}
+
 		f.SectionID = sectionID
 		f.SortOrder = startOrder + len(fields) - len(syntheticFields)
 		fields = append(fields, f)
 	}
+
 	return fields, rows.Err()
 }
 
@@ -8718,12 +8778,15 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 	if len(columns) == 0 {
 		return []map[string]interface{}{}, 0, nil
 	}
+
 	if limit <= 0 {
 		limit = 50
 	}
+
 	if page <= 0 {
 		page = 1
 	}
+
 	offset := (page - 1) * limit
 
 	baseWhere := "deleted_at = 0 OR deleted_at IS NULL"
@@ -8744,17 +8807,20 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 	for _, c := range columns {
 		cols = append(cols, escapeIdentifier(c))
 	}
+
 	colStr := joinStrings(cols, ", ")
 	q := fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, escapeIdentifier(tableName), baseWhere)
 	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
+
 	defer rows.Close()
 	colNames, err := rows.Columns()
 	if err != nil {
 		return nil, 0, err
 	}
+
 	result := make([]map[string]interface{}, 0)
 	for rows.Next() {
 		vals := make([]interface{}, len(colNames))
@@ -8762,9 +8828,11 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 		for i := range vals {
 			ptrs[i] = &vals[i]
 		}
+
 		if err := rows.Scan(ptrs...); err != nil {
 			return nil, 0, err
 		}
+
 		row := make(map[string]interface{}, len(colNames))
 		for i, name := range colNames {
 			if b, ok := vals[i].([]byte); ok {
@@ -8773,8 +8841,10 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 				row[name] = vals[i]
 			}
 		}
+
 		result = append(result, row)
 	}
+
 	return result, total, rows.Err()
 }
 
@@ -8789,10 +8859,12 @@ func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableNa
 		if seen[c] {
 			continue
 		}
+
 		quoted, err := quoteIdent(c)
 		if err != nil {
 			continue
 		}
+
 		seen[c] = true
 		cols = append(cols, quoted)
 	}
@@ -8801,15 +8873,18 @@ func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableNa
 	if err != nil {
 		return nil, 0, err
 	}
+
 	defer rows.Close()
 
 	items, err := scanRowsToMaps(rows)
 	if err != nil {
 		return nil, 0, err
 	}
+
 	if items == nil {
 		items = []map[string]interface{}{}
 	}
+
 	return items, total, nil
 }
 
@@ -8825,6 +8900,7 @@ func (w *workspaceRepository) GetAppLinkedTableInfo(ctx context.Context, linkedT
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
+
 	return tableName, singleSelect, err
 }
 
@@ -8862,9 +8938,11 @@ func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID str
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, 0, nil
 	}
+
 	if err != nil {
 		return false, false, 0, err
 	}
+
 	return true, canViewSubmissions, level, nil
 }
 
@@ -8876,6 +8954,7 @@ func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, 
 		where += " AND submitted_at >= ?"
 		args = append(args, dateFrom)
 	}
+
 	if dateTo > 0 {
 		where += " AND submitted_at <= ?"
 		args = append(args, dateTo)
@@ -8897,6 +8976,7 @@ func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, 
 	if err != nil {
 		return nil, 0, err
 	}
+
 	defer rows.Close()
 	sessions := make([]model.WorkspaceAppSession, 0)
 	for rows.Next() {
@@ -8904,8 +8984,10 @@ func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, 
 		if err := rows.Scan(&s.ID, &s.AppID, &s.SubmittedBy, &s.SubmittedAt, &s.SubmitterInfo); err != nil {
 			return nil, 0, err
 		}
+
 		sessions = append(sessions, s)
 	}
+
 	return sessions, total, rows.Err()
 }
 
@@ -8917,6 +8999,7 @@ func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, app
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 
 	sessions := make([]model.WorkspaceAppSession, 0)
@@ -8925,6 +9008,7 @@ func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, app
 		if err := rows.Scan(&s.ID, &s.AppID, &s.SubmittedBy, &s.SubmittedAt, &s.SubmitterInfo); err != nil {
 			return nil, err
 		}
+
 		sessions = append(sessions, s)
 	}
 
@@ -8950,6 +9034,7 @@ func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID strin
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	sessions := make([]model.WorkspaceAppSession, 0)
 	for rows.Next() {
@@ -8957,8 +9042,10 @@ func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID strin
 		if err := rows.Scan(&s.ID, &s.AppID, &s.SubmittedBy, &s.SubmittedAt, &s.SubmitterInfo); err != nil {
 			return nil, err
 		}
+
 		sessions = append(sessions, s)
 	}
+
 	return sessions, rows.Err()
 }
 
@@ -8977,6 +9064,7 @@ func (w *workspaceRepository) GetAppSessionSubmissions(ctx context.Context, sess
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	subs := make([]model.WorkspaceAppSubmission, 0)
 	for rows.Next() {
@@ -8984,8 +9072,10 @@ func (w *workspaceRepository) GetAppSessionSubmissions(ctx context.Context, sess
 		if err := rows.Scan(&s.ID, &s.SessionID, &s.AppID, &s.SectionID, &s.TaskID, &s.ParentTaskID, &s.SubmittedBy, &s.SubmittedAt); err != nil {
 			return nil, err
 		}
+
 		subs = append(subs, s)
 	}
+
 	return subs, rows.Err()
 }
 
@@ -8996,6 +9086,7 @@ func (w *workspaceRepository) GetAppSessionLinkedItems(ctx context.Context, sess
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	links := make([]model.WorkspaceAppSubmissionLink, 0)
 	for rows.Next() {
@@ -9003,8 +9094,10 @@ func (w *workspaceRepository) GetAppSessionLinkedItems(ctx context.Context, sess
 		if err := rows.Scan(&l.ID, &l.SessionID, &l.AppID, &l.SectionID, &l.WorkspaceID, &l.TableID, &l.RecordID, &l.CreatedAt); err != nil {
 			return nil, err
 		}
+
 		links = append(links, l)
 	}
+
 	return links, rows.Err()
 }
 
@@ -9021,6 +9114,7 @@ func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceI
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	apps := make([]model.WorkspaceApp, 0)
 	for rows.Next() {
@@ -9030,8 +9124,10 @@ func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceI
 			&app.CreatedBy, &app.CreatedAt, &app.UpdatedAt); err != nil {
 			return nil, err
 		}
+
 		apps = append(apps, app)
 	}
+
 	return apps, rows.Err()
 }
 
@@ -9042,6 +9138,7 @@ func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.Workspac
 	if err != nil {
 		return err
 	}
+
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx,
@@ -9054,9 +9151,11 @@ func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.Workspac
 	); err != nil {
 		return err
 	}
+
 	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
 		return err
 	}
+
 	return tx.Commit()
 }
 
@@ -9065,6 +9164,7 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 	if err != nil {
 		return err
 	}
+
 	defer tx.Rollback()
 
 	sections := `SELECT s.id FROM workspace_app_sections s
@@ -9089,22 +9189,27 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
 	}
+
 	if !rows.Next() {
 		return nil, nil
 	}
+
 	vals := make([]interface{}, len(cols))
 	ptrs := make([]interface{}, len(cols))
 	for i := range vals {
 		ptrs[i] = &vals[i]
 	}
+
 	if err := rows.Scan(ptrs...); err != nil {
 		return nil, err
 	}
+
 	result := make(map[string]interface{}, len(cols))
 	for i, col := range cols {
 		if b, ok := vals[i].([]byte); ok {
@@ -9113,6 +9218,7 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 			result[col] = vals[i]
 		}
 	}
+
 	return result, nil
 }
 
@@ -9124,9 +9230,11 @@ func (w *workspaceRepository) CreateAppSectionRow(ctx context.Context, tableName
 		if col == "" || val == nil {
 			continue
 		}
+
 		columns = append(columns, escapeIdentifier(col))
 		values = append(values, val)
 	}
+
 	colStr := fmt.Sprintf("(%s)", joinStrings(columns, ", "))
 	placeholders := makePlaceholders(len(values))
 	query := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", escapeIdentifier(tableName), colStr, placeholders)
@@ -9190,6 +9298,7 @@ func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableI
 	if err != nil {
 		return nil, err
 	}
+
 	defer rows.Close()
 
 	for rows.Next() {
@@ -9197,6 +9306,7 @@ func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableI
 		if err := rows.Scan(&rowID, &field); err != nil {
 			return nil, err
 		}
+
 		locked[rowID] = append(locked[rowID], field)
 	}
 

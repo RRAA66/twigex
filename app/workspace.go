@@ -2460,6 +2460,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
 		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
 	}
+
 	if locked && (!override || !a.canEditLockedFields(user, workspaceID, tableID)) {
 		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
 	}
@@ -2611,6 +2612,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		if !allowed {
 			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
 		}
+
 		locksRow = locks
 	}
 
@@ -2791,6 +2793,7 @@ func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableI
 		tlog.Errorw("Failed to look up linked table", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
 		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
 	}
+
 	if linkedTableID == "" {
 		return nil, model.NewAppError("workspace.relationship_not_found", http.StatusNotFound)
 	}
@@ -3755,6 +3758,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
 		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
 	}
+
 	if locked && (!override || !a.canEditLockedFields(user, workspaceID, tableID)) {
 		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
 	}
@@ -3928,6 +3932,7 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 	if singleSelect != "" && section == "status" {
 		initialStatus = singleSelect
 	}
+
 	if initialStatus != "" && initialStatus != "0" {
 		if allowed, _ := a.statusMoveAllowed(user, workspaceID, tableID, "", initialStatus); !allowed {
 			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
@@ -3942,6 +3947,7 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 			"due_date":    fields.DueDate != "",
 			"description": fields.Description != "",
 		}
+
 		if singleSelect != "" && section != "" {
 			starting[section] = true
 		}
@@ -4737,6 +4743,7 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 				kept = append(kept, f)
 			}
 		}
+
 		return kept
 	}
 
@@ -4746,6 +4753,7 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 		g.Filters = keep(g.Filters)
 		groups = append(groups, g)
 	}
+
 	filters.Groups = groups
 
 	sorts := make([]model.SortParam, 0, len(filters.Sort))
@@ -4754,6 +4762,7 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 			sorts = append(sorts, s)
 		}
 	}
+
 	filters.Sort = sorts
 
 	return filters
@@ -4798,6 +4807,7 @@ func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID
 		if h.Name == "status" || (unlimitableFields[h.Name] && h.Name != "name") {
 			continue
 		}
+
 		fields = append(fields, h.Name)
 	}
 
@@ -5167,6 +5177,7 @@ func (a *App) linkFieldsOf(tableID string) ([]RoleRuleField, error) {
 		if display == "" {
 			display = h.Name
 		}
+
 		fields = append(fields, RoleRuleField{Name: h.Name, DisplayName: display, LinkedTableID: h.ParentTableID})
 	}
 
@@ -5224,6 +5235,7 @@ func (a *App) limitableFieldsOf(tableID string) ([]RoleFieldInfo, error) {
 		if display == "" {
 			display = h.Name
 		}
+
 		fields = append(fields, RoleFieldInfo{Name: h.Name, DisplayName: display})
 	}
 
@@ -5302,6 +5314,7 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 			for _, f := range limitable {
 				fields[f.Name] = true
 			}
+
 			fieldsByTable[p.TableID] = fields
 		}
 
@@ -5406,6 +5419,7 @@ func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, worksp
 			for _, o := range options {
 				statuses[o.ID] = true
 			}
+
 			statusesByTable[m.TableID] = statuses
 		}
 
@@ -5465,6 +5479,7 @@ func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspace
 			if a.CheckTableInWorkspace(ctx, workspaceID, r.TableID) != nil {
 				return invalid
 			}
+
 			continue
 		}
 
@@ -5484,6 +5499,7 @@ func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspace
 			for _, f := range linkFields {
 				fields[f.Name] = true
 			}
+
 			fieldsByTable[r.TableID] = fields
 		}
 
@@ -7154,6 +7170,7 @@ func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir str
 		if fh.Size > maxFileSize {
 			continue
 		}
+
 		ext := strings.ToLower(filepath.Ext(fh.Filename))
 		if !allowedUploadExtensions[ext] {
 			continue
@@ -7183,17 +7200,20 @@ func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir str
 				f.Close()
 				continue
 			}
+
 			filePath, pathErr := a.BuildFilePath(primary.ID, backendSubDir+"/"+fileID+ext, model.AppProjects)
 			if pathErr != nil {
 				f.Close()
 				continue
 			}
+
 			writeErr := backend.WriteFile(ctx, filePath, f, fh.Size)
 			f.Close()
 			if writeErr != nil {
 				tlog.Errorw("Failed to write pending file to storage", "file_id", fileID, "error", writeErr)
 				continue
 			}
+
 			meta.StorageID = primary.ID
 		} else {
 			dst, createErr := os.Create(filepath.Join(localDir, fileID+ext))
@@ -7201,6 +7221,7 @@ func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir str
 				f.Close()
 				continue
 			}
+
 			_, copyErr := io.Copy(dst, f)
 			dst.Close()
 			f.Close()
@@ -7224,6 +7245,7 @@ func (a *App) savePendingUpload(ctx context.Context, backendSubDir, localDir str
 	if len(uploaded) == 0 {
 		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 	}
+
 	return uploaded, nil
 }
 
@@ -7235,6 +7257,7 @@ func (a *App) promotePendingFile(ctx context.Context, localPendingDir, backendPe
 	if err != nil {
 		return pendingFileMeta{}, false
 	}
+
 	if err := json.Unmarshal(b, &meta); err != nil || meta.Ext == "" {
 		return pendingFileMeta{}, false
 	}
@@ -7245,11 +7268,13 @@ func (a *App) promotePendingFile(ctx context.Context, localPendingDir, backendPe
 			tlog.Warnw("Storage backend for pending file not available", "storage_id", meta.StorageID, "file_id", fileID)
 			return pendingFileMeta{}, false
 		}
+
 		src, srcErr := a.BuildFilePath(meta.StorageID, backendPendingSubDir+"/"+fileID+meta.Ext, model.AppProjects)
 		dst, dstErr := a.BuildFilePath(meta.StorageID, backendFinalSubDir+"/"+fileID+meta.Ext, model.AppProjects)
 		if srcErr != nil || dstErr != nil {
 			return pendingFileMeta{}, false
 		}
+
 		if err := backend.MoveFile(ctx, src, dst); err != nil {
 			tlog.Warnw("Failed to move pending file to its permanent location", "file_id", fileID, "error", err)
 			return pendingFileMeta{}, false
@@ -7260,6 +7285,7 @@ func (a *App) promotePendingFile(ctx context.Context, localPendingDir, backendPe
 			tlog.Warnw("Failed to create attachment directory", "dir", localFinalDir, "error", err)
 			return pendingFileMeta{}, false
 		}
+
 		dstPath := filepath.Join(localFinalDir, fileID+meta.Ext)
 		if err := os.Rename(srcPath, dstPath); err != nil {
 			// Rename fails across filesystems/devices; fall back to copy+remove.
@@ -7267,17 +7293,20 @@ func (a *App) promotePendingFile(ctx context.Context, localPendingDir, backendPe
 			if openErr != nil {
 				return pendingFileMeta{}, false
 			}
+
 			out, createErr := os.Create(dstPath)
 			if createErr != nil {
 				in.Close()
 				return pendingFileMeta{}, false
 			}
+
 			_, copyErr := io.Copy(out, in)
 			out.Close()
 			in.Close()
 			if copyErr != nil {
 				return pendingFileMeta{}, false
 			}
+
 			os.Remove(srcPath)
 		}
 	}
@@ -7298,6 +7327,7 @@ func conditionMet(triggerField, operator, value string, fields map[string]interf
 	if raw, ok := fields[triggerField]; ok && raw != nil {
 		val = fmt.Sprintf("%v", raw)
 	}
+
 	switch operator {
 	case "equals":
 		return val == value
@@ -7320,6 +7350,7 @@ func visibilityRuleMet(rule *model.AppVisibilityRule, fields map[string]interfac
 	if rule == nil {
 		return true
 	}
+
 	if len(rule.Conditions) > 0 {
 		or := strings.EqualFold(rule.Combinator, "or")
 		for _, c := range rule.Conditions {
@@ -7327,12 +7358,15 @@ func visibilityRuleMet(rule *model.AppVisibilityRule, fields map[string]interfac
 			if or && met {
 				return true
 			}
+
 			if !or && !met {
 				return false
 			}
 		}
+
 		return !or // "and": every condition held; "or": none did
 	}
+
 	return conditionMet(rule.TriggerField, rule.Operator, rule.Value, fields)
 }
 
@@ -7345,17 +7379,21 @@ func coerceFieldValue(fieldType string, value interface{}) interface{} {
 		if !ok {
 			return value
 		}
+
 		if s == "" {
 			return nil
 		}
+
 		if t, err := time.Parse("2006-01-02", s); err == nil {
 			return t.Format("2006-01-02")
 		}
+
 		return value
 	case "date", "number", "decimal":
 		if s, ok := value.(string); ok && s == "" {
 			return nil
 		}
+
 		return value
 	case "bool", "checkbox":
 		switch v := value.(type) {
@@ -7363,15 +7401,18 @@ func coerceFieldValue(fieldType string, value interface{}) interface{} {
 			if v == "" || v == "false" || v == "0" {
 				return 0
 			}
+
 			return 1
 		case bool:
 			if v {
 				return 1
 			}
+
 			return 0
 		case nil:
 			return 0
 		}
+
 		return value
 	default:
 		return value
@@ -7383,13 +7424,16 @@ func requiredFieldMissing(rule *model.AppVisibilityRule, fields map[string]inter
 	if !visibilityRuleMet(rule, fields) {
 		return false
 	}
+
 	val, ok := fields[name]
 	if !ok || val == nil || val == "" {
 		return true
 	}
+
 	if slice, isSlice := val.([]interface{}); isSlice && len(slice) == 0 {
 		return true
 	}
+
 	return false
 }
 

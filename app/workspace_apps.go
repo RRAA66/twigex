@@ -29,16 +29,20 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionCreateApp) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	if !a.Server.License.HasAppBuilderForms() {
 		return nil, model.NewAppError("license.feature_unavailable", http.StatusPaymentRequired)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	token, err := generateAppToken()
 	if err != nil {
 		tlog.Errorw("Failed to generate app public token", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
 	}
+
 	req.ID = model.NewID()
 	req.WorkspaceID = workspaceID
 	req.PublicToken = token
@@ -47,6 +51,7 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 	if req.AccentColor == "" {
 		req.AccentColor = "#4F46E5"
 	}
+
 	if err := a.Store.Workspace.CreateApp(ctx, &req); err != nil {
 		tlog.Errorw("Failed to create workspace app", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
@@ -60,10 +65,12 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		MaxPermLevel:       127,
 		CreatedAt:          time.Now().Unix(),
 	}
+
 	if err := a.Store.Workspace.AddAppMember(ctx, owner); err != nil {
 		tlog.Errorw("Failed to add creator as app owner", "app_id", req.ID, "user_id", user.ID, "error", err)
 		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
 	}
+
 	return &req, nil
 }
 
@@ -71,19 +78,24 @@ func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, us
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	app, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 	}
+
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
 	if appErr := a.enforceAccessMode(ctx, app, &user); appErr != nil {
 		return nil, appErr
 	}
+
 	app.Sections = a.filterAppSectionsByTableVisibility(user, app.Sections)
 	return app, nil
 }
@@ -92,8 +104,10 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	apps, err := a.Store.Workspace.GetAppsByWorkspace(ctx, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve workspace apps", "workspace_id", workspaceID, "error", err)
@@ -107,6 +121,7 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 			visible = append(visible, app)
 		}
 	}
+
 	return visible, nil
 }
 
@@ -173,6 +188,7 @@ func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map
 		if limited && (access == model.FieldAccessHidden || addsRows) {
 			continue
 		}
+
 		kept = append(kept, f)
 	}
 
@@ -223,6 +239,7 @@ func (a *App) readableAppSections(user model.User, app *model.WorkspaceApp) ([]m
 				fields = append(fields, f)
 			}
 		}
+
 		sections[i].Fields = fields
 	}
 
@@ -235,6 +252,7 @@ func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAp
 		if s.WorkspaceID == "" {
 			s.WorkspaceID = app.WorkspaceID
 		}
+
 		withWorkspace[i] = s
 	}
 
@@ -266,6 +284,7 @@ func (a *App) filterAppSectionsByTableVisibility(user model.User, sections []mod
 			for _, t := range a.filterTablesByPerTableModeFromInput(in, tables) {
 				visibleTableIDs[t.ID] = true
 			}
+
 			visibleTableIDsByWorkspace[s.WorkspaceID] = visibleTableIDs
 		}
 
@@ -273,6 +292,7 @@ func (a *App) filterAppSectionsByTableVisibility(user model.User, sections []mod
 			visible = append(visible, s)
 		}
 	}
+
 	return visible
 }
 
@@ -280,8 +300,10 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	req.ID = appID
 	req.WorkspaceID = workspaceID
 
@@ -290,14 +312,17 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		if sec.TableID == "" {
 			continue
 		}
+
 		ok, terr := a.Store.Workspace.TableBelongsToWorkspace(ctx, sec.TableID, sec.WorkspaceID)
 		if terr != nil {
 			tlog.Errorw("Failed to verify table ownership", "table_id", sec.TableID, "workspace_id", sec.WorkspaceID, "error", terr)
 			return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 		}
+
 		if !ok {
 			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
+
 		if !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) {
 			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
@@ -319,13 +344,16 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 			incoming[s.ID] = struct{}{}
 		}
 	}
+
 	for _, cs := range current.Sections {
 		if !cs.HasSubmissions {
 			continue
 		}
+
 		if _, kept := incoming[cs.ID]; !kept {
 			return nil, model.NewAppError("workspace.app_section_locked", http.StatusBadRequest)
 		}
+
 		for _, rs := range req.Sections {
 			if rs.ID == cs.ID && rs.TableID != cs.TableID {
 				return nil, model.NewAppError("workspace.app_section_locked", http.StatusBadRequest)
@@ -337,17 +365,21 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		tlog.Errorw("Failed to update workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_update_failed", http.StatusInternalServerError)
 	}
+
 	updated, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to read back updated app", "app_id", appID, "error", err)
 		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 	}
+
 	if updated == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
 	if updated.PublicToken != "" {
 		a.publishProjectChange(ctx, projectChange{kind: "APP_CONFIG_CHANGED", workspaceID: workspaceID})
 	}
+
 	return updated, nil
 }
 
@@ -355,12 +387,15 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionDeleteApp) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	if err := a.Store.Workspace.DeleteApp(ctx, appID, workspaceID); err != nil {
 		tlog.Errorw("Failed to delete workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
 		return model.NewAppError("workspace.app_delete_failed", http.StatusInternalServerError)
 	}
+
 	return nil
 }
 
@@ -373,6 +408,7 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 		tlog.Errorw("Failed to retrieve workspaces for user", "user_id", user.ID, "error", err)
 		return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
 	}
+
 	if len(workspaces) == 0 {
 		return []model.WorkspaceTable{}, nil
 	}
@@ -384,9 +420,11 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 			tlog.Errorw("Failed to retrieve tables for workspace", "workspace_id", ws.ID, "error", err)
 			return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
 		}
+
 		in := a.buildAccessInput(user, ws.ID)
 		filtered = append(filtered, a.filterTablesByPerTableModeFromInput(in, tables)...)
 	}
+
 	if len(filtered) == 0 {
 		return []model.WorkspaceTable{}, nil
 	}
@@ -409,6 +447,7 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 				} else {
 					table.DataBase = items
 				}
+
 				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rt.Name); err == nil {
 					table.Headers = a.buildTableHeaders(rt.ID, colTypes, true, true)
 				} else {
@@ -423,9 +462,11 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 					table.Headers = []model.WorkspaceHeaders{}
 				}
 			}
+
 			result[i] = table
 		}(i, rt)
 	}
+
 	wg.Wait()
 	return result, nil
 }
@@ -533,9 +574,11 @@ func (a *App) getAppForWorkspace(ctx context.Context, appID, workspaceID string)
 		tlog.Errorw("Failed to retrieve app for workspace", "app_id", appID, "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 	}
+
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
 	return app, nil
 }
 
@@ -546,9 +589,11 @@ func (a *App) resolveUserFields(ctx context.Context, items []map[string]interfac
 			userFields = append(userFields, h.Name)
 		}
 	}
+
 	if len(userFields) == 0 || len(items) == 0 {
 		return
 	}
+
 	idSet := make(map[string]struct{})
 	for _, item := range items {
 		for _, f := range userFields {
@@ -566,23 +611,28 @@ func (a *App) resolveUserFields(ctx context.Context, items []map[string]interfac
 			}
 		}
 	}
+
 	if len(idSet) == 0 {
 		return
 	}
+
 	ids := make([]string, 0, len(idSet))
 	for id := range idSet {
 		ids = append(ids, id)
 	}
+
 	users, err := a.Store.User.GetByIDs(ids)
 	if err != nil {
 		return
 	}
+
 	userMap := make(map[string]map[string]interface{}, len(users))
 	for _, u := range users {
 		userMap[u.ID] = map[string]interface{}{
 			"id": u.ID, "name": u.Name, "lastname": u.LastName, "photo": u.Photo,
 		}
 	}
+
 	for i, item := range items {
 		for _, f := range userFields {
 			var raw string
@@ -592,6 +642,7 @@ func (a *App) resolveUserFields(ctx context.Context, items []map[string]interfac
 			case []byte:
 				raw = string(v)
 			}
+
 			if info, ok := userMap[raw]; ok {
 				items[i][f] = info
 			}
@@ -604,6 +655,7 @@ func generateAppToken() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
+
 	return hex.EncodeToString(b), nil
 }
 
@@ -613,6 +665,7 @@ func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User)
 		tlog.Errorw("Failed to retrieve public app", "error", err)
 		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 	}
+
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
@@ -621,26 +674,31 @@ func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User)
 	if user == nil {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
+
 	return app, nil
 }
 
 func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	app, appErr := a.loadPublicApp(ctx, token, user)
 	if appErr != nil {
 		return nil, appErr
 	}
+
 	userLevel, appErr2 := a.enforceAccessModeAndLevel(ctx, app, user)
 	if appErr2 != nil {
 		return nil, appErr2
 	}
+
 	visible := app.Sections[:0]
 	for _, s := range app.Sections {
 		if s.PermLevel <= userLevel {
 			visible = append(visible, s)
 		}
 	}
+
 	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, user, app, visible)
 
 	if user != nil {
@@ -652,6 +710,7 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 				for i := range members {
 					members[i].UserInfo.Email = ""
 				}
+
 				app.Members = members
 			}
 		}
@@ -665,6 +724,7 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 			}
 		}
 	}
+
 	if len(linkedTableIDs) > 0 {
 		allTables, err := a.Store.Workspace.GetAppLinkTables(ctx, app.WorkspaceID)
 		if err != nil {
@@ -677,20 +737,24 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 			}
 		}
 	}
+
 	return app, nil
 }
 
 func (a *App) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve app by token", "error", err)
 		return nil, model.NewAppError("workspace.app_get_failed", http.StatusInternalServerError)
 	}
+
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
 	return app, nil
 }
 
@@ -698,13 +762,16 @@ func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID str
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	fields, err := a.Store.Workspace.GetTableFieldsForApp(ctx, workspaceID, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve table fields for app", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
 	}
+
 	return fields, nil
 }
 
@@ -724,14 +791,17 @@ type AppListColumn struct {
 func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID string, user *model.User, page, limit int, search string) (*AppListSectionResponse, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	app, appErr := a.loadPublicApp(ctx, token, user)
 	if appErr != nil {
 		return nil, appErr
 	}
+
 	userLevel, appErr2 := a.enforceAccessModeAndLevel(ctx, app, user)
 	if appErr2 != nil {
 		return nil, appErr2
 	}
+
 	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
 	var section *model.WorkspaceAppSection
 	for i := range sections {
@@ -740,14 +810,17 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 			break
 		}
 	}
+
 	if section == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
 	tableName, err := a.Store.Workspace.GetTableName(section.TableID)
 	if err != nil || tableName == "" {
 		tlog.Errorw("Failed to get table name for list section", "section_id", sectionID, "error", err)
 		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
 	}
+
 	var columns []AppListColumn
 	var fieldNames []string
 	for _, f := range section.Fields {
@@ -756,14 +829,17 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 			fieldNames = append(fieldNames, f.HeaderName)
 		}
 	}
+
 	rows, total, err := a.Store.Workspace.GetAppListSectionRows(ctx, tableName, fieldNames, page, limit, search)
 	if err != nil {
 		tlog.Errorw("Failed to fetch list section rows", "table", tableName, "error", err)
 		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
 	}
+
 	if rows == nil {
 		rows = []map[string]interface{}{}
 	}
+
 	if len(rows) > 0 {
 		if colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName); err == nil {
 			headers := a.buildTableHeaders(section.TableID, colTypes, true, true)
@@ -771,16 +847,19 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 			a.resolveUserFields(ctx, rows, headers)
 		}
 	}
+
 	return &AppListSectionResponse{Columns: columns, Rows: rows, Total: total, Page: page, Limit: limit}, nil
 }
 
 func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID string, user *model.User, search string, page, limit int) (*LinkedItemsResponse, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	app, appErr := a.loadPublicApp(ctx, token, user)
 	if appErr != nil {
 		return nil, appErr
 	}
+
 	userLevel, appErr := a.enforceAccessModeAndLevel(ctx, app, user)
 	if appErr != nil {
 		return nil, appErr
@@ -794,6 +873,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 		if s.PermLevel > userLevel {
 			continue
 		}
+
 		for _, f := range s.Fields {
 			if f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID {
 				allowed = true
@@ -801,30 +881,37 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 			}
 		}
 	}
+
 	if !allowed {
 		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
 	}
+
 	tableName, singleSelect, err := a.Store.Workspace.GetAppLinkedTableInfo(ctx, linkedTableID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked table info for app", "linked_table_id", linkedTableID, "error", err)
 		return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
 	}
+
 	if tableName == "" {
 		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
 	}
+
 	extraCols = a.validTableColumns(tableName, extraCols)
 	var scope model.SQLFilter
 	if !singleSelect {
 		scope = a.assignedOnlyFilter(*user, app.WorkspaceID, linkedTableID)
 	}
+
 	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols, scope)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked table rows for app", "table", tableName, "error", err)
 		return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
 	}
+
 	if items == nil {
 		items = []map[string]interface{}{}
 	}
+
 	return &LinkedItemsResponse{Items: items, Total: total, Page: page, Limit: limit}, nil
 }
 
@@ -837,6 +924,7 @@ func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldH
 			cols = append(cols, f.FetchFromCol)
 		}
 	}
+
 	return cols
 }
 
@@ -846,14 +934,17 @@ func (a *App) validTableColumns(tableName string, cols []string) []string {
 	if len(cols) == 0 {
 		return nil
 	}
+
 	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
 	if err != nil {
 		return nil
 	}
+
 	exists := make(map[string]bool, len(colTypes))
 	for _, ct := range colTypes {
 		exists[ct.Name()] = true
 	}
+
 	return filterKnownColumns(cols, exists)
 }
 
@@ -866,6 +957,7 @@ func filterKnownColumns(cols []string, exists map[string]bool) []string {
 			valid = append(valid, c)
 		}
 	}
+
 	return valid
 }
 
@@ -876,12 +968,15 @@ func nameFillDisplayValue(v interface{}) string {
 		if len(arr) == 0 {
 			return ""
 		}
+
 		v = arr[len(arr)-1]
 	}
+
 	if m, ok := v.(map[string]interface{}); ok {
 		name, _ := m["name"].(string)
 		return name
 	}
+
 	s, _ := v.(string)
 	return s
 }
@@ -899,10 +994,12 @@ func toFloatValue(v interface{}) float64 {
 				kept = append(kept, r)
 			}
 		}
+
 		f, err := strconv.ParseFloat(string(kept), 64)
 		if err != nil {
 			return 0
 		}
+
 		return f
 	default:
 		return 0
@@ -915,12 +1012,14 @@ func reduceAggregateValues(op string, values []float64) float64 {
 	if len(values) == 0 {
 		return 0
 	}
+
 	switch op {
 	case "AVERAGE":
 		var sum float64
 		for _, v := range values {
 			sum += v
 		}
+
 		return sum / float64(len(values))
 	case "MIN":
 		min := values[0]
@@ -929,6 +1028,7 @@ func reduceAggregateValues(op string, values []float64) float64 {
 				min = v
 			}
 		}
+
 		return min
 	case "MAX":
 		max := values[0]
@@ -937,12 +1037,14 @@ func reduceAggregateValues(op string, values []float64) float64 {
 				max = v
 			}
 		}
+
 		return max
 	default:
 		var sum float64
 		for _, v := range values {
 			sum += v
 		}
+
 		return sum
 	}
 }
@@ -951,16 +1053,19 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	if req.Honeypot != "" {
 		return nil, nil
 	}
+
 	if appErr := a.checkSubmitRateLimit(a.appSubmitLimiter(), clientIP, token, "Failed to check app submit rate limit"); appErr != nil {
 		return nil, appErr
 	}
 
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	app, appErr := a.loadPublicApp(ctx, token, user)
 	if appErr != nil {
 		return nil, appErr
 	}
+
 	userLevel, appErr2 := a.enforceAccessModeAndLevel(ctx, app, user)
 	if appErr2 != nil {
 		return nil, appErr2
@@ -972,6 +1077,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			reachable = append(reachable, s)
 		}
 	}
+
 	if _, incomplete := a.sectionsForUser(ctx, user, app, reachable); incomplete {
 		return nil, model.NewAppError("workspace.app_submit_incomplete_access", http.StatusForbidden)
 	}
@@ -983,6 +1089,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		AppID:       app.ID,
 		SubmittedAt: now,
 	}
+
 	if user != nil {
 		session.SubmittedBy = user.ID
 		if info, err := json.Marshal(map[string]interface{}{
@@ -996,6 +1103,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		name string
 		rule *model.AppVisibilityRule
 	}
+
 	type sectionInfo struct {
 		tableID           string
 		workspaceID       string
@@ -1012,11 +1120,13 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		aggregationRules  []model.AggregationRule
 		allowCreate       bool
 	}
+
 	sectionMap := make(map[string]sectionInfo, len(app.Sections))
 	for _, s := range app.Sections {
 		if s.PermLevel > userLevel {
 			continue
 		}
+
 		set := make(map[string]bool, len(s.Fields))
 		fieldTypes := make(map[string]string, len(s.Fields))
 		fileFields := make(map[string]bool)
@@ -1037,6 +1147,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				if f.Required {
 					req = append(req, requiredField{name: f.HeaderName, rule: f.VisibilityRule})
 				}
+
 				if f.FieldType == "file" {
 					fileFields[f.HeaderName] = true
 					fileFieldIDs[f.HeaderName] = f.WorkspaceFieldID
@@ -1048,18 +1159,22 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			if f.LinkedID != "" && f.FieldType != "status" && f.FieldType != "single select" {
 				linkedFieldIDs[f.HeaderName] = f.ParentTableID
 			}
+
 			if f.FieldType == "calculations" {
 				set[f.HeaderName] = true
 			}
 		}
+
 		for _, rule := range s.AggregationRules {
 			set[rule.TargetField] = true
 		}
+
 		set["name"] = true
 		wsID := s.WorkspaceID
 		if wsID == "" {
 			wsID = app.WorkspaceID
 		}
+
 		sectionMap[s.ID] = sectionInfo{tableID: s.TableID, workspaceID: wsID, permLevel: s.PermLevel, sectionType: s.SectionType, allowed: set, required: req, fieldTypes: fieldTypes, fileFields: fileFields, fileFieldIDs: fileFieldIDs, linkedFieldIDs: linkedFieldIDs, nameFillSectionID: s.NameFillSectionID, nameFillField: s.NameFillField, aggregationRules: s.AggregationRules, allowCreate: s.AllowCreate}
 	}
 
@@ -1071,14 +1186,17 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if !ok {
 			return nil, model.NewAppError("workspace.app_submit_invalid", http.StatusBadRequest)
 		}
+
 		if info.sectionType == "list" {
 			continue
 		}
+
 		limits, ok := limitsByWorkspace[info.workspaceID]
 		if !ok {
 			limits = a.resolveAccess(a.buildAccessInput(*user, info.workspaceID)).RecordLimits()
 			limitsByWorkspace[info.workspaceID] = limits
 		}
+
 		for col, linkedTableID := range info.linkedFieldIDs {
 			allowed := limits[linkedTableID]
 			if len(allowed) == 0 {
@@ -1092,22 +1210,27 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				}
 			}
 		}
+
 		if status, _ := sec.Fields["status"].(string); status != "" && info.allowed["status"] {
 			if allowed, _ := a.statusMoveAllowed(*user, info.workspaceID, info.tableID, "", status); !allowed {
 				return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
 			}
 		}
+
 		if !info.allowCreate {
 			return nil, model.NewAppError("workspace.app_submit_create_disabled", http.StatusForbidden)
 		}
+
 		allowed, checked := canCreate[sec.SectionID]
 		if !checked {
 			allowed = a.canCreateInAppSection(ctx, *user, info.workspaceID, info.tableID)
 			canCreate[sec.SectionID] = allowed
 		}
+
 		if !allowed {
 			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
+
 		for _, rf := range info.required {
 			// Evaluated against the submission, so a client cannot skip a requirement
 			// by lying about the trigger field's value.
@@ -1115,6 +1238,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				return nil, model.NewAppError("workspace.app_submit_required_field", http.StatusBadRequest)
 			}
 		}
+
 		if info.sectionType == "repeating" {
 			repeatingCount[sec.SectionID]++
 			if repeatingCount[sec.SectionID] > 50 {
@@ -1146,22 +1270,28 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			if col == "start_date" || col == "due_date" {
 				fieldType = "default_date"
 			}
+
 			safe[col] = coerceFieldValue(fieldType, val)
 		}
+
 		if parentTaskID != "" {
 			safe["parent_task_id"] = parentTaskID
 		}
+
 		if user != nil {
 			safe["created_by"] = user.ID
 		}
+
 		tableName, err = a.Store.Workspace.GetTableName(info.tableID)
 		if err != nil {
 			return "", "", err
 		}
+
 		taskID, err = a.Store.Workspace.CreateAppSectionRow(ctx, tableName, safe)
 		if err != nil {
 			return taskID, tableName, err
 		}
+
 		insertedRows = append(insertedRows, insertedAppRow{workspaceID: info.workspaceID, tableID: info.tableID, taskID: taskID})
 		// Locked so a later Grid edit can't diverge from what the submission
 		// recorded; fields outside this section stay editable.
@@ -1169,14 +1299,17 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		for col := range info.allowed {
 			lockFields = append(lockFields, col)
 		}
+
 		if lerr := a.Store.Workspace.LockRowFields(ctx, info.workspaceID, info.tableID, taskID, lockFields); lerr != nil {
 			tlog.Warnw("Failed to lock app-submitted row fields", "task_id", taskID, "error", lerr)
 		}
+
 		for col := range info.linkedFieldIDs {
 			raw, _ := sec.Fields[col].(string)
 			if raw == "" {
 				continue
 			}
+
 			ids := strings.Split(raw, ",")
 			cleaned := ids[:0]
 			for _, id := range ids {
@@ -1184,13 +1317,16 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 					cleaned = append(cleaned, s)
 				}
 			}
+
 			if len(cleaned) == 0 {
 				continue
 			}
+
 			if _, lerr := a.Store.Workspace.ChangeTaskLinks(ctx, info.workspaceID, info.tableID, taskID, col, cleaned, nil); lerr != nil {
 				tlog.Warnw("Failed to write junction table for linked field", "col", col, "task_id", taskID, "error", lerr)
 			}
 		}
+
 		a.publishTaskRow(ctx, "task_created", info.workspaceID, info.tableID, taskID)
 		return taskID, tableName, err
 	}
@@ -1200,15 +1336,18 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		tableName string
 		taskIDs   []string
 	}
+
 	batchByWS := map[string]map[string]*batchEntry{}
 
 	collect := func(workspaceID, tableID, tableName, taskID string) {
 		if batchByWS[workspaceID] == nil {
 			batchByWS[workspaceID] = map[string]*batchEntry{}
 		}
+
 		if batchByWS[workspaceID][tableID] == nil {
 			batchByWS[workspaceID][tableID] = &batchEntry{tableID: tableID, tableName: tableName}
 		}
+
 		batchByWS[workspaceID][tableID].taskIDs = append(batchByWS[workspaceID][tableID].taskIDs, taskID)
 	}
 
@@ -1219,9 +1358,11 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			ID: model.NewID(), SessionID: sessionID, AppID: app.ID,
 			SectionID: sectionID, TaskID: taskID, ParentTaskID: parentTaskID, SubmittedAt: now,
 		}
+
 		if user != nil {
 			sub.SubmittedBy = user.ID
 		}
+
 		pendingSubmissions = append(pendingSubmissions, sub)
 	}
 
@@ -1233,10 +1374,12 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			if !info.fileFields[col] {
 				continue
 			}
+
 			s, ok := val.(string)
 			if !ok || s == "" {
 				continue
 			}
+
 			for _, fileID := range strings.Split(s, ",") {
 				fileID = strings.TrimSpace(fileID)
 				if fileID == "" {
@@ -1269,6 +1412,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 					CreatedAt:   now,
 					UpdatedAt:   now,
 				}
+
 				if err := a.Store.Workspace.UpdateAttachment(attachment); err != nil {
 					tlog.Warnw("Failed to save workspace attachment for app submission", "file_id", fileID, "error", err)
 				}
@@ -1280,6 +1424,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		field, prefix string
 		padding       int
 	}
+
 	autoNumMap := map[string]autoNumCfg{}
 	for _, s := range app.Sections {
 		if s.AutoNumberEnabled && s.AutoNumberField != "" {
@@ -1295,17 +1440,21 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if !ok || len(info.aggregationRules) == 0 {
 			continue
 		}
+
 		if sec.Fields == nil {
 			sec.Fields = make(map[string]interface{})
 		}
+
 		for _, rule := range info.aggregationRules {
 			var values []float64
 			for _, src := range req.Sections {
 				if src.SectionID != rule.SourceSectionID {
 					continue
 				}
+
 				values = append(values, toFloatValue(src.Fields[rule.SourceField]))
 			}
+
 			result := reduceAggregateValues(rule.Op, values)
 			rounded := math.Round(result*100) / 100
 			sec.Fields[rule.TargetField] = strconv.FormatFloat(rounded, 'f', -1, 64)
@@ -1320,12 +1469,15 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if !ok {
 			return nil, model.NewAppError("workspace.app_submit_invalid", http.StatusBadRequest)
 		}
+
 		if info.sectionType != "form" {
 			continue
 		}
+
 		if seenForm[sec.SectionID] {
 			continue
 		}
+
 		seenForm[sec.SectionID] = true
 
 		if cfg, hasNum := autoNumMap[sec.SectionID]; hasNum {
@@ -1334,19 +1486,23 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				tlog.Errorw("Failed to generate auto-number", "section_id", sec.SectionID, "error", err)
 				return failAfterInsert()
 			}
+
 			padding := cfg.padding
 			if padding <= 0 {
 				padding = 4
 			}
+
 			formatted := fmt.Sprintf("%s%0*d", cfg.prefix, padding, n)
 			if sec.Fields == nil {
 				sec.Fields = make(map[string]interface{})
 			}
+
 			sec.Fields[cfg.field] = formatted
 			// The grid shows name as the record title.
 			if _, nameSet := sec.Fields["name"]; !nameSet || sec.Fields["name"] == "" {
 				sec.Fields["name"] = formatted
 			}
+
 			info.allowed[cfg.field] = true
 			info.allowed["name"] = true
 		}
@@ -1356,6 +1512,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			tlog.Errorw("Failed to insert form row", "table_id", info.tableID, "error", err)
 			return failAfterInsert()
 		}
+
 		formTaskIDs[sec.SectionID] = taskID
 		saveSubmission(sec.SectionID, taskID, "")
 		collect(info.workspaceID, info.tableID, tblName, taskID)
@@ -1377,6 +1534,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if !ok || info.sectionType != "repeating" {
 			continue
 		}
+
 		if info.nameFillSectionID != "" && info.nameFillField != "" {
 			existingName, _ := sec.Fields["name"].(string)
 			if existingName == "" {
@@ -1384,18 +1542,22 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 					if req.Sections[i].SectionID != info.nameFillSectionID {
 						continue
 					}
+
 					if v, ok := req.Sections[i].Fields[info.nameFillField]; ok {
 						if fillVal := nameFillDisplayValue(v); fillVal != "" {
 							if sec.Fields == nil {
 								sec.Fields = make(map[string]interface{})
 							}
+
 							sec.Fields["name"] = fillVal
 						}
 					}
+
 					break
 				}
 			}
 		}
+
 		taskID, tblName, err := insertRow(sec, info, "")
 		if err != nil {
 			tlog.Errorw("Failed to insert repeating row", "table_id", info.tableID, "error", err)
@@ -1408,11 +1570,13 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				if linkedTableID != repeatingParentTableID {
 					continue
 				}
+
 				if _, lerr := a.Store.Workspace.ChangeTaskLinks(ctx, info.workspaceID, info.tableID, taskID, col, []string{repeatingParentTaskID}, nil); lerr != nil {
 					tlog.Warnw("Failed to auto-link repeating row to its parent", "col", col, "task_id", taskID, "error", lerr)
 				}
 			}
 		}
+
 		saveSubmission(sec.SectionID, taskID, repeatingParentTaskID)
 		collect(info.workspaceID, info.tableID, tblName, taskID)
 		promoteFiles(sec, info, taskID)
@@ -1433,23 +1597,28 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		if len(sec.LinkedItems) == 0 {
 			continue
 		}
+
 		info, ok := sectionMap[sec.SectionID]
 		if !ok || info.sectionType != "list" {
 			continue
 		}
+
 		linkedItems := sec.LinkedItems
 		if len(linkedItems) > 200 {
 			linkedItems = linkedItems[:200]
 		}
+
 		tableName, terr := a.Store.Workspace.GetTableName(info.tableID)
 		if terr != nil || tableName == "" {
 			tlog.Warnw("Skipping list section links: table lookup failed", "section_id", sec.SectionID, "error", terr)
 			continue
 		}
+
 		for _, recordID := range linkedItems {
 			if row, _ := a.Store.Workspace.GetAppSectionRow(ctx, tableName, recordID); row == nil {
 				continue
 			}
+
 			link := &model.WorkspaceAppSubmissionLink{
 				ID:          model.NewID(),
 				SessionID:   sessionID,
@@ -1460,6 +1629,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				RecordID:    recordID,
 				CreatedAt:   now,
 			}
+
 			if err := a.Store.Workspace.CreateAppSubmissionLink(ctx, link); err != nil {
 				tlog.Warnw("Failed to save submission link", "section_id", sec.SectionID, "record_id", recordID, "error", err)
 			}
@@ -1470,10 +1640,12 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	if user != nil {
 		submitterName = user.Name + " " + user.LastName
 	}
+
 	creator := model.User{}
 	if user != nil {
 		creator = *user
 	}
+
 	go a.createProjectNotification(app.WorkspaceID, creator, model.NOTIFICATION_APP_SUBMISSION, map[string]interface{}{
 		"userID":        app.CreatedBy,
 		"appName":       app.Name,
@@ -1493,8 +1665,10 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 					tasks = append(tasks, map[string]interface{}{"id": id})
 					continue
 				}
+
 				tasks = append(tasks, row)
 			}
+
 			if len(tasks) > 0 {
 				if colTypes, cerr := a.Store.Workspace.GetTableColumnTypes(be.tableName); cerr == nil {
 					headers := a.buildTableHeaders(be.tableID, colTypes, true, true)
@@ -1502,6 +1676,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 					a.hydrateFileAttachments(ctx, tasks, headers, be.tableID)
 				}
 			}
+
 			createdRows = append(createdRows, map[string]interface{}{
 				"workspace_id": wsID,
 				"table_id":     be.tableID,
@@ -1601,19 +1776,24 @@ func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, use
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) && !a.appMemberCanViewSubmissions(ctx, appID, workspaceID, user) {
 		return nil, 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	if _, appErr := a.getAppForWorkspace(ctx, appID, workspaceID); appErr != nil {
 		return nil, 0, appErr
 	}
+
 	sessions, total, err := a.Store.Workspace.GetAppSessions(ctx, appID, limit, offset, dateFrom, dateTo)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve app sessions", "app_id", appID, "error", err)
 		return nil, 0, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
 	}
+
 	if sessions == nil {
 		return []model.WorkspaceAppSession{}, total, nil
 	}
+
 	return sessions, total, nil
 }
 
@@ -1621,6 +1801,7 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) && !a.appMemberCanViewSubmissions(ctx, appID, workspaceID, user) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -1629,9 +1810,11 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 		tlog.Errorw("Failed to load app for session detail", "app_id", appID, "error", err)
 		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 	}
+
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
 	sections, hidden := a.readableAppSections(user, app)
 	app.Sections = sections
 
@@ -1648,6 +1831,7 @@ func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) m
 			scope = a.assignedOnlyFilter(user, sec.WorkspaceID, sec.TableID)
 			known[sec.ID] = scope
 		}
+
 		return scope
 	}
 }
@@ -1699,12 +1883,14 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 			if tErr != nil || tableName == "" {
 				break
 			}
+
 			linkedTableCache := make(map[string]string)
 			own := ownRowsOnly(sec)
 			for _, taskID := range tasksBySec[sec.ID] {
 				if own.SQL != "" && !a.inRowScope(ctx, tableName, taskID, own) {
 					continue
 				}
+
 				row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, taskID)
 				if rErr == nil && row != nil {
 					if colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName); cErr == nil {
@@ -1715,46 +1901,57 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 								ssHeaders = append(ssHeaders, h)
 							}
 						}
+
 						a.hydrateLinkedAndSingleSelect(ctx, []map[string]interface{}{row}, ssHeaders)
 						a.hydrateFileAttachments(ctx, []map[string]interface{}{row}, headers, sec.TableID)
 						a.resolveUserFields(ctx, []map[string]interface{}{row}, headers)
 					}
+
 					for _, f := range sec.Fields {
 						// A single_link field needs this hydration too; status and single select
 						// fields were hydrated above.
 						if f.FieldType == "status" || f.FieldType == "single select" {
 							continue
 						}
+
 						resolveID := f.ParentTableID
 						if resolveID == "" {
 							resolveID = f.LinkedID
 						}
+
 						if resolveID == "" {
 							continue
 						}
+
 						if _, ok := linkedTableCache[resolveID]; !ok {
 							lName, _, _ := a.Store.Workspace.GetAppLinkedTableInfo(ctx, resolveID)
 							linkedTableCache[resolveID] = lName
 						}
+
 						lTable := linkedTableCache[resolveID]
 						if lTable == "" {
 							continue
 						}
+
 						rawID, ok := row[f.HeaderName].(string)
 						if !ok || rawID == "" {
 							continue
 						}
+
 						linked, lErr := a.Store.Workspace.GetAppSectionRow(ctx, lTable, rawID)
 						if lErr != nil || linked == nil {
 							continue
 						}
+
 						id, _ := linked["id"].(string)
 						name, _ := linked["name"].(string)
 						if id == "" {
 							continue
 						}
+
 						row[f.HeaderName] = map[string]interface{}{"id": id, "name": name}
 					}
+
 					sd.Tasks = append(sd.Tasks, row)
 				}
 			}
@@ -1771,6 +1968,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 							if own.SQL != "" && !a.inRowScope(ctx, tableName, l.RecordID, own) {
 								continue
 							}
+
 							row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, l.RecordID)
 							if rErr == nil && row != nil {
 								a.hydrateLinkedAndSingleSelect(ctx, []map[string]interface{}{row}, headers)
@@ -1804,8 +2002,10 @@ func csvCellText(v interface{}) string {
 		for _, item := range val {
 			names = append(names, csvCellText(item))
 		}
+
 		return strings.Join(names, ", ")
 	}
+
 	return fmt.Sprintf("%v", v)
 }
 
@@ -1813,6 +2013,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) && !a.appMemberCanViewSubmissions(ctx, appID, workspaceID, user) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -1821,9 +2022,11 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 		tlog.Errorw("Failed to load app for CSV export", "app_id", appID, "error", err)
 		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 	}
+
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
 	sections, hidden := a.readableAppSections(user, app)
 	app.Sections = sections
 	ownRows := a.ownRowsOnly(user)
@@ -1851,6 +2054,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	for _, c := range colDefs {
 		header = append(header, c.section+": "+c.field)
 	}
+
 	_ = w.Write(header)
 
 	for _, s := range sessions {
@@ -1880,13 +2084,16 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 						if !f.Visible {
 							continue
 						}
+
 						if v, ok := task[f.HeaderName]; ok && v != nil {
 							singleVals[sec.SectionName+":"+f.Label] = csvCellText(v)
 						}
 					}
 				}
+
 				continue
 			}
+
 			var perTaskVals []map[string]string
 			for _, task := range sec.Tasks {
 				vals := map[string]string{}
@@ -1894,15 +2101,19 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 					if !f.Visible {
 						continue
 					}
+
 					if v, ok := task[f.HeaderName]; ok && v != nil {
 						vals[sec.SectionName+":"+f.Label] = csvCellText(v)
 					}
 				}
+
 				perTaskVals = append(perTaskVals, vals)
 			}
+
 			if len(perTaskVals) > rowCount {
 				rowCount = len(perTaskVals)
 			}
+
 			multiRowVals = append(multiRowVals, perTaskVals)
 		}
 
@@ -1914,6 +2125,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 					row = append(row, v)
 					continue
 				}
+
 				val := ""
 				for _, perTaskVals := range multiRowVals {
 					if i < len(perTaskVals) {
@@ -1923,8 +2135,10 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 						}
 					}
 				}
+
 				row = append(row, val)
 			}
+
 			_ = w.Write(row)
 		}
 	}
@@ -1936,10 +2150,12 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 func (a *App) UploadPublicAppFiles(ctx context.Context, token string, r *http.Request, user *model.User) ([]model.ProjectFileMetadata, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
 	app, appErr := a.loadPublicApp(ctx, token, user)
 	if appErr != nil {
 		return nil, appErr
 	}
+
 	if appErr := a.enforceAccessMode(ctx, app, user); appErr != nil {
 		return nil, appErr
 	}
