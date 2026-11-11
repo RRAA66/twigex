@@ -9232,21 +9232,27 @@ func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.Workspac
 }
 
 func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID string) error {
-	if _, err := w.Db.ExecContext(ctx,
-		`DELETE FROM workspace_app_sequences WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID,
-	); err != nil {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if _, err := w.Db.ExecContext(ctx,
-		`DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID,
-	); err != nil {
-		return err
+	defer tx.Rollback()
+
+	sections := `SELECT s.id FROM workspace_app_sections s
+		INNER JOIN workspace_apps a ON a.id = s.app_id
+		WHERE a.id = ? AND a.workspace_id = ?`
+	for _, query := range []string{
+		`DELETE FROM workspace_app_sequences WHERE section_id IN (` + sections + `)`,
+		`DELETE FROM workspace_app_section_fields WHERE section_id IN (` + sections + `)`,
+		`DELETE FROM workspace_app_sections WHERE app_id IN (SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?)`,
+		`DELETE FROM workspace_apps WHERE id = ? AND workspace_id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, query, appID, workspaceID); err != nil {
+			return err
+		}
 	}
-	if _, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_app_sections WHERE app_id = ?`, appID); err != nil {
-		return err
-	}
-	_, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
-	return err
+
+	return tx.Commit()
 }
 
 func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error) {
