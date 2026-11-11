@@ -54,12 +54,15 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
             };
 
             if (sessionDateFrom.value) {
-                params.date_from = Math.floor(new Date(sessionDateFrom.value).getTime() / 1000);
+                params.date_from = Math.floor(
+                    new Date(`${sessionDateFrom.value}T00:00:00`).getTime() / 1000,
+                );
             }
 
             if (sessionDateTo.value) {
-                // Include the full end day (add 86399 seconds to get end-of-day)
-                params.date_to = Math.floor(new Date(sessionDateTo.value).getTime() / 1000) + 86399;
+                params.date_to = Math.floor(
+                    new Date(`${sessionDateTo.value}T23:59:59`).getTime() / 1000,
+                );
             }
 
             const res = await appService.getAppSessions(workspaceId.value, appId.value, params);

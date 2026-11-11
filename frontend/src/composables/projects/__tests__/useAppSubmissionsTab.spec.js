@@ -49,7 +49,9 @@ describe("useAppSubmissionsTab", () => {
         expect(tab.sessionsTotal.value).toBe(120);
     });
 
-    it("filters from the first page between the start of one day and the end of another", async () => {
+    it("filters from the first page between the start of one local day and the end of another", async () => {
+        const tz = process.env.TZ;
+        process.env.TZ = "Europe/Riga";
         const tab = setup();
 
         tab.goToSessionPage(2);
@@ -59,8 +61,10 @@ describe("useAppSubmissionsTab", () => {
         await nextTick();
         await flushPromises();
 
-        const from = Math.floor(new Date("2026-11-01").getTime() / 1000);
-        const to = Math.floor(new Date("2026-11-02").getTime() / 1000) + 86399;
+        process.env.TZ = tz;
+
+        const from = Date.UTC(2026, 10, 1) / 1000 - 2 * 3600;
+        const to = Date.UTC(2026, 10, 2, 23, 59, 59) / 1000 - 2 * 3600;
 
         expect(appService.getAppSessions).toHaveBeenLastCalledWith("w1", "a1", {
             limit: 50,
