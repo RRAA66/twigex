@@ -2668,6 +2668,7 @@
     "projects.app_builder.field.column_placeholder": "— баған —",
     "projects.app_builder.field.condition_add": "Шарт қосу",
     "projects.app_builder.field.condition_and": "Және",
+    "projects.app_builder.field.condition_combinator_label": "Шарттарды біріктіру тәсілі",
     "projects.app_builder.field.condition_contains": "Құрамында бар",
     "projects.app_builder.field.condition_equals": "Тең",
     "projects.app_builder.field.condition_field_placeholder": "— өріс —",

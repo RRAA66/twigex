@@ -2668,6 +2668,7 @@
     "projects.app_builder.field.column_placeholder": "— kolumna —",
     "projects.app_builder.field.condition_add": "Dodaj warunek",
     "projects.app_builder.field.condition_and": "I",
+    "projects.app_builder.field.condition_combinator_label": "Łącz warunki przez",
     "projects.app_builder.field.condition_contains": "Zawiera",
     "projects.app_builder.field.condition_equals": "Jest równe",
     "projects.app_builder.field.condition_field_placeholder": "— pole —",

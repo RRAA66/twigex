@@ -2668,6 +2668,7 @@
     "projects.app_builder.field.column_placeholder": "— column —",
     "projects.app_builder.field.condition_add": "Add condition",
     "projects.app_builder.field.condition_and": "And",
+    "projects.app_builder.field.condition_combinator_label": "Join conditions with",
     "projects.app_builder.field.condition_contains": "Contains",
     "projects.app_builder.field.condition_equals": "Equals",
     "projects.app_builder.field.condition_field_placeholder": "— field —",

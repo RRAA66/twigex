@@ -22,14 +22,12 @@
             </div>
             <div class="flex items-center gap-1.5 flex-shrink-0">
                 <BaseSelect
-                    size="sm"
                     :model-value="section.permLevel || 0"
                     @update:model-value="$emit('perm-change', section.id, Number($event))"
                     :options="permLevelOptions"
                 />
 
                 <BaseSelect
-                    size="sm"
                     :model-value="section.sectionType"
                     @update:model-value="$emit('type-change', section.id, $event)"
                     :options="sectionTypeOptions"
@@ -78,7 +76,6 @@
                 <span v-else>{{ t("projects.app_builder.section_type.list_desc") }}</span>
             </span>
             <BaseSelect
-                size="sm"
                 v-if="section.views && section.views.length"
                 :model-value="''"
                 @update:model-value="onViewSelect($event)"
@@ -140,7 +137,6 @@
                 </label>
                 <template v-if="section.autoNumberEnabled">
                     <BaseSelect
-                        size="sm"
                         :model-value="section.autoNumberField || ''"
                         @update:model-value="onAutoNumberChange('field', $event)"
                         :options="autoNumberFieldOptions"
@@ -153,7 +149,6 @@
                         class="text-xs border border-gray-200 rounded px-1.5 py-0.5 w-24 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-600"
                     />
                     <BaseSelect
-                        size="sm"
                         :model-value="section.autoNumberPadding || 4"
                         @update:model-value="onAutoNumberChange('padding', Number($event))"
                         :options="autoNumberPaddingOptions"
@@ -274,7 +269,6 @@
                                     t("projects.app_builder.field.column")
                                 }}</label>
                                 <BaseSelect
-                                    size="sm"
                                     :model-value="field.columnWidth"
                                     @update:model-value="
                                         $emit('update-field', section.id, field.headerId, {
@@ -340,7 +334,6 @@
                                     t("projects.app_builder.field.name_fill_label")
                                 }}</label>
                                 <BaseSelect
-                                    size="sm"
                                     :model-value="currentNameFill"
                                     @update:model-value="onNameFillChange($event)"
                                     :options="nameFillOptions"
@@ -363,13 +356,11 @@
                                     t("projects.app_builder.field.agg_label")
                                 }}</label>
                                 <BaseSelect
-                                    size="sm"
                                     :model-value="currentAggRule(field.name)"
                                     @update:model-value="onAggRuleChange(field.name, $event)"
                                     :options="aggOptions"
                                 />
                                 <BaseSelect
-                                    size="sm"
                                     v-if="currentAggRule(field.name)"
                                     class="mt-1"
                                     :model-value="currentAggOp(field.name)"
@@ -400,7 +391,6 @@
                                 <template v-else>
                                     <div class="flex items-center gap-1">
                                         <BaseSelect
-                                            size="sm"
                                             class="flex-1"
                                             :model-value="field.fetchFromField || ''"
                                             @update:model-value="
@@ -421,7 +411,6 @@
                                         />
                                         <span class="text-xs text-gray-400 flex-shrink-0">›</span>
                                         <BaseSelect
-                                            size="sm"
                                             class="flex-1"
                                             :model-value="field.fetchFromCol || ''"
                                             @update:model-value="
@@ -450,136 +439,21 @@
                                 </template>
                             </div>
 
-                            <div v-if="field.name !== 'name'" class="col-span-2">
-                                <label
-                                    class="flex items-center gap-1.5 cursor-pointer text-xs text-gray-600"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        :checked="!!field.visibilityRule"
-                                        @change="onVisibilityToggle(field, $event.target.checked)"
-                                        class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
-                                    />
-                                    {{ t("projects.app_builder.field.conditional_label") }}
-                                </label>
-                                <div v-if="field.visibilityRule" class="mt-1 space-y-1">
-                                    <template
-                                        v-for="(cond, condIndex) in ruleConditions(field)"
-                                        :key="condIndex"
-                                    >
-                                        <div
-                                            v-if="condIndex > 0"
-                                            class="flex items-center gap-1 py-0.5"
-                                        >
-                                            <div class="flex-1 border-t border-gray-100" />
-                                            <BaseSelect
-                                                size="sm"
-                                                class="w-20 flex-shrink-0"
-                                                :model-value="ruleCombinator(field)"
-                                                @update:model-value="
-                                                    onCombinatorChange(field, $event)
-                                                "
-                                                :options="combinatorOptions"
-                                            />
-                                            <div class="flex-1 border-t border-gray-100" />
-                                        </div>
-                                        <div class="flex items-center gap-1">
-                                            <BaseSelect
-                                                size="sm"
-                                                class="flex-1 min-w-0"
-                                                :model-value="cond.triggerField || ''"
-                                                @update:model-value="
-                                                    onConditionChange(field, condIndex, {
-                                                        triggerField: $event,
-                                                        value: '',
-                                                    })
-                                                "
-                                                :options="[
-                                                    {
-                                                        value: '',
-                                                        label: t(
-                                                            'projects.app_builder.field.condition_field_placeholder',
-                                                        ),
-                                                    },
-                                                    ...conditionTriggerFields(field).map((of_) => ({
-                                                        value: of_.name,
-                                                        label: of_.label || of_.name,
-                                                    })),
-                                                ]"
-                                            />
-                                            <BaseSelect
-                                                size="sm"
-                                                class="w-32 flex-shrink-0"
-                                                :model-value="cond.operator || 'equals'"
-                                                @update:model-value="
-                                                    onConditionChange(field, condIndex, {
-                                                        operator: $event,
-                                                    })
-                                                "
-                                                :options="visibilityOperatorOptions"
-                                            />
-                                            <ConditionValueInput
-                                                v-if="
-                                                    !['is_empty', 'is_not_empty'].includes(
-                                                        cond.operator,
-                                                    )
-                                                "
-                                                :model-value="cond.value"
-                                                @update:model-value="
-                                                    onConditionChange(field, condIndex, {
-                                                        value: $event,
-                                                    })
-                                                "
-                                                :field-type="
-                                                    triggerFieldByName(field, cond.triggerField)
-                                                        ?.fieldType
-                                                "
-                                                :linked-id="
-                                                    triggerFieldByName(field, cond.triggerField)
-                                                        ?.linkedId
-                                                "
-                                                :parent-table-id="
-                                                    triggerFieldByName(field, cond.triggerField)
-                                                        ?.parentTableId
-                                                "
-                                                :operator="cond.operator || 'equals'"
-                                                :workspace-id="
-                                                    section.workspace_id ||
-                                                    section.workspaceId ||
-                                                    appWorkspaceId
-                                                "
-                                                :table-id="section.tableId"
-                                                :placeholder="
-                                                    t(
-                                                        'projects.app_builder.field.condition_value_placeholder',
-                                                    )
-                                                "
-                                            />
-                                            <button
-                                                v-if="ruleConditions(field).length > 1"
-                                                type="button"
-                                                @click="removeCondition(field, condIndex)"
-                                                class="shrink-0 p-1 text-gray-400 hover:text-red-500"
-                                                :title="
-                                                    t('projects.app_builder.field.condition_remove')
-                                                "
-                                            >
-                                                <XMarkIcon class="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    </template>
-                                    <button
-                                        type="button"
-                                        @click="addCondition(field)"
-                                        class="text-xs text-indigo-600 hover:text-indigo-800"
-                                    >
-                                        + {{ t("projects.app_builder.field.condition_add") }}
-                                    </button>
-                                </div>
-                                <p class="mt-1 text-xs text-gray-400">
-                                    {{ t("projects.app_builder.field.conditional_hint") }}
-                                </p>
-                            </div>
+                            <AppFieldConditions
+                                v-if="field.name !== 'name'"
+                                class="col-span-2"
+                                :field="field"
+                                :fields="section.fields || []"
+                                :workspace-id="
+                                    section.workspace_id || section.workspaceId || appWorkspaceId
+                                "
+                                :table-id="section.tableId"
+                                @update="
+                                    emit('update-field', section.id, field.headerId, {
+                                        visibilityRule: $event,
+                                    })
+                                "
+                            />
                         </div>
                     </div>
                 </li>
@@ -599,7 +473,7 @@ import draggable from "vuedraggable";
 import appService from "@/services/appService";
 import { t } from "@/i18n/index.js";
 import BaseSelect from "@/components/BaseSelect.vue";
-import ConditionValueInput from "@/components/Projects/ConditionValueInput.vue";
+import AppFieldConditions from "@/components/Projects/AppBuilder/AppFieldConditions.vue";
 import { formatAutoNumberPreview } from "@/utils/projects/appSectionSync";
 import {
     TableCellsIcon,
@@ -839,115 +713,6 @@ async function loadLinkedTableFieldsForPicker(pickerField) {
     } finally {
         linkedFieldsLoading[key] = false;
     }
-}
-
-const visibilityOperatorOptions = computed(() => [
-    { value: "equals", label: t.value("projects.app_builder.field.condition_equals") },
-    { value: "not_equals", label: t.value("projects.app_builder.field.condition_not_equals") },
-    { value: "contains", label: t.value("projects.app_builder.field.condition_contains") },
-    { value: "is_empty", label: t.value("projects.app_builder.field.condition_is_empty") },
-    { value: "is_not_empty", label: t.value("projects.app_builder.field.condition_is_not_empty") },
-]);
-
-const combinatorOptions = computed(() => [
-    { value: "and", label: t.value("projects.app_builder.field.condition_and") },
-    { value: "or", label: t.value("projects.app_builder.field.condition_or") },
-]);
-
-// Any other field in this section can be a condition's trigger field, except
-// a file field — its value is never written into the live row before
-// submission, so a condition on it could never read anything but empty.
-function conditionTriggerFields(field) {
-    return (props.section.fields || []).filter(
-        (f) => f.name !== field.name && f.fieldType !== "file",
-    );
-}
-
-// Needed so the condition's value input can pick the right widget
-// (status/linked-record picker, date, plain text) for the chosen trigger.
-function triggerFieldByName(field, name) {
-    return conditionTriggerFields(field).find((f) => f.name === name);
-}
-
-// Normalizes either rule shape (the legacy single trigger/operator/value, or
-// {combinator, conditions}) into a plain list to iterate in the template —
-// one item for a legacy rule, so the picker UI never needs to know which
-// shape is actually stored.
-function ruleConditions(field) {
-    const rule = field.visibilityRule;
-
-    if (!rule) return [];
-    if (Array.isArray(rule.conditions) && rule.conditions.length) return rule.conditions;
-
-    return [
-        {
-            triggerField: rule.triggerField || "",
-            operator: rule.operator || "equals",
-            value: rule.value || "",
-        },
-    ];
-}
-
-function ruleCombinator(field) {
-    return field.visibilityRule?.combinator || "and";
-}
-
-function onVisibilityToggle(field, enabled) {
-    emit("update-field", props.section.id, field.headerId, {
-        visibilityRule: enabled ? { triggerField: "", operator: "equals", value: "" } : null,
-    });
-}
-
-// A single remaining condition is saved back in the legacy flat shape
-// (not a one-item conditions array) — simplest shape for the common case,
-// and what every rule saved before AND/OR chaining existed already is.
-function onConditionChange(field, index, patch) {
-    const conditions = ruleConditions(field).map((c, i) => (i === index ? { ...c, ...patch } : c));
-
-    if (conditions.length === 1) {
-        emit("update-field", props.section.id, field.headerId, {
-            visibilityRule: { ...conditions[0] },
-        });
-
-        return;
-    }
-
-    emit("update-field", props.section.id, field.headerId, {
-        visibilityRule: { combinator: ruleCombinator(field), conditions },
-    });
-}
-
-function onCombinatorChange(field, combinator) {
-    emit("update-field", props.section.id, field.headerId, {
-        visibilityRule: { combinator, conditions: ruleConditions(field) },
-    });
-}
-
-function addCondition(field) {
-    const conditions = [
-        ...ruleConditions(field),
-        { triggerField: "", operator: "equals", value: "" },
-    ];
-
-    emit("update-field", props.section.id, field.headerId, {
-        visibilityRule: { combinator: ruleCombinator(field), conditions },
-    });
-}
-
-function removeCondition(field, index) {
-    const conditions = ruleConditions(field).filter((_, i) => i !== index);
-
-    if (conditions.length <= 1) {
-        emit("update-field", props.section.id, field.headerId, {
-            visibilityRule: conditions.length === 1 ? { ...conditions[0] } : null,
-        });
-
-        return;
-    }
-
-    emit("update-field", props.section.id, field.headerId, {
-        visibilityRule: { combinator: ruleCombinator(field), conditions },
-    });
 }
 
 function onFetchFromFieldChange(field, pickerName) {

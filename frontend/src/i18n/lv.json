@@ -2668,6 +2668,7 @@
     "projects.app_builder.field.column_placeholder": "— kolonna —",
     "projects.app_builder.field.condition_add": "Pievienot nosacījumu",
     "projects.app_builder.field.condition_and": "Un",
+    "projects.app_builder.field.condition_combinator_label": "Nosacījumus apvienot ar",
     "projects.app_builder.field.condition_contains": "Satur",
     "projects.app_builder.field.condition_equals": "Ir vienāds ar",
     "projects.app_builder.field.condition_field_placeholder": "— lauks —",

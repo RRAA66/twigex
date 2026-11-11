@@ -84,10 +84,4 @@ describe("Select", () => {
 
         expect(w.findAll("li")).toHaveLength(0);
     });
-
-    it("renders compact padding/text when size is sm", () => {
-        const button = select({ size: "sm" }).find("button");
-
-        expect(button.classes()).toEqual(expect.arrayContaining(["text-xs", "py-1"]));
-    });
 });

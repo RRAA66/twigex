@@ -16,30 +16,20 @@ SPDX-License-Identifier: AGPL-3.0-only
         <div class="relative" :class="label ? 'mt-2' : ''">
             <ListboxButton
                 ref="button"
-                class="relative w-full cursor-default rounded-md bg-white text-left text-gray-900 shadow-sm ring-1 ring-inset focus:outline-none focus:ring-2 disabled:bg-gray-50 disabled:text-gray-400"
-                :class="[
+                class="relative w-full cursor-default rounded-md bg-white py-1.5 pl-3 pr-10 text-left text-sm text-gray-900 shadow-sm ring-1 ring-inset focus:outline-none focus:ring-2 disabled:bg-gray-50 disabled:text-gray-400 sm:leading-6"
+                :class="
                     error
                         ? 'ring-red-600 focus:ring-red-600'
-                        : 'ring-gray-300 focus:ring-indigo-600',
-                    size === 'sm'
-                        ? 'py-1 pl-2 pr-7 text-xs'
-                        : 'py-1.5 pl-3 pr-10 text-sm sm:leading-6',
-                ]"
+                        : 'ring-gray-300 focus:ring-indigo-600'
+                "
             >
                 <span class="block truncate" :class="selectedOption ? '' : 'text-gray-400'">
                     <slot name="selected" :option="selectedOption">{{
                         selectedLabel || "\u00A0"
                     }}</slot>
                 </span>
-                <span
-                    class="pointer-events-none absolute inset-y-0 right-0 flex items-center"
-                    :class="size === 'sm' ? 'pr-1.5' : 'pr-2'"
-                >
-                    <ChevronUpDownIcon
-                        class="text-gray-400"
-                        :class="size === 'sm' ? 'h-3.5 w-3.5' : 'h-5 w-5'"
-                        aria-hidden="true"
-                    />
+                <span class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
+                    <ChevronUpDownIcon class="h-5 w-5 text-gray-400" aria-hidden="true" />
                 </span>
             </ListboxButton>
 
@@ -52,8 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <ListboxOptions
                         ref="floating"
                         :style="floatingStyles"
-                        class="z-[60] max-h-60 overflow-auto rounded-md bg-white py-1 shadow-lg ring-1 ring-black/5 focus:outline-none"
-                        :class="size === 'sm' ? 'text-xs' : 'text-base sm:text-sm'"
+                        class="z-[60] max-h-60 overflow-auto rounded-md bg-white py-1 text-base shadow-lg ring-1 ring-black/5 focus:outline-none sm:text-sm"
                     >
                         <ListboxOption
                             as="template"
@@ -65,8 +54,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <li
                                 :class="[
                                     active ? 'bg-indigo-600 text-white' : 'text-gray-900',
-                                    'relative cursor-default select-none',
-                                    size === 'sm' ? 'py-1 pl-2 pr-7' : 'py-2 pl-3 pr-9',
+                                    'relative cursor-default select-none py-2 pl-3 pr-9',
                                 ]"
                             >
                                 <slot
@@ -87,14 +75,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     v-if="selected"
                                     :class="[
                                         active ? 'text-white' : 'text-indigo-600',
-                                        'absolute inset-y-0 right-0 flex items-center',
-                                        size === 'sm' ? 'pr-2' : 'pr-4',
+                                        'absolute inset-y-0 right-0 flex items-center pr-4',
                                     ]"
                                 >
-                                    <CheckIcon
-                                        :class="size === 'sm' ? 'h-3.5 w-3.5' : 'h-5 w-5'"
-                                        aria-hidden="true"
-                                    />
+                                    <CheckIcon class="h-5 w-5" aria-hidden="true" />
                                 </span>
                             </li>
                         </ListboxOption>
@@ -142,11 +126,6 @@ const props = defineProps({
     error: {
         type: Boolean,
         default: false,
-    },
-    size: {
-        type: String,
-        default: "md",
-        validator: (v) => ["md", "sm"].includes(v),
     },
 });
 

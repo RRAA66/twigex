@@ -239,32 +239,9 @@ export function computeSectionTotals(dataStore, section) {
     return { fields: numFields, totals };
 }
 
-// Whether a field's visibility_rule (if any) currently holds against a row
-// in the same section. A field with no rule is always visible. Mirrors
-// app/workspace_apps.go's visibilityRuleMet exactly, so the live builder/
-// preview/public-page show-hide matches what the backend will actually
-// enforce for a required field's conditional requirement.
-// A linked/single-select field's live row value is the picker's own
-// {id, name} object (or an array of them for multi-select) until the row is
-// normalized for submission — the same shape normalizeRow in
-// usePublicAppSubmit.js flattens, so a condition comparing against a picked
-// record's id must unwrap it the same way, not stringify the object itself.
-function fieldValueText(raw) {
-    if (raw == null) return "";
-    if (Array.isArray(raw)) {
-        return raw.map((v) => (v && typeof v === "object" ? (v.id ?? v.name ?? "") : v)).join(",");
-    }
-
-    if (typeof raw === "object") return String(raw.id ?? raw.name ?? "");
-
-    return String(raw);
-}
-
 // A field's value as the backend submission payload expects it: a linked
 // field's {id, name} (or array of them) flattened to an id/comma-joined-ids
-// string, anything else passed through as-is (unlike fieldValueText above,
-// this keeps a number a number — it's for the value actually submitted, not
-// for comparing against a condition's stored string).
+// string, anything else passed through as-is.
 export function normalizeFieldValue(v) {
     if (v && typeof v === "object" && !Array.isArray(v)) {
         return v.id || v.name || "";
@@ -277,8 +254,10 @@ export function normalizeFieldValue(v) {
     return v ?? "";
 }
 
+// The server compares a value as it was sent, a link's ids joined by commas,
+// so the form's own reading, one value per linked row, would not agree.
 function conditionMet(triggerField, operator, value, row) {
-    const val = fieldValueText(row?.[triggerField]);
+    const val = String(normalizeFieldValue(row?.[triggerField]));
 
     switch (operator) {
         case "equals":
