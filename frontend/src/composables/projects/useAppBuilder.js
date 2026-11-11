@@ -57,10 +57,6 @@ export function visibilityRuleToApi(r) {
     };
 }
 
-// Maps one API section response into the builder's internal camelCase shape
-// used throughout AppBuilderView.vue — shared by loadApps/saveApp/
-// loadAppWithSections, which each carried their own copy of this mapping
-// before this extraction.
 function mapSectionFromApi(s) {
     return {
         ...s,
@@ -103,96 +99,77 @@ function mapSectionFromApi(s) {
     };
 }
 
-// App Builder's app list/CRUD, section CRUD, and available-table loading —
-// extracted from AppBuilderView.vue. workspaceId/appId are the route's
-// reactive params; sessionsCount lets changeSectionType warn before a type
-// change that could affect existing submissions, without this composable
-// needing to own session-loading itself (that's useAppSubmissionsTab's job).
-export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
+function appFromApi(a) {
+    return {
+        ...a,
+        requireLogin: a.requires_login,
+        accessMode: a.access_mode || "workspace",
+        sections: (a.sections || []).map(mapSectionFromApi),
+    };
+}
+
+// sessionsCount lets a section type change warn about existing submissions
+// without this composable owning the submissions list.
+export function useAppBuilder(workspaceId, appId, sessionsCount) {
     const alertStore = useAlertStore();
 
-    const apps = ref([]);
-    const activeTab = ref("build");
-    const linkCopied = ref(false);
+    const currentApp = ref({ name: "", sections: [] });
+    const status = ref("loading");
     const savePending = ref(false);
     const fieldExpandRequest = reactive({}); // sectionId → fieldHeaderId to force-expand
     const nameFillErrors = reactive({}); // sectionId → bool, show inline error on auto-fill
     const availableTables = ref([]);
     const loadingTables = ref(false);
-    const expandedWorkspaces = ref(new Set());
     const previewMembers = ref([]);
     const typeChangeConfirm = reactive({ show: false, sectionId: "", newType: "" });
 
-    const currentApp = computed(
-        () => apps.value.find((a) => a.id === appId.value) || { name: "", sections: [] },
-    );
+    let loadRequest = 0;
 
     const visibleSections = computed(() =>
         currentApp.value.sections.filter((s) => s.fields.some((f) => f.visible)),
     );
 
-    const tabs = computed(() => [
-        { key: "build", label: t.value("projects.app_builder.tab_build") },
-        { key: "preview", label: t.value("projects.app_builder.tab_preview") },
-        { key: "submissions", label: t.value("projects.app_builder.tab_submissions") },
-        { key: "settings", label: t.value("projects.app_builder.tab_settings") },
-    ]);
+    async function load() {
+        const request = ++loadRequest;
 
-    async function loadApps() {
-        if (!workspaceId.value) return;
+        status.value = "loading";
         try {
-            const res = await appService.getWorkspaceApps(workspaceId.value);
-            const prev = apps.value;
+            const { data } = await appService.getWorkspaceApp(workspaceId.value, appId.value);
 
-            apps.value = (res?.data || []).map((a) => {
-                const existing = prev.find((x) => x.id === a.id);
+            if (request !== loadRequest) return;
 
-                return {
-                    ...a,
-                    requireLogin: a.requires_login,
-                    accessMode: a.access_mode || "workspace",
-                    // Preserve sections already loaded by loadAppWithSections so a slow
-                    // list response can't overwrite the fully-detailed sections.
-                    sections: existing?.sections?.length
-                        ? existing.sections
-                        : (a.sections || []).map(mapSectionFromApi),
-                };
-            });
+            currentApp.value = appFromApi(data);
+            status.value = "ready";
         } catch (err) {
+            if (request !== loadRequest) return;
+
+            const code = err?.response?.status;
+
+            if (code === 403) {
+                status.value = "forbidden";
+
+                return;
+            }
+
+            if (code === 404) {
+                status.value = "not_found";
+
+                return;
+            }
+
+            status.value = "failed";
             alertStore.showError(extractErrorMessage(err));
         }
     }
 
-    async function createApp() {
-        try {
-            const res = await appService.createWorkspaceApp(workspaceId.value, {
-                name: t.value("projects.app_builder.untitled"),
-                description: "",
-                requires_login: false,
-                accent_color: "#4F46E5",
-                sections: [],
-            });
-            const created = {
-                ...res.data,
-                requireLogin: res.data.requires_login,
-                accessMode: res.data.access_mode || "workspace",
-                sections: [],
-            };
-
-            apps.value.push(created);
-            router.push({
-                name: "app-builder",
-                params: { id: workspaceId.value, appId: created.id },
-            });
-        } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
-        }
+    function updateApp(patch) {
+        Object.assign(currentApp.value, patch);
     }
 
     async function saveApp() {
-        const app = apps.value.find((a) => a.id === appId.value);
+        const app = currentApp.value;
 
-        if (!app || savePending.value) return;
+        if (status.value !== "ready" || savePending.value) return;
         // Validate: if the name field is hidden, auto-fill or auto-number must be configured.
         for (const s of app.sections) {
             const nameField = s.fields.find((f) => f.name === "name");
@@ -208,7 +185,7 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
                     delete fieldExpandRequest[s.id];
                 }); // reset so it can re-trigger next save
                 alertStore.showError(
-                    `Section "${s.tableName}": Name field is hidden — configure "Auto-fill from" or enable Auto-number.`,
+                    t.value("projects.app_builder.error.name_hidden", { section: s.tableName }),
                 );
 
                 return;
@@ -263,18 +240,9 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
                 })),
             };
             const res = await appService.updateWorkspaceApp(workspaceId.value, app.id, payload);
-            const idx = apps.value.findIndex((a) => a.id === app.id);
 
-            if (idx !== -1) {
-                const a = res.data;
-
-                apps.value[idx] = {
-                    ...apps.value[idx],
-                    ...a,
-                    requireLogin: a.requires_login,
-                    accessMode: a.access_mode || "workspace",
-                    sections: (a.sections || []).map(mapSectionFromApi),
-                };
+            if (currentApp.value === app) {
+                currentApp.value = { ...app, ...appFromApi(res.data) };
             }
 
             alertStore.showSuccess(t.value("projects.app_builder.saved"));
@@ -282,50 +250,6 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
             alertStore.showError(extractErrorMessage(err));
         } finally {
             savePending.value = false;
-        }
-    }
-
-    async function deleteApp(id) {
-        try {
-            await appService.deleteWorkspaceApp(workspaceId.value, id);
-            apps.value = apps.value.filter((a) => a.id !== id);
-        } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
-        }
-    }
-
-    function copyPublicLink() {
-        const token = currentApp.value?.public_token;
-
-        if (!token) return;
-        navigator.clipboard.writeText(`${window.location.origin}/app/${token}`).then(() => {
-            linkCopied.value = true;
-            setTimeout(() => {
-                linkCopied.value = false;
-            }, 2000);
-        });
-    }
-
-    async function loadAppWithSections(id) {
-        if (!id || !workspaceId.value) return;
-        try {
-            const res = await appService.getWorkspaceApp(workspaceId.value, id);
-
-            if (!res?.data) return;
-            const a = res.data;
-            const idx = apps.value.findIndex((x) => x.id === id);
-            const mapped = {
-                ...(idx !== -1 ? apps.value[idx] : a),
-                ...a,
-                requireLogin: a.requires_login,
-                accessMode: a.access_mode || "workspace",
-                sections: (a.sections || []).map(mapSectionFromApi),
-            };
-
-            if (idx !== -1) apps.value[idx] = mapped;
-            else apps.value.push(mapped);
-        } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
         }
     }
 
@@ -372,41 +296,13 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
         }
     }
 
-    const sectionTableGroups = computed(() => {
-        const groups = {};
-
-        availableTables.value
-            .filter((tbl) => !tbl.linked && !tbl.singleSelect)
-            .forEach((tbl) => {
-                const ws =
-                    tbl.workspaceName || t.value("projects.app_builder.workspace_default_name");
-
-                if (!groups[ws]) groups[ws] = [];
-                groups[ws].push(tbl);
-            });
-
-        return Object.entries(groups).map(([name, tables]) => ({ name, tables }));
-    });
-
-    function toggleWorkspaceGroup(name) {
-        if (expandedWorkspaces.value.has(name)) {
-            expandedWorkspaces.value.delete(name);
-        } else {
-            expandedWorkspaces.value.add(name);
-        }
-
-        expandedWorkspaces.value = new Set(expandedWorkspaces.value);
-    }
-
     function isSectionAdded(tableId) {
         return currentApp.value.sections.some((s) => s.tableId === tableId);
     }
 
     function addSection(table) {
-        const app = apps.value.find((a) => a.id === appId.value);
-
-        if (!app || isSectionAdded(table.id)) return;
-        app.sections.push({
+        if (isSectionAdded(table.id)) return;
+        currentApp.value.sections.push({
             id: crypto.randomUUID(),
             tableId: table.id,
             workspaceId: table.workspaceId || workspaceId.value,
@@ -431,11 +327,16 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
         });
     }
 
-    function onAutoNumberChange(sectionId, enabled, field, prefix, padding) {
-        const app = apps.value.find((a) => a.id === appId.value);
+    function findSection(sectionId) {
+        return currentApp.value.sections.find((s) => s.id === sectionId);
+    }
 
-        if (!app) return;
-        const section = app.sections.find((s) => s.id === sectionId);
+    function findField(sectionId, predicate) {
+        return findSection(sectionId)?.fields.find(predicate);
+    }
+
+    function onAutoNumberChange(sectionId, enabled, field, prefix, padding) {
+        const section = findSection(sectionId);
 
         if (!section) return;
         section.autoNumberEnabled = enabled;
@@ -445,33 +346,19 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
     }
 
     function onDisplayModeChange(sectionId, mode) {
-        const app = apps.value.find((a) => a.id === appId.value);
+        const section = findSection(sectionId);
 
-        if (!app) return;
-        const section = app.sections.find((s) => s.id === sectionId);
-
-        if (!section) return;
-        section.displayMode = mode;
+        if (section) section.displayMode = mode;
     }
 
     function onTableColumnChange(sectionId, fieldHeaderName, value) {
-        const app = apps.value.find((a) => a.id === appId.value);
+        const field = findField(sectionId, (f) => f.name === fieldHeaderName);
 
-        if (!app) return;
-        const section = app.sections.find((s) => s.id === sectionId);
-
-        if (!section) return;
-        const field = section.fields.find((f) => f.name === fieldHeaderName);
-
-        if (!field) return;
-        field.tableColumn = value;
+        if (field) field.tableColumn = value;
     }
 
     function onNameFillChange(sectionId, nameFillSectionId, nameFillField) {
-        const app = apps.value.find((a) => a.id === appId.value);
-
-        if (!app) return;
-        const section = app.sections.find((s) => s.id === sectionId);
+        const section = findSection(sectionId);
 
         if (!section) return;
         section.nameFillSectionId = nameFillSectionId;
@@ -481,10 +368,7 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
     // targetField: field in form section being aggregated into
     // rule: { source_section_id, source_field, op } or null to clear
     function onAggRuleChange(sectionId, targetField, rule) {
-        const app = apps.value.find((a) => a.id === appId.value);
-
-        if (!app) return;
-        const section = app.sections.find((s) => s.id === sectionId);
+        const section = findSection(sectionId);
 
         if (!section) return;
         const rules = (section.aggregationRules || []).filter(
@@ -496,13 +380,7 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
     }
 
     function onFetchFromChange(sectionId, fieldHeaderName, fromField, fromCol) {
-        const app = apps.value.find((a) => a.id === appId.value);
-
-        if (!app) return;
-        const section = app.sections.find((s) => s.id === sectionId);
-
-        if (!section) return;
-        const field = (section.fields || []).find((f) => f.name === fieldHeaderName);
+        const field = findField(sectionId, (f) => f.name === fieldHeaderName);
 
         if (!field) return;
         field.fetchFromField = fromField;
@@ -510,21 +388,16 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
     }
 
     function removeSection(sectionId) {
-        const app = apps.value.find((a) => a.id === appId.value);
+        const app = currentApp.value;
 
-        if (!app) return;
-        const section = app.sections.find((s) => s.id === sectionId);
-
-        if (section?.hasSubmissions) return;
+        if (findSection(sectionId)?.hasSubmissions) return;
         app.sections = app.sections.filter((s) => s.id !== sectionId);
     }
 
     function changeSectionType(sectionId, newType) {
-        const app = apps.value.find((a) => a.id === appId.value);
-        const section = app?.sections.find((s) => s.id === sectionId);
+        const section = findSection(sectionId);
 
-        if (!section) return;
-        if (section.hasSubmissions) return;
+        if (!section || section.hasSubmissions) return;
         // Warn if the app has been saved and sessions exist (submissions could be affected).
         if (section.sectionType !== newType && sessionsCount.value > 0) {
             typeChangeConfirm.show = true;
@@ -538,39 +411,36 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
     }
 
     function confirmTypeChange() {
-        const app = apps.value.find((a) => a.id === appId.value);
-        const section = app?.sections.find((s) => s.id === typeChangeConfirm.sectionId);
+        const section = findSection(typeChangeConfirm.sectionId);
 
         if (section) section.sectionType = typeChangeConfirm.newType;
         typeChangeConfirm.show = false;
     }
 
+    function cancelTypeChange() {
+        typeChangeConfirm.show = false;
+    }
+
     function changeSectionPermLevel(sectionId, level) {
-        const app = apps.value.find((a) => a.id === appId.value);
-        const section = app?.sections.find((s) => s.id === sectionId);
+        const section = findSection(sectionId);
 
         if (section) section.permLevel = level;
     }
 
     function toggleField(sectionId, headerId) {
-        const app = apps.value.find((a) => a.id === appId.value);
-        const section = app?.sections.find((s) => s.id === sectionId);
-        const field = section?.fields.find((f) => f.headerId === headerId);
+        const field = findField(sectionId, (f) => f.headerId === headerId);
 
         if (field) field.visible = !field.visible;
     }
 
     function updateField(sectionId, headerId, patch) {
-        const app = apps.value.find((a) => a.id === appId.value);
-        const section = app?.sections.find((s) => s.id === sectionId);
-        const field = section?.fields.find((f) => f.headerId === headerId);
+        const field = findField(sectionId, (f) => f.headerId === headerId);
 
         if (field) Object.assign(field, patch);
     }
 
     function applyView(sectionId, viewOrder) {
-        const app = apps.value.find((a) => a.id === appId.value);
-        const section = app?.sections.find((s) => s.id === sectionId);
+        const section = findSection(sectionId);
 
         if (!section || !viewOrder?.length) return;
         const orderMap = new Map(viewOrder.map((o, i) => [o.name, { ...o, idx: i }]));
@@ -592,9 +462,7 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
     }
 
     function moveSection(sectionId, direction) {
-        const app = apps.value.find((a) => a.id === appId.value);
-
-        if (!app) return;
+        const app = currentApp.value;
         const idx = app.sections.findIndex((s) => s.id === sectionId);
         const target = idx + direction;
 
@@ -603,6 +471,10 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
 
         [sections[idx], sections[target]] = [sections[target], sections[idx]];
         app.sections = sections;
+    }
+
+    function reorderSections(sections) {
+        currentApp.value.sections = sections;
     }
 
     async function loadPreviewMembers() {
@@ -622,16 +494,6 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
     }
 
     watch(
-        sectionTableGroups,
-        (groups) => {
-            if (groups.length && expandedWorkspaces.value.size === 0) {
-                expandedWorkspaces.value = new Set(groups.map((g) => g.name));
-            }
-        },
-        { immediate: true },
-    );
-
-    watch(
         workspaceId,
         (id) => {
             loadTables();
@@ -640,30 +502,28 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
         { immediate: true },
     );
 
+    watch(
+        appId,
+        (id) => {
+            if (id) load();
+        },
+        { immediate: true },
+    );
+
     return {
-        apps,
-        activeTab,
-        linkCopied,
+        currentApp,
+        status,
         savePending,
         fieldExpandRequest,
         nameFillErrors,
         availableTables,
         loadingTables,
-        expandedWorkspaces,
         previewMembers,
         typeChangeConfirm,
-        currentApp,
         visibleSections,
-        tabs,
-        sectionTableGroups,
-        loadApps,
-        createApp,
+        load,
+        updateApp,
         saveApp,
-        deleteApp,
-        copyPublicLink,
-        loadAppWithSections,
-        loadTables,
-        toggleWorkspaceGroup,
         isSectionAdded,
         addSection,
         onAutoNumberChange,
@@ -675,11 +535,12 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
         removeSection,
         changeSectionType,
         confirmTypeChange,
+        cancelTypeChange,
         changeSectionPermLevel,
         toggleField,
         updateField,
         applyView,
         moveSection,
-        loadPreviewMembers,
+        reorderSections,
     };
 }

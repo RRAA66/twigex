@@ -1,0 +1,197 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory, createRouter } from "vue-router";
+import AppBuilder from "@/components/Projects/AppBuilder/AppBuilder.vue";
+import AppShareDialog from "@/components/Projects/AppBuilder/AppShareDialog.vue";
+import appService from "@/services/appService";
+import { useAlertStore } from "@/store/alerts";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+
+vi.mock("@/services/appService", () => ({
+    default: {
+        getWorkspaceApp: vi.fn(),
+        getAllTablesForUser: vi.fn(),
+        getTableFieldsForApp: vi.fn(),
+        updateWorkspaceApp: vi.fn(),
+        getAppSessions: vi.fn(),
+        getPublicAppListSection: vi.fn(),
+    },
+}));
+vi.mock("@/services/workspaceService", () => ({
+    default: { searchWorkspaceMembers: vi.fn().mockResolvedValue({ data: [] }) },
+}));
+
+const savedApp = {
+    id: "a1",
+    name: "Invoices",
+    description: "",
+    public_token: "tok",
+    sections: [
+        {
+            id: "s1",
+            table_id: "t1",
+            name: "Lines",
+            section_type: "form",
+            fields: [{ header_name: "name", label: "Name", visible: true }],
+        },
+    ],
+};
+
+async function mountBuilder({ permissions = ["update_app"] } = {}) {
+    const pinia = createPinia();
+
+    setActivePinia(pinia);
+    useWorkspaceRolesStore().setUser({ permissions });
+
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: "/p/:id/app-builder/:appId?", name: "app-builder", component: AppBuilder },
+            { path: "/app/:token", name: "public-app", component: AppBuilder },
+        ],
+    });
+
+    await router.push("/p/ws/app-builder/a1");
+
+    const w = mount(AppBuilder, {
+        props: { workspaceId: "ws", appId: "a1" },
+        global: { plugins: [pinia, router] },
+        attachTo: document.body,
+    });
+
+    await flushPromises();
+
+    return w;
+}
+
+function button(w, label) {
+    return w.findAll("button").find((b) => b.text() === label);
+}
+
+describe("AppBuilder", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.stubGlobal(
+            "ResizeObserver",
+            class {
+                observe() {}
+                unobserve() {}
+                disconnect() {}
+            },
+        );
+        appService.getWorkspaceApp.mockResolvedValue({ data: savedApp });
+        appService.getAllTablesForUser.mockResolvedValue({ data: [] });
+        appService.getTableFieldsForApp.mockResolvedValue({ data: [] });
+        appService.getAppSessions.mockResolvedValue({ data: { sessions: [], total: 0 } });
+    });
+
+    it("opens on the build tab and marks the tab shown", async () => {
+        const w = await mountBuilder();
+        const tabs = w.findAll("nav button");
+
+        expect(tabs.map((b) => b.text())).toEqual(["Build", "Preview", "Submissions", "Settings"]);
+        expect(tabs[0].attributes("aria-current")).toBe("page");
+        expect(w.text()).toContain("Lines");
+
+        await tabs[3].trigger("click");
+
+        expect(tabs[3].attributes("aria-current")).toBe("page");
+        expect(tabs[0].attributes("aria-current")).toBeUndefined();
+        expect(w.find("textarea").exists()).toBe(true);
+        w.unmount();
+    });
+
+    it("loads the submissions when their tab is opened", async () => {
+        const w = await mountBuilder();
+
+        expect(appService.getAppSessions).not.toHaveBeenCalled();
+
+        await w.findAll("nav button")[2].trigger("click");
+        await flushPromises();
+
+        expect(appService.getAppSessions).toHaveBeenCalledWith("ws", "a1", expect.any(Object));
+        w.unmount();
+    });
+
+    it("explains a missing permission instead of showing an error", async () => {
+        appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
+
+        const w = await mountBuilder();
+
+        expect(w.text()).toContain("You do not have access to this app.");
+        expect(w.find("nav").exists()).toBe(false);
+        expect(useAlertStore().show).toBeFalsy();
+        w.unmount();
+    });
+
+    it("says when the app is gone", async () => {
+        appService.getWorkspaceApp.mockRejectedValue({ response: { status: 404 } });
+
+        const w = await mountBuilder();
+
+        expect(w.text()).toContain("This app could not be found.");
+        w.unmount();
+    });
+
+    it("offers to try again after a failed load", async () => {
+        appService.getWorkspaceApp.mockRejectedValueOnce({ response: { status: 500 } });
+
+        const w = await mountBuilder();
+
+        await button(w, "Try again").trigger("click");
+        await flushPromises();
+
+        expect(appService.getWorkspaceApp).toHaveBeenCalledTimes(2);
+        expect(w.find("nav").exists()).toBe(true);
+        w.unmount();
+    });
+
+    it("hides Save from a member who may not change apps", async () => {
+        const w = await mountBuilder({ permissions: [] });
+
+        expect(button(w, "Save")).toBeUndefined();
+        w.unmount();
+    });
+
+    it("saves the name typed in the settings tab", async () => {
+        appService.updateWorkspaceApp.mockResolvedValue({ data: { ...savedApp, name: "Bills" } });
+
+        const w = await mountBuilder();
+
+        await w.findAll("nav button")[3].trigger("click");
+        await w.find("input[type='text']").setValue("Bills");
+
+        expect(w.find("span.truncate").text()).toBe("Bills");
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+
+        expect(appService.updateWorkspaceApp).toHaveBeenCalledWith(
+            "ws",
+            "a1",
+            expect.objectContaining({
+                name: "Bills",
+                sections: [expect.objectContaining({ id: "s1", table_id: "t1" })],
+            }),
+        );
+        w.unmount();
+    });
+
+    it("shares the app's public link", async () => {
+        const w = await mountBuilder();
+
+        await button(w, "App link").trigger("click");
+
+        const dialog = w.findComponent(AppShareDialog);
+
+        expect(dialog.props("open")).toBe(true);
+        expect(document.body.querySelector("input[readonly]").value).toBe(
+            `${window.location.origin}/app/tok`,
+        );
+        w.unmount();
+    });
+});
