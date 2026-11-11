@@ -78,7 +78,6 @@ import GanttView from "@/components/Projects/GanttView.vue";
 import CalendarView from "@/components/Projects/CalendarView.vue";
 import FormView from "@/components/Projects/Form/FormView.vue";
 import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
-import PublicApp from "@/views/PublicApp.vue";
 
 const routes = [
     {
@@ -781,7 +780,7 @@ const routes = [
     {
         path: "/app/:token",
         name: "public-app",
-        component: PublicApp,
+        component: () => import("@/views/Public/PublicAppView.vue"),
         meta: { requireAuth: false },
     },
     {

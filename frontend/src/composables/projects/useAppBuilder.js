@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { computed, nextTick, reactive, ref, watch } from "vue";
+import { nextTick, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import workspaceService from "@/services/workspaceService";
@@ -108,6 +108,56 @@ function appFromApi(a) {
     };
 }
 
+// The app being built in the shape the public app page loads, so the preview
+// draws exactly what the page will.
+export function appDraft(app, workspaceId, members, tables) {
+    return {
+        name: app.name,
+        description: app.description || "",
+        accent_color: app.accentColor || app.accent_color,
+        success_message: app.success_message || "",
+        workspace_id: workspaceId,
+        members: members.map((user) => ({ user_info: user })),
+        link_tables: tables.map((table) => ({
+            id: table.id,
+            name: table.name,
+            display_name: table.displayName,
+        })),
+        sections: app.sections.map((s) => ({
+            id: s.id,
+            name: s.tableName,
+            section_type: s.sectionType,
+            table_id: s.tableId,
+            workspace_id: s.workspaceId || s.workspace_id || "",
+            display_mode: s.displayMode || "vertical",
+            aggregation_rules: s.aggregationRules || [],
+            name_fill_section_id: s.nameFillSectionId || "",
+            name_fill_field: s.nameFillField || "",
+            auto_number_field: s.autoNumberEnabled ? s.autoNumberField : "",
+            auto_number_prefix: s.autoNumberPrefix || "",
+            auto_number_padding: s.autoNumberPadding || 4,
+            fields: s.fields.map((f) => ({
+                header_name: f.name,
+                label: f.label,
+                placeholder: f.placeholder || "",
+                required: !!f.required,
+                visible: !!f.visible,
+                column_position: { full: 0, left: 1, right: 2 }[f.columnWidth] ?? 0,
+                field_type: f.fieldType,
+                linked_id: f.linkedId || "",
+                parent_table_id: f.parentTableId || "",
+                single_select: Boolean(f.singleSelect),
+                formula: f.formula || null,
+                fetch_from_field: f.fetchFromField || "",
+                fetch_from_col: f.fetchFromCol || "",
+                table_column: f.tableColumn !== false,
+                column_width: f.columnWidthPx || 0,
+                visibility_rule: visibilityRuleToApi(f.visibilityRule),
+            })),
+        })),
+    };
+}
+
 // sessionsCount lets a section type change warn about existing submissions
 // without this composable owning the submissions list.
 export function useAppBuilder(workspaceId, appId, sessionsCount) {
@@ -124,10 +174,6 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
     const typeChangeConfirm = reactive({ show: false, sectionId: "", newType: "" });
 
     let loadRequest = 0;
-
-    const visibleSections = computed(() =>
-        currentApp.value.sections.filter((s) => s.fields.some((f) => f.visible)),
-    );
 
     async function load() {
         const request = ++loadRequest;
@@ -460,7 +506,6 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
         loadingTables,
         previewMembers,
         typeChangeConfirm,
-        visibleSections,
         load,
         updateApp,
         saveApp,

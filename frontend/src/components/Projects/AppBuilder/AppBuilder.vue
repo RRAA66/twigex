@@ -95,16 +95,20 @@
             @apply-view="applyView"
         />
         <AppBuilderPreview
-            v-else-if="activeTab === 'preview'"
+            v-if="previewOpened"
+            v-show="activeTab === 'preview'"
             :app="currentApp"
-            :sections="visibleSections"
-            :preview="preview"
             :workspace-id="workspaceId"
             :members="previewMembers"
             :tables="availableTables"
+            @update-field="updateField"
         />
-        <AppBuilderSubmissions v-else-if="activeTab === 'submissions'" :submissions="submissions" />
-        <AppBuilderSettings v-else :app="currentApp" @update="updateApp" />
+        <AppBuilderSubmissions v-if="activeTab === 'submissions'" :submissions="submissions" />
+        <AppBuilderSettings
+            v-else-if="activeTab === 'settings'"
+            :app="currentApp"
+            @update="updateApp"
+        />
 
         <AppShareDialog
             v-if="currentApp.public_token"
@@ -129,7 +133,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, toRef } from "vue";
+import { computed, reactive, ref, toRef, watch } from "vue";
 import {
     ArrowLeftIcon,
     DocumentMagnifyingGlassIcon,
@@ -138,7 +142,6 @@ import {
 import { LinkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useAppBuilder } from "@/composables/projects/useAppBuilder";
-import { useAppPreview } from "@/composables/projects/useAppPreview";
 import { useAppSubmissionsTab } from "@/composables/projects/useAppSubmissionsTab";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
@@ -177,7 +180,6 @@ const {
     loadingTables,
     previewMembers,
     typeChangeConfirm,
-    visibleSections,
     load,
     updateApp,
     saveApp,
@@ -193,15 +195,19 @@ const {
     reorderSections,
 } = useAppBuilder(workspaceId, appId, sessionsCount);
 
-// Kept here rather than in the tabs so typed preview rows and the opened
-// submission survive switching tabs.
-const preview = reactive(useAppPreview(visibleSections, currentApp));
+// Kept here rather than in the tabs so the opened submission, like the rows
+// typed into the preview, survives switching tabs.
 const submissions = reactive(useAppSubmissionsTab(workspaceId, appId, currentApp));
 
 const tabs = ["build", "preview", "submissions", "settings"];
 
 const activeTab = ref("build");
 const shareOpen = ref(false);
+const previewOpened = ref(false);
 
 const canUpdate = computed(() => rolesStore.hasPermission("update_app"));
+
+watch(activeTab, (tab) => {
+    if (tab === "preview") previewOpened.value = true;
+});
 </script>

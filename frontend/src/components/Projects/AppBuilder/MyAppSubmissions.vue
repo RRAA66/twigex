@@ -4,12 +4,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-    <div v-if="loaded" class="mt-6 rounded-lg border border-gray-200 bg-white p-4">
-        <h3 class="mb-3 text-sm font-semibold text-gray-900">
+    <section
+        v-if="loaded"
+        class="mt-6 rounded-lg bg-white px-6 py-5 shadow-sm ring-1 ring-gray-200 sm:px-10"
+        :aria-labelledby="headingId"
+    >
+        <h2 :id="headingId" class="mb-3 text-base font-semibold text-gray-900">
             {{ t("projects.app_builder.my_submissions.title") }}
-        </h3>
+        </h2>
 
-        <p v-if="sessions.length === 0" class="text-sm text-gray-400">
+        <p v-if="sessions.length === 0" class="text-sm text-gray-500">
             {{ t("projects.app_builder.my_submissions.empty") }}
         </p>
 
@@ -19,7 +23,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <span class="text-gray-700">{{ formatTime(session.submitted_at) }}</span>
                     <button
                         type="button"
-                        class="text-xs font-medium text-indigo-600 hover:text-indigo-500"
+                        class="rounded text-sm font-medium text-indigo-600 hover:text-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        :aria-expanded="details[session.id] ? 'true' : 'false'"
+                        :aria-controls="`${headingId}-${session.id}`"
                         @click="toggle(session.id)"
                     >
                         {{
@@ -30,10 +36,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </button>
                 </div>
 
-                <div v-if="details[session.id]" class="mt-2 flex flex-col gap-3">
+                <div
+                    v-if="details[session.id]"
+                    :id="`${headingId}-${session.id}`"
+                    class="mt-2 flex flex-col gap-3"
+                >
                     <p
                         v-if="visibleSections(details[session.id]).length === 0"
-                        class="text-xs text-gray-400"
+                        class="text-xs text-gray-500"
                     >
                         {{ t("projects.app_builder.my_submissions.no_rows") }}
                     </p>
@@ -65,11 +75,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
             </li>
         </ul>
-    </div>
+    </section>
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from "vue";
+import { onMounted, reactive, ref, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import { submissionCellText } from "@/utils/projects/submissionCell";
@@ -77,6 +87,8 @@ import { submissionCellText } from "@/utils/projects/submissionCell";
 const props = defineProps({
     token: { type: String, required: true },
 });
+
+const headingId = useId();
 
 const sessions = ref([]);
 const details = reactive({});

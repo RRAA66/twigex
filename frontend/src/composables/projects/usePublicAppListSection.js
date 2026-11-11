@@ -1,115 +1,110 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { reactive } from "vue";
+import { ref, toValue } from "vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 
-const emptyPage = () => ({ columns: [], rows: [], total: 0, page: 1, limit: 15 });
+const PAGE_SIZE = 15;
+const SEARCH_DELAY_MS = 300;
 
-// Paginated, searchable "list" section data for App Builder's public page —
-// extracted from PublicApp.vue.
-export function usePublicAppListSection() {
+const emptyPage = () => ({ columns: [], rows: [], total: 0, page: 1, limit: PAGE_SIZE });
+
+// One list section's rows, a page at a time and searchable on the server.
+export function usePublicAppListSection(token, sectionId) {
     const alertStore = useAlertStore();
 
-    const listData = reactive({});
-    const listSearch = reactive({});
-    const listLoading = reactive({});
-    const listSearchTimers = {};
+    const data = ref(null);
+    const search = ref("");
+    const loading = ref(false);
+    let request = 0;
+    let searchTimer = null;
 
-    async function loadListSection(token, sectionId) {
+    async function fetchPage(page, limit) {
+        const res = await appService.getPublicAppListSection(
+            toValue(token),
+            toValue(sectionId),
+            page,
+            limit,
+            search.value,
+        );
+
+        return res?.data || emptyPage();
+    }
+
+    async function load() {
+        const current = ++request;
+
         try {
-            const res = await appService.getPublicAppListSection(token, sectionId, 1, 15);
+            const page = await fetchPage(1, PAGE_SIZE);
 
-            listData[sectionId] = res?.data || emptyPage();
+            if (current === request) data.value = page;
         } catch (err) {
-            listData[sectionId] = emptyPage();
+            if (current !== request) return;
+
+            data.value = emptyPage();
             alertStore.showError(extractErrorMessage(err));
         }
     }
 
-    async function loadMoreList(token, sectionId) {
-        const current = listData[sectionId];
+    async function loadMore() {
+        const loaded = data.value;
 
-        if (!current || listLoading[sectionId]) return;
-        listLoading[sectionId] = true;
+        if (!loaded || loading.value) return;
+
+        const current = ++request;
+
+        loading.value = true;
         try {
-            const nextPage = (current.page || 1) + 1;
-            const res = await appService.getPublicAppListSection(
-                token,
-                sectionId,
-                nextPage,
-                current.limit || 15,
-                listSearch[sectionId] || "",
-            );
-            const data = res?.data || {};
+            const next = await fetchPage((loaded.page || 1) + 1, loaded.limit || PAGE_SIZE);
 
-            listData[sectionId] = {
-                ...data,
-                rows: [...(current.rows || []), ...(data.rows || [])],
-            };
+            if (current !== request) return;
+
+            data.value = { ...next, rows: [...(loaded.rows || []), ...(next.rows || [])] };
         } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
+            if (current === request) alertStore.showError(extractErrorMessage(err));
         } finally {
-            listLoading[sectionId] = false;
+            if (current === request) loading.value = false;
         }
     }
 
-    function onListSearch(token, sectionId) {
-        clearTimeout(listSearchTimers[sectionId]);
-        listSearchTimers[sectionId] = setTimeout(async () => {
-            listLoading[sectionId] = true;
+    function onSearch() {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(async () => {
+            const current = ++request;
+
+            loading.value = true;
             try {
-                const res = await appService.getPublicAppListSection(
-                    token,
-                    sectionId,
-                    1,
-                    15,
-                    listSearch[sectionId] || "",
-                );
+                const page = await fetchPage(1, PAGE_SIZE);
 
-                listData[sectionId] = res?.data || emptyPage();
+                if (current === request) data.value = page;
             } catch (err) {
-                alertStore.showError(extractErrorMessage(err));
+                if (current === request) alertStore.showError(extractErrorMessage(err));
             } finally {
-                listLoading[sectionId] = false;
+                if (current === request) loading.value = false;
             }
-        }, 300);
+        }, SEARCH_DELAY_MS);
     }
 
-    function filteredListRows(sectionId) {
-        return listData[sectionId]?.rows || [];
+    function stop() {
+        clearTimeout(searchTimer);
     }
 
-    function formatListCell(val) {
-        if (val === null || val === undefined) return "";
-        if (typeof val === "object" && !Array.isArray(val)) {
-            // User object {name, lastname, photo}
-            if (val.name !== undefined) return [val.name, val.lastname].filter(Boolean).join(" ");
-            // Status/linked object {name, color}
-            if (val.name) return val.name;
+    return { data, search, loading, load, loadMore, onSearch, stop };
+}
 
-            return JSON.stringify(val);
-        }
+export function formatListCell(val) {
+    if (val === null || val === undefined) return "";
+    if (typeof val === "object" && !Array.isArray(val)) {
+        if (val.name !== undefined) return [val.name, val.lastname].filter(Boolean).join(" ");
 
-        if (Array.isArray(val)) {
-            return val
-                .map((v) => (typeof v === "object" && v?.name ? v.name : String(v)))
-                .join(", ");
-        }
-
-        return String(val);
+        return JSON.stringify(val);
     }
 
-    return {
-        listData,
-        listSearch,
-        listLoading,
-        loadListSection,
-        loadMoreList,
-        onListSearch,
-        filteredListRows,
-        formatListCell,
-    };
+    if (Array.isArray(val)) {
+        return val.map((v) => (typeof v === "object" && v?.name ? v.name : String(v))).join(", ");
+    }
+
+    return String(val);
 }

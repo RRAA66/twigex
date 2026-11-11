@@ -1,27 +1,11 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Shared by AppBuilderView.vue's Preview tab and PublicApp.vue's live public
-// page: the same section-sync/totals logic applied to two different reactive
-// data stores (previewData vs formData). Field/section accessors fall back
-// between the builder's internal camelCase shape and the public API's raw
-// snake_case shape, so one implementation serves both without either side
-// remapping its data. Each function takes the section list to operate over
-// as a parameter rather than assuming one — the two callers intentionally
-// pass different lists (all sections vs. visible-only) and that difference
-// is preserved, not unified.
-//
-// Deliberately NOT included here: makeEmptyRow/makePreviewRow — the pair
-// differs in actual behavior (one filters hidden/system fields, the other
-// doesn't), so they stay separate rather than risk changing either one.
-//
-// applyLinkedFieldChange was ALSO found to differ between the two callers
-// (PublicApp.vue narrowed a multi-select field's own value down to its
-// last-picked item, losing every other selection; the Preview tab's version
-// below did not) — confirmed to be a real bug in PublicApp.vue, not an
-// intentional difference, and fixed here to the Preview tab's behavior, the
-// one consistent with how Grid view's own linked fields work (ChangeTaskLinks
-// takes a list of ids to add/remove, not a single value).
+// Shared by the builder's Preview tab and the public app page: the same
+// section-sync/totals logic applied to the rows each of them holds. Field/
+// section accessors fall back between the builder's internal camelCase shape
+// and the public API's raw snake_case shape. Each function takes the section
+// list to operate over as a parameter rather than assuming one.
 
 import { formFieldType } from "./forms";
 import { evaluateFormulaForRow, headerKey, toNumber } from "./formulas";
@@ -45,6 +29,8 @@ const columnWidthOf = (f) => f.column_width || f.columnWidthPx;
 const tableColumnOf = (f) => (f.table_column !== undefined ? f.table_column : f.tableColumn);
 const singleSelectOf = (f) => f.single_select || f.singleSelect;
 const parentTableIdOf = (f) => f.parent_table_id || f.parentTableId;
+
+const COLUMN_POSITIONS = ["full", "left", "right"];
 
 // Repeating-table column width, in px: a field's own saved width if it's
 // ever been resized, else a sensible default for its type — a linked/
@@ -78,6 +64,21 @@ export function tableColumns(section) {
     );
 }
 
+// The fields a row shows, in order, once its conditions are applied.
+export function rowFields(section, row) {
+    return (section.fields || []).filter(
+        (f) => f.visible && !SYSTEM_FIELDS.includes(headerKey(f)) && isFieldVisible(f, row),
+    );
+}
+
+// What an auto-number field shows before the server fills it in. autoNumber
+// is {field, text, cellText}, cellText for the narrow table cells.
+export function autoNumberText(autoNumber, field, cell = false) {
+    if (!autoNumber || headerKey(field) !== autoNumber.field) return null;
+
+    return cell ? autoNumber.cellText : autoNumber.text;
+}
+
 export function tableColumnWidth(field) {
     return columnWidthOf(field) || DEFAULT_TABLE_COLUMN_WIDTHS[appFieldType(field)] || 140;
 }
@@ -92,6 +93,8 @@ export function appFormField(field) {
         placeholder: field.placeholder || "",
         description: field.description || "",
         required: Boolean(field.required),
+        column_position:
+            COLUMN_POSITIONS[field.column_position] || field.columnWidth || COLUMN_POSITIONS[0],
         field_type: fieldTypeOf(field) || "",
         linked_id: linkedIdOf(field) || "",
         parent_table_id: parentTableIdOf(field) || "",
@@ -237,6 +240,18 @@ export function computeSectionTotals(dataStore, section) {
     }
 
     return { fields: numFields, totals };
+}
+
+// computeSectionTotals as the footer's [{label, value}] lines.
+export function sectionTotalItems(dataStore, section) {
+    const result = computeSectionTotals(dataStore, section);
+
+    if (!result) return [];
+
+    return result.fields.map((f) => ({
+        label: f.label || headerKey(f),
+        value: Number(result.totals[headerKey(f)]),
+    }));
 }
 
 // A field's value as the backend submission payload expects it: a linked

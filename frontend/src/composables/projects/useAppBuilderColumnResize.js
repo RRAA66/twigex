@@ -1,25 +1,21 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Lets a repeating section's table columns be resized by dragging their
-// header's edge, in the Preview tab. Mirrors useColumnResize.js's drag
-// pattern (DOM-mutate a frame at a time while dragging, commit once on
-// mouseup) but keyed by section id + field name instead of a single
-// table's header/width arrays, since AppBuilderView.vue renders one table
-// per repeating section on the same page.
+const MIN_WIDTH = 70;
+
+// Resizes a repeating table's column by dragging its header's edge. While
+// dragging the cells are widened directly, a frame at a time; done gets the
+// final width once, on mouseup.
 export function useAppBuilderColumnResize() {
-    function startResize(sectionId, field, defaultWidth, event) {
+    function startResize(sectionId, columnName, initialWidth, event, done) {
         const initialX = event.clientX;
-        const initialWidth = field.columnWidthPx || defaultWidth;
         let currentWidth = initialWidth;
         let rafId = null;
 
-        const selector = `[data-section-id="${sectionId}"] [data-column-name="${field.name}"]`;
+        const selector = `[data-section-id="${sectionId}"] [data-column-name="${columnName}"]`;
 
         const handleMouseMove = (e) => {
-            const dx = e.clientX - initialX;
-
-            currentWidth = Math.max(70, initialWidth + dx);
+            currentWidth = Math.max(MIN_WIDTH, initialWidth + e.clientX - initialX);
             if (rafId) cancelAnimationFrame(rafId);
             rafId = requestAnimationFrame(() => {
                 const styleWidth = `${currentWidth}px`;
@@ -36,12 +32,12 @@ export function useAppBuilderColumnResize() {
             if (rafId) cancelAnimationFrame(rafId);
             window.removeEventListener("mousemove", handleMouseMove);
             window.removeEventListener("mouseup", handleMouseUp);
-            field.columnWidthPx = currentWidth;
+            done(currentWidth);
         };
 
         window.addEventListener("mousemove", handleMouseMove);
         window.addEventListener("mouseup", handleMouseUp);
     }
 
-    return { startResize };
+    return { startResize, MIN_WIDTH };
 }

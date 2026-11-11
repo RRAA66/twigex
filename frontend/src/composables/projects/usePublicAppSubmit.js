@@ -1,33 +1,33 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { reactive, ref } from "vue";
+import { reactive, ref, toValue, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
-import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import {
+    appFieldType,
+    applyLinkedFieldChange,
     isFieldVisible,
     normalizeFieldValue,
+    recomputeSectionCalcFields,
     SYSTEM_FIELDS,
+    syncCrossSectionAggregation,
+    syncNameFill,
 } from "@/utils/projects/appSectionSync";
 
-// Owns the live row data, errors and in-flight state for App Builder's
-// public submission flow — extracted from PublicApp.vue, mirroring
-// usePublicFormSubmit.js's role for the (simpler, single-table) form flow.
-export function usePublicAppSubmit() {
-    const alertStore = useAlertStore();
-
+// Owns the rows typed into an app's sections and sends them. sections is
+// every section of the app, so totals and name fills also reach sections
+// the page does not draw.
+export function usePublicAppSubmit(sections) {
     const formData = reactive({});
     const fieldErrors = reactive({});
     const selectedLinks = reactive({});
     const isSubmitting = ref(false);
     const submitted = ref(false);
-    // Honeypot: a field real users never see or fill in. Bound to an input
-    // that's visually hidden but still in the DOM, so simple bots that
-    // auto-fill every field get caught. A non-empty value here means the
-    // submission is dropped silently on the backend (fake success, no error),
-    // so the bot has no signal it was caught.
+    const submitError = ref("");
+    // A bot fills every input; the server then drops the submission while
+    // answering as if it was saved.
     const honeypot = ref("");
 
     function makeEmptyRow(section) {
@@ -40,18 +40,23 @@ export function usePublicAppSubmit() {
         return row;
     }
 
-    function initFormData(sections) {
-        for (const section of sections || []) {
+    function initFormData(list) {
+        for (const section of list || []) {
             formData[section.id] = [makeEmptyRow(section)];
         }
     }
 
-    function resetForm(sections) {
+    function ensureRows(list) {
+        initFormData((list || []).filter((section) => !(section.id in formData)));
+    }
+
+    function resetForm(list) {
         submitted.value = false;
+        submitError.value = "";
         honeypot.value = "";
         Object.keys(fieldErrors).forEach((k) => delete fieldErrors[k]);
         Object.keys(selectedLinks).forEach((k) => delete selectedLinks[k]);
-        initFormData(sections);
+        initFormData(list);
     }
 
     function addRow(sectionId, section) {
@@ -60,6 +65,17 @@ export function usePublicAppSubmit() {
 
     function removeRow(sectionId, rowIdx) {
         formData[sectionId] = (formData[sectionId] || []).filter((_, i) => i !== rowIdx);
+    }
+
+    // A picked record also fills the fields set to fetch from it.
+    function setField(section, rowIdx, field, value) {
+        const type = appFieldType(field);
+
+        if (type === "single-select" || type === "link") {
+            applyLinkedFieldChange(formData, section, rowIdx, field, value);
+        } else {
+            formData[section.id][rowIdx][field.header_name] = value;
+        }
     }
 
     function toggleLink(sectionId, recordId) {
@@ -71,8 +87,21 @@ export function usePublicAppSubmit() {
         }
     }
 
-    function isLinked(sectionId, recordId) {
-        return selectedLinks[sectionId]?.has(recordId) ?? false;
+    function isEmpty(val) {
+        return (
+            val === undefined ||
+            val === null ||
+            val === "" ||
+            (Array.isArray(val) && val.length === 0)
+        );
+    }
+
+    function clearFilledErrors() {
+        for (const key of Object.keys(fieldErrors)) {
+            const [sectionId, rowIdx, name] = key.split(".");
+
+            if (!isEmpty(formData[sectionId]?.[rowIdx]?.[name])) delete fieldErrors[key];
+        }
     }
 
     function normalizeRow(row) {
@@ -85,11 +114,7 @@ export function usePublicAppSubmit() {
         return fields;
     }
 
-    // visibleSections: sections with at least one visible field, filtered by
-    // the caller the same way it's filtered for rendering. Returns true on
-    // success, false on validation failure or a submit error (already shown
-    // to the user via alertStore).
-    async function submitApp(token, visibleSections) {
+    function validate(visibleSections) {
         Object.keys(fieldErrors).forEach((k) => delete fieldErrors[k]);
 
         for (const section of visibleSections) {
@@ -104,14 +129,7 @@ export function usePublicAppSubmit() {
                         !SYSTEM_FIELDS.includes(f.header_name) &&
                         isFieldVisible(f, row),
                 )) {
-                    const val = row[field.header_name];
-                    const empty =
-                        val === undefined ||
-                        val === null ||
-                        val === "" ||
-                        (Array.isArray(val) && val.length === 0);
-
-                    if (empty) {
+                    if (isEmpty(row[field.header_name])) {
                         fieldErrors[`${section.id}.${rowIdx}.${field.header_name}`] = t.value(
                             "common.error.required_field",
                         );
@@ -120,41 +138,59 @@ export function usePublicAppSubmit() {
             }
         }
 
-        if (Object.keys(fieldErrors).length > 0) return false;
+        return Object.keys(fieldErrors).length === 0;
+    }
+
+    function payloadSections(visibleSections) {
+        return visibleSections.flatMap((s) => {
+            if (s.section_type === "list") {
+                const selected = selectedLinks[s.id] ? [...selectedLinks[s.id]] : [];
+
+                if (!selected.length) return [];
+
+                return [
+                    {
+                        section_id: s.id,
+                        table_id: s.table_id,
+                        workspace_id: s.workspace_id || "",
+                        fields: {},
+                        linked_items: selected,
+                    },
+                ];
+            }
+
+            return (formData[s.id] || []).map((row) => ({
+                section_id: s.id,
+                table_id: s.table_id,
+                workspace_id: s.workspace_id || "",
+                fields: normalizeRow(row),
+            }));
+        });
+    }
+
+    // visibleSections are the sections the page draws. preview checks the
+    // answers and shows the thank-you screen without sending anything.
+    async function submitApp(token, visibleSections, { preview = false } = {}) {
+        submitError.value = "";
+        if (!validate(visibleSections)) return false;
+
+        if (preview) {
+            submitted.value = true;
+
+            return true;
+        }
 
         isSubmitting.value = true;
         try {
-            const sections = visibleSections.flatMap((s) => {
-                if (s.section_type === "list") {
-                    const selected = selectedLinks[s.id] ? [...selectedLinks[s.id]] : [];
-
-                    if (!selected.length) return [];
-
-                    return [
-                        {
-                            section_id: s.id,
-                            table_id: s.table_id,
-                            workspace_id: s.workspace_id || "",
-                            fields: {},
-                            linked_items: selected,
-                        },
-                    ];
-                }
-
-                return (formData[s.id] || []).map((row) => ({
-                    section_id: s.id,
-                    table_id: s.table_id,
-                    workspace_id: s.workspace_id || "",
-                    fields: normalizeRow(row),
-                }));
+            await appService.submitPublicApp(token, {
+                sections: payloadSections(visibleSections),
+                honeypot: honeypot.value,
             });
-
-            await appService.submitPublicApp(token, { sections, honeypot: honeypot.value });
             submitted.value = true;
 
             return true;
         } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
+            submitError.value = extractErrorMessage(err);
 
             return false;
         } finally {
@@ -162,19 +198,42 @@ export function usePublicAppSubmit() {
         }
     }
 
+    watch(
+        formData,
+        () => {
+            const all = toValue(sections) || [];
+
+            for (const section of all) {
+                if (section.section_type !== "form" && section.section_type !== "repeating") {
+                    continue;
+                }
+
+                recomputeSectionCalcFields(formData, section.id, section);
+            }
+
+            syncCrossSectionAggregation(formData, all);
+            syncNameFill(formData, all);
+            clearFilledErrors();
+            submitError.value = "";
+        },
+        { deep: true },
+    );
+
     return {
         formData,
         fieldErrors,
         selectedLinks,
         isSubmitting,
         submitted,
+        submitError,
         honeypot,
         initFormData,
+        ensureRows,
         resetForm,
         addRow,
         removeRow,
+        setField,
         toggleLink,
-        isLinked,
         submitApp,
     };
 }
