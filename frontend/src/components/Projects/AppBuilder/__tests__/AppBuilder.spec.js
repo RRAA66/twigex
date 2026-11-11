@@ -6,7 +6,9 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import AppBuilder from "@/components/Projects/AppBuilder/AppBuilder.vue";
+import AppSectionCard from "@/components/Projects/AppBuilder/AppSectionCard.vue";
 import AppShareDialog from "@/components/Projects/AppBuilder/AppShareDialog.vue";
+import FormDialog from "@/components/FormDialog.vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
@@ -66,6 +68,10 @@ async function mountBuilder({ permissions = ["update_app"] } = {}) {
     await flushPromises();
 
     return w;
+}
+
+function typeDialog(w) {
+    return w.findAllComponents(FormDialog).find((d) => d.props("title") === "Change section type?");
 }
 
 function button(w, label) {
@@ -178,6 +184,46 @@ describe("AppBuilder", () => {
                 sections: [expect.objectContaining({ id: "s1", table_id: "t1" })],
             }),
         );
+        w.unmount();
+    });
+
+    it("changes a section's type at once while the app has no submissions", async () => {
+        const w = await mountBuilder();
+
+        w.findComponent(AppSectionCard).vm.$emit("changeType", "s1", "list");
+        await flushPromises();
+
+        expect(typeDialog(w).props("open")).toBe(false);
+        expect(w.findComponent(AppSectionCard).props("section").sectionType).toBe("list");
+        w.unmount();
+    });
+
+    it("confirms a type change once the app has submissions", async () => {
+        appService.getAppSessions.mockResolvedValue({
+            data: { sessions: [{ id: "x1" }], total: 1 },
+        });
+
+        const w = await mountBuilder();
+        const tabs = w.findAll("nav button");
+
+        await tabs[2].trigger("click");
+        await flushPromises();
+        await tabs[0].trigger("click");
+
+        w.findComponent(AppSectionCard).vm.$emit("changeType", "s1", "list");
+        await flushPromises();
+
+        const dialog = typeDialog(w);
+
+        expect(dialog.props("open")).toBe(true);
+        expect(dialog.props("destructive")).toBe(true);
+        expect(w.findComponent(AppSectionCard).props("section").sectionType).toBe("form");
+
+        dialog.vm.$emit("confirm");
+        await flushPromises();
+
+        expect(dialog.props("open")).toBe(false);
+        expect(w.findComponent(AppSectionCard).props("section").sectionType).toBe("list");
         w.unmount();
     });
 

@@ -14,20 +14,25 @@
                 v-if="app.sections.length"
                 :model-value="app.sections"
                 item-key="id"
-                handle=".drag-handle"
+                handle=".app-section-drag-handle"
                 class="space-y-3"
                 @update:model-value="emit('reorder', $event)"
             >
                 <template #item="{ element: section, index }">
-                    <SectionCard
-                        v-bind="$attrs"
+                    <AppSectionCard
                         :section="section"
-                        :app-workspace-id="workspaceId"
+                        :sections="app.sections"
+                        :workspace-id="workspaceId"
                         :can-move-up="index > 0"
                         :can-move-down="index < app.sections.length - 1"
-                        :all-sections="app.sections"
-                        :expand-field-request="fieldExpandRequest[section.id]"
-                        :show-name-fill-error="!!nameFillErrors[section.id]"
+                        :expand-field="fieldExpandRequest[section.id]"
+                        :name-fill-error="!!nameFillErrors[section.id]"
+                        @update-section="(...args) => emit('updateSection', ...args)"
+                        @update-field="(...args) => emit('updateField', ...args)"
+                        @change-type="(...args) => emit('changeType', ...args)"
+                        @move="(...args) => emit('move', ...args)"
+                        @remove="emit('remove', $event)"
+                        @apply-view="(...args) => emit('applyView', ...args)"
                     />
                 </template>
             </draggable>
@@ -46,9 +51,7 @@ import draggable from "vuedraggable";
 import { ArrowLeftIcon } from "@heroicons/vue/24/outline";
 import { t } from "@/i18n/index.js";
 import AppTablesPanel from "@/components/Projects/AppBuilder/AppTablesPanel.vue";
-import SectionCard from "@/components/Projects/AppBuilder/SectionCard.vue";
-
-defineOptions({ inheritAttrs: false });
+import AppSectionCard from "@/components/Projects/AppBuilder/AppSectionCard.vue";
 
 defineProps({
     app: {
@@ -77,5 +80,14 @@ defineProps({
     },
 });
 
-const emit = defineEmits(["addSection", "reorder"]);
+const emit = defineEmits([
+    "addSection",
+    "reorder",
+    "updateSection",
+    "updateField",
+    "changeType",
+    "move",
+    "remove",
+    "applyView",
+]);
 </script>

@@ -87,20 +87,12 @@
             :name-fill-errors="nameFillErrors"
             @add-section="addSection"
             @reorder="reorderSections"
-            @remove="removeSection"
-            @type-change="changeSectionType"
-            @perm-change="changeSectionPermLevel"
-            @toggle-field="toggleField"
+            @update-section="updateSection"
             @update-field="updateField"
+            @change-type="changeSectionType"
             @move="moveSection"
+            @remove="removeSection"
             @apply-view="applyView"
-            @name-fill-change="onNameFillChange"
-            @agg-rule-change="onAggRuleChange"
-            @fetch-from-change="onFetchFromChange"
-            @auto-number-change="onAutoNumberChange"
-            @display-mode-change="onDisplayModeChange"
-            @table-column-change="onTableColumnChange"
-            @name-fill-error-clear="delete nameFillErrors[$event]"
         />
         <AppBuilderPreview
             v-else-if="activeTab === 'preview'"
@@ -190,19 +182,12 @@ const {
     updateApp,
     saveApp,
     addSection,
-    onAutoNumberChange,
-    onDisplayModeChange,
-    onTableColumnChange,
-    onNameFillChange,
-    onAggRuleChange,
-    onFetchFromChange,
+    updateSection,
+    updateField,
     removeSection,
     changeSectionType,
     confirmTypeChange,
     cancelTypeChange,
-    changeSectionPermLevel,
-    toggleField,
-    updateField,
     applyView,
     moveSection,
     reorderSections,

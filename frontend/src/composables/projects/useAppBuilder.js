@@ -116,7 +116,7 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
     const currentApp = ref({ name: "", sections: [] });
     const status = ref("loading");
     const savePending = ref(false);
-    const fieldExpandRequest = reactive({}); // sectionId → fieldHeaderId to force-expand
+    const fieldExpandRequest = reactive({}); // sectionId → field name to force-expand
     const nameFillErrors = reactive({}); // sectionId → bool, show inline error on auto-fill
     const availableTables = ref([]);
     const loadingTables = ref(false);
@@ -331,60 +331,18 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
         return currentApp.value.sections.find((s) => s.id === sectionId);
     }
 
-    function findField(sectionId, predicate) {
-        return findSection(sectionId)?.fields.find(predicate);
-    }
-
-    function onAutoNumberChange(sectionId, enabled, field, prefix, padding) {
+    function updateSection(sectionId, patch) {
         const section = findSection(sectionId);
 
         if (!section) return;
-        section.autoNumberEnabled = enabled;
-        section.autoNumberField = field;
-        section.autoNumberPrefix = prefix;
-        section.autoNumberPadding = padding;
+        Object.assign(section, patch);
+        if (patch.nameFillField) delete nameFillErrors[sectionId];
     }
 
-    function onDisplayModeChange(sectionId, mode) {
-        const section = findSection(sectionId);
+    function updateField(sectionId, fieldName, patch) {
+        const field = findSection(sectionId)?.fields.find((f) => f.name === fieldName);
 
-        if (section) section.displayMode = mode;
-    }
-
-    function onTableColumnChange(sectionId, fieldHeaderName, value) {
-        const field = findField(sectionId, (f) => f.name === fieldHeaderName);
-
-        if (field) field.tableColumn = value;
-    }
-
-    function onNameFillChange(sectionId, nameFillSectionId, nameFillField) {
-        const section = findSection(sectionId);
-
-        if (!section) return;
-        section.nameFillSectionId = nameFillSectionId;
-        section.nameFillField = nameFillField;
-    }
-
-    // targetField: field in form section being aggregated into
-    // rule: { source_section_id, source_field, op } or null to clear
-    function onAggRuleChange(sectionId, targetField, rule) {
-        const section = findSection(sectionId);
-
-        if (!section) return;
-        const rules = (section.aggregationRules || []).filter(
-            (r) => r.target_field !== targetField,
-        );
-
-        if (rule) rules.push({ target_field: targetField, ...rule });
-        section.aggregationRules = rules;
-    }
-
-    function onFetchFromChange(sectionId, fieldHeaderName, fromField, fromCol) {
-        const field = findField(sectionId, (f) => f.name === fieldHeaderName);
-
-        if (!field) return;
-        field.fetchFromField = fromField;
-        field.fetchFromCol = fromCol;
+        if (field) Object.assign(field, patch);
     }
 
     function removeSection(sectionId) {
@@ -419,24 +377,6 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
 
     function cancelTypeChange() {
         typeChangeConfirm.show = false;
-    }
-
-    function changeSectionPermLevel(sectionId, level) {
-        const section = findSection(sectionId);
-
-        if (section) section.permLevel = level;
-    }
-
-    function toggleField(sectionId, headerId) {
-        const field = findField(sectionId, (f) => f.headerId === headerId);
-
-        if (field) field.visible = !field.visible;
-    }
-
-    function updateField(sectionId, headerId, patch) {
-        const field = findField(sectionId, (f) => f.headerId === headerId);
-
-        if (field) Object.assign(field, patch);
     }
 
     function applyView(sectionId, viewOrder) {
@@ -526,19 +466,12 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
         saveApp,
         isSectionAdded,
         addSection,
-        onAutoNumberChange,
-        onDisplayModeChange,
-        onTableColumnChange,
-        onNameFillChange,
-        onAggRuleChange,
-        onFetchFromChange,
+        updateSection,
+        updateField,
         removeSection,
         changeSectionType,
         confirmTypeChange,
         cancelTypeChange,
-        changeSectionPermLevel,
-        toggleField,
-        updateField,
         applyView,
         moveSection,
         reorderSections,
