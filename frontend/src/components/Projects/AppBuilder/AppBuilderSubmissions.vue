@@ -131,7 +131,7 @@ const {
 const id = useId();
 
 const columns = computed(() => [
-    { key: "id", label: t.value("projects.form_view.submissions.id") },
+    { key: "id", label: t.value("projects.app_builder.submissions.id") },
     { key: "submitted_by", label: t.value("projects.form_view.submissions.submitted_by") },
     { key: "submitted_at", label: t.value("projects.form_view.submissions.date") },
 ]);
@@ -144,7 +144,7 @@ function submitterName(session) {
 
     return session.submitted_by
         ? t.value("common.label.unknown_user")
-        : t.value("projects.form_view.submissions.public_link");
+        : t.value("projects.app_builder.submissions.public_link");
 }
 
 // The server sends the file as an attachment, so the browser saves it
