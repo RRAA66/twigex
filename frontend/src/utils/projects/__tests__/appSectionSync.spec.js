@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
+import { linkedTableId } from "../forms";
 import {
+    appFieldType,
+    appFormField,
     applyLinkedFieldChange,
     computeAggregatedTotals,
     computeSectionTotals,
     formatAutoNumberPreview,
     isFieldVisible,
-    linkedPickerTableId,
     recomputeSectionCalcFields,
     reduceAggregateValues,
-    resolveSectionFieldType,
     syncCrossSectionAggregation,
     syncNameFill,
     tableColumnWidth,
@@ -108,42 +109,35 @@ const shapes = {
 
 for (const [shapeName, s] of Object.entries(shapes)) {
     describe(`appSectionSync — ${shapeName} shape`, () => {
-        it("resolveSectionFieldType maps raw types to renderer types", () => {
-            expect(resolveSectionFieldType({ ...s.fieldType("calculations") })).toBe("calculated");
-            expect(resolveSectionFieldType({ ...s.fieldType("date") })).toBe("date");
-            expect(resolveSectionFieldType({ ...s.fieldType("checkbox") })).toBe("checkbox");
+        it("appFieldType reads a field as the form's inputs do", () => {
+            expect(appFieldType({ ...s.fieldType("calculations") })).toBe("calculated");
+            expect(appFieldType({ ...s.fieldType("default_date") })).toBe("date");
+            expect(appFieldType({ ...s.fieldType("checkbox") })).toBe("checkbox");
+            expect(appFieldType({ ...s.fieldType("master link") })).toBe("master-link");
             expect(
-                resolveSectionFieldType({
+                appFieldType({
                     ...s.fieldType("single select"),
                     ...s.linkedId("t1"),
                     ...s.singleSelect(true),
                 }),
             ).toBe("single-select");
-            expect(resolveSectionFieldType({ ...s.fieldType("single select") })).toBe("text");
-            expect(resolveSectionFieldType({ ...s.linkedId("t1") })).toBe("multi-select");
-            // A "link" field constrained to one record (single_link, folded
-            // into the same single-select signal server-side) renders the
-            // same as the dedicated single-select field type — field_type
-            // itself doesn't matter, only whether a link resolves to one.
+            expect(appFieldType({ ...s.fieldType("single select") })).toBe("text");
+            expect(appFieldType({ ...s.linkedId("t1") })).toBe("link");
             expect(
-                resolveSectionFieldType({
+                appFieldType({
                     ...s.fieldType("link"),
                     ...s.linkedId("t1"),
                     ...s.singleSelect(true),
                 }),
             ).toBe("single-select");
-            expect(resolveSectionFieldType({})).toBe("text");
+            expect(appFieldType({})).toBe("text");
         });
 
-        it("linkedPickerTableId prefers parent_table_id for a link field, regardless of single/multi", () => {
-            // Constraining a "link" field to one record (single_link) must
-            // not flip which id the item picker fetches from — linked_id is
-            // that field's own relationship id, never a real table, so
-            // using it instead of parent_table_id 500s the lookup. This is
-            // the exact bug: toggling single-select on a Grid-view linked
-            // field broke the public page's picker.
+        it("lists a link kept to one row from its table, an option field from its options", () => {
+            const tableOf = (field) => linkedTableId(appFormField(field));
+
             expect(
-                linkedPickerTableId({
+                tableOf({
                     ...s.fieldType("link"),
                     ...s.linkedId("rel1"),
                     ...s.parentTableId("table1"),
@@ -151,22 +145,15 @@ for (const [shapeName, s] of Object.entries(shapes)) {
                 }),
             ).toBe("table1");
             expect(
-                linkedPickerTableId({
+                tableOf({
                     ...s.fieldType("link"),
                     ...s.linkedId("rel1"),
                     ...s.parentTableId("table1"),
-                    ...s.singleSelect(false),
                 }),
             ).toBe("table1");
-            // No parent_table_id at all (older data) falls back to linked_id.
-            expect(linkedPickerTableId({ ...s.fieldType("link"), ...s.linkedId("rel1") })).toBe(
-                "rel1",
-            );
-            // A dedicated single-select or status field's linked_id already
-            // IS the real backing options table — parent_table_id (present
-            // on them too) must not override it.
+            expect(tableOf({ ...s.fieldType("link"), ...s.linkedId("rel1") })).toBe("rel1");
             expect(
-                linkedPickerTableId({
+                tableOf({
                     ...s.fieldType("status"),
                     ...s.linkedId("opts1"),
                     ...s.parentTableId("unrelated"),
@@ -174,21 +161,7 @@ for (const [shapeName, s] of Object.entries(shapes)) {
                 }),
             ).toBe("opts1");
             expect(
-                linkedPickerTableId({
-                    ...s.fieldType("single select"),
-                    ...s.linkedId("opts1"),
-                    ...s.parentTableId("unrelated"),
-                    ...s.singleSelect(true),
-                }),
-            ).toBe("opts1");
-            // A field with no field_type recorded at all (seen in real data,
-            // e.g. a "Customer" link field created before field_type was
-            // always set) is still a link to another real table, not a
-            // dedicated options list — must prefer parent_table_id exactly
-            // like an explicit field_type "link" does, not fall through to
-            // linked_id (the relationship's own id, not a real table).
-            expect(
-                linkedPickerTableId({
+                tableOf({
                     ...s.fieldType(""),
                     ...s.linkedId("rel1"),
                     ...s.parentTableId("table1"),

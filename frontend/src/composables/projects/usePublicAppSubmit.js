@@ -9,7 +9,6 @@ import { extractErrorMessage } from "@/utils/errors";
 import {
     isFieldVisible,
     normalizeFieldValue,
-    resolveSectionFieldType,
     SYSTEM_FIELDS,
 } from "@/utils/projects/appSectionSync";
 
@@ -21,7 +20,6 @@ export function usePublicAppSubmit() {
 
     const formData = reactive({});
     const fieldErrors = reactive({});
-    const fileSelections = reactive({});
     const selectedLinks = reactive({});
     const isSubmitting = ref(false);
     const submitted = ref(false);
@@ -52,7 +50,6 @@ export function usePublicAppSubmit() {
         submitted.value = false;
         honeypot.value = "";
         Object.keys(fieldErrors).forEach((k) => delete fieldErrors[k]);
-        Object.keys(fileSelections).forEach((k) => delete fileSelections[k]);
         Object.keys(selectedLinks).forEach((k) => delete selectedLinks[k]);
         initFormData(sections);
     }
@@ -63,12 +60,6 @@ export function usePublicAppSubmit() {
 
     function removeRow(sectionId, rowIdx) {
         formData[sectionId] = (formData[sectionId] || []).filter((_, i) => i !== rowIdx);
-    }
-
-    function handleFileChange(sectionId, rowIdx, field, files) {
-        const key = `${sectionId}.${rowIdx}.${field.header_name}`;
-
-        fileSelections[key] = files || [];
     }
 
     function toggleLink(sectionId, recordId) {
@@ -133,25 +124,6 @@ export function usePublicAppSubmit() {
 
         isSubmitting.value = true;
         try {
-            for (const section of visibleSections) {
-                if (section.section_type === "list") continue;
-                const rows = formData[section.id] || [];
-
-                for (const [rowIdx, row] of rows.entries()) {
-                    for (const field of section.fields.filter(
-                        (f) => f.visible && resolveSectionFieldType(f) === "file",
-                    )) {
-                        const key = `${section.id}.${rowIdx}.${field.header_name}`;
-                        const files = fileSelections[key];
-
-                        if (!files?.length) continue;
-                        const res = await appService.uploadPublicAppFiles(token, files);
-
-                        row[field.header_name] = (res.data || []).map((m) => m.id).join(",");
-                    }
-                }
-            }
-
             const sections = visibleSections.flatMap((s) => {
                 if (s.section_type === "list") {
                     const selected = selectedLinks[s.id] ? [...selectedLinks[s.id]] : [];
@@ -193,7 +165,6 @@ export function usePublicAppSubmit() {
     return {
         formData,
         fieldErrors,
-        fileSelections,
         selectedLinks,
         isSubmitting,
         submitted,
@@ -202,7 +173,6 @@ export function usePublicAppSubmit() {
         resetForm,
         addRow,
         removeRow,
-        handleFileChange,
         toggleLink,
         isLinked,
         submitApp,

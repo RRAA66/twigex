@@ -277,28 +277,27 @@
                                                 >
                                                     <AppSectionFieldInput
                                                         v-if="isFieldVisible(field, row)"
-                                                        :type="fieldType(field)"
+                                                        v-bind="fieldInputProps(section)"
                                                         :field="field"
-                                                        :isAutoNumber="
-                                                            field.header_name ===
-                                                            section.auto_number_field
-                                                        "
-                                                        :autoNumberPlaceholder="
-                                                            t(
+                                                        :auto-number-text="
+                                                            autoNumberText(
+                                                                section,
+                                                                field,
                                                                 'projects.app_builder.auto_number.placeholder',
                                                             )
                                                         "
-                                                        :linkedId="linkedPickerTableId(field)"
-                                                        :token="route.params.token"
-                                                        :members="appMembers"
-                                                        variant="cell"
-                                                        inTable
-                                                        :modelValue="
+                                                        cell
+                                                        :error="
+                                                            fieldErrors[
+                                                                `${section.id}.${rowIdx}.${field.header_name}`
+                                                            ]
+                                                        "
+                                                        :model-value="
                                                             formData[section.id][rowIdx][
                                                                 field.header_name
                                                             ]
                                                         "
-                                                        @update:modelValue="
+                                                        @update:model-value="
                                                             onFieldInput(
                                                                 section,
                                                                 rowIdx,
@@ -307,20 +306,6 @@
                                                             )
                                                         "
                                                     />
-                                                    <p
-                                                        v-if="
-                                                            fieldErrors[
-                                                                `${section.id}.${rowIdx}.${field.header_name}`
-                                                            ]
-                                                        "
-                                                        class="text-xs text-red-500 mt-0.5"
-                                                    >
-                                                        {{
-                                                            fieldErrors[
-                                                                `${section.id}.${rowIdx}.${field.header_name}`
-                                                            ]
-                                                        }}
-                                                    </p>
                                                 </td>
                                                 <td class="rep-table-action-td">
                                                     <button
@@ -379,45 +364,35 @@
                                                                     : 'col-span-1'
                                                             "
                                                         >
-                                                            <label class="field-label">{{
-                                                                field.label || field.header_name
-                                                            }}</label>
-                                                            <div class="field-wrap">
-                                                                <AppSectionFieldInput
-                                                                    :type="fieldType(field)"
-                                                                    :field="field"
-                                                                    :isAutoNumber="
-                                                                        field.header_name ===
-                                                                        section.auto_number_field
-                                                                    "
-                                                                    :autoNumberPlaceholder="
-                                                                        t(
-                                                                            'projects.app_builder.auto_number.placeholder',
-                                                                        )
-                                                                    "
-                                                                    :linkedId="
-                                                                        linkedPickerTableId(field)
-                                                                    "
-                                                                    :token="route.params.token"
-                                                                    :tables="app.link_tables || []"
-                                                                    :members="appMembers"
-                                                                    variant="block"
-                                                                    inTable
-                                                                    :modelValue="
-                                                                        formData[section.id][
-                                                                            rowIdx
-                                                                        ][field.header_name]
-                                                                    "
-                                                                    @update:modelValue="
-                                                                        onFieldInput(
-                                                                            section,
-                                                                            rowIdx,
-                                                                            field,
-                                                                            $event,
-                                                                        )
-                                                                    "
-                                                                />
-                                                            </div>
+                                                            <AppSectionFieldInput
+                                                                v-bind="fieldInputProps(section)"
+                                                                :field="field"
+                                                                :auto-number-text="
+                                                                    autoNumberText(
+                                                                        section,
+                                                                        field,
+                                                                        'projects.app_builder.auto_number.placeholder',
+                                                                    )
+                                                                "
+                                                                :error="
+                                                                    fieldErrors[
+                                                                        `${section.id}.${rowIdx}.${field.header_name}`
+                                                                    ]
+                                                                "
+                                                                :model-value="
+                                                                    formData[section.id][rowIdx][
+                                                                        field.header_name
+                                                                    ]
+                                                                "
+                                                                @update:model-value="
+                                                                    onFieldInput(
+                                                                        section,
+                                                                        rowIdx,
+                                                                        field,
+                                                                        $event,
+                                                                    )
+                                                                "
+                                                            />
                                                         </div>
                                                     </div>
                                                 </td>
@@ -491,67 +466,28 @@
                                                     : 'col-span-1'
                                             "
                                         >
-                                            <label class="field-label">
-                                                {{ field.label || field.header_name }}
-                                                <span
-                                                    v-if="field.required"
-                                                    class="text-red-400 ml-0.5"
-                                                    >*</span
-                                                >
-                                            </label>
-
-                                            <div class="field-wrap">
-                                                <AppSectionFieldInput
-                                                    :type="fieldType(field)"
-                                                    :field="field"
-                                                    :isAutoNumber="
-                                                        field.header_name ===
-                                                        section.auto_number_field
-                                                    "
-                                                    :autoNumberPlaceholder="
-                                                        t(
-                                                            'projects.app_builder.auto_number.generated_placeholder',
-                                                        )
-                                                    "
-                                                    :linkedId="linkedPickerTableId(field)"
-                                                    :token="route.params.token"
-                                                    :tables="app.link_tables || []"
-                                                    :members="appMembers"
-                                                    variant="block"
-                                                    :modelValue="
-                                                        formData[section.id][rowIdx][
-                                                            field.header_name
-                                                        ]
-                                                    "
-                                                    @update:modelValue="
-                                                        onFieldInput(section, rowIdx, field, $event)
-                                                    "
-                                                    @filesSelected="
-                                                        (files) =>
-                                                            handleFileChange(
-                                                                section.id,
-                                                                rowIdx,
-                                                                field,
-                                                                files,
-                                                            )
-                                                    "
-                                                />
-                                            </div>
-
-                                            <p
-                                                v-if="
+                                            <AppSectionFieldInput
+                                                v-bind="fieldInputProps(section)"
+                                                :field="field"
+                                                :auto-number-text="
+                                                    autoNumberText(
+                                                        section,
+                                                        field,
+                                                        'projects.app_builder.auto_number.generated_placeholder',
+                                                    )
+                                                "
+                                                :error="
                                                     fieldErrors[
                                                         `${section.id}.${rowIdx}.${field.header_name}`
                                                     ]
                                                 "
-                                                class="text-xs text-red-500 mt-1 pl-1"
-                                            >
-                                                {{
-                                                    fieldErrors[
-                                                        `${section.id}.${rowIdx}.${field.header_name}`
-                                                    ]
-                                                }}
-                                            </p>
+                                                :model-value="
+                                                    formData[section.id][rowIdx][field.header_name]
+                                                "
+                                                @update:model-value="
+                                                    onFieldInput(section, rowIdx, field, $event)
+                                                "
+                                            />
                                         </div>
                                     </div>
                                 </div>
@@ -647,10 +583,9 @@ import {
     applyLinkedFieldChange,
     computeAggregatedTotals,
     computeSectionTotals,
+    appFieldType,
     isFieldVisible,
-    linkedPickerTableId,
     recomputeSectionCalcFields,
-    resolveSectionFieldType,
     SYSTEM_FIELDS,
     syncCrossSectionAggregation,
     syncNameFill as syncSectionNameFill,
@@ -676,7 +611,6 @@ const {
     resetForm: resetAppForm,
     addRow,
     removeRow,
-    handleFileChange,
     toggleLink,
     isLinked,
     submitApp: submitAppData,
@@ -716,8 +650,18 @@ const aggregatedTotals = computed(() =>
     computeAggregatedTotals(formData, app.value?.sections || []),
 );
 
-function fieldType(field) {
-    return resolveSectionFieldType(field);
+function fieldInputProps(section) {
+    return {
+        token: route.params.token,
+        workspaceId: section.workspace_id || app.value?.workspace_id || "",
+        uploads: true,
+        members: appMembers.value,
+        linkTables: app.value?.link_tables || [],
+    };
+}
+
+function autoNumberText(section, field, key) {
+    return field.header_name === section.auto_number_field ? t.value(key) : null;
 }
 
 function recomputeCalcFields(sectionId, section) {
@@ -732,9 +676,9 @@ function onLinkedFieldChange(section, rowIdx, field, newValue) {
 // onLinkedFieldChange does; every other field type is a plain in-place
 // write to the row.
 function onFieldInput(section, rowIdx, field, value) {
-    const type = fieldType(field);
+    const type = appFieldType(field);
 
-    if (type === "single-select" || type === "multi-select") {
+    if (type === "single-select" || type === "link") {
         onLinkedFieldChange(section, rowIdx, field, value);
     } else {
         formData[section.id][rowIdx][field.header_name] = value;
@@ -949,18 +893,6 @@ onUnmounted(() => {
     gap: 0.75rem;
 }
 
-.field-label {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: #4b5563;
-    margin-bottom: 0.25rem;
-}
-
-.field-wrap {
-    width: 100%;
-}
-
 .field-input {
     display: block;
     width: 100%;
@@ -1113,19 +1045,5 @@ onUnmounted(() => {
 }
 .rep-detail-fields {
     padding: 0 !important;
-}
-
-/* Force AppLinkedPicker to stay on one line inside table cells */
-.rep-table td :deep(.plp) {
-    min-width: 80px;
-}
-.rep-table td :deep(.plp-display) {
-    flex-wrap: nowrap;
-}
-.rep-table td :deep(.plp-placeholder) {
-    font-size: 13px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 </style>

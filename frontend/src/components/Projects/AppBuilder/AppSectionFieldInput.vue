@@ -3,122 +3,100 @@ Copyright (c) 2022 Twigex, SIA.
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
-    <input
-        v-if="isAutoNumber"
-        type="text"
-        readonly
-        :class="readonlyClass"
-        :placeholder="autoNumberPlaceholder"
-    />
-    <input
-        v-else-if="type === 'calculated' && variant === 'cell'"
-        type="text"
-        readonly
-        :class="readonlyClass"
-        :value="modelValue || ''"
-        :placeholder="t('projects.app_builder.auto_number.placeholder')"
-    />
-    <input
-        v-else-if="(type === 'number' || type === 'decimal') && variant === 'cell'"
-        type="number"
-        :step="type === 'decimal' ? '0.01' : '1'"
-        :class="cellInputClass"
-        v-model="localValue"
-        :placeholder="field.placeholder || ''"
-    />
-    <AppLinkedPicker
-        v-else-if="type === 'single-select' || type === 'multi-select'"
-        :token="token"
-        :linkedId="linkedId"
-        :singleSelect="type === 'single-select'"
-        v-model="localValue"
-    />
-    <FormDatePicker
-        v-else-if="type === 'date' && inTable"
-        v-model="localValue"
-        :placeholder="field.placeholder || ''"
-        :confirmLabel="t('common.button.add')"
-        floating
-        defaultToToday
-    />
-    <FormMasterLinkPicker
-        v-else-if="type === 'master-link'"
-        v-model="localValue"
-        :tables="tables"
-        :placeholder="field.placeholder || t('projects.form_view.placeholder.select_table')"
-    />
-    <input
-        v-else-if="variant === 'cell'"
-        :type="type === 'url' ? 'url' : 'text'"
-        :class="cellInputClass"
-        v-model="localValue"
-        :placeholder="field.placeholder || ''"
-    />
+    <div
+        v-if="cell && readOnlyText !== null"
+        role="textbox"
+        aria-readonly="true"
+        :aria-label="formField.label"
+        class="flex min-h-9 min-w-[60px] items-center truncate rounded-md bg-gray-50 px-2 py-1.5 text-sm text-gray-500 ring-1 ring-inset ring-gray-200"
+    >
+        {{ readOnlyText || "–" }}
+    </div>
+    <div v-else-if="cell && PLAIN_TYPES.includes(type)">
+        <input
+            :value="value ?? ''"
+            :type="inputType"
+            :step="type === 'decimal' ? '0.01' : undefined"
+            :aria-label="formField.label"
+            :aria-invalid="error ? 'true' : undefined"
+            :aria-describedby="error ? errorId : undefined"
+            :aria-required="formField.required ? 'true' : undefined"
+            class="block w-full min-w-[60px] rounded-md border-0 px-2 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+            :class="error ? 'ring-red-600' : 'ring-gray-300'"
+            :placeholder="formField.placeholder"
+            @input="emit('update:modelValue', $event.target.value)"
+        />
+        <p v-if="error" :id="errorId" class="mt-1 text-xs text-red-600">{{ error }}</p>
+    </div>
     <FormFieldInput
         v-else
-        :type="type"
-        :field="field"
-        v-model="localValue"
-        :token="token"
+        :field="formField"
+        :model-value="value"
+        :workspace-id="workspaceId"
+        :rows-loader="rowsLoader"
+        :uploader="uploader"
         :members="members"
-        @filesSelected="(files) => $emit('filesSelected', files)"
+        :link-tables="linkTables"
+        :read-only-text="readOnlyText"
+        :hide-label="cell"
+        :error="error"
+        @update:model-value="emit('update:modelValue', $event)"
     />
 </template>
 
 <script setup>
-import { computed } from "vue";
-import { t } from "@/i18n/index.js";
-import AppLinkedPicker from "@/components/Projects/AppBuilder/AppLinkedPicker.vue";
-import FormDatePicker from "@/components/Projects/FormDatePicker.vue";
-import FormFieldInput from "@/components/Projects/FormFieldInput.vue";
-import FormMasterLinkPicker from "@/components/Projects/FormMasterLinkPicker.vue";
+import { computed, useId } from "vue";
+import appService from "@/services/appService";
+import { appRowsLoader } from "@/composables/projects/appRowsLoader";
+import { appFormField } from "@/utils/projects/appSectionSync";
+import { formFieldType, linkedTableId } from "@/utils/projects/forms";
+import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
 
-// One field-type dispatch for an App Builder section, shared by the
-// repeating-table cell, its detail row of non-column fields, and vertical
-// mode — previously three separate, drifting copies across AppBuilderView.vue
-// and PublicApp.vue. `date` goes through FormDatePicker with floating set
-// (Teleport-based, so its popover escapes a clipping table cell) only when
-// inTable is set; otherwise it falls through to FormFieldInput, which uses
-// FormDatePicker without floating — a plain vertical layout doesn't need
-// Teleport for it.
+const PLAIN_TYPES = ["text", "url", "number", "decimal"];
+
 const props = defineProps({
-    // Already-resolved field-rendering bucket from resolveSectionFieldType.
-    type: { type: String, required: true },
     field: { type: Object, required: true },
     modelValue: { type: [String, Number, Boolean, Object, Array], default: null },
-    // Auto-number is a per-section config flag, not a field type, so the
-    // caller checks it and passes both of these rather than this component
-    // reaching into a "section" prop shaped two different ways.
-    isAutoNumber: { type: Boolean, default: false },
-    autoNumberPlaceholder: { type: String, default: "" },
-    linkedId: { type: String, default: "" },
     token: { type: String, default: "" },
-    tables: { type: Array, default: () => [] },
+    workspaceId: { type: String, default: "" },
+    // Without it, as in the builder's preview, picked files stay on the screen.
+    uploads: { type: Boolean, default: false },
     members: { type: Array, default: null },
-    // 'cell': compact table-cell input, matching the rest of that row.
-    // 'block': full-width labeled field, matching a vertical form layout.
-    variant: { type: String, default: "block" },
-    inTable: { type: Boolean, default: false },
+    linkTables: { type: Array, default: () => [] },
+    // An auto-number is filled in on submit, so the field shows this instead.
+    autoNumberText: { type: String, default: null },
+    cell: { type: Boolean, default: false },
+    error: { type: String, default: "" },
 });
 
-const emit = defineEmits(["update:modelValue", "filesSelected"]);
+const emit = defineEmits(["update:modelValue"]);
 
-const localValue = computed({
-    get: () => props.modelValue,
-    set: (v) => emit("update:modelValue", v),
+const errorId = `${useId()}-error`;
+
+const formField = computed(() => appFormField(props.field));
+
+const type = computed(() => formFieldType(formField.value));
+
+const inputType = computed(() => (type.value === "decimal" ? "number" : type.value));
+
+const value = computed(() => (props.modelValue === "" ? null : props.modelValue));
+
+const readOnlyText = computed(() => {
+    if (props.autoNumberText !== null) return props.autoNumberText;
+    if (type.value === "calculated") return String(props.modelValue ?? "");
+
+    return null;
 });
 
-// Matches Grid/InlineEditInput.vue's own cell input, minus the negative
-// margins it uses to bleed into its row's hover outline — this one sits in a
-// plain <td> with no sibling competing for the same space.
-const CELL_INPUT_BASE_CLASS =
-    "block w-full min-w-[60px] h-[34px] rounded-lg border-0 px-2 text-[13px] shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600";
+const rowsLoader = computed(() =>
+    ["single-select", "link"].includes(type.value)
+        ? appRowsLoader(props.token, linkedTableId(formField.value))
+        : null,
+);
 
-const cellInputClass = computed(() => `${CELL_INPUT_BASE_CLASS} bg-white text-gray-900`);
-
-const readonlyClass = computed(() =>
-    props.variant === "cell"
-        ? `${CELL_INPUT_BASE_CLASS} bg-gray-50 text-gray-400 cursor-not-allowed`
-        : "block w-full rounded-md border border-gray-200 px-3 py-1.5 text-sm text-gray-400 bg-gray-50 cursor-not-allowed",
+const uploader = computed(() =>
+    props.uploads
+        ? async (files) => (await appService.uploadPublicAppFiles(props.token, files)).data
+        : null,
 );
 </script>

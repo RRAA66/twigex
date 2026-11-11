@@ -416,27 +416,16 @@
                                             >
                                                 <AppSectionFieldInput
                                                     v-if="previewFieldVisible(field, row)"
-                                                    :type="previewFieldType(field)"
+                                                    v-bind="previewInputProps"
                                                     :field="field"
-                                                    :isAutoNumber="
-                                                        section.autoNumberEnabled &&
-                                                        field.name === section.autoNumberField
+                                                    :auto-number-text="
+                                                        previewAutoNumberText(section, field)
                                                     "
-                                                    :autoNumberPlaceholder="
-                                                        formatAutoNumberPreview(
-                                                            section.autoNumberPrefix,
-                                                            section.autoNumberPadding,
-                                                        )
-                                                    "
-                                                    :linkedId="linkedPickerTableId(field)"
-                                                    :token="currentApp.public_token"
-                                                    :members="previewMembers"
-                                                    variant="cell"
-                                                    inTable
-                                                    :modelValue="
+                                                    cell
+                                                    :model-value="
                                                         previewData[section.id][rowIdx][field.name]
                                                     "
-                                                    @update:modelValue="
+                                                    @update:model-value="
                                                         onPreviewFieldInput(
                                                             section,
                                                             rowIdx,
@@ -495,35 +484,21 @@
                                                                 : 'col-span-1'
                                                         "
                                                     >
-                                                        <label
-                                                            class="block text-xs font-medium text-gray-600 mb-1"
-                                                            >{{ field.label || field.name }}</label
-                                                        >
                                                         <AppSectionFieldInput
-                                                            :type="previewFieldType(field)"
+                                                            v-bind="previewInputProps"
                                                             :field="field"
-                                                            :isAutoNumber="
-                                                                section.autoNumberEnabled &&
-                                                                field.name ===
-                                                                    section.autoNumberField
-                                                            "
-                                                            :autoNumberPlaceholder="
-                                                                formatAutoNumberPreview(
-                                                                    section.autoNumberPrefix,
-                                                                    section.autoNumberPadding,
+                                                            :auto-number-text="
+                                                                previewAutoNumberText(
+                                                                    section,
+                                                                    field,
                                                                 )
                                                             "
-                                                            :linkedId="linkedPickerTableId(field)"
-                                                            :token="currentApp.public_token"
-                                                            :members="previewMembers"
-                                                            variant="block"
-                                                            inTable
-                                                            :modelValue="
+                                                            :model-value="
                                                                 previewData[section.id][rowIdx][
                                                                     field.name
                                                                 ]
                                                             "
-                                                            @update:modelValue="
+                                                            @update:model-value="
                                                                 onPreviewFieldInput(
                                                                     section,
                                                                     rowIdx,
@@ -604,35 +579,16 @@
                                                 : 'col-span-1'
                                         "
                                     >
-                                        <label class="block text-xs font-medium text-gray-600 mb-1">
-                                            {{ field.label || field.name }}
-                                            <span v-if="field.required" class="text-red-400 ml-0.5"
-                                                >*</span
-                                            >
-                                        </label>
-
                                         <AppSectionFieldInput
-                                            :type="previewFieldType(field)"
+                                            v-bind="previewInputProps"
                                             :field="field"
-                                            :isAutoNumber="
-                                                section.autoNumberEnabled &&
-                                                field.name === section.autoNumberField
+                                            :auto-number-text="
+                                                previewAutoNumberText(section, field)
                                             "
-                                            :autoNumberPlaceholder="
-                                                formatAutoNumberPreview(
-                                                    section.autoNumberPrefix,
-                                                    section.autoNumberPadding,
-                                                )
-                                            "
-                                            :linkedId="linkedPickerTableId(field)"
-                                            :token="currentApp.public_token"
-                                            :tables="availableTables"
-                                            :members="previewMembers"
-                                            variant="block"
-                                            :modelValue="
+                                            :model-value="
                                                 previewData[section.id][rowIdx][field.name]
                                             "
-                                            @update:modelValue="
+                                            @update:model-value="
                                                 onPreviewFieldInput(section, rowIdx, field, $event)
                                             "
                                         />
@@ -1363,11 +1319,7 @@ import BaseButton from "@/components/BaseButton.vue";
 import AppSectionFieldInput from "@/components/Projects/AppBuilder/AppSectionFieldInput.vue";
 import UserAvatarWithText from "@/components/UserAvatarWithText.vue";
 import SubmitterBadge from "@/components/Projects/SubmitterBadge.vue";
-import {
-    formatAutoNumberPreview,
-    linkedPickerTableId,
-    SYSTEM_FIELDS,
-} from "@/utils/projects/appSectionSync";
+import { formatAutoNumberPreview, SYSTEM_FIELDS } from "@/utils/projects/appSectionSync";
 import {
     RectangleGroupIcon,
     PlusIcon,
@@ -1486,13 +1438,30 @@ const {
 );
 const { startResize } = useAppBuilderColumnResize();
 
+const previewInputProps = computed(() => ({
+    token: currentApp.value.public_token || "",
+    workspaceId: route.params.id,
+    members: previewMembers.value,
+    linkTables: availableTables.value.map((table) => ({
+        id: table.id,
+        name: table.name,
+        display_name: table.displayName,
+    })),
+}));
+
+function previewAutoNumberText(section, field) {
+    if (!section.autoNumberEnabled || field.name !== section.autoNumberField) return null;
+
+    return formatAutoNumberPreview(section.autoNumberPrefix, section.autoNumberPadding);
+}
+
 // A single-select/multi-select field needs the add/remove link-sync
 // onPreviewLinkedFieldChange does; every other field type is a plain
 // in-place write to the preview row.
 function onPreviewFieldInput(section, rowIdx, field, value) {
     const type = previewFieldType(field);
 
-    if (type === "single-select" || type === "multi-select") {
+    if (type === "single-select" || type === "link") {
         onPreviewLinkedFieldChange(section, rowIdx, field, value);
     } else {
         previewData[section.id][rowIdx][field.name] = value;
@@ -1794,14 +1763,5 @@ onMounted(loadApps);
 }
 .rep-detail-row td {
     background: #f9fafb;
-}
-.rep-table td :deep(.plp-display) {
-    flex-wrap: nowrap;
-}
-.rep-table td :deep(.plp-placeholder) {
-    font-size: 13px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 </style>

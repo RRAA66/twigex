@@ -63,6 +63,8 @@ const props = defineProps({
     modelValue: { type: Array, default: null },
     // Without one, as in the builder's preview, files stay on the screen.
     token: { type: String, default: "" },
+    // Uploads in place of the form link, answering the uploaded files.
+    uploader: { type: Function, default: null },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -89,7 +91,7 @@ async function pick(event) {
 
     if (picked.length === 0) return;
 
-    if (!props.token) {
+    if (!props.token && !props.uploader) {
         const kept = picked.map((f) => ({ id: `kept-${++keptFiles}`, name: f.name, size: f.size }));
 
         emit("update:modelValue", [...files.value, ...kept]);
@@ -99,14 +101,22 @@ async function pick(event) {
 
     uploading.value = true;
     try {
-        const { data } = await formService.uploadPublicFormFiles(props.token, picked);
+        const uploaded = await upload(picked);
 
-        emit("update:modelValue", [...files.value, ...data]);
+        emit("update:modelValue", [...files.value, ...uploaded]);
     } catch (error) {
         alertStore.showError(extractErrorMessage(error));
     } finally {
         uploading.value = false;
     }
+}
+
+async function upload(picked) {
+    if (props.uploader) return props.uploader(picked);
+
+    const { data } = await formService.uploadPublicFormFiles(props.token, picked);
+
+    return data;
 }
 
 function remove(fileId) {

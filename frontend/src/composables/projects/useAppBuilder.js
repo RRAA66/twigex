@@ -89,6 +89,7 @@ function mapSectionFromApi(s) {
             fieldType: f.field_type || "text",
             linkedId: f.linked_id || "",
             parentTableId: f.parent_table_id || "",
+            singleSelect: Boolean(f.single_select),
             fetchFromField: f.fetch_from_field || "",
             fetchFromCol: f.fetch_from_col || "",
             formula: f.formula || null,
@@ -425,6 +426,7 @@ export function useAppBuilder(workspaceId, appId, router, sessionsCount) {
                 fieldType: h.header_usage || "text",
                 linkedId: h.linked_id || "",
                 parentTableId: h.parent_table_id || h.table_data?.parent_table_id || "",
+                singleSelect: Boolean(h.single_select || h.single_link),
             })),
         });
     }

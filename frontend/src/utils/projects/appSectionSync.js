@@ -23,6 +23,7 @@
 // one consistent with how Grid view's own linked fields work (ChangeTaskLinks
 // takes a list of ids to add/remove, not a single value).
 
+import { formFieldType } from "./forms";
 import { evaluateFormulaForRow, headerKey, toNumber } from "./formulas";
 
 // Columns every workspace task table has that a section never shows as one
@@ -51,7 +52,7 @@ const parentTableIdOf = (f) => f.parent_table_id || f.parentTableId;
 // how Airtable/monday-style tables pick a default before the user resizes.
 const DEFAULT_TABLE_COLUMN_WIDTHS = {
     "single-select": 160,
-    "multi-select": 180,
+    link: 180,
     assignee: 150,
     "master-link": 160,
     url: 160,
@@ -78,50 +79,29 @@ export function tableColumns(section) {
 }
 
 export function tableColumnWidth(field) {
-    return (
-        columnWidthOf(field) || DEFAULT_TABLE_COLUMN_WIDTHS[resolveSectionFieldType(field)] || 140
-    );
+    return columnWidthOf(field) || DEFAULT_TABLE_COLUMN_WIDTHS[appFieldType(field)] || 140;
 }
 
-export function resolveSectionFieldType(field) {
-    const ft = fieldTypeOf(field) || "";
+// A field in either shape, as the form's inputs read one.
+export function appFormField(field) {
+    const name = headerKey(field);
 
-    if (ft === "calculations") return "calculated";
-    if (ft === "default_date" || ft === "date") return "date";
-    if (ft === "assignee" || ft === "default_assignee") return "assignee";
-    if (ft === "url") return "url";
-    if (ft === "bool" || ft === "checkbox") return "checkbox";
-    if (ft === "number") return "number";
-    if (ft === "decimal") return "decimal";
-    if (ft === "master link") return "master-link";
-    if (ft === "file") return "file";
-    // Keyed off the relationship's own single-select flag, not the
-    // field_type string — a real field can have an empty field_type
-    // despite a real linked_id (seen in demo data), and a "link" field
-    // constrained to one record (single_link) is single-select too, not
-    // just the dedicated "single select"/"status" field types.
-    if (linkedIdOf(field)) return singleSelectOf(field) ? "single-select" : "multi-select";
-
-    return "text";
+    return {
+        header_name: name,
+        label: field.label || name,
+        placeholder: field.placeholder || "",
+        description: field.description || "",
+        required: Boolean(field.required),
+        field_type: fieldTypeOf(field) || "",
+        linked_id: linkedIdOf(field) || "",
+        parent_table_id: parentTableIdOf(field) || "",
+        single_select: Boolean(singleSelectOf(field)),
+        formula: field.formula || null,
+    };
 }
 
-// The linked-item picker's table id: a field linking to another real table
-// (field_type "link", or no field_type recorded at all — seen on a real
-// field created before field_type was always set) has linked_id set to
-// the relationship's own id, not a real workspace_tables row, so the picker
-// needs parent_table_id instead — regardless of whether the relationship is
-// constrained to one record (single_link) or not. "status" and the
-// dedicated "single select" field type are the opposite: linked_id already
-// is their real backing options table, and parent_table_id (though present
-// on them too) points elsewhere and must not be used for item lookup.
-export function linkedPickerTableId(field) {
-    const ft = fieldTypeOf(field);
-
-    if (ft === "status" || ft === "single select") {
-        return linkedIdOf(field);
-    }
-
-    return parentTableIdOf(field) || linkedIdOf(field);
+export function appFieldType(field) {
+    return formFieldType(appFormField(field));
 }
 
 // Recomputes every "calculations"-type field in a section's rows via the

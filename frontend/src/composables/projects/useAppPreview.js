@@ -6,12 +6,12 @@ import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import {
+    appFieldType,
     applyLinkedFieldChange,
     computeAggregatedTotals,
     computeSectionTotals,
     isFieldVisible,
     recomputeSectionCalcFields,
-    resolveSectionFieldType,
     SYSTEM_FIELDS,
     syncCrossSectionAggregation,
     syncNameFill,
@@ -31,7 +31,7 @@ export function useAppPreview(visibleSections, currentApp) {
     const previewListData = reactive({});
 
     function previewFieldType(field) {
-        return resolveSectionFieldType(field);
+        return appFieldType(field);
     }
 
     function previewSectionTotals(section) {
