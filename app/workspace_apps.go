@@ -323,24 +323,27 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		tlog.Errorw("Failed to read current app before update", "app_id", appID, "error", err)
 		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 	}
-	if current != nil {
-		incoming := make(map[string]struct{}, len(req.Sections))
-		for _, s := range req.Sections {
-			if s.ID != "" {
-				incoming[s.ID] = struct{}{}
-			}
+
+	if current == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	incoming := make(map[string]struct{}, len(req.Sections))
+	for _, s := range req.Sections {
+		if s.ID != "" {
+			incoming[s.ID] = struct{}{}
 		}
-		for _, cs := range current.Sections {
-			if !cs.HasSubmissions {
-				continue
-			}
-			if _, kept := incoming[cs.ID]; !kept {
+	}
+	for _, cs := range current.Sections {
+		if !cs.HasSubmissions {
+			continue
+		}
+		if _, kept := incoming[cs.ID]; !kept {
+			return nil, model.NewAppError("workspace.app_section_locked", http.StatusBadRequest)
+		}
+		for _, rs := range req.Sections {
+			if rs.ID == cs.ID && rs.TableID != cs.TableID {
 				return nil, model.NewAppError("workspace.app_section_locked", http.StatusBadRequest)
-			}
-			for _, rs := range req.Sections {
-				if rs.ID == cs.ID && rs.TableID != cs.TableID {
-					return nil, model.NewAppError("workspace.app_section_locked", http.StatusBadRequest)
-				}
 			}
 		}
 	}
