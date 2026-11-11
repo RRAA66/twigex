@@ -50,10 +50,8 @@ describe("reduceAggregateValues", () => {
     });
 });
 
-// Each test runs twice — once against the builder's internal camelCase shape
-// (AppBuilderView.vue), once against the public API's raw snake_case shape
-// (PublicApp.vue) — since that equivalence is the entire point of sharing
-// this logic between the two files.
+// Each test runs against the builder's camelCase shape and the public API's
+// snake_case shape.
 const shapes = {
     camelCase: {
         sectionType: (t) => ({ sectionType: t }),

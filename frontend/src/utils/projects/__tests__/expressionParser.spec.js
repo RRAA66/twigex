@@ -190,8 +190,6 @@ describe("evaluateExpression — date functions", () => {
     });
 
     it("WEEKDAY supports both numbering types", () => {
-        // Derive the expected weekday from the platform's own Date, so this
-        // doesn't depend on recalling which day of the week a date fell on.
         const jsDay = new Date(2026, 2, 15).getDay(); // 0=Sun..6=Sat
 
         expect(evalOk('WEEKDAY("2026-03-15", 1)')).toBe(jsDay + 1); // type 1: Sun=1..Sat=7

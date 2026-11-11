@@ -21,8 +21,6 @@ const calc = (formula, extra = {}) => ({
 });
 const fields = (...names) => names.map((value) => ({ type: "field", value }));
 
-// evaluateFormulaForRow is the lower-level dispatcher calculateRowValueForRow
-// wraps; these use it directly since it isn't gated on header_usage.
 const header = (name, args) => ({ formula: { name, args } });
 const constArg = (value) => ({ type: "const", value: String(value) });
 const fieldArg = (name) => ({ type: "field", value: name });
@@ -278,8 +276,6 @@ describe("evaluateFormulaForRow — date functions", () => {
     });
 
     it("WEEKDAY supports both numbering types", () => {
-        // Derive the expected weekday from the platform's own Date, so this
-        // doesn't depend on recalling which day of the week a date fell on.
         const jsDay = new Date(2026, 2, 15).getDay(); // 0=Sun..6=Sat
 
         expect(
@@ -303,8 +299,7 @@ describe("evaluateFormulaForRow — date functions", () => {
 
 describe("evaluateFormulaForRow — no general expression parser", () => {
     it("falls back to an empty string for an unrecognized function name", () => {
-        // Confirms there is no infix arithmetic/comparison syntax: a name
-        // that isn't one of the ~25 built-ins is simply unsupported.
+        // Infix syntax belongs to Advanced mode only.
         expect(evaluateFormulaForRow(header("MULTIPLY", [constArg(2), constArg(3)]), {})).toBe("");
     });
 

@@ -8,11 +8,8 @@ vi.mock("@/services/userService", () => ({ default: {} }));
 vi.mock("@/services/chatService", () => ({ default: {} }));
 vi.mock("@/services/notificationService", () => ({ default: {} }));
 
-// A connection opened with initialize({chat: false}) (a public app page) never
-// runs initialize({chat: true}), so chat/notification module state is never
-// wired up. The backend's Hub delivers by user id, not by page, so this same
-// connection can still receive a chat event meant for another tab; it must be
-// ignored, not crash on the null channelsStore/route/userStore.
+// The Hub delivers by user id, so a connection opened without chat can still
+// receive a chat event meant for another tab, and must ignore it.
 describe("handleEvent without chat initialized", () => {
     it("ignores a chat event instead of throwing on null chat state", () => {
         expect(() =>

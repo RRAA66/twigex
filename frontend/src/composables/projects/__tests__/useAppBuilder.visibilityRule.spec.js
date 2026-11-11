@@ -4,9 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { visibilityRuleFromApi, visibilityRuleToApi } from "../useAppBuilder";
 
-// visibility_rule's nested keys must be explicitly converted between the
-// builder's camelCase and the backend's snake_case JSON tags — see
-// visibilityRuleFromApi/visibilityRuleToApi in useAppBuilder.js.
+// The backend's JSON tags are snake_case and Go will not match camelCase
+// keys to them.
 describe("visibilityRuleToApi", () => {
     it("converts the legacy single-condition shape to snake_case", () => {
         const rule = { triggerField: "status", operator: "equals", value: "approved" };
