@@ -173,6 +173,7 @@ const fieldsByTable = reactive({});
 const names = reactive({});
 const editor = ref(null);
 let searchTimer = null;
+let searchRequest = 0;
 
 function update(rules) {
     emit("update:modelValue", rules);
@@ -280,16 +281,20 @@ async function onFieldChange() {
 function searchRecords() {
     clearTimeout(searchTimer);
 
+    const request = ++searchRequest;
+
     return new Promise((resolve) => {
         searchTimer = setTimeout(async () => {
             const current = editor.value;
             const field = current && fieldOf(current.tableId, current.field);
 
             if (field) {
-                current.results = await loadRecords(field.linked_table_id, {
+                const results = await loadRecords(field.linked_table_id, {
                     q: current.search,
                     limit: 50,
                 });
+
+                if (request === searchRequest) current.results = results;
             }
 
             resolve();
