@@ -158,6 +158,8 @@ const props = defineProps({
     linkedItemsForCheckbox: Array,
     isAtFirstLinkedLevel: Boolean,
     title: { type: String, default: "" },
+    // The locked field's override was confirmed before the dialog opened.
+    lockOverride: { type: Boolean, default: false },
 });
 
 const getSelectedItem = computed({
@@ -220,7 +222,6 @@ const checkIfTaskShouldBeVisible = (taskId) =>
     matchesShownFilter(route.params.id, route.params.tid, taskId);
 
 const rolesStore = useWorkspaceRolesStore();
-const canOverrideLockedFields = computed(() => rolesStore.canEditLockedFields(props.tableId));
 const lockConfirmOpen = ref(false);
 const pendingLinkOverride = ref(null);
 
@@ -692,7 +693,7 @@ const linkSelectedItems = async () => {
             .catch((error) => {
                 if (
                     error?.response?.data?.id === "workspace.field_locked" &&
-                    canOverrideLockedFields.value &&
+                    rolesStore.canEditLockedFields(tableID) &&
                     !override
                 ) {
                     pendingLinkOverride.value = () => attemptLink(true);
@@ -703,7 +704,7 @@ const linkSelectedItems = async () => {
             });
     };
 
-    attemptLink(false);
+    attemptLink(props.lockOverride);
 
     closeDialog();
     isTouchedCheckbox.value = false;
