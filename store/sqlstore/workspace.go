@@ -8318,10 +8318,10 @@ func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspac
 	rows, err := w.Db.QueryContext(ctx, `
 		SELECT wf.field_name, COALESCE(wf.field_display_name, wf.field_name), COALESCE(wf.field_type,'')
 		FROM workspace_fields wf
-		INNER JOIN workspace_tables wt ON wt.id = ?
+		INNER JOIN workspace_tables wt ON wt.id = ? AND wt.workspace_id = ?
 		WHERE wf.table_id = COALESCE(NULLIF(wt.parent_table_id, ''), wt.id)
 		  AND wf.deleted_at = 0
-		ORDER BY wf.field_name`, tableID)
+		ORDER BY wf.field_name`, tableID, workspaceID)
 	if err != nil {
 		return nil, err
 	}

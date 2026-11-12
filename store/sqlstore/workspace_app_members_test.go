@@ -56,3 +56,21 @@ func TestDeleteAppRemovesItsSessionsSubmissionsAndMembers(t *testing.T) {
 		}
 	}
 }
+
+func TestGetTableFieldsForAppOnlyInTheNamedWorkspace(t *testing.T) {
+	w := setupTaskLinks(t)
+	cleanTables(t, "workspace_fields")
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at)
+		VALUES ('f1', 'ws', 't-a', 'price', 'Price', 'number', 1, 0)`)
+
+	for workspaceID, want := range map[string]int{"ws": 1, "ws-other": 0} {
+		fields, err := w.GetTableFieldsForApp(context.Background(), workspaceID, "t-a")
+		if err != nil {
+			t.Fatalf("GetTableFieldsForApp: %v", err)
+		}
+
+		if len(fields) != want {
+			t.Errorf("through %s: got %d fields, want %d", workspaceID, len(fields), want)
+		}
+	}
+}

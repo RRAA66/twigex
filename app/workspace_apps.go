@@ -840,6 +840,10 @@ func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID str
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -849,7 +853,9 @@ func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID str
 		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
 	}
 
-	return fields, nil
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+
+	return slices.DeleteFunc(fields, func(f model.TableFieldInfo) bool { return hidden[f.Name] }), nil
 }
 
 type AppListSectionResponse struct {

@@ -55,3 +55,45 @@ func TestCreateWorkspaceAppRefusesATableOfAnotherWorkspace(t *testing.T) {
 		t.Error("CreateApp ran for a section naming another workspace's table")
 	}
 }
+
+type fakeTableFieldsStore struct {
+	*fakeAppExportStore
+	tablesOf map[string]string
+}
+
+func (f *fakeTableFieldsStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	return f.tablesOf[tableID], nil
+}
+
+func (f *fakeTableFieldsStore) GetTableFieldsForApp(context.Context, string, string) ([]model.TableFieldInfo, error) {
+	return []model.TableFieldInfo{{Name: "price"}, {Name: "cost"}}, nil
+}
+
+func tableFieldsApp() *App {
+	ws := &fakeTableFieldsStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-mine": "ws1", "t-foreign": "ws2"}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	return a
+}
+
+func TestGetTableFieldsForAppRefusesATableOfAnotherWorkspace(t *testing.T) {
+	_, appErr := tableFieldsApp().GetTableFieldsForApp(context.Background(), "ws1", "t-foreign", model.User{ID: "u1"})
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("want 403, got %v", appErr)
+	}
+}
+
+func TestGetTableFieldsForAppLeavesOutFieldsTheRoleHides(t *testing.T) {
+	a := tableFieldsApp()
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"cost": model.FieldAccessHidden}}}
+
+	fields, appErr := a.GetTableFieldsForApp(context.Background(), "ws1", "t-mine", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetTableFieldsForApp: %v", appErr)
+	}
+
+	if len(fields) != 1 || fields[0].Name != "price" {
+		t.Errorf("fields = %+v, want only price", fields)
+	}
+}
