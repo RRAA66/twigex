@@ -241,7 +241,10 @@ func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID st
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	visible, err := a.Store.Workspace.RowsMatching(context.Background(), tableName, []string{taskID}, scope)
+	ctx, cancel := a.dbCtx(context.Background())
+	defer cancel()
+
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
 	if err != nil || !visible[taskID] {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
