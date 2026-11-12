@@ -46,6 +46,9 @@ type projectChange struct {
 	onlyUsers   map[string]bool
 	// headers are the task's table's, read for the tasks its link cells name.
 	headers []model.WorkspaceHeaders
+	// revealsField names a field the change gives away the value of, such as
+	// the grouping field of a Kanban column, so users kept from it are left out.
+	revealsField string
 }
 
 // publishProjectChange pushes a change to the connected users who may see it:
@@ -153,8 +156,13 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
+		hidden := hiddenOnly(access.RestrictedFields(change.tableID))
+		if hidden[change.revealsField] {
+			continue
+		}
+
 		recipients[user.ID] = true
-		if hidden := hiddenOnly(access.RestrictedFields(change.tableID)); change.task != nil && len(hidden) > 0 {
+		if change.task != nil && len(hidden) > 0 {
 			hiddenFields[user.ID] = hidden
 		}
 
