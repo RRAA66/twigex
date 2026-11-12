@@ -901,7 +901,8 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 		for _, f := range s.Fields {
 			if f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID {
 				workspaceID = s.WorkspaceID
-				extraCols = append(extraCols, fetchFromColsForLinkedField(s, f.HeaderName)...)
+				hidden := a.hiddenFieldsFor(*user, s.WorkspaceID, linkedTableID)
+				extraCols = append(extraCols, fetchFromColsForLinkedField(s, f.HeaderName, hidden)...)
 			}
 		}
 	}
@@ -940,11 +941,11 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 }
 
 // Fetch-from is scoped to the linked picker's own section, never across
-// sections.
-func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldHeaderName string) []string {
+// sections, and to the linked table's columns the user's role does not hide.
+func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldHeaderName string, hidden map[string]bool) []string {
 	var cols []string
 	for _, f := range section.Fields {
-		if f.FetchFromField == linkedFieldHeaderName && f.FetchFromCol != "" {
+		if f.FetchFromField == linkedFieldHeaderName && f.FetchFromCol != "" && !hidden[f.FetchFromCol] {
 			cols = append(cols, f.FetchFromCol)
 		}
 	}
