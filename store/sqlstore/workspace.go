@@ -8291,10 +8291,10 @@ func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspac
 	rows, err := w.Db.QueryContext(ctx, `
 		SELECT wf.field_name, COALESCE(wf.field_display_name, wf.field_name), COALESCE(wf.field_type,'')
 		FROM workspace_fields wf
-		INNER JOIN workspace_tables wt ON wt.id = ?
+		INNER JOIN workspace_tables wt ON wt.id = ? AND wt.workspace_id = ?
 		WHERE wf.table_id = COALESCE(NULLIF(wt.parent_table_id, ''), wt.id)
 		  AND wf.deleted_at = 0
-		ORDER BY wf.field_name`, tableID)
+		ORDER BY wf.field_name`, tableID, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -8793,7 +8793,7 @@ func missingTableFields(sectionID string, existing, tableFields []model.Workspac
 	return missing
 }
 
-func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error) {
+func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
 	if len(columns) == 0 {
 		return []map[string]interface{}{}, 0, nil
 	}
@@ -8824,21 +8824,26 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 		cols = append(cols, quoted)
 	}
 
-	baseWhere := "deleted_at = 0 OR deleted_at IS NULL"
+	baseWhere := "(deleted_at = 0 OR deleted_at IS NULL)"
 	var args []interface{}
 	if search != "" {
-		baseWhere = "(deleted_at = 0 OR deleted_at IS NULL) AND `name` LIKE ?"
+		baseWhere += " AND `name` LIKE ?"
 		args = append(args, "%"+escapeLike(search)+"%")
 	}
 
+	if access.SQL != "" {
+		baseWhere += " AND (" + access.SQL + ")"
+		args = append(args, access.Args...)
+	}
+
 	var total int
-	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", table, baseWhere)
+	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s AS main WHERE %s", table, baseWhere)
 	if err := w.Db.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	colStr := strings.Join(cols, ", ")
-	q := fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, table, baseWhere)
+	q := fmt.Sprintf("SELECT %s FROM %s AS main WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, table, baseWhere)
 	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
@@ -8931,22 +8936,6 @@ func (w *workspaceRepository) GetAppLinkedTableInfo(ctx context.Context, linkedT
 	}
 
 	return tableName, singleSelect, err
-}
-
-func (w *workspaceRepository) CreateAppSession(ctx context.Context, s *model.WorkspaceAppSession) error {
-	_, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at, submitter_info) VALUES (?, ?, ?, ?, ?)`,
-		s.ID, s.AppID, s.SubmittedBy, s.SubmittedAt, s.SubmitterInfo,
-	)
-	return err
-}
-
-func (w *workspaceRepository) CreateAppSubmission(ctx context.Context, sub *model.WorkspaceAppSubmission) error {
-	_, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id, parent_task_id, submitted_by, submitted_at, submitter_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sub.ID, sub.SessionID, sub.AppID, sub.SectionID, sub.TaskID, sub.ParentTaskID, sub.SubmittedBy, sub.SubmittedAt, sub.SubmitterInfo,
-	)
-	return err
 }
 
 func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
@@ -9081,14 +9070,6 @@ func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID strin
 	return sessions, rows.Err()
 }
 
-func (w *workspaceRepository) CreateAppSubmissionLink(ctx context.Context, link *model.WorkspaceAppSubmissionLink) error {
-	_, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_submission_links (id, session_id, app_id, section_id, workspace_id, table_id, record_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		link.ID, link.SessionID, link.AppID, link.SectionID, link.WorkspaceID, link.TableID, link.RecordID, link.CreatedAt,
-	)
-	return err
-}
-
 func (w *workspaceRepository) GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error) {
 	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, session_id, app_id, section_id, task_id, COALESCE(parent_task_id,''), submitted_by, submitted_at
@@ -9202,7 +9183,12 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 	sections := `SELECT s.id FROM workspace_app_sections s
 		INNER JOIN workspace_apps a ON a.id = s.app_id
 		WHERE a.id = ? AND a.workspace_id = ?`
+	app := `SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?`
 	for _, query := range []string{
+		`DELETE FROM workspace_app_submission_links WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_submissions WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_sessions WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_members WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_sequences WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_section_fields WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_sections WHERE app_id IN (SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?)`,
@@ -9257,35 +9243,6 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 	}
 
 	return result, nil
-}
-
-func (w *workspaceRepository) CreateAppSectionRow(ctx context.Context, tableName string, fields map[string]interface{}) (string, error) {
-	table, err := quoteIdent(tableName)
-	if err != nil {
-		return "", err
-	}
-
-	id := model.NewID()
-	columns := []string{"id", "created_at"}
-	values := []interface{}{id, time.Now().Unix()}
-	for col, val := range fields {
-		if col == "" || val == nil {
-			continue
-		}
-
-		quoted, err := quoteIdent(col)
-		if err != nil {
-			return "", err
-		}
-
-		columns = append(columns, quoted)
-		values = append(values, val)
-	}
-
-	colStr := fmt.Sprintf("(%s)", strings.Join(columns, ", "))
-	query := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", table, colStr, sqlPlaceholders(len(values)))
-	_, err = w.Db.ExecContext(ctx, query, values...)
-	return id, err
 }
 
 // Written once at App Builder submission for the fields the section owns;

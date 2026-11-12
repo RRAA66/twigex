@@ -2725,6 +2725,7 @@ func (a *API) initApps() {
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/files", a.uploadPublicAppFiles).Methods("POST")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions", a.getMyAppSubmissions).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions/{sessionId}", a.getMyAppSubmission).Methods("GET")
+	a.BaseRoutes.Apps.Use(a.RequireCSRF)
 }
 
 func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {
@@ -2920,13 +2921,13 @@ func (a *API) submitPublicApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, appErr := a.app.SubmitPublicApp(r.Context(), params["token"], body, user, a.app.ClientIP(r))
+	sessionID, appErr := a.app.SubmitPublicApp(r.Context(), params["token"], body, user, a.app.ClientIP(r))
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
 	}
 
-	respondJSON(w, http.StatusOK, created)
+	respondJSON(w, http.StatusOK, map[string]string{"id": sessionID})
 }
 
 func (a *API) getPublicAppLinkedItems(w http.ResponseWriter, r *http.Request) {
@@ -2971,23 +2972,30 @@ func (a *API) getPublicAppListSection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
-	user, _ := a.app.GetCurrentUser(r)
-
-	params := mux.Vars(r)
-
-	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
-	if err := r.ParseMultipartForm(100 << 20); err != nil {
-		respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
-		return
-	}
-
-	files, appErr := a.app.UploadPublicAppFiles(r.Context(), params["token"], r, user)
+	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
 	}
 
-	respondJSON(w, http.StatusOK, files)
+	app, appErr := a.app.CheckAppUpload(r.Context(), mux.Vars(r)["token"], user, a.app.ClientIP(r))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	files, ok := parseUploadedFiles(w, r, maxFormUploadBytes, "files")
+	if !ok {
+		return
+	}
+
+	uploaded, appErr := a.app.UploadAppFiles(r.Context(), app, files, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, uploaded)
 }
 
 func (a *API) getAppSessions(w http.ResponseWriter, r *http.Request) {
@@ -3026,7 +3034,10 @@ func (a *API) exportAppSessionsCSV(w http.ResponseWriter, r *http.Request) {
 
 	params := mux.Vars(r)
 
-	data, appErr := a.app.ExportAppSessionsCSV(r.Context(), params["appId"], params["id"], *user)
+	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
+	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)
+
+	data, appErr := a.app.ExportAppSessionsCSV(r.Context(), params["appId"], params["id"], *user, dateFrom, dateTo)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

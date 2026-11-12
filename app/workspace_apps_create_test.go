@@ -1,0 +1,133 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/twigex/twigex/model"
+)
+
+type fakeAppCreateStore struct {
+	*fakeAppExportStore
+	tablesOf map[string]string // table id -> its workspace
+	created  bool
+}
+
+func (f *fakeAppCreateStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
+	return []model.ProjectWorkspaceRole{{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionCreateApp, model.PermissionViewGrid}}}, nil
+}
+
+func (f *fakeAppCreateStore) TableBelongsToWorkspace(_ context.Context, tableID, workspaceID string) (bool, error) {
+	return f.tablesOf[tableID] == workspaceID, nil
+}
+
+func (f *fakeAppCreateStore) CreateApp(context.Context, *model.WorkspaceApp) error {
+	f.created = true
+	return nil
+}
+
+func (f *fakeAppCreateStore) AddAppMember(context.Context, *model.WorkspaceAppMember) error {
+	return nil
+}
+
+func TestCreateWorkspaceAppRefusesATableOfAnotherWorkspace(t *testing.T) {
+	ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-foreign": "ws2"}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	a.Server.License = &model.License{
+		StartsAt:  time.Now().Add(-time.Hour).Unix(),
+		ExpiresAt: time.Now().Add(time.Hour).Unix(),
+		Features:  &model.Features{AppBuilderForms: boolPtr(true)},
+	}
+
+	req := model.WorkspaceApp{Sections: []model.WorkspaceAppSection{{TableID: "t-foreign", WorkspaceID: "ws1"}}}
+	_, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", req, model.User{ID: "u1"})
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("want 403, got %v", appErr)
+	}
+
+	if ws.created {
+		t.Error("CreateApp ran for a section naming another workspace's table")
+	}
+}
+
+type fakeTableFieldsStore struct {
+	*fakeAppExportStore
+	tablesOf map[string]string
+}
+
+func (f *fakeTableFieldsStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	return f.tablesOf[tableID], nil
+}
+
+func (f *fakeTableFieldsStore) GetTableFieldsForApp(context.Context, string, string) ([]model.TableFieldInfo, error) {
+	return []model.TableFieldInfo{{Name: "price"}, {Name: "cost"}}, nil
+}
+
+func tableFieldsApp() *App {
+	ws := &fakeTableFieldsStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-mine": "ws1", "t-foreign": "ws2"}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	return a
+}
+
+func TestGetTableFieldsForAppRefusesATableOfAnotherWorkspace(t *testing.T) {
+	_, appErr := tableFieldsApp().GetTableFieldsForApp(context.Background(), "ws1", "t-foreign", model.User{ID: "u1"})
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("want 403, got %v", appErr)
+	}
+}
+
+func TestGetTableFieldsForAppLeavesOutFieldsTheRoleHides(t *testing.T) {
+	a := tableFieldsApp()
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"cost": model.FieldAccessHidden}}}
+
+	fields, appErr := a.GetTableFieldsForApp(context.Background(), "ws1", "t-mine", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetTableFieldsForApp: %v", appErr)
+	}
+
+	if len(fields) != 1 || fields[0].Name != "price" {
+		t.Errorf("fields = %+v, want only price", fields)
+	}
+}
+
+func (f *fakeAppCreateStore) GetTableFieldsForApp(_ context.Context, _, tableID string) ([]model.TableFieldInfo, error) {
+	return []model.TableFieldInfo{{Name: "total"}, {Name: "line_total"}}, nil
+}
+
+func TestCreateWorkspaceAppRefusesTotalsIntoColumnsThatAreNotFields(t *testing.T) {
+	for _, rule := range []model.AggregationRule{
+		{TargetField: "deleted_at", SourceSectionID: "sec-rep", SourceField: "line_total"},
+		{TargetField: "total", SourceSectionID: "sec-rep", SourceField: "created_by"},
+		{TargetField: "total", SourceSectionID: "sec-gone", SourceField: "line_total"},
+	} {
+		ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-order": "ws1", "t-items": "ws1"}}
+		a := exportAppTestApp(ws.fakeAppExportStore)
+		a.Store.Workspace = ws
+		a.Server.License = &model.License{
+			StartsAt:  time.Now().Add(-time.Hour).Unix(),
+			ExpiresAt: time.Now().Add(time.Hour).Unix(),
+			Features:  &model.Features{AppBuilderForms: boolPtr(true)},
+		}
+
+		req := model.WorkspaceApp{Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", AggregationRules: []model.AggregationRule{rule}},
+			{ID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1"},
+		}}
+		_, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", req, model.User{ID: "u1"})
+		if appErr == nil || appErr.Status != http.StatusBadRequest {
+			t.Errorf("rule %+v: want 400, got %v", rule, appErr)
+		}
+
+		if ws.created {
+			t.Errorf("rule %+v: created the app", rule)
+		}
+	}
+}

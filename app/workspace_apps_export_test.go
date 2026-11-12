@@ -45,6 +45,14 @@ func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMe
 	return &model.WorkspaceMember{Role: role}, nil
 }
 
+func (f *fakeAppExportStore) IsMember(string, string) (bool, error) {
+	return !f.notMember, nil
+}
+
+func (f *fakeAppExportStore) UserHasAnyGroupAccess(string, string) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeAppExportStore) GetGroupRolesForUser(string, string) ([]string, error) {
 	return nil, nil
 }
@@ -53,10 +61,10 @@ func (f *fakeAppExportStore) GetRolesByName(names []string, _ string) ([]model.P
 	var roles []model.ProjectWorkspaceRole
 	for _, name := range names {
 		if name == "admin" {
-			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateApp}})
+			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateApp, model.PermissionViewGrid}})
 			continue
 		}
-		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, PerTableMode: f.perTableRole})
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, PerTableMode: f.perTableRole, Permissions: []string{model.PermissionViewGrid}})
 	}
 	return roles, nil
 }
@@ -183,7 +191,7 @@ func TestExportAppSessionsCSV_ExpandsRepeatingRows(t *testing.T) {
 	}
 	a := exportAppTestApp(ws)
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -239,7 +247,7 @@ func TestExportAppSessionsCSV_SingleRowWhenNoRepeatingSections(t *testing.T) {
 	}
 	a := exportAppTestApp(ws)
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -249,6 +257,39 @@ func TestExportAppSessionsCSV_SingleRowWhenNoRepeatingSections(t *testing.T) {
 	}
 	if len(records) != 2 { // header + 1 row
 		t.Fatalf("got %d CSV rows (incl. header), want 2: %v", len(records), records)
+	}
+}
+
+func TestExportAppSessionsCSV_KeepsOnlySessionsInTheDateRange(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "customer", Label: "Customer", Visible: true}},
+		}},
+	}
+	ws := &fakeAppExportStore{
+		app: app,
+		sessions: []model.WorkspaceAppSession{
+			{ID: "early", AppID: "app1", SubmittedAt: 100},
+			{ID: "inside", AppID: "app1", SubmittedAt: 200},
+			{ID: "late", AppID: "app1", SubmittedAt: 300},
+		},
+	}
+	a := exportAppTestApp(ws)
+
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 150, 250)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+
+	if len(records) != 2 || records[1][0] != "inside" {
+		t.Fatalf("want only the session inside the range, got %v", records)
 	}
 }
 
@@ -284,7 +325,7 @@ func TestExportAppSessionsCSV_RendersLinkedFieldDisplayName(t *testing.T) {
 	}
 	a := exportAppTestApp(ws)
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -355,7 +396,7 @@ func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
 		}
 		a := exportAppTestApp(ws)
 
-		if _, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}); appErr != nil {
+		if _, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0); appErr != nil {
 			t.Fatalf("unexpected error: %+v", appErr)
 		}
 	})
@@ -368,4 +409,57 @@ func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
 			t.Fatalf("unexpected error: %+v", appErr)
 		}
 	})
+}
+
+func exportSingleOrder(t *testing.T, fields []model.WorkspaceAppSectionField, row map[string]interface{}) [][]string {
+	t.Helper()
+
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "=Order", TableID: "t-order", SectionType: "form", Fields: fields},
+		}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		rows:        map[string]map[string]interface{}{"order-1": row},
+	}
+
+	data, appErr := exportAppTestApp(ws).ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+
+	return records
+}
+
+func TestExportAppSessionsCSV_KeepsCellsFromRunningAsFormulas(t *testing.T) {
+	records := exportSingleOrder(t,
+		[]model.WorkspaceAppSectionField{{HeaderName: "note", Label: "+Note", Visible: true}},
+		map[string]interface{}{"id": "order-1", "note": "=HYPERLINK(\"http://x\")"},
+	)
+
+	if got := records[0][3]; got != "'=Order: +Note" {
+		t.Errorf("header = %q, want it kept from running as a formula", got)
+	}
+	if got := records[1][3]; got != "'=HYPERLINK(\"http://x\")" {
+		t.Errorf("cell = %q, want it kept from running as a formula", got)
+	}
+}
+
+func TestExportAppSessionsCSV_FieldsWithTheSameLabelKeepTheirOwnColumns(t *testing.T) {
+	records := exportSingleOrder(t,
+		[]model.WorkspaceAppSectionField{
+			{HeaderName: "start", Label: "Date", Visible: true},
+			{HeaderName: "end", Label: "Date", Visible: true},
+		},
+		map[string]interface{}{"id": "order-1", "start": "2026-01-01", "end": "2026-02-01"},
+	)
+
+	if got := records[1][3:]; len(got) != 2 || got[0] != "2026-01-01" || got[1] != "2026-02-01" {
+		t.Errorf("cells = %v, want each date in its own column", got)
+	}
 }

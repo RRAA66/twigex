@@ -47,17 +47,23 @@ func TestGetAppListSectionRowsRefusesAColumnThatIsNotAName(t *testing.T) {
 	mustExec(t, "INSERT INTO zz_app_sec_tasks (id, name, created_at, deleted_at) VALUES ('r1', 'Row', 1, 0)")
 
 	w := &workspaceRepository{Db: testDB}
-	rows, _, err := w.GetAppListSectionRows(context.Background(), "zz_app_sec_tasks", []string{"name`, (SELECT 'leak') AS `x"}, 1, 10, "")
+	rows, _, err := w.GetAppListSectionRows(context.Background(), "zz_app_sec_tasks", []string{"name`, (SELECT 'leak') AS `x"}, 1, 10, "", model.SQLFilter{})
 	if err == nil {
 		t.Errorf("a crafted column ran: %v", rows)
 	}
 }
 
-func TestCreateAppSectionRowRefusesAColumnThatIsNotAName(t *testing.T) {
+func TestInsertAppRowRefusesAColumnThatIsNotAName(t *testing.T) {
 	seedAppSectionTable(t)
 
-	w := &workspaceRepository{Db: testDB}
-	if _, err := w.CreateAppSectionRow(context.Background(), "zz_app_sec_tasks", map[string]interface{}{"name`, `status": "x"}); err == nil {
+	tx, err := testDB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	row := model.AppRowWrite{ID: "r1", TableName: "zz_app_sec_tasks", CreatedAt: 1, Values: map[string]any{"name`, `status": "x"}}
+	if err := insertAppRowTx(context.Background(), tx, row); err == nil {
 		t.Error("a crafted column was written")
 	}
 }

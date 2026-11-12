@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/twigex/twigex/config"
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store"
 )
@@ -22,7 +24,7 @@ var testAppUser = &model.User{ID: "u1"}
 
 type linkCall struct {
 	tableID, taskID, field string
-	add, remove            []string
+	add                    []string
 }
 
 type fakeAppSubmitStore struct {
@@ -34,23 +36,56 @@ type fakeAppSubmitStore struct {
 	rows             []map[string]interface{}
 	submissions      []*model.WorkspaceAppSubmission
 	linkCalls        []linkCall
-	nextTaskID       int
 	insertErrTable   string
 	sessions         []*model.WorkspaceAppSession
-	deletedTaskIDs   []string
+	attachments      []model.WorkspaceAttachment
 	appPerms         []model.AppPermission
+	// Workspaces the user is not a member of, whatever workspaceMembers says.
+	outsideWorkspaces map[string]bool
+	linkedRowsAccess  []model.SQLFilter
+	linkTables        []model.FormLinkTable
+}
+
+// Writes all of a submission or, for insertErrTable, none of it, as the
+// store's transaction does.
+func (f *fakeAppSubmitStore) CreateAppSession(_ context.Context, write model.AppSessionWrite) error {
+	for _, row := range write.Rows {
+		if row.TableName == f.insertErrTable {
+			return errors.New("insert failed")
+		}
+	}
+
+	for _, row := range write.Rows {
+		stored := map[string]interface{}{"_table": row.TableName, "_id": row.ID}
+		for k, v := range row.Values {
+			stored[k] = v
+		}
+		f.rows = append(f.rows, stored)
+
+		for field, ids := range row.Links {
+			f.linkCalls = append(f.linkCalls, linkCall{tableID: row.TableID, taskID: row.ID, field: field, add: ids})
+		}
+		f.attachments = append(f.attachments, row.Attachments...)
+	}
+
+	for i := range write.Submissions {
+		f.submissions = append(f.submissions, &write.Submissions[i])
+	}
+	f.sessions = append(f.sessions, &write.Session)
+
+	return nil
 }
 
 func (f *fakeAppSubmitStore) GetAppByToken(context.Context, string) (*model.WorkspaceApp, error) {
 	if f.appByTokenErr != nil {
 		return nil, f.appByTokenErr
 	}
-	return f.app, nil
-}
-
-func (f *fakeAppSubmitStore) CreateAppSession(_ context.Context, session *model.WorkspaceAppSession) error {
-	f.sessions = append(f.sessions, session)
-	return nil
+	if f.app == nil {
+		return nil, nil
+	}
+	app := *f.app
+	app.Sections = slices.Clone(f.app.Sections)
+	return &app, nil
 }
 
 func (f *fakeAppSubmitStore) GetTableName(tableID string) (string, error) {
@@ -72,47 +107,6 @@ func (f *fakeAppSubmitStore) GetTableRowByID(tableName, taskID string) (map[stri
 	return nil, nil
 }
 
-func (f *fakeAppSubmitStore) CreateAppSectionRow(_ context.Context, tableName string, fields map[string]interface{}) (string, error) {
-	if tableName == f.insertErrTable {
-		return "", errors.New("insert failed")
-	}
-	f.nextTaskID++
-	id := fmt.Sprintf("task-%d", f.nextTaskID)
-	row := map[string]interface{}{"_table": tableName, "_id": id}
-	for k, v := range fields {
-		row[k] = v
-	}
-	f.rows = append(f.rows, row)
-	return id, nil
-}
-
-func (f *fakeAppSubmitStore) DeleteTaskTx(_ string, _ bool, taskIDs []string, _ []model.DeleteCascade) (bool, error) {
-	f.deletedTaskIDs = append(f.deletedTaskIDs, taskIDs...)
-	return true, nil
-}
-
-func (f *fakeAppSubmitStore) GetJunctionTablesForLinkedTable(string) ([]string, error) {
-	return nil, nil
-}
-
-func (f *fakeAppSubmitStore) GetJunctionTablesForMainTable(string) ([]string, error) {
-	return nil, nil
-}
-
-func (f *fakeAppSubmitStore) GetTaskAssigneeID(string, string) (string, error) {
-	return "", nil
-}
-
-func (f *fakeAppSubmitStore) ChangeTaskLinks(_ context.Context, _, tableID, taskID, field string, add, remove []string) (*map[string]interface{}, error) {
-	f.linkCalls = append(f.linkCalls, linkCall{tableID: tableID, taskID: taskID, field: field, add: add, remove: remove})
-	return nil, nil
-}
-
-func (f *fakeAppSubmitStore) CreateAppSubmission(_ context.Context, submission *model.WorkspaceAppSubmission) error {
-	f.submissions = append(f.submissions, submission)
-	return nil
-}
-
 func (f *fakeAppSubmitStore) GetAppSectionRow(_ context.Context, _, id string) (map[string]interface{}, error) {
 	return map[string]interface{}{"id": id}, nil
 }
@@ -127,11 +121,13 @@ func (f *fakeAppSubmitStore) GetMembers(string) ([]model.WorkspaceMember, error)
 	return nil, nil
 }
 
-func (f *fakeAppSubmitStore) GetUserByUserID(userID, _ string) (*model.WorkspaceMember, error) {
-	if !f.workspaceMembers[userID] {
+func (f *fakeAppSubmitStore) GetUserByUserID(userID, workspaceID string) (*model.WorkspaceMember, error) {
+	if f.workspaceMembers != nil && !f.workspaceMembers[userID] || f.outsideWorkspaces[workspaceID] {
 		return nil, nil
 	}
-	return &model.WorkspaceMember{Role: "member"}, nil
+	// The workspace's id is a role name too, for tests telling workspaces
+	// apart.
+	return &model.WorkspaceMember{Role: "member " + workspaceID}, nil
 }
 
 func (f *fakeAppSubmitStore) GetGroupRolesForUser(string, string) ([]string, error) {
@@ -141,7 +137,7 @@ func (f *fakeAppSubmitStore) GetGroupRolesForUser(string, string) ([]string, err
 func (f *fakeAppSubmitStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
 	roles := make([]model.ProjectWorkspaceRole, 0, len(names))
 	for _, name := range names {
-		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name})
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, Permissions: []string{model.PermissionViewGrid}})
 	}
 	return roles, nil
 }
@@ -170,10 +166,15 @@ func (f *fakeAppSubmitStore) GetAppSessionSubmitter(_ context.Context, sessionID
 }
 
 func (f *fakeAppSubmitStore) GetAppLinkTables(context.Context, string) ([]model.FormLinkTable, error) {
-	return nil, nil
+	return f.linkTables, nil
 }
 
-func (f *fakeAppSubmitStore) GetTableWorkspaceID(context.Context, string) (string, error) {
+func (f *fakeAppSubmitStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	for _, sec := range f.app.Sections {
+		if sec.TableID == tableID && sec.WorkspaceID != "" {
+			return sec.WorkspaceID, nil
+		}
+	}
 	return f.app.WorkspaceID, nil
 }
 
@@ -191,7 +192,10 @@ func (f *fakeAppSubmitStore) UserHasAnyGroupAccess(string, string) (bool, error)
 
 // A nil workspaceMembers makes every user a workspace member, for the tests
 // that are not about who may open the app.
-func (f *fakeAppSubmitStore) IsMember(_ string, userID string) (bool, error) {
+func (f *fakeAppSubmitStore) IsMember(workspaceID string, userID string) (bool, error) {
+	if f.outsideWorkspaces[workspaceID] {
+		return false, nil
+	}
 	if f.workspaceMembers == nil {
 		return true, nil
 	}
@@ -201,10 +205,6 @@ func (f *fakeAppSubmitStore) IsMember(_ string, userID string) (bool, error) {
 func (f *fakeAppSubmitStore) IsAppMember(_ context.Context, _ string, userID string) (bool, bool, int, error) {
 	level, ok := f.appMembers[userID]
 	return ok, false, level, nil
-}
-
-func (f *fakeAppSubmitStore) LockRowFields(context.Context, string, string, string, []string) error {
-	return nil
 }
 
 type fakeAuthCounter struct {
@@ -307,12 +307,12 @@ func TestSubmitPublicApp_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "x"}},
 		},
 	}
-	created, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	sessionID, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
 	if appErr != nil {
 		t.Fatalf("expected no error (fake success) for a filled honeypot, got %v", appErr)
 	}
-	if created != nil {
-		t.Errorf("expected no rows to be returned, got %v", created)
+	if sessionID == "" || len(fake.sessions) != 0 {
+		t.Errorf("answered %q with %d sessions, want a made-up id and none stored", sessionID, len(fake.sessions))
 	}
 	if len(fake.rows) != 0 {
 		t.Errorf("expected no row to be created, got %d", len(fake.rows))
@@ -1123,7 +1123,7 @@ func TestSubmitPublicApp_RowsRecordSubmitterAsCreator(t *testing.T) {
 	}
 }
 
-func TestSubmitPublicApp_FailedInsertDiscardsEarlierRows(t *testing.T) {
+func TestSubmitPublicApp_FailedWriteLeavesNothing(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
@@ -1144,14 +1144,8 @@ func TestSubmitPublicApp_FailedInsertDiscardsEarlierRows(t *testing.T) {
 	if appErr == nil || appErr.ID != "workspace.app_submit_failed" {
 		t.Fatalf("got %+v, want workspace.app_submit_failed", appErr)
 	}
-	if len(fake.rows) != 1 {
-		t.Fatalf("expected the form row to have been inserted before the failure, got %d rows", len(fake.rows))
-	}
-	if len(fake.deletedTaskIDs) != 1 || fake.deletedTaskIDs[0] != fake.rows[0]["_id"] {
-		t.Errorf("deleted %v, want only the form row %v", fake.deletedTaskIDs, fake.rows[0]["_id"])
-	}
-	if len(fake.sessions) != 0 || len(fake.submissions) != 0 {
-		t.Errorf("got %d sessions and %d submission records, want none for a failed submission", len(fake.sessions), len(fake.submissions))
+	if len(fake.rows) != 0 || len(fake.sessions) != 0 || len(fake.submissions) != 0 {
+		t.Errorf("got %d rows, %d sessions and %d submission records, want none", len(fake.rows), len(fake.sessions), len(fake.submissions))
 	}
 }
 
@@ -1281,5 +1275,473 @@ func TestSubmitPublicApp_RequiredMultiSelectCannotBeSatisfiedByEmptyArray(t *tes
 	}
 	if appErr.ID != "workspace.app_submit_required_field" || appErr.Status != http.StatusBadRequest {
 		t.Errorf("got %q/%d, want workspace.app_submit_required_field/%d", appErr.ID, appErr.Status, http.StatusBadRequest)
+	}
+}
+
+type restrictedFieldsAccess struct {
+	openAccess
+	fields map[string]string
+}
+
+func (r restrictedFieldsAccess) RestrictedFields(string) map[string]string { return r.fields }
+
+func TestSubmitPublicApp_LeavesOutLinksTheRoleRestricts(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "order", Visible: false, FieldType: "link", LinkedID: "l-order", ParentTableID: "t-order"},
+					{HeaderName: "vendor", Visible: true, FieldType: "link", LinkedID: "l-vendor", ParentTableID: "t-vendor"},
+				},
+			},
+		},
+	}
+	for _, access := range []string{model.FieldAccessHidden, model.FieldAccessReadOnly} {
+		t.Run(access, func(t *testing.T) {
+			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+			a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"order": access, "vendor": access}}}
+
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", Fields: map[string]interface{}{"name": "Order 1"}},
+					{SectionID: "sec-rep", Fields: map[string]interface{}{"name": "Item 1", "vendor": "v1", "order": "o9"}},
+				},
+			}
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if len(ws.linkCalls) != 0 {
+				t.Errorf("wrote links %+v, want none for fields the role restricts", ws.linkCalls)
+			}
+		})
+	}
+}
+
+func TestSubmitPublicApp_AnswersTheSessionID(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+		},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", Fields: map[string]interface{}{"name": "x"}}}}
+	sessionID, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(fake.sessions) != 1 || fake.sessions[0].ID != sessionID {
+		t.Errorf("answered %q, want the stored session's id", sessionID)
+	}
+}
+
+func ruleApp(fields ...model.WorkspaceAppSectionField) (*App, *fakeAppSubmitStore) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true, Fields: fields},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+
+	return newSubmitAppTestApp(ws, &fakeAuthCounter{}), ws
+}
+
+func submitForm(a *App, fields map[string]interface{}) *model.AppError {
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", Fields: fields}}}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+
+	return appErr
+}
+
+func TestSubmitPublicApp_DropsAnswersARuleHides(t *testing.T) {
+	shownWhen := func(trigger, value string) *model.AppVisibilityRule {
+		return &model.AppVisibilityRule{TriggerField: trigger, Operator: "equals", Value: value}
+	}
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "kind", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "reason", Visible: true, VisibilityRule: shownWhen("kind", "other")},
+		model.WorkspaceAppSectionField{HeaderName: "detail", Visible: true, VisibilityRule: shownWhen("reason", "late")},
+	)
+
+	if appErr := submitForm(a, map[string]interface{}{"kind": "normal", "reason": "late", "detail": "an hour"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	row := ws.rows[0]
+	if _, ok := row["reason"]; ok {
+		t.Errorf("stored reason %v, which its rule hides", row["reason"])
+	}
+	if _, ok := row["detail"]; ok {
+		t.Errorf("stored detail %v, whose rule watches a hidden field", row["detail"])
+	}
+	if row["kind"] != "normal" {
+		t.Errorf("kind = %v, want normal", row["kind"])
+	}
+}
+
+func TestSubmitPublicApp_SpacesDoNotAnswerARequiredField(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "amount", Visible: true, Required: true})
+
+	appErr := submitForm(a, map[string]interface{}{"amount": "   "})
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %v", appErr)
+	}
+
+	if len(ws.rows) != 0 {
+		t.Errorf("wrote %d rows, want none", len(ws.rows))
+	}
+}
+
+func TestSubmitPublicApp_SpacesAreNotStored(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "note", Visible: true})
+
+	if appErr := submitForm(a, map[string]interface{}{"name": "x", "note": "  "}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if note, ok := ws.rows[0]["note"]; ok {
+		t.Errorf("stored note %q, want none", note)
+	}
+}
+
+func calcField(name string, formula interface{}) model.WorkspaceAppSectionField {
+	return model.WorkspaceAppSectionField{HeaderName: name, Visible: true, FieldType: "calculations", Formula: formula}
+}
+
+func TestSubmitPublicApp_WorksCalculationsOutFromShownAnswers(t *testing.T) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "bonus", Visible: true, VisibilityRule: &model.AppVisibilityRule{TriggerField: "qty", Operator: "equals", Value: "100"}},
+		calcField("total", formula("SUM", fieldArg("qty"), fieldArg("bonus"))),
+		calcField("later", map[string]interface{}{"type": "expression", "source": "[qty] * 2"}),
+	)
+
+	if appErr := submitForm(a, map[string]interface{}{"qty": "3", "bonus": "1000", "total": "999", "later": "999"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	row := ws.rows[0]
+	if row["total"] != "3" {
+		t.Errorf("total = %v, want 3 from the shown qty only", row["total"])
+	}
+	if later, ok := row["later"]; ok {
+		t.Errorf("stored the client's %v for an expression the server does not work out", later)
+	}
+}
+
+func TestSubmitPublicApp_LeavesOutCalculationsTheRoleRestricts(t *testing.T) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true},
+		calcField("total", formula("SUM", fieldArg("qty"))),
+	)
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"total": model.FieldAccessReadOnly}}}
+
+	if appErr := submitForm(a, map[string]interface{}{"qty": "3", "total": "999"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if total, ok := ws.rows[0]["total"]; ok {
+		t.Errorf("stored total %v, which the role makes read-only", total)
+	}
+}
+
+func TestSubmitPublicApp_TotalsServerWorkedCalculations(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"}},
+			},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "qty", Visible: true},
+					{HeaderName: "price", Visible: true},
+					calcField("line_total", formula("PRODUCT", fieldArg("qty"), fieldArg("price"))),
+				},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", Fields: map[string]interface{}{}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "2", "price": "5", "line_total": "1000"}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "1", "price": "3", "line_total": "1000"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["grand_total"]; got != "13" {
+		t.Errorf("grand_total = %v, want 13 from the lines' own qty and price", got)
+	}
+}
+
+func TestSubmitPublicApp_SingleLinkTakesOneRecord(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{
+		HeaderName: "client", Visible: true, FieldType: "link",
+		LinkedID: "link-tbl-client", ParentTableID: "t-clients", SingleSelect: true,
+	})
+
+	appErr := submitForm(a, map[string]interface{}{"name": "Order 1", "client": "c1,c2"})
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %v", appErr)
+	}
+
+	if len(ws.rows) != 0 {
+		t.Errorf("wrote %d rows, want none", len(ws.rows))
+	}
+}
+
+type fakeRowLockStore struct {
+	*fakeAppSubmitStore
+	lockedRows []string
+}
+
+func (f *fakeRowLockStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
+	return nil, nil
+}
+
+func (f *fakeRowLockStore) LockRowFields(_ context.Context, _, _, rowID string, _ []string) error {
+	f.lockedRows = append(f.lockedRows, rowID)
+	return nil
+}
+
+func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRow(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "status", Visible: true, FieldType: "status"})
+	locks := &fakeRowLockStore{fakeAppSubmitStore: ws}
+	a.Store.Workspace = locks
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "approved", LocksRow: true}}}
+
+	if appErr := submitForm(a, map[string]interface{}{"name": "x", "status": "approved"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(locks.lockedRows) != 1 || locks.lockedRows[0] != ws.rows[0]["_id"] {
+		t.Errorf("locked rows %v, want the new row %v", locks.lockedRows, ws.rows[0]["_id"])
+	}
+}
+
+type fakePickedRecordStore struct {
+	*fakeAppSubmitStore
+	visible map[string]bool
+	links   []model.WorkspaceAppSubmissionLink
+}
+
+func (f *fakePickedRecordStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	matching := map[string]bool{}
+	for _, id := range ids {
+		matching[id] = f.visible[id]
+	}
+	return matching, nil
+}
+
+func (f *fakePickedRecordStore) CreateAppSession(ctx context.Context, write model.AppSessionWrite) error {
+	f.links = write.Links
+	return f.fakeAppSubmitStore.CreateAppSession(ctx, write)
+}
+
+func TestSubmitPublicApp_KeepsOnlyPickedRecordsTheUserMaySee(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list"}},
+	}
+	ws := &fakePickedRecordStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, visible: map[string]bool{"mine": true}}
+	a := newSubmitAppTestApp(ws.fakeAppSubmitStore, &fakeAuthCounter{})
+	a.Store.Workspace = ws
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-list", LinkedItems: []string{"mine", "theirs"}}}}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(ws.links) != 1 || ws.links[0].RecordID != "mine" {
+		t.Errorf("linked %+v, want only the record the user may see", ws.links)
+	}
+}
+
+func (f *fakeAppSubmitStore) GetAppLinkedTableInfo(context.Context, string) (string, bool, error) {
+	return "linked", false, nil
+}
+
+func (f *fakeAppSubmitStore) GetAppLinkedTableRows(_ context.Context, _ string, _ bool, _ string, _, _ int, _ []string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+	f.linkedRowsAccess = append(f.linkedRowsAccess, access)
+	return nil, 0, nil
+}
+
+func crossWorkspaceApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-other", AppID: "app1", WorkspaceID: "ws2", TableID: "t-other", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "client", Visible: true, FieldType: "link", LinkedID: "l-client", ParentTableID: "t-clients"}},
+			},
+			{ID: "sec-list", AppID: "app1", WorkspaceID: "ws2", TableID: "t-listed", SectionType: "list"},
+		},
+	}
+}
+
+func TestPublicApp_SectionOfAWorkspaceTheUserIsNotInIsLeftOut(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: crossWorkspaceApp(), workspaceMembers: map[string]bool{"u1": true}, outsideWorkspaces: map[string]bool{"ws2": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form", got)
+	}
+
+	if _, appErr := a.GetPublicAppListSection(context.Background(), "tok", "sec-list", testAppUser, 1, 10, ""); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("list of the other workspace's section: got %v, want 404", appErr)
+	}
+
+	if _, appErr := a.GetPublicAppLinkedItems(context.Background(), "tok", "t-clients", testAppUser, "", 1, 10); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("picker of the other workspace's section: got %v, want 404", appErr)
+	}
+
+	for _, sec := range []model.AppSectionSubmit{
+		{SectionID: "sec-other", Fields: map[string]interface{}{"name": "x"}},
+		{SectionID: "sec-list", LinkedItems: []string{"r1"}},
+	} {
+		req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{sec}}
+		if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Errorf("submit to the other workspace's %s: got %v, want 403", sec.SectionID, appErr)
+		}
+	}
+	if len(fake.rows) != 0 {
+		t.Errorf("wrote %d rows, want none", len(fake.rows))
+	}
+}
+
+func TestPublicApp_PickerScopesRowsByTheSectionsWorkspace(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: crossWorkspaceApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = workspaceScopedRoles{ownOnlyIn: "ws2"}
+
+	if _, appErr := a.GetPublicAppLinkedItems(context.Background(), "tok", "t-clients", testAppUser, "", 1, 10); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(fake.linkedRowsAccess) != 1 || fake.linkedRowsAccess[0].SQL == "" {
+		t.Errorf("picker read rows with %+v, want ws2's own-rows scope", fake.linkedRowsAccess)
+	}
+}
+
+// Resolves the user as assigned-only in one workspace, told apart by the
+// role names that workspace's member row gives.
+type workspaceScopedRoles struct{ ownOnlyIn string }
+
+func (w workspaceScopedRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	for _, r := range in.Roles {
+		if r.Name == w.ownOnlyIn {
+			return stubAppAccess{ownOnly: "t-clients"}
+		}
+	}
+	return openAccess{}
+}
+
+func (f *fakeAppSubmitStore) IsTableSingleSelect(string) (bool, error) {
+	return false, nil
+}
+
+func TestGetPublicApp_OffersTheVisibleTablesToAMasterLinkField(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "source", Visible: true, FieldType: "master link"}},
+		}},
+	}
+	fake := &fakeAppSubmitStore{
+		app: app, workspaceMembers: map[string]bool{"u1": true},
+		linkTables: []model.FormLinkTable{{ID: "t-clients", Name: "clients"}, {ID: "t-secret", Name: "secret"}},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-secret"}}
+
+	got, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(got.LinkTables) != 1 || got.LinkTables[0].ID != "t-clients" {
+		t.Errorf("link tables = %+v, want only t-clients", got.LinkTables)
+	}
+}
+
+type fakeListSectionStore struct {
+	*fakeAppSubmitStore
+	access []model.SQLFilter
+}
+
+func (f *fakeListSectionStore) GetAppListSectionRows(_ context.Context, _ string, _ []string, _, _ int, _ string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+	f.access = append(f.access, access)
+	return nil, 0, nil
+}
+
+func TestGetPublicAppListSection_ReadsOnlyRowsInTheUsersScope(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list",
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "name", Visible: true}},
+		}},
+	}
+	ws := &fakeListSectionStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app, workspaceMembers: map[string]bool{"u1": true}}}
+	a := newSubmitAppTestApp(ws.fakeAppSubmitStore, &fakeAuthCounter{})
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-clients"}}
+
+	if _, appErr := a.GetPublicAppListSection(context.Background(), "tok", "sec-list", testAppUser, 1, 10, ""); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(ws.access) != 1 || ws.access[0].SQL == "" {
+		t.Errorf("read the list with %+v, want the user's own-rows scope", ws.access)
+	}
+}
+
+func TestSubmitPublicApp_TotalsNeverWriteAServerKeptColumn(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "deleted_at", SourceSectionID: "sec-rep", SourceField: "n", Op: "SUM"}},
+			},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+		{SectionID: "sec-form", Fields: map[string]interface{}{}},
+		{SectionID: "sec-rep", Fields: map[string]interface{}{"n": "5"}},
+	}}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if v, ok := ws.rows[0]["deleted_at"]; ok {
+		t.Errorf("wrote deleted_at = %v", v)
 	}
 }

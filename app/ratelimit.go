@@ -32,6 +32,10 @@ func (a *App) appSubmitLimiter() ratelimit.Limiter {
 	return ratelimit.New(a.Store.Auth, "app_submit", 20, time.Minute)
 }
 
+func (a *App) appUploadLimiter() ratelimit.Limiter {
+	return ratelimit.New(a.Store.Auth, "app_upload", 30, time.Minute)
+}
+
 func (a *App) checkSubmitRateLimit(limiter ratelimit.Limiter, clientIP, token, logMsg string) *model.AppError {
 	allowed, err := limiter.Allow(clientIP, token)
 	if err != nil {
