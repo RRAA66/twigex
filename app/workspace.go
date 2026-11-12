@@ -4855,6 +4855,12 @@ func (a *App) canEditLockedFields(user model.User, workspaceID, tableID string) 
 		return true
 	}
 
+	// Without enterprise roles every row action resolves to allowed, which is
+	// no grant at all.
+	if a.WorkspaceRoles == nil {
+		return false
+	}
+
 	in := a.buildAccessInput(user, workspaceID)
 	if onlyWorkspaceLevelRoles(in.Roles) || len(in.Roles) == 0 {
 		return false

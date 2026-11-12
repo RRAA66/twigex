@@ -38,6 +38,7 @@ func TestCanEditLockedFields(t *testing.T) {
 		{"workspace-level role without the permission", false, nil, "t1", false},
 		{"per-table role with the entry on this table", true, lockedFieldsRoles{lockedFieldsAccess{grantedTable: "t1"}}, "t1", true},
 		{"per-table role with the entry on another table", true, lockedFieldsRoles{lockedFieldsAccess{grantedTable: "t2"}}, "t1", false},
+		{"per-table role without the enterprise roles module", true, nil, "t1", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
