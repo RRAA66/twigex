@@ -2989,7 +2989,7 @@ func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uploaded, appErr := a.app.UploadAppFiles(r.Context(), app, files)
+	uploaded, appErr := a.app.UploadAppFiles(r.Context(), app, files, *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

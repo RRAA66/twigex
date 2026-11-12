@@ -12,9 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"mime/multipart"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -404,6 +402,8 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		tlog.Errorw("Failed to delete workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
 		return model.NewAppError("workspace.app_delete_failed", http.StatusInternalServerError)
 	}
+
+	a.removePendingAppFiles(ctx, appID)
 
 	return nil
 }
@@ -1194,7 +1194,9 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	repeatingCount := map[string]int{}
 	canCreate := map[string]bool{}
 	limitsByWorkspace := map[string]map[string][]string{}
-	for _, sec := range req.Sections {
+	sentFiles := map[string]bool{}
+	filesBySection := map[int][]model.WorkspaceAttachment{}
+	for i, sec := range req.Sections {
 		info, ok := sectionMap[sec.SectionID]
 		if !ok {
 			return nil, model.NewAppError("workspace.app_submit_invalid", http.StatusBadRequest)
@@ -1258,11 +1260,31 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 				return nil, model.NewAppError("workspace.app_submit_too_many_rows", http.StatusBadRequest)
 			}
 		}
+
+		if len(info.fileFieldIDs) == 0 {
+			continue
+		}
+
+		storageID, err := a.primaryStorageID()
+		if err != nil {
+			tlog.Errorw("Failed to get primary storage", "app_id", app.ID, "error", err)
+			return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+		}
+
+		files, appErr := a.appRowFiles(ctx, storageID, app.ID, user.ID, sec.Fields, info.fileFieldIDs, sentFiles)
+		if appErr != nil {
+			return nil, appErr
+		}
+
+		filesBySection[i] = files
 	}
 
 	var insertedRows []insertedAppRow
 
+	var promoted []model.WorkspaceAttachment
+
 	failAfterInsert := func() ([]map[string]interface{}, *model.AppError) {
+		a.demoteAppFiles(ctx, app.ID, promoted)
 		a.discardAppRows(ctx, insertedRows)
 		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
 	}
@@ -1270,7 +1292,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	insertRow := func(sec model.AppSectionSubmit, info sectionInfo, parentTaskID string) (taskID, tableName string, err error) {
 		safe := make(map[string]interface{}, len(sec.Fields))
 		for col, val := range sec.Fields {
-			if !info.allowed[col] || col == "parent_task_id" {
+			if !info.allowed[col] || info.fileFields[col] || col == "parent_task_id" {
 				continue
 			}
 			// Skip empty strings: integer/date columns reject '' and should receive NULL.
@@ -1379,58 +1401,28 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		pendingSubmissions = append(pendingSubmissions, sub)
 	}
 
-	promoteFiles := func(sec model.AppSectionSubmit, info sectionInfo, taskID string) {
-		localPendingDir := filepath.Join("data", "projects", app.WorkspaceID, "apps", app.ID, "pending")
-		backendPendingSubDir := app.WorkspaceID + "/apps/" + app.ID + "/pending"
+	promoteFiles := func(files []model.WorkspaceAttachment, info sectionInfo, taskID string) error {
 		now := time.Now().Unix()
-		for col, val := range sec.Fields {
-			if !info.fileFields[col] {
-				continue
-			}
+		for i := range files {
+			files[i].WorkspaceID = info.workspaceID
+			files[i].TableID = info.tableID
+			files[i].TaskID = taskID
+			files[i].CreatedAt = now
+			files[i].UpdatedAt = now
+		}
 
-			s, ok := val.(string)
-			if !ok || s == "" {
-				continue
-			}
+		if err := a.promoteAppFiles(ctx, app.ID, files); err != nil {
+			return err
+		}
 
-			for _, fileID := range strings.Split(s, ",") {
-				fileID = strings.TrimSpace(fileID)
-				if fileID == "" {
-					continue
-				}
-
-				localFinalDir := filepath.Join("data", "projects", info.workspaceID, info.tableID, taskID)
-				backendFinalSubDir := info.workspaceID + "/" + info.tableID + "/" + taskID
-				meta, ok := a.promotePendingFile(ctx, localPendingDir, backendPendingSubDir, localFinalDir, backendFinalSubDir, fileID)
-				if !ok {
-					continue
-				}
-
-				origName := meta.Name
-				if origName == "" {
-					origName = fileID + meta.Ext
-				}
-
-				attachment := &model.WorkspaceAttachment{
-					ID:          fileID,
-					WorkspaceID: info.workspaceID,
-					TableID:     info.tableID,
-					FieldID:     info.fileFieldIDs[col],
-					TaskID:      taskID,
-					UserID:      "",
-					Name:        origName,
-					Size:        meta.Size,
-					MimeType:    meta.MimeType,
-					StorageID:   meta.StorageID,
-					CreatedAt:   now,
-					UpdatedAt:   now,
-				}
-
-				if err := a.Store.Workspace.UpdateAttachment(attachment); err != nil {
-					tlog.Warnw("Failed to save workspace attachment for app submission", "file_id", fileID, "error", err)
-				}
+		promoted = append(promoted, files...)
+		for i := range files {
+			if err := a.Store.Workspace.UpdateAttachment(&files[i]); err != nil {
+				return err
 			}
 		}
+
+		return nil
 	}
 
 	type autoNumCfg struct {
@@ -1529,7 +1521,10 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		formTaskIDs[sec.SectionID] = taskID
 		saveSubmission(sec.SectionID, taskID, "")
 		collect(info.workspaceID, info.tableID, tblName, taskID)
-		promoteFiles(*sec, info, taskID)
+		if err := promoteFiles(filesBySection[i], info, taskID); err != nil {
+			tlog.Errorw("Failed to attach a submitted app file", "app_id", app.ID, "task_id", taskID, "error", err)
+			return failAfterInsert()
+		}
 	}
 
 	// A repeating row's parent is unambiguous only when the app has exactly one
@@ -1542,7 +1537,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		}
 	}
 
-	for _, sec := range req.Sections {
+	for i, sec := range req.Sections {
 		info, ok := sectionMap[sec.SectionID]
 		if !ok || info.sectionType != "repeating" {
 			continue
@@ -1592,7 +1587,10 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 
 		saveSubmission(sec.SectionID, taskID, repeatingParentTaskID)
 		collect(info.workspaceID, info.tableID, tblName, taskID)
-		promoteFiles(sec, info, taskID)
+		if err := promoteFiles(filesBySection[i], info, taskID); err != nil {
+			tlog.Errorw("Failed to attach a submitted app file", "app_id", app.ID, "task_id", taskID, "error", err)
+			return failAfterInsert()
+		}
 	}
 
 	if err := a.Store.Workspace.CreateAppSession(ctx, session); err != nil {
@@ -1648,6 +1646,8 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 			}
 		}
 	}
+
+	a.dropPendingAppFiles(ctx, app.ID, promoted)
 
 	submitterName := ""
 	if user != nil {
@@ -2158,42 +2158,6 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 
 	w.Flush()
 	return buf.Bytes(), nil
-}
-
-// CheckAppUpload answers the app a user may upload files to through its
-// link. It is asked before the files are read, so a request that would be
-// refused is not made to send them.
-func (a *App) CheckAppUpload(ctx context.Context, token string, user *model.User, clientIP string) (*model.WorkspaceApp, *model.AppError) {
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-
-	app, appErr := a.loadPublicApp(ctx, token, user)
-	if appErr != nil {
-		return nil, appErr
-	}
-
-	if appErr := a.enforceAccessMode(ctx, app, user); appErr != nil {
-		return nil, appErr
-	}
-
-	if appErr := a.checkSubmitRateLimit(a.appUploadLimiter(), clientIP, token, "Failed to check app upload rate limit"); appErr != nil {
-		return nil, appErr
-	}
-
-	return app, nil
-}
-
-func (a *App) UploadAppFiles(ctx context.Context, app *model.WorkspaceApp, files []*multipart.FileHeader) ([]model.ProjectFileMetadata, *model.AppError) {
-	if len(files) == 0 {
-		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
-	}
-
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-
-	backendSubDir := app.WorkspaceID + "/apps/" + app.ID + "/pending"
-	localDir := filepath.Join("data", "projects", app.WorkspaceID, "apps", app.ID, "pending")
-	return a.savePendingUpload(ctx, backendSubDir, localDir, files)
 }
 
 func (a *App) GetRoleAppPermissions(user model.User, workspaceID, roleID string) ([]model.AppPermission, *model.AppError) {
