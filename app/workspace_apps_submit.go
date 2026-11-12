@@ -140,7 +140,7 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 			section.linkFields[f.HeaderName] = f.ParentTableID
 		}
 
-		if f.FieldType == "calculations" {
+		if _, limited := restricted[f.HeaderName]; f.FieldType == "calculations" && !limited {
 			section.allowed[f.HeaderName] = true
 		}
 	}
@@ -178,7 +178,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			continue
 		}
 
-		row.fields = shownAppAnswers(section.Fields, row.fields)
+		row.fields = section.answers(row.fields)
 
 		limits, ok := limitsByWorkspace[section.WorkspaceID]
 		if !ok {
@@ -256,10 +256,42 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 	return rows, nil
 }
 
-// shownAppAnswers leaves out the answers to fields a visibility rule hides,
-// so they are neither written nor counted. A rule watching a hidden field
-// sees it empty, as the app shows it.
-func shownAppAnswers(fields []model.WorkspaceAppSectionField, answers map[string]interface{}) map[string]interface{} {
+// answers keeps what the submitter may answer and the app shows them. A
+// calculation is never taken from the client: it is worked out from the
+// shown answers, as the app shows it.
+func (s *appSubmitSection) answers(sent map[string]interface{}) map[string]interface{} {
+	answers := make(map[string]interface{}, len(sent))
+	for name, value := range sent {
+		if _, limited := s.restricted[name]; !limited && s.fieldTypes[name] != "calculations" {
+			answers[name] = value
+		}
+	}
+
+	shown := appFieldShown(s.Fields, answers)
+
+	kept := make(map[string]interface{}, len(answers))
+	for name, value := range answers {
+		if shown(name) {
+			kept[name] = value
+		}
+	}
+
+	for _, f := range s.Fields {
+		if f.FieldType != "calculations" || !s.allowed[f.HeaderName] || !shown(f.HeaderName) {
+			continue
+		}
+
+		if value, ok := appCalculation(f.Formula, kept); ok {
+			kept[f.HeaderName] = value
+		}
+	}
+
+	return kept
+}
+
+// appFieldShown answers whether a field's visibility rule shows it. A rule
+// watching a hidden field sees it empty, as the app shows it.
+func appFieldShown(fields []model.WorkspaceAppSectionField, answers map[string]interface{}) func(name string) bool {
 	rules := make(map[string]*model.AppVisibilityRule, len(fields))
 	for _, f := range fields {
 		if f.VisibilityRule != nil {
@@ -305,14 +337,7 @@ func shownAppAnswers(fields []model.WorkspaceAppSectionField, answers map[string
 		return state[name] == shown
 	}
 
-	kept := make(map[string]interface{}, len(answers))
-	for name, value := range answers {
-		if isShown(name) {
-			kept[name] = value
-		}
-	}
-
-	return kept
+	return isShown
 }
 
 func ruleTriggers(rule *model.AppVisibilityRule) []string {
