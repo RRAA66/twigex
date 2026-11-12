@@ -94,6 +94,64 @@ func (a *App) checkAppSectionTables(ctx context.Context, user model.User, sectio
 		}
 	}
 
+	return a.checkAppAggregationRules(ctx, user, sections)
+}
+
+// A total is written into its target on every submit, so both ends must be
+// fields of their tables the editor may change, never a column the server
+// keeps.
+func (a *App) checkAppAggregationRules(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) *model.AppError {
+	byID := make(map[string]model.WorkspaceAppSection, len(sections))
+	for _, sec := range sections {
+		byID[sec.ID] = sec
+	}
+
+	fieldsOf := map[string]map[string]bool{}
+	editable := func(sec model.WorkspaceAppSection, name string) (bool, *model.AppError) {
+		fields, ok := fieldsOf[sec.TableID]
+		if !ok {
+			infos, err := a.Store.Workspace.GetTableFieldsForApp(ctx, sec.WorkspaceID, sec.TableID)
+			if err != nil {
+				tlog.Errorw("Failed to retrieve table fields for an app's totals", "table_id", sec.TableID, "error", err)
+				return false, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
+			}
+
+			fields = make(map[string]bool, len(infos))
+			for _, f := range infos {
+				fields[f.Name] = true
+			}
+
+			fieldsOf[sec.TableID] = fields
+		}
+
+		_, limited := a.restrictedFieldsFor(user, sec.WorkspaceID, sec.TableID)[name]
+
+		return fields[name] && !limited && !model.IsServerKeptColumn(name), nil
+	}
+
+	for _, sec := range sections {
+		for _, rule := range sec.AggregationRules {
+			source, found := byID[rule.SourceSectionID]
+			if !found || rule.SourceSectionID == "" {
+				return model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+
+			for _, end := range []struct {
+				section model.WorkspaceAppSection
+				field   string
+			}{{sec, rule.TargetField}, {source, rule.SourceField}} {
+				ok, appErr := editable(end.section, end.field)
+				if appErr != nil {
+					return appErr
+				}
+
+				if !ok {
+					return model.NewAppError("request.invalid", http.StatusBadRequest)
+				}
+			}
+		}
+	}
+
 	return nil
 }
 

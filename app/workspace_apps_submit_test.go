@@ -1718,3 +1718,30 @@ func TestGetPublicAppListSection_ReadsOnlyRowsInTheUsersScope(t *testing.T) {
 		t.Errorf("read the list with %+v, want the user's own-rows scope", ws.access)
 	}
 }
+
+func TestSubmitPublicApp_TotalsNeverWriteAServerKeptColumn(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "deleted_at", SourceSectionID: "sec-rep", SourceField: "n", Op: "SUM"}},
+			},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+		{SectionID: "sec-form", Fields: map[string]interface{}{}},
+		{SectionID: "sec-rep", Fields: map[string]interface{}{"n": "5"}},
+	}}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if v, ok := ws.rows[0]["deleted_at"]; ok {
+		t.Errorf("wrote deleted_at = %v", v)
+	}
+}

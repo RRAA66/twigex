@@ -159,7 +159,9 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 	}
 
 	for _, rule := range s.AggregationRules {
-		section.allowed[rule.TargetField] = true
+		if _, limited := restricted[rule.TargetField]; !limited && !model.IsServerKeptColumn(rule.TargetField) {
+			section.allowed[rule.TargetField] = true
+		}
 	}
 
 	return section

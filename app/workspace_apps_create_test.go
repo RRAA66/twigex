@@ -97,3 +97,37 @@ func TestGetTableFieldsForAppLeavesOutFieldsTheRoleHides(t *testing.T) {
 		t.Errorf("fields = %+v, want only price", fields)
 	}
 }
+
+func (f *fakeAppCreateStore) GetTableFieldsForApp(_ context.Context, _, tableID string) ([]model.TableFieldInfo, error) {
+	return []model.TableFieldInfo{{Name: "total"}, {Name: "line_total"}}, nil
+}
+
+func TestCreateWorkspaceAppRefusesTotalsIntoColumnsThatAreNotFields(t *testing.T) {
+	for _, rule := range []model.AggregationRule{
+		{TargetField: "deleted_at", SourceSectionID: "sec-rep", SourceField: "line_total"},
+		{TargetField: "total", SourceSectionID: "sec-rep", SourceField: "created_by"},
+		{TargetField: "total", SourceSectionID: "sec-gone", SourceField: "line_total"},
+	} {
+		ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-order": "ws1", "t-items": "ws1"}}
+		a := exportAppTestApp(ws.fakeAppExportStore)
+		a.Store.Workspace = ws
+		a.Server.License = &model.License{
+			StartsAt:  time.Now().Add(-time.Hour).Unix(),
+			ExpiresAt: time.Now().Add(time.Hour).Unix(),
+			Features:  &model.Features{AppBuilderForms: boolPtr(true)},
+		}
+
+		req := model.WorkspaceApp{Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", AggregationRules: []model.AggregationRule{rule}},
+			{ID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1"},
+		}}
+		_, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", req, model.User{ID: "u1"})
+		if appErr == nil || appErr.Status != http.StatusBadRequest {
+			t.Errorf("rule %+v: want 400, got %v", rule, appErr)
+		}
+
+		if ws.created {
+			t.Errorf("rule %+v: created the app", rule)
+		}
+	}
+}
