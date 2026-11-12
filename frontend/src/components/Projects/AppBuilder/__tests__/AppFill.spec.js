@@ -136,6 +136,18 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("counts a required answer of only spaces as empty", async () => {
+        const w = await mountFill();
+
+        await titleInput(w).setValue("   ");
+        await w.find("form").trigger("submit");
+        await flushPromises();
+
+        expect(appService.submitPublicApp).not.toHaveBeenCalled();
+        expect(titleInput(w).attributes("aria-invalid")).toBe("true");
+        w.unmount();
+    });
+
     it("sends every row with the honeypot, then thanks the user", async () => {
         appService.submitPublicApp.mockResolvedValue({ data: {} });
         const w = await mountFill();
@@ -150,7 +162,7 @@ describe("AppFill", () => {
                     section_id: "s1",
                     table_id: "t1",
                     workspace_id: "w1",
-                    fields: { name: "Order", notes: "", number: "", secret: "" },
+                    fields: { name: "Order", notes: "", number: "" },
                 },
             ],
             honeypot: "",
