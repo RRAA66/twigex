@@ -446,7 +446,7 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 	}
 
 	for _, row := range rows {
-		links, appErr := a.appSubmissionLinks(ctx, write.Session, row)
+		links, appErr := a.appSubmissionLinks(ctx, user, write.Session, row)
 		if appErr != nil {
 			return write, appErr
 		}
@@ -622,7 +622,9 @@ func appSubmission(session model.WorkspaceAppSession, sectionID, taskID, parentT
 
 const maxPickedRecords = 200
 
-func (a *App) appSubmissionLinks(ctx context.Context, session model.WorkspaceAppSession, row *appSubmitRow) ([]model.WorkspaceAppSubmissionLink, *model.AppError) {
+// A picked record the user may not see in Grid, or one that is gone, is left
+// out.
+func (a *App) appSubmissionLinks(ctx context.Context, user model.User, session model.WorkspaceAppSession, row *appSubmitRow) ([]model.WorkspaceAppSubmissionLink, *model.AppError) {
 	if len(row.picked) == 0 {
 		return nil, nil
 	}
@@ -635,10 +637,15 @@ func (a *App) appSubmissionLinks(ctx context.Context, session model.WorkspaceApp
 	}
 
 	picked := row.picked[:min(len(row.picked), maxPickedRecords)]
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, picked, a.assignedOnlyFilter(user, section.WorkspaceID, section.TableID))
+	if err != nil {
+		tlog.Errorw("Failed to check the records an app list section picked", "section_id", section.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
 
 	var links []model.WorkspaceAppSubmissionLink
 	for _, recordID := range picked {
-		if record, _ := a.Store.Workspace.GetAppSectionRow(ctx, tableName, recordID); record == nil {
+		if !visible[recordID] {
 			continue
 		}
 

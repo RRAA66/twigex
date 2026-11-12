@@ -1514,3 +1514,41 @@ func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRow(t *testing.T) {
 		t.Errorf("locked rows %v, want the new row %v", locks.lockedRows, ws.rows[0]["_id"])
 	}
 }
+
+type fakePickedRecordStore struct {
+	*fakeAppSubmitStore
+	visible map[string]bool
+	links   []model.WorkspaceAppSubmissionLink
+}
+
+func (f *fakePickedRecordStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	matching := map[string]bool{}
+	for _, id := range ids {
+		matching[id] = f.visible[id]
+	}
+	return matching, nil
+}
+
+func (f *fakePickedRecordStore) CreateAppSession(ctx context.Context, write model.AppSessionWrite) error {
+	f.links = write.Links
+	return f.fakeAppSubmitStore.CreateAppSession(ctx, write)
+}
+
+func TestSubmitPublicApp_KeepsOnlyPickedRecordsTheUserMaySee(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list"}},
+	}
+	ws := &fakePickedRecordStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, visible: map[string]bool{"mine": true}}
+	a := newSubmitAppTestApp(ws.fakeAppSubmitStore, &fakeAuthCounter{})
+	a.Store.Workspace = ws
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-list", LinkedItems: []string{"mine", "theirs"}}}}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(ws.links) != 1 || ws.links[0].RecordID != "mine" {
+		t.Errorf("linked %+v, want only the record the user may see", ws.links)
+	}
+}
