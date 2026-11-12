@@ -2905,6 +2905,8 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		return 1, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	filters = withoutHiddenFilters(filters, a.hiddenFieldsFor(user, workspaceID, tableID))
+
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
 		return 1, model.NewAppError("workspace.task_page_retrieval_failed", http.StatusInternalServerError)
@@ -3526,6 +3528,8 @@ func (a *App) TaskShownByFilter(ctx context.Context, workspaceID, tableID, taskI
 	if !a.canReadTable(ctx, user, workspaceID, tableID) {
 		return false, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
+
+	filters = withoutHiddenFilters(filters, a.hiddenFieldsFor(user, workspaceID, tableID))
 
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()

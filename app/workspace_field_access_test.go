@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
@@ -146,6 +148,56 @@ func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
 	_, appErr := a.GetKanbanData(context.Background(), "ws-a", "t-mine", "v-kanban", "", "", 50, model.FilterPayload{}, anna)
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Errorf("got %v, want 403 for a board grouped by a hidden field", appErr)
+	}
+}
+
+type filterProbeStore struct {
+	*fakeAssignedOnlyStore
+	filtered []string
+	sortSQL  string
+}
+
+func (f *filterProbeStore) BuildFilterSQLInline(filters model.FilterPayload, _ []model.WorkspaceHeaders, _ *time.Location, _ map[string]string) model.SQLFilter {
+	for _, c := range filters.FlatFilters {
+		f.filtered = append(f.filtered, c.Field)
+	}
+	return model.SQLFilter{SQL: "1 = 1"}
+}
+
+func (f *filterProbeStore) TaskOrParentMatches(context.Context, string, string, model.SQLFilter) (bool, error) {
+	return true, nil
+}
+
+func (f *filterProbeStore) GetBranchPosition(_ context.Context, _, _ string, _, _ model.SQLFilter, sortSQL string) (int, error) {
+	f.sortSQL = sortSQL
+	return 1, nil
+}
+
+// Whether a task is shown, or where it falls, under a filter or sort on a
+// field the user may not see would tell them the field's value.
+func TestTaskLookupsIgnoreHiddenFields(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	probe := &filterProbeStore{fakeAssignedOnlyStore: ws}
+	a.Store.Workspace = probe
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+	filters := model.FilterPayload{
+		Timezone:    "UTC",
+		FlatFilters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}},
+		Sort:        []model.SortParam{{Field: "cost"}},
+	}
+
+	if _, appErr := a.TaskShownByFilter(context.Background(), "ws-a", "t-mine", "own", filters, anna); appErr != nil {
+		t.Fatalf("TaskShownByFilter: %v", appErr)
+	}
+	if _, appErr := a.GetTaskPageNumber(context.Background(), "ws-a", "t-mine", "own", 50, filters, anna); appErr != nil {
+		t.Fatalf("GetTaskPageNumber: %v", appErr)
+	}
+	if len(probe.filtered) != 0 {
+		t.Errorf("filtered on %v, want the hidden field left out", probe.filtered)
+	}
+	if strings.Contains(probe.sortSQL, "cost") {
+		t.Errorf("sorted by %q, want the hidden field left out", probe.sortSQL)
 	}
 }
 
