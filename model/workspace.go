@@ -833,10 +833,9 @@ type WorkspaceAppMember struct {
 	CanViewSubmissions bool   `json:"can_view_submissions"`
 	MaxPermLevel       int    `json:"max_perm_level"`
 	CreatedAt          int64  `json:"created_at"`
-	// hydrated from users table
-	Name     string `json:"name,omitempty"`
-	LastName string `json:"lastname,omitempty"`
-	Photo    string `json:"photo,omitempty"`
+	Name               string `json:"name,omitempty"`
+	LastName           string `json:"lastname,omitempty"`
+	Photo              string `json:"photo,omitempty"`
 }
 
 type TableFieldInfo struct {
@@ -849,7 +848,7 @@ type AggregationRule struct {
 	TargetField     string `json:"target_field"`
 	SourceSectionID string `json:"source_section_id"`
 	SourceField     string `json:"source_field"`
-	Op              string `json:"op"` // "SUM", "AVERAGE", "MIN", or "MAX"
+	Op              string `json:"op"`
 }
 
 type WorkspaceAppSection struct {
@@ -896,10 +895,10 @@ type WorkspaceAppSectionField struct {
 	SingleSelect     bool               `json:"single_select"`
 	WorkspaceFieldID string             `json:"workspace_field_id,omitempty"`
 	Formula          interface{}        `json:"formula,omitempty"`
-	FetchFromField   string             `json:"fetch_from_field,omitempty"` // header_name of linked picker in same section
-	FetchFromCol     string             `json:"fetch_from_col,omitempty"`   // column in linked table to copy from
-	TableColumn      bool               `json:"table_column"`               // show as column in table-mode repeating sections
-	ColumnWidth      int                `json:"column_width,omitempty"`     // px; 0 means use the type-based default
+	FetchFromField   string             `json:"fetch_from_field,omitempty"`
+	FetchFromCol     string             `json:"fetch_from_col,omitempty"`
+	TableColumn      bool               `json:"table_column"`
+	ColumnWidth      int                `json:"column_width,omitempty"`
 	VisibilityRule   *AppVisibilityRule `json:"visibility_rule,omitempty"`
 }
 
