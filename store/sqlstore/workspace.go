@@ -8655,7 +8655,9 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID s
 		FROM workspace_app_section_fields f
 		JOIN workspace_app_sections s ON s.id = f.section_id
 		LEFT JOIN workspace_fields wf ON wf.table_id = s.table_id AND wf.field_name = f.header_name AND wf.deleted_at = 0
-		LEFT JOIN workspace_relationships wr ON wr.table_id = s.table_id AND wr.table_name = f.header_name
+		LEFT JOIN workspace_relationships wr ON wr.table_id = s.table_id AND wr.table_name = f.header_name AND wr.deleted_at = 0
+			AND wr.created_at = (SELECT MAX(latest.created_at) FROM workspace_relationships latest
+				WHERE latest.table_id = wr.table_id AND latest.table_name = wr.table_name AND latest.deleted_at = 0)
 		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
 		WHERE f.section_id = ?
 		  AND f.header_name NOT IN ('created_by','created_at','updated_at','deleted_at','id')
@@ -8753,7 +8755,9 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 		       COALESCE(wr.linked_table_id,''), COALESCE(wt_l.parent_table_id,''),
 		       COALESCE(wf.formula,'')
 		FROM workspace_fields wf
-		LEFT JOIN workspace_relationships wr ON wr.table_id = wf.table_id AND wr.table_name = wf.field_name
+		LEFT JOIN workspace_relationships wr ON wr.table_id = wf.table_id AND wr.table_name = wf.field_name AND wr.deleted_at = 0
+			AND wr.created_at = (SELECT MAX(latest.created_at) FROM workspace_relationships latest
+				WHERE latest.table_id = wr.table_id AND latest.table_name = wr.table_name AND latest.deleted_at = 0)
 		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
 		WHERE wf.table_id = ?
 		  AND wf.deleted_at = 0

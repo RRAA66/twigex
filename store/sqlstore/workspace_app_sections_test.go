@@ -96,3 +96,56 @@ func TestUpdateAppRefusesAFieldThatIsNotAColumnOfItsTable(t *testing.T) {
 		t.Errorf("the refused update changed the saved fields: first is %q", f.HeaderName)
 	}
 }
+
+func seedReusedLinkField(t *testing.T, name string) {
+	t.Helper()
+	mustExec(t, "ALTER TABLE zz_app_sec_tasks ADD COLUMN `"+name+"` TEXT")
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 'link', 1, 0, 1)`, "f-old-"+name, name, name)
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 'link', 2, 0, 0)`, "f-new-"+name, name, name)
+	for _, tb := range []struct{ id, parent string }{{"t-old-" + name, "t-gone"}, {"t-new-" + name, "t-target"}} {
+		mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+			VALUES (?, 'w1', ?, '', 1, 0, ?, 0, '', '', 0)`, tb.id, "zz_"+tb.id, tb.parent)
+	}
+	mustExec(t, `INSERT INTO workspace_relationships (id, workspace_id, table_id, linked_table_id, table_name, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 1, 0, 0)`, "r-old-"+name, "t-old-"+name, name)
+	mustExec(t, `INSERT INTO workspace_relationships (id, workspace_id, table_id, linked_table_id, table_name, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 2, 0, 0)`, "r-new-"+name, "t-new-"+name, name)
+}
+
+func TestGetAppReadsAReusedLinkFieldNameOnce(t *testing.T) {
+	seedAppSectionTable(t)
+	seedReusedLinkField(t, "project")
+	seedReusedLinkField(t, "client")
+
+	w := &workspaceRepository{Db: testDB}
+	if err := w.CreateApp(context.Background(), appWithFields("name", "project")); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+
+	app, err := w.GetApp(context.Background(), "app-sec", "w1")
+	if err != nil || app == nil {
+		t.Fatalf("GetApp: %v, %+v", err, app)
+	}
+
+	seen := map[string]int{}
+	for _, f := range app.Sections[0].Fields {
+		seen[f.HeaderName]++
+		if f.HeaderName == "project" || f.HeaderName == "client" {
+			if f.LinkedID != "t-new-"+f.HeaderName || f.ParentTableID != "t-target" {
+				t.Errorf("%s links to %s (parent %s), want the newer relationship", f.HeaderName, f.LinkedID, f.ParentTableID)
+			}
+		}
+	}
+
+	for name, n := range seen {
+		if n != 1 {
+			t.Errorf("field %s read %d times", name, n)
+		}
+	}
+
+	if seen["project"] != 1 || seen["client"] != 1 {
+		t.Errorf("want the saved and the newly added link field, got %v", seen)
+	}
+}
