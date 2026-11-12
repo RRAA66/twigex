@@ -43,6 +43,14 @@ func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMe
 	return &model.WorkspaceMember{Role: role}, nil
 }
 
+func (f *fakeAppExportStore) IsMember(string, string) (bool, error) {
+	return !f.notMember, nil
+}
+
+func (f *fakeAppExportStore) UserHasAnyGroupAccess(string, string) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeAppExportStore) GetGroupRolesForUser(string, string) ([]string, error) {
 	return nil, nil
 }

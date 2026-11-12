@@ -543,6 +543,10 @@ func (a *App) enforceAccessMode(ctx context.Context, app *model.WorkspaceApp, us
 // Additive to PermissionUpdateApp: lets a member view and export
 // submissions without workspace admin rights.
 func (a *App) appMemberCanViewSubmissions(ctx context.Context, appID, workspaceID string, user model.User) bool {
+	if !a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) {
+		return false
+	}
+
 	ok, canView, _, err := a.Store.Workspace.IsAppMember(ctx, appID, user.ID)
 	if err == nil && ok && canView {
 		return true
