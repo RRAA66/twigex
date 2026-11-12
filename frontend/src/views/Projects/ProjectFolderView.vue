@@ -82,7 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
 
                 <ul
-                    v-if="workspaceApps.length"
+                    v-if="!route.params.fid && workspaceApps.length"
                     role="list"
                     class="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4"
                 >
@@ -177,16 +177,21 @@ const itemsPerPage = ref(20);
 const movingItem = ref(null);
 const { dragged, pressItem } = useMoveProjectItem();
 
+// Apps belong to the workspace, not to a folder, so only its root lists them.
 const workspaceApps = ref([]);
+let appsRequest = 0;
 
 async function loadWorkspaceApps() {
+    const request = ++appsRequest;
+
+    workspaceApps.value = [];
     if (!route.params.id) return;
     try {
         const res = await appService.getWorkspaceApps(route.params.id);
 
-        workspaceApps.value = res?.data || [];
+        if (request === appsRequest) workspaceApps.value = res?.data || [];
     } catch (err) {
-        alertStore.showError(extractErrorMessage(err));
+        if (request === appsRequest) alertStore.showError(extractErrorMessage(err));
     }
 }
 
