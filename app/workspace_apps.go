@@ -868,6 +868,7 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 		if colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName); err == nil {
 			headers := a.buildTableHeaders(section.TableID, colTypes, true, true)
 			a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
+			a.restrictLinkedItems(ctx, rows, headers, *user, section.WorkspaceID)
 			a.resolveUserFields(ctx, rows, headers)
 		}
 	}
@@ -1124,7 +1125,7 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 	sections, hidden := a.readableAppSections(*user, app)
 	app.Sections = sections
 
-	return a.buildSessionDetail(ctx, app, sessionID, a.ownRowsOnly(*user), hidden)
+	return a.buildSessionDetail(ctx, *user, app, sessionID, a.ownRowsOnly(*user), hidden)
 }
 
 func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, user model.User, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, *model.AppError) {
@@ -1173,7 +1174,7 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	sections, hidden := a.readableAppSections(user, app)
 	app.Sections = sections
 
-	return a.buildSessionDetail(ctx, app, sessionID, a.ownRowsOnly(user), hidden)
+	return a.buildSessionDetail(ctx, user, app, sessionID, a.ownRowsOnly(user), hidden)
 }
 
 // Grid's row scope per app section, worked out once however many sessions
@@ -1196,7 +1197,7 @@ func (a *App) inRowScope(ctx context.Context, tableName, taskID string, scope mo
 	return err == nil && visible[taskID]
 }
 
-func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
+func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
 	appID := app.ID
 	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
 	if err != nil {
@@ -1210,14 +1211,13 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
 	}
 
-	tasksBySec := make(map[string][]string)
+	rowsBySec := make(map[string][]string)
 	for _, s := range subs {
-		tasksBySec[s.SectionID] = append(tasksBySec[s.SectionID], s.TaskID)
+		rowsBySec[s.SectionID] = append(rowsBySec[s.SectionID], s.TaskID)
 	}
 
-	linksBySec := make(map[string][]model.WorkspaceAppSubmissionLink)
 	for _, l := range links {
-		linksBySec[l.SectionID] = append(linksBySec[l.SectionID], l)
+		rowsBySec[l.SectionID] = append(rowsBySec[l.SectionID], l.RecordID)
 	}
 
 	detail := &model.SessionDetail{SessionID: sessionID}
@@ -1232,111 +1232,7 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 			Headers:     sec.Fields,
 		}
 
-		switch sec.SectionType {
-		case "form", "repeating":
-			tableName, tErr := a.Store.Workspace.GetTableName(sec.TableID)
-			if tErr != nil || tableName == "" {
-				break
-			}
-
-			linkedTableCache := make(map[string]string)
-			own := ownRowsOnly(sec)
-			for _, taskID := range tasksBySec[sec.ID] {
-				if own.SQL != "" && !a.inRowScope(ctx, tableName, taskID, own) {
-					continue
-				}
-
-				row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, taskID)
-				if rErr == nil && row != nil {
-					if colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName); cErr == nil {
-						headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
-						var ssHeaders []model.WorkspaceHeaders
-						for _, h := range headers {
-							if h.SingleSelect {
-								ssHeaders = append(ssHeaders, h)
-							}
-						}
-
-						a.hydrateLinkedAndSingleSelect(ctx, []map[string]interface{}{row}, ssHeaders)
-						a.hydrateFileAttachments(ctx, []map[string]interface{}{row}, headers, sec.TableID)
-						a.resolveUserFields(ctx, []map[string]interface{}{row}, headers)
-					}
-
-					for _, f := range sec.Fields {
-						// A single_link field needs this hydration too; status and single select
-						// fields were hydrated above.
-						if f.FieldType == "status" || f.FieldType == "single select" {
-							continue
-						}
-
-						resolveID := f.ParentTableID
-						if resolveID == "" {
-							resolveID = f.LinkedID
-						}
-
-						if resolveID == "" {
-							continue
-						}
-
-						if _, ok := linkedTableCache[resolveID]; !ok {
-							lName, _, _ := a.Store.Workspace.GetAppLinkedTableInfo(ctx, resolveID)
-							linkedTableCache[resolveID] = lName
-						}
-
-						lTable := linkedTableCache[resolveID]
-						if lTable == "" {
-							continue
-						}
-
-						rawID, ok := row[f.HeaderName].(string)
-						if !ok || rawID == "" {
-							continue
-						}
-
-						linked, lErr := a.Store.Workspace.GetAppSectionRow(ctx, lTable, rawID)
-						if lErr != nil || linked == nil {
-							continue
-						}
-
-						id, _ := linked["id"].(string)
-						name, _ := linked["name"].(string)
-						if id == "" {
-							continue
-						}
-
-						row[f.HeaderName] = map[string]interface{}{"id": id, "name": name}
-					}
-
-					sd.Tasks = append(sd.Tasks, row)
-				}
-			}
-
-		case "list":
-			if len(linksBySec[sec.ID]) > 0 {
-				tableName, tErr := a.Store.Workspace.GetTableName(sec.TableID)
-				if tErr == nil && tableName != "" {
-					colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName)
-					if cErr == nil {
-						headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
-						own := ownRowsOnly(sec)
-						for _, l := range linksBySec[sec.ID] {
-							if own.SQL != "" && !a.inRowScope(ctx, tableName, l.RecordID, own) {
-								continue
-							}
-
-							row, rErr := a.Store.Workspace.GetAppSectionRow(ctx, tableName, l.RecordID)
-							if rErr == nil && row != nil {
-								a.hydrateLinkedAndSingleSelect(ctx, []map[string]interface{}{row}, headers)
-								a.hydrateFileAttachments(ctx, []map[string]interface{}{row}, headers, sec.TableID)
-								a.resolveUserFields(ctx, []map[string]interface{}{row}, headers)
-								sd.Tasks = append(sd.Tasks, row)
-							}
-						}
-					}
-				}
-			}
-		}
-
+		sd.Tasks = a.sessionSectionRows(ctx, user, sec, rowsBySec[sec.ID], ownRowsOnly(sec))
 		stripHiddenValues(sd.Tasks, hiddenBySection[sec.ID])
 		detail.Sections = append(detail.Sections, sd)
 	}
@@ -1344,10 +1240,64 @@ func (a *App) buildSessionDetail(ctx context.Context, app *model.WorkspaceApp, s
 	return detail, nil
 }
 
-// Linked fields arrive as {id, name} maps, or slices of them; print the
-// names rather than Go's map formatting.
+// sessionSectionRows reads a section's rows of a session as Grid shows them
+// to the user: only rows in their scope, with the linked records they may
+// not see sent without names.
+func (a *App) sessionSectionRows(ctx context.Context, user model.User, sec model.WorkspaceAppSection, rowIDs []string, scope model.SQLFilter) []map[string]interface{} {
+	if len(rowIDs) == 0 {
+		return nil
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(sec.TableID)
+	if err != nil || tableName == "" {
+		return nil
+	}
+
+	var rows []map[string]interface{}
+	for _, id := range rowIDs {
+		if scope.SQL != "" && !a.inRowScope(ctx, tableName, id, scope) {
+			continue
+		}
+
+		if row, err := a.Store.Workspace.GetAppSectionRow(ctx, tableName, id); err == nil && row != nil {
+			rows = append(rows, row)
+		}
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil || len(rows) == 0 {
+		return rows
+	}
+
+	headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
+	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
+	a.restrictLinkedItems(ctx, rows, headers, user, sec.WorkspaceID)
+	a.hydrateFileAttachments(ctx, rows, headers, sec.TableID)
+	a.resolveUserFields(ctx, rows, headers)
+
+	return rows
+}
+
+// Linked fields arrive as linked items, {id, name} maps, or slices of them;
+// print the names rather than Go's formatting. A linked record the user may
+// not see has no name to print.
 func csvCellText(v interface{}) string {
 	switch val := v.(type) {
+	case []model.LinkedItem:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			if !item.Restricted {
+				names = append(names, item.Name)
+			}
+		}
+
+		return strings.Join(names, ", ")
+	case *model.TaskOrderField:
+		if val == nil {
+			return ""
+		}
+
+		return val.Name
 	case map[string]interface{}:
 		if name, ok := val["name"].(string); ok {
 			return name
@@ -1414,7 +1364,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 
 	for _, s := range sessions {
 		// The permission check and app load already ran once above.
-		detail, appErr := a.buildSessionDetail(ctx, app, s.ID, ownRows, hidden)
+		detail, appErr := a.buildSessionDetail(ctx, user, app, s.ID, ownRows, hidden)
 		if appErr != nil {
 			continue
 		}
