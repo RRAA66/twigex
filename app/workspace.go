@@ -3814,7 +3814,7 @@ func validLinkID(id string) bool {
 // the table has no such link field.
 func (a *App) linkFieldHeader(tableID, field string) (*model.WorkspaceHeaders, error) {
 	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
-	if err != nil {
+	if err != nil || meta == nil {
 		return nil, err
 	}
 
