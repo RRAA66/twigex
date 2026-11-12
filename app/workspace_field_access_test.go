@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -189,5 +191,37 @@ func TestANewTaskStartsOnlyInAStatusTheRoleMayReach(t *testing.T) {
 	_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "high"}, workspaceAdmin, "")
 	if appErr == nil || appErr.ID != "workspace.status_move_not_allowed" || ws.writes != 0 {
 		t.Errorf("starting in a status the role cannot reach: %v after %d writes, want status_move_not_allowed", appErr, ws.writes)
+	}
+}
+
+type lockOnCreateStore struct {
+	*fakeTaskWriteStore
+	locked bool
+}
+
+func (l *lockOnCreateStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) { return nil, nil }
+
+func (l *lockOnCreateStore) CreateTask(_, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
+	return &map[string]interface{}{}, nil
+}
+
+func (l *lockOnCreateStore) LockRowFields(context.Context, string, string, string, []string) error {
+	l.locked = true
+	return nil
+}
+
+func (l *lockOnCreateStore) SyncTaskKanban(context.Context, string, string, string, map[string]string, map[string]interface{}) error {
+	return errors.New("stop after the lock")
+}
+
+func TestATaskCreatedIntoALockingStatusIsLocked(t *testing.T) {
+	a, ws := taskWriteApp()
+	fake := &lockOnCreateStore{fakeTaskWriteStore: ws}
+	a.Store.Workspace = fake
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{FromStatus: "", ToStatus: "todo", LocksRow: true}}}
+
+	a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "todo"}, workspaceAdmin, "")
+	if !fake.locked {
+		t.Error("the row was not locked, want it locked on arriving in a status whose move locks it")
 	}
 }

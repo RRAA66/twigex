@@ -3933,10 +3933,14 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 		initialStatus = singleSelect
 	}
 
+	locksRow := false
 	if initialStatus != "" && initialStatus != "0" {
-		if allowed, _ := a.statusMoveAllowed(user, workspaceID, tableID, "", initialStatus); !allowed {
+		allowed, locks := a.statusMoveAllowed(user, workspaceID, tableID, "", initialStatus)
+		if !allowed {
 			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
 		}
+
+		locksRow = locks
 	}
 
 	if restricted := a.restrictedFieldsFor(user, workspaceID, tableID); len(restricted) > 0 {
@@ -4018,6 +4022,10 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 			"error", err,
 		)
 		return nil, model.NewAppError("workspace.task_create_failed", http.StatusInternalServerError)
+	}
+
+	if locksRow {
+		a.lockRowOnArrival(ctx, workspaceID, tableID, taskID)
 	}
 
 	if parentTaskID == "" {
