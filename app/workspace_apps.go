@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"mime/multipart"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -2147,7 +2148,10 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	return buf.Bytes(), nil
 }
 
-func (a *App) UploadPublicAppFiles(ctx context.Context, token string, r *http.Request, user *model.User) ([]model.ProjectFileMetadata, *model.AppError) {
+// CheckAppUpload answers the app a user may upload files to through its
+// link. It is asked before the files are read, so a request that would be
+// refused is not made to send them.
+func (a *App) CheckAppUpload(ctx context.Context, token string, user *model.User, clientIP string) (*model.WorkspaceApp, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -2160,10 +2164,20 @@ func (a *App) UploadPublicAppFiles(ctx context.Context, token string, r *http.Re
 		return nil, appErr
 	}
 
-	files := r.MultipartForm.File["files"]
+	if appErr := a.checkSubmitRateLimit(a.appUploadLimiter(), clientIP, token, "Failed to check app upload rate limit"); appErr != nil {
+		return nil, appErr
+	}
+
+	return app, nil
+}
+
+func (a *App) UploadAppFiles(ctx context.Context, app *model.WorkspaceApp, files []*multipart.FileHeader) ([]model.ProjectFileMetadata, *model.AppError) {
 	if len(files) == 0 {
 		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
 
 	backendSubDir := app.WorkspaceID + "/apps/" + app.ID + "/pending"
 	localDir := filepath.Join("data", "projects", app.WorkspaceID, "apps", app.ID, "pending")
