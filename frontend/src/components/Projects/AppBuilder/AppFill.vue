@@ -83,25 +83,32 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </p>
 
                 <fieldset :disabled="!canSubmit" class="min-w-0 divide-y divide-gray-100">
-                    <AppFillSection
-                        v-for="section in shownSections"
-                        :key="section.id"
-                        :section="section"
-                        :rows="formData[section.id] || []"
-                        :token="token"
-                        :selected="selectedLinks[section.id]"
-                        :errors="fieldErrors"
-                        :input-props="inputPropsFor(section)"
-                        :auto-number="autoNumberFor(section)"
-                        :accent-color="accentColor"
-                        :disabled="!canSubmit"
-                        :resizable="preview"
-                        @update="(rowIdx, field, value) => setField(section, rowIdx, field, value)"
-                        @add-row="addRow(section.id, section)"
-                        @remove-row="removeRow(section.id, $event)"
-                        @toggle-link="toggleLink(section.id, $event)"
-                        @resize="(name, width) => emit('resizeColumn', section.id, name, width)"
-                    />
+                    <template v-for="section in shownSections" :key="section.id">
+                        <p v-if="section.unsaved" class="py-6 text-sm text-gray-500">
+                            <span class="block font-medium text-gray-700">{{ section.name }}</span>
+                            {{ t("projects.app_builder.preview_save_first") }}
+                        </p>
+                        <AppFillSection
+                            v-else
+                            :section="section"
+                            :rows="formData[section.id] || []"
+                            :token="token"
+                            :selected="selectedLinks[section.id]"
+                            :errors="fieldErrors"
+                            :input-props="inputPropsFor(section)"
+                            :auto-number="autoNumberFor(section)"
+                            :accent-color="accentColor"
+                            :disabled="!canSubmit"
+                            :resizable="preview"
+                            @update="
+                                (rowIdx, field, value) => setField(section, rowIdx, field, value)
+                            "
+                            @add-row="addRow(section.id, section)"
+                            @remove-row="removeRow(section.id, $event)"
+                            @toggle-link="toggleLink(section.id, $event)"
+                            @resize="(name, width) => emit('resizeColumn', section.id, name, width)"
+                        />
+                    </template>
                 </fieldset>
 
                 <AppTotals v-if="grandTotals.length" class="mt-6" :items="grandTotals" summary />
@@ -246,7 +253,9 @@ function autoNumberFor(section) {
 }
 
 function submit() {
-    submitApp(props.token, shownSections.value, { preview: props.preview });
+    const live = shownSections.value.filter((s) => !s.unsaved);
+
+    submitApp(props.token, live, { preview: props.preview });
 }
 
 function startOver() {

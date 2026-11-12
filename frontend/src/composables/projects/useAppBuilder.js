@@ -103,8 +103,9 @@ function appFromApi(a) {
 }
 
 // The app being built in the shape the public app page loads, so the preview
-// draws exactly what the page will.
-export function appDraft(app, workspaceId, members, tables) {
+// draws exactly what the page will. A section not saved yet has nothing for
+// the public endpoints to answer with.
+export function appDraft(app, workspaceId, members, tables, savedSectionIds = []) {
     return {
         name: app.name,
         description: app.description || "",
@@ -119,6 +120,7 @@ export function appDraft(app, workspaceId, members, tables) {
         })),
         sections: app.sections.map((s) => ({
             id: s.id,
+            unsaved: !savedSectionIds.includes(s.id),
             name: s.tableName,
             section_type: s.sectionType,
             table_id: s.tableId,
@@ -225,6 +227,7 @@ export function useAppBuilder(workspaceId, appId) {
     const typeChangeConfirm = reactive({ show: false, sectionId: "", newType: "" });
 
     const savedPayload = ref("");
+    const savedSectionIds = ref([]);
 
     let loadRequest = 0;
     let tablesRequest = 0;
@@ -247,6 +250,7 @@ export function useAppBuilder(workspaceId, appId) {
 
             currentApp.value = appFromApi(data);
             savedPayload.value = payloadOf(currentApp.value);
+            savedSectionIds.value = (data.sections || []).map((s) => s.id);
             status.value = "ready";
         } catch (err) {
             if (request !== loadRequest) return;
@@ -304,6 +308,8 @@ export function useAppBuilder(workspaceId, appId) {
             const payload = appPayload(app, workspaceId.value);
             const sent = JSON.stringify(payload);
             const res = await appService.updateWorkspaceApp(workspaceId.value, app.id, payload);
+
+            savedSectionIds.value = (res.data?.sections || []).map((s) => s.id);
 
             if (currentApp.value === app) {
                 if (payloadOf(app) === sent) {
@@ -535,6 +541,7 @@ export function useAppBuilder(workspaceId, appId) {
         status,
         savePending,
         isDirty,
+        savedSectionIds,
         fieldExpandRequest,
         nameFillErrors,
         availableTables,

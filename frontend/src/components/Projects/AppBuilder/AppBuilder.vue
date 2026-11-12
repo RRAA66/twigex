@@ -101,6 +101,7 @@
             :workspace-id="workspaceId"
             :members="previewMembers"
             :tables="availableTables"
+            :saved-section-ids="savedSectionIds"
             @update-field="updateField"
         />
         <AppBuilderSubmissions v-if="activeTab === 'submissions'" :submissions="submissions" />
@@ -129,11 +130,21 @@
                 {{ t("projects.app_builder.section_type_change_message") }}
             </p>
         </FormDialog>
+
+        <ConfirmDialog
+            :open="!!answerLeave"
+            :title="t('projects.app_builder.unsaved_title')"
+            :message="t('projects.app_builder.unsaved_message')"
+            :confirm-label="t('projects.app_builder.unsaved_leave')"
+            @confirm="answerLeave(true)"
+            @close="answerLeave(false)"
+        />
     </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref, toRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import {
     ArrowLeftIcon,
     DocumentMagnifyingGlassIcon,
@@ -146,6 +157,7 @@ import { useAppSubmissionsTab } from "@/composables/projects/useAppSubmissionsTa
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormDialog from "@/components/FormDialog.vue";
 import AppBuilderBuild from "@/components/Projects/AppBuilder/AppBuilderBuild.vue";
 import AppBuilderPreview from "@/components/Projects/AppBuilder/AppBuilderPreview.vue";
@@ -173,6 +185,8 @@ const {
     currentApp,
     status,
     savePending,
+    isDirty,
+    savedSectionIds,
     fieldExpandRequest,
     nameFillErrors,
     availableTables,
@@ -203,10 +217,40 @@ const tabs = ["build", "preview", "submissions", "settings"];
 const activeTab = ref("build");
 const shareOpen = ref(false);
 const previewOpened = ref(false);
+const answerLeave = ref(null);
 
 const canUpdate = computed(() => rolesStore.hasPermission("update_app"));
+
+function confirmLeave() {
+    if (!isDirty.value) return true;
+
+    return new Promise((resolve) => {
+        answerLeave.value = (leave) => {
+            answerLeave.value = null;
+            resolve(leave);
+        };
+    });
+}
+
+function warnBeforeUnload(event) {
+    if (!isDirty.value) return;
+    event.preventDefault();
+    event.returnValue = "";
+}
 
 watch(activeTab, (tab) => {
     if (tab === "preview") previewOpened.value = true;
 });
+
+onBeforeRouteLeave(confirmLeave);
+
+onBeforeRouteUpdate((to, from) =>
+    to.params.id === from.params.id && to.params.appId === from.params.appId
+        ? true
+        : confirmLeave(),
+);
+
+onMounted(() => window.addEventListener("beforeunload", warnBeforeUnload));
+
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload));
 </script>

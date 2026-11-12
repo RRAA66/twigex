@@ -208,4 +208,26 @@ describe("AppFill", () => {
         expect(w.text()).toContain("nothing sent here is saved");
         w.unmount();
     });
+
+    it("asks to save before previewing a section the server does not have yet", async () => {
+        const draft = {
+            ...app,
+            sections: [
+                formSection,
+                {
+                    id: "s2",
+                    name: "Clients",
+                    section_type: "list",
+                    table_id: "t2",
+                    unsaved: true,
+                    fields: [{ header_name: "name", label: "Name", visible: true }],
+                },
+            ],
+        };
+        const w = await mountFill({ token: "tok", draft, preview: true });
+
+        expect(w.text()).toContain("Save the app to preview this section with live data");
+        expect(appService.getPublicAppListSection).not.toHaveBeenCalled();
+        w.unmount();
+    });
 });

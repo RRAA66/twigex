@@ -307,6 +307,7 @@ describe("appDraft", () => {
             link_tables: [{ id: "t2", name: "tasks_t2", display_name: "Products" }],
         });
         expect(draft.sections[0]).toMatchObject({
+            unsaved: true,
             name: "Lines",
             section_type: "repeating",
             display_mode: "table",
@@ -320,5 +321,23 @@ describe("appDraft", () => {
             column_width: 120,
             visibility_rule: { trigger_field: "item", operator: "is_not_empty", value: "" },
         });
+    });
+
+    it("marks only the sections the server has as saved", () => {
+        const draft = appDraft(
+            {
+                name: "A",
+                sections: [
+                    { id: "s1", fields: [] },
+                    { id: "s2", fields: [] },
+                ],
+            },
+            "w1",
+            [],
+            [],
+            ["s1"],
+        );
+
+        expect(draft.sections.map((s) => s.unsaved)).toEqual([false, true]);
     });
 });

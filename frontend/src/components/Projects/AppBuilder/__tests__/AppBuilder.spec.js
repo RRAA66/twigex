@@ -4,10 +4,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { createMemoryHistory, createRouter } from "vue-router";
+import { h } from "vue";
+import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import AppBuilder from "@/components/Projects/AppBuilder/AppBuilder.vue";
 import AppSectionCard from "@/components/Projects/AppBuilder/AppSectionCard.vue";
 import AppShareDialog from "@/components/Projects/AppBuilder/AppShareDialog.vue";
+import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormDialog from "@/components/FormDialog.vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
@@ -68,6 +71,35 @@ async function mountBuilder({ permissions = ["update_app"] } = {}) {
     await flushPromises();
 
     return w;
+}
+
+async function mountRoutedBuilder() {
+    const pinia = createPinia();
+
+    setActivePinia(pinia);
+    useWorkspaceRolesStore().setUser({ permissions: ["update_app"] });
+
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: "/p/:id/app-builder/:appId?", name: "app-builder", component: AppBuilderView },
+            { path: "/elsewhere", name: "elsewhere", component: { render: () => null } },
+        ],
+    });
+
+    await router.push("/p/ws/app-builder/a1");
+
+    const w = mount(
+        { render: () => h(RouterView) },
+        {
+            global: { plugins: [pinia, router] },
+            attachTo: document.body,
+        },
+    );
+
+    await flushPromises();
+
+    return { w, router };
 }
 
 function typeDialog(w) {
@@ -240,5 +272,63 @@ describe("AppBuilder", () => {
             `${window.location.origin}/app/tok`,
         );
         w.unmount();
+    });
+
+    it("asks before leaving an app with unsaved changes", async () => {
+        const { w, router } = await mountRoutedBuilder();
+
+        await w.findAll("nav button")[3].trigger("click");
+        await w.find("input[type='text']").setValue("Renamed");
+
+        router.push("/elsewhere");
+        await flushPromises();
+
+        const dialog = w.findComponent(ConfirmDialog);
+
+        expect(dialog.props("open")).toBe(true);
+        expect(router.currentRoute.value.name).toBe("app-builder");
+
+        dialog.vm.$emit("close");
+        await flushPromises();
+        expect(router.currentRoute.value.name).toBe("app-builder");
+
+        router.push("/elsewhere");
+        await flushPromises();
+        w.findComponent(ConfirmDialog).vm.$emit("confirm");
+        await flushPromises();
+        expect(router.currentRoute.value.name).toBe("elsewhere");
+        w.unmount();
+    });
+
+    it("leaves an unchanged app without asking, and starts afresh on the next app", async () => {
+        const { w, router } = await mountRoutedBuilder();
+        const first = w.findComponent(AppBuilder).vm;
+
+        await router.push("/p/ws/app-builder/a2");
+        await flushPromises();
+
+        expect(w.findComponent(ConfirmDialog).props("open")).toBe(false);
+        expect(w.findComponent(AppBuilder).vm).not.toBe(first);
+        w.unmount();
+    });
+
+    it("warns the browser before a reload loses changes", async () => {
+        const w = await mountBuilder();
+        const unload = () => {
+            const event = new Event("beforeunload", { cancelable: true });
+
+            window.dispatchEvent(event);
+
+            return event.defaultPrevented;
+        };
+
+        expect(unload()).toBe(false);
+
+        await w.findAll("nav button")[3].trigger("click");
+        await w.find("input[type='text']").setValue("Renamed");
+
+        expect(unload()).toBe(true);
+        w.unmount();
+        expect(unload()).toBe(false);
     });
 });
