@@ -2069,11 +2069,7 @@
   },
   {
     "id": "server.error",
-    "translation": "Server error. Please try again."
-  },
-  {
-    "id": "workspace.table_icon_update_failed",
-    "translation": "Failed to update table icon"
+    "translation": "Сервер қатесі. Қайталап көріңіз."
   },
   {
     "id": "workspace.app_create_failed",
