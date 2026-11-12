@@ -203,7 +203,11 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 
 		limits, ok := limitsByWorkspace[section.WorkspaceID]
 		if !ok {
-			limits = a.resolveAccess(a.buildAccessInput(user, section.WorkspaceID)).RecordLimits()
+			var appErr *model.AppError
+			if limits, appErr = a.appRecordLimits(user, section.WorkspaceID); appErr != nil {
+				return nil, appErr
+			}
+
 			limitsByWorkspace[section.WorkspaceID] = limits
 		}
 
@@ -379,6 +383,12 @@ func ruleTriggers(rule *model.AppVisibilityRule) []string {
 	}
 
 	return triggers
+}
+
+func (a *App) appRecordLimits(user model.User, workspaceID string) (map[string][]string, *model.AppError) {
+	in := a.buildAccessInput(user, workspaceID)
+
+	return a.resolveAccess(in).RecordLimits(), nil
 }
 
 // appSessionWrite works out the rows a checked submission adds: their
