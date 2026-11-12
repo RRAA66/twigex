@@ -138,11 +138,14 @@ func (a *App) UpdateProjectWorkspaceRole(user model.User, workspaceID, roleID st
 // status moves of a role that no longer works per table, so they do not come
 // back with their old meaning if it is switched back.
 func (a *App) clearPerTableRules(workspaceID, roleID string) *model.AppError {
+	ctx, cancel := a.dbCtx(context.Background())
+	defer cancel()
+
 	drops := []func() error{
 		func() error { return a.Store.Workspace.UpdateTablePermissionsForRole(roleID, workspaceID, nil) },
-		func() error { return a.Store.Workspace.UpdateRowRulesForRole(roleID, workspaceID, nil) },
-		func() error { return a.Store.Workspace.UpdateFieldPermissionsForRole(roleID, workspaceID, nil) },
-		func() error { return a.Store.Workspace.UpdateStatusMovesForRole(roleID, workspaceID, nil) },
+		func() error { return a.Store.Workspace.UpdateRowRulesForRole(ctx, roleID, workspaceID, nil) },
+		func() error { return a.Store.Workspace.UpdateFieldPermissionsForRole(ctx, roleID, workspaceID, nil) },
+		func() error { return a.Store.Workspace.UpdateStatusMovesForRole(ctx, roleID, workspaceID, nil) },
 	}
 
 	for _, drop := range drops {

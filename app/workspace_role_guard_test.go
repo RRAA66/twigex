@@ -266,15 +266,15 @@ func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(_, _ string, perms []m
 	return f.clear("tables", len(perms))
 }
 
-func (f *fakeRoleModeStore) UpdateRowRulesForRole(_, _ string, rules []model.RowRule) error {
+func (f *fakeRoleModeStore) UpdateRowRulesForRole(_ context.Context, _, _ string, rules []model.RowRule) error {
 	return f.clear("row rules", len(rules))
 }
 
-func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(_, _ string, perms []model.FieldPermission) error {
+func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(_ context.Context, _, _ string, perms []model.FieldPermission) error {
 	return f.clear("fields", len(perms))
 }
 
-func (f *fakeRoleModeStore) UpdateStatusMovesForRole(_, _ string, moves []model.StatusMove) error {
+func (f *fakeRoleModeStore) UpdateStatusMovesForRole(_ context.Context, _, _ string, moves []model.StatusMove) error {
 	return f.clear("status moves", len(moves))
 }
 
