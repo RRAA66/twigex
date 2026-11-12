@@ -10,5 +10,6 @@ CREATE TABLE IF NOT EXISTS workspace_app_submissions (
     submitter_info   JSON,
     PRIMARY KEY (id),
     KEY idx_app_submissions_session (session_id),
-    KEY idx_app_submissions_app (app_id)
+    KEY idx_app_submissions_app (app_id),
+    KEY idx_app_submissions_section (section_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -10,5 +10,6 @@ CREATE TABLE IF NOT EXISTS workspace_app_submission_links (
     PRIMARY KEY (id),
     KEY idx_app_sub_links_session (session_id),
     KEY idx_app_sub_links_app     (app_id),
-    KEY idx_app_sub_links_record  (record_id)
+    KEY idx_app_sub_links_record  (record_id),
+    KEY idx_app_sub_links_section (section_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

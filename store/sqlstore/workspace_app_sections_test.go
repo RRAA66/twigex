@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -147,5 +148,82 @@ func TestGetAppReadsAReusedLinkFieldNameOnce(t *testing.T) {
 
 	if seen["project"] != 1 || seen["client"] != 1 {
 		t.Errorf("want the saved and the newly added link field, got %v", seen)
+	}
+}
+
+func TestAppSubmissionTablesAreIndexedBySection(t *testing.T) {
+	requireDB(t)
+
+	for _, table := range []string{"workspace_app_submissions", "workspace_app_submission_links"} {
+		if got := tableIndexes(t, table); !strings.Contains(got, "(section_id)") {
+			t.Errorf("%s indexes = %s, want one on section_id", table, got)
+		}
+	}
+}
+
+func TestUpdateAppRoundTripsSectionsAndFields(t *testing.T) {
+	seedAppSectionTable(t)
+	createDynamicTable(t, "zz_app_sec_lines", createTaskTable)
+	mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES ('t-lines', 'w1', 'zz_app_sec_lines', 'Lines', 0, 0, '', 0, '', '', 0)`)
+
+	w := &workspaceRepository{Db: testDB}
+	ctx := context.Background()
+	app := appWithFields("name", "status")
+	app.Sections = append(app.Sections, model.WorkspaceAppSection{ID: "sec-gone", WorkspaceID: "w1", TableID: "t-lines", Name: "Gone", SectionType: "repeating", SortOrder: 1})
+	if err := w.CreateApp(ctx, app); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+	mustExec(t, "INSERT INTO workspace_app_sequences (section_id, current_val) VALUES ('sec-gone', 3)")
+
+	first := app.Sections[0]
+	first.Fields[0].Required = true
+	first.Fields[0].ColumnWidth = 120
+	first.Fields[1].VisibilityRule = &model.AppVisibilityRule{TriggerField: "name", Operator: "equals", Value: "x"}
+	first.AggregationRules = []model.AggregationRule{{TargetField: "name", SourceSectionID: "sec-lines", SourceField: "name", Op: "SUM"}}
+	lines := model.WorkspaceAppSection{ID: "sec-lines", WorkspaceID: "w1", TableID: "t-lines", Name: "Lines", SectionType: "repeating", SortOrder: 2,
+		Fields: []model.WorkspaceAppSectionField{{HeaderName: "due_date", Label: "Due", Visible: true}}}
+	app.Sections = []model.WorkspaceAppSection{first, lines}
+	if err := w.UpdateApp(ctx, app); err != nil {
+		t.Fatalf("UpdateApp: %v", err)
+	}
+
+	got, err := w.GetApp(ctx, "app-sec", "w1")
+	if err != nil || got == nil {
+		t.Fatalf("GetApp: %v, %+v", err, got)
+	}
+	if len(got.Sections) != 2 || got.Sections[0].ID != first.ID || got.Sections[1].ID != "sec-lines" {
+		t.Fatalf("sections = %+v, want the first kept and sec-lines added", got.Sections)
+	}
+
+	saved := got.Sections[0]
+	if len(saved.AggregationRules) != 1 || saved.AggregationRules[0].Op != "SUM" {
+		t.Errorf("aggregation rules = %+v", saved.AggregationRules)
+	}
+	if f := saved.Fields[0]; f.HeaderName != "name" || f.ID != first.Fields[0].ID || !f.Required || f.ColumnWidth != 120 {
+		t.Errorf("first field = %+v", f)
+	}
+	if f := saved.Fields[1]; f.HeaderName != "status" || f.VisibilityRule == nil || f.VisibilityRule.Value != "x" {
+		t.Errorf("second field = %+v", f)
+	}
+
+	wantMissing := []string{"assignee", "start_date", "due_date", "description"}
+	if len(saved.Fields) != 2+len(wantMissing) {
+		t.Fatalf("fields = %d, want the 2 saved and %d the table adds", len(saved.Fields), len(wantMissing))
+	}
+	for i, name := range wantMissing {
+		if f := saved.Fields[2+i]; f.HeaderName != name || f.ID != "" || f.SortOrder != 2+i || f.SectionID != first.ID {
+			t.Errorf("added field %d = %+v, want unsaved %s at %d", i, f, name, 2+i)
+		}
+	}
+
+	if f := got.Sections[1].Fields[0]; f.HeaderName != "due_date" || f.ID == "" {
+		t.Errorf("second section's first field = %+v", f)
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_sequences WHERE section_id = 'sec-gone'"); n != 0 {
+		t.Error("a removed section kept its auto-number sequence")
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_section_fields"); n != 3 {
+		t.Errorf("section field rows = %d, want 3 after the re-save", n)
 	}
 }

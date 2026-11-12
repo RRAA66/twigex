@@ -8608,10 +8608,23 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 		return nil, err
 	}
 
+	fieldsBySection, err := w.loadSectionFields(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+
+	tableIDs := make([]string, 0, len(sections))
+	for _, sec := range sections {
+		tableIDs = append(tableIDs, sec.TableID)
+	}
+
+	// Best effort: picks up columns added to the table since the section was saved.
+	tableFields, tableFieldsErr := w.loadTableFieldsForSections(ctx, tableIDs)
+
 	for i := range sections {
-		fields, err := w.loadSectionFields(ctx, sections[i].ID)
-		if err != nil {
-			return nil, err
+		fields := fieldsBySection[sections[i].ID]
+		if fields == nil {
+			fields = make([]model.WorkspaceAppSectionField, 0)
 		}
 
 		for j := range fields {
@@ -8622,13 +8635,8 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 			}
 		}
 
-		existingNames := make([]string, len(fields))
-		for j, f := range fields {
-			existingNames[j] = f.HeaderName
-		}
-		// Best effort: picks up columns added to the table since the section was saved.
-		if newFields, err := w.loadMissingTableFields(ctx, sections[i].ID, sections[i].TableID, existingNames, len(fields)); err == nil {
-			fields = append(fields, newFields...)
+		if tableFieldsErr == nil {
+			fields = append(fields, missingTableFields(sections[i].ID, fields, tableFields[sections[i].TableID])...)
 		}
 
 		sections[i].Fields = fields
@@ -8637,7 +8645,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 	return sections, nil
 }
 
-func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID string) ([]model.WorkspaceAppSectionField, error) {
+func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID string) (map[string][]model.WorkspaceAppSectionField, error) {
 	rows, err := w.Db.QueryContext(ctx, `
 		SELECT f.id, f.section_id, f.header_name, f.label, f.placeholder, COALESCE(f.description,''),
 		       f.required, f.visible, f.sort_order, f.column_position,
@@ -8659,15 +8667,15 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID s
 			AND wr.created_at = (SELECT MAX(latest.created_at) FROM workspace_relationships latest
 				WHERE latest.table_id = wr.table_id AND latest.table_name = wr.table_name AND latest.deleted_at = 0)
 		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
-		WHERE f.section_id = ?
+		WHERE s.app_id = ?
 		  AND f.header_name NOT IN ('created_by','created_at','updated_at','deleted_at','id')
-		ORDER BY f.sort_order`, sectionID)
+		ORDER BY f.sort_order`, appID)
 	if err != nil {
 		return nil, err
 	}
 
 	defer rows.Close()
-	fields := make([]model.WorkspaceAppSectionField, 0)
+	fields := make(map[string][]model.WorkspaceAppSectionField)
 	for rows.Next() {
 		var f model.WorkspaceAppSectionField
 		var rawFormula, rawVisRule string
@@ -8694,64 +8702,27 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, sectionID s
 			}
 		}
 
-		fields = append(fields, f)
+		fields[f.SectionID] = append(fields[f.SectionID], f)
 	}
 
 	return fields, rows.Err()
 }
 
-func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectionID, tableID string, existingNames []string, startOrder int) ([]model.WorkspaceAppSectionField, error) {
-	systemFields := []string{"id", "created_by", "created_at", "updated_at", "deleted_at", "parent_task_id"}
-	excluded := append(systemFields, existingNames...)
-
-	// The default task columns are never stored in workspace_fields, so they
-	// are added here for the App Builder to configure.
-	type defaultCol struct {
-		name      string
-		label     string
-		fieldType string
+// loadTableFieldsForSections returns each table's live fields by table id,
+// ordered by name.
+func (w *workspaceRepository) loadTableFieldsForSections(ctx context.Context, tableIDs []string) (map[string][]model.WorkspaceAppSectionField, error) {
+	fields := make(map[string][]model.WorkspaceAppSectionField)
+	if len(tableIDs) == 0 {
+		return fields, nil
 	}
 
-	defaults := []defaultCol{
-		{"name", "Name", "text"},
-		{"status", "Status", "text"},
-		{"assignee", "Assignee", "assignee"},
-		{"start_date", "Start Date", "date"},
-		{"due_date", "Due Date", "date"},
-		{"description", "Description", "text"},
+	args := make([]interface{}, len(tableIDs))
+	for i, id := range tableIDs {
+		args[i] = id
 	}
 
-	existingSet := make(map[string]bool, len(existingNames))
-	for _, n := range existingNames {
-		existingSet[n] = true
-	}
-
-	syntheticFields := make([]model.WorkspaceAppSectionField, 0)
-	for _, col := range defaults {
-		if existingSet[col.name] {
-			continue
-		}
-
-		syntheticFields = append(syntheticFields, model.WorkspaceAppSectionField{
-			SectionID:  sectionID,
-			HeaderName: col.name,
-			Label:      col.label,
-			FieldType:  col.fieldType,
-			SortOrder:  startOrder,
-		})
-		startOrder++
-	}
-
-	placeholders := make([]string, len(excluded))
-	args := make([]interface{}, 0, len(excluded)+1)
-	args = append(args, tableID)
-	for i, n := range excluded {
-		placeholders[i] = "?"
-		args = append(args, n)
-	}
-
-	q := fmt.Sprintf(`
-		SELECT wf.field_name, COALESCE(wf.field_display_name,''), COALESCE(wf.field_type,'text'),
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT wf.table_id, wf.field_name, COALESCE(wf.field_display_name,''), COALESCE(wf.field_type,'text'),
 		       COALESCE(wr.linked_table_id,''), COALESCE(wt_l.parent_table_id,''),
 		       COALESCE(wf.formula,'')
 		FROM workspace_fields wf
@@ -8759,22 +8730,18 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 			AND wr.created_at = (SELECT MAX(latest.created_at) FROM workspace_relationships latest
 				WHERE latest.table_id = wr.table_id AND latest.table_name = wr.table_name AND latest.deleted_at = 0)
 		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
-		WHERE wf.table_id = ?
+		WHERE wf.table_id IN (`+sqlPlaceholders(len(tableIDs))+`)
 		  AND wf.deleted_at = 0
-		  AND wf.field_name NOT IN (%s)
-		ORDER BY wf.field_name`, strings.Join(placeholders, ","))
-
-	rows, err := w.Db.QueryContext(ctx, q, args...)
+		ORDER BY wf.field_name`, args...)
 	if err != nil {
 		return nil, err
 	}
 
 	defer rows.Close()
-	fields := syntheticFields
 	for rows.Next() {
+		var tableID, rawFormula string
 		var f model.WorkspaceAppSectionField
-		var rawFormula string
-		if err := rows.Scan(&f.HeaderName, &f.Label, &f.FieldType, &f.LinkedID, &f.ParentTableID, &rawFormula); err != nil {
+		if err := rows.Scan(&tableID, &f.HeaderName, &f.Label, &f.FieldType, &f.LinkedID, &f.ParentTableID, &rawFormula); err != nil {
 			return nil, err
 		}
 
@@ -8785,12 +8752,45 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 			}
 		}
 
-		f.SectionID = sectionID
-		f.SortOrder = startOrder + len(fields) - len(syntheticFields)
-		fields = append(fields, f)
+		fields[tableID] = append(fields[tableID], f)
 	}
 
 	return fields, rows.Err()
+}
+
+func missingTableFields(sectionID string, existing, tableFields []model.WorkspaceAppSectionField) []model.WorkspaceAppSectionField {
+	excluded := map[string]bool{"id": true, "created_by": true, "created_at": true, "updated_at": true, "deleted_at": true, "parent_task_id": true}
+	for _, f := range existing {
+		excluded[f.HeaderName] = true
+	}
+
+	// The default task columns are never stored in workspace_fields, so they
+	// are added here for the App Builder to configure.
+	defaults := []model.WorkspaceAppSectionField{
+		{HeaderName: "name", Label: "Name", FieldType: "text"},
+		{HeaderName: "status", Label: "Status", FieldType: "text"},
+		{HeaderName: "assignee", Label: "Assignee", FieldType: "assignee"},
+		{HeaderName: "start_date", Label: "Start Date", FieldType: "date"},
+		{HeaderName: "due_date", Label: "Due Date", FieldType: "date"},
+		{HeaderName: "description", Label: "Description", FieldType: "text"},
+	}
+
+	missing := make([]model.WorkspaceAppSectionField, 0)
+	sortOrder := len(existing)
+	for _, group := range [][]model.WorkspaceAppSectionField{defaults, tableFields} {
+		for _, f := range group {
+			if excluded[f.HeaderName] {
+				continue
+			}
+
+			f.SectionID = sectionID
+			f.SortOrder = sortOrder
+			sortOrder++
+			missing = append(missing, f)
+		}
+	}
+
+	return missing
 }
 
 func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error) {
