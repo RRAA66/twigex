@@ -7212,8 +7212,6 @@ func visibilityRuleMet(rule *model.AppVisibilityRule, fields map[string]interfac
 	return conditionMet(rule.TriggerField, rule.Operator, rule.Value, fields)
 }
 
-// Shared by Form and App Builder so the two never store a field type
-// differently.
 func coerceFieldValue(fieldType string, value interface{}) interface{} {
 	switch fieldType {
 	case "default_date":
@@ -7261,7 +7259,6 @@ func coerceFieldValue(fieldType string, value interface{}) interface{} {
 	}
 }
 
-// Shared by Form and App Builder so a required check never diverges.
 func requiredFieldMissing(rule *model.AppVisibilityRule, fields map[string]interface{}, name string) bool {
 	if !visibilityRuleMet(rule, fields) {
 		return false
