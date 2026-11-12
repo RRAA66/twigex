@@ -8774,7 +8774,7 @@ func (w *workspaceRepository) loadMissingTableFields(ctx context.Context, sectio
 	return fields, rows.Err()
 }
 
-func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error) {
+func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
 	if len(columns) == 0 {
 		return []map[string]interface{}{}, 0, nil
 	}
@@ -8789,15 +8789,20 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 
 	offset := (page - 1) * limit
 
-	baseWhere := "deleted_at = 0 OR deleted_at IS NULL"
+	baseWhere := "(deleted_at = 0 OR deleted_at IS NULL)"
 	var args []interface{}
 	if search != "" {
-		baseWhere = fmt.Sprintf("(deleted_at = 0 OR deleted_at IS NULL) AND %s LIKE ?", escapeIdentifier("name"))
+		baseWhere += fmt.Sprintf(" AND %s LIKE ?", escapeIdentifier("name"))
 		args = append(args, "%"+escapeLike(search)+"%")
 	}
 
+	if access.SQL != "" {
+		baseWhere += " AND (" + access.SQL + ")"
+		args = append(args, access.Args...)
+	}
+
 	var total int
-	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", escapeIdentifier(tableName), baseWhere)
+	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s AS main WHERE %s", escapeIdentifier(tableName), baseWhere)
 	if err := w.Db.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
@@ -8809,7 +8814,7 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 	}
 
 	colStr := joinStrings(cols, ", ")
-	q := fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, escapeIdentifier(tableName), baseWhere)
+	q := fmt.Sprintf("SELECT %s FROM %s AS main WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, escapeIdentifier(tableName), baseWhere)
 	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err

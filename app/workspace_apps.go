@@ -907,7 +907,8 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 		}
 	}
 
-	rows, total, err := a.Store.Workspace.GetAppListSectionRows(ctx, tableName, fieldNames, page, limit, search)
+	scope := a.assignedOnlyFilter(*user, section.WorkspaceID, section.TableID)
+	rows, total, err := a.Store.Workspace.GetAppListSectionRows(ctx, tableName, fieldNames, page, limit, search, scope)
 	if err != nil {
 		tlog.Errorw("Failed to fetch list section rows", "table", tableName, "error", err)
 		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)

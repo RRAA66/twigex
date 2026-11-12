@@ -1686,3 +1686,35 @@ func TestGetPublicApp_OffersTheVisibleTablesToAMasterLinkField(t *testing.T) {
 		t.Errorf("link tables = %+v, want only t-clients", got.LinkTables)
 	}
 }
+
+type fakeListSectionStore struct {
+	*fakeAppSubmitStore
+	access []model.SQLFilter
+}
+
+func (f *fakeListSectionStore) GetAppListSectionRows(_ context.Context, _ string, _ []string, _, _ int, _ string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+	f.access = append(f.access, access)
+	return nil, 0, nil
+}
+
+func TestGetPublicAppListSection_ReadsOnlyRowsInTheUsersScope(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list",
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "name", Visible: true}},
+		}},
+	}
+	ws := &fakeListSectionStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app, workspaceMembers: map[string]bool{"u1": true}}}
+	a := newSubmitAppTestApp(ws.fakeAppSubmitStore, &fakeAuthCounter{})
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-clients"}}
+
+	if _, appErr := a.GetPublicAppListSection(context.Background(), "tok", "sec-list", testAppUser, 1, 10, ""); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(ws.access) != 1 || ws.access[0].SQL == "" {
+		t.Errorf("read the list with %+v, want the user's own-rows scope", ws.access)
+	}
+}
