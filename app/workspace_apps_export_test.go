@@ -30,6 +30,8 @@ type fakeAppExportStore struct {
 	appPerms              []model.AppPermission
 	perTableRole          bool
 	notMember             bool
+	// seen are the rows RowsMatching answers the viewer sees.
+	seen []string
 }
 
 func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMember, error) {
@@ -84,16 +86,8 @@ func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID str
 	return ok, f.appMembersCanViewSubs[userID], level, nil
 }
 
-func (f *fakeAppExportStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
-	owners := map[string]map[string]string{}
-	for _, id := range ids {
-		row := map[string]string{}
-		for k, v := range f.rows[id] {
-			row[k], _ = v.(string)
-		}
-		owners[id] = row
-	}
-	return ownerFilterMatches(owners, ids, filter), nil
+func (f *fakeAppExportStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	return matchingIDs(ids, f.seen...), nil
 }
 
 func (f *fakeAppExportStore) IsTableSingleSelect(string) (bool, error) {

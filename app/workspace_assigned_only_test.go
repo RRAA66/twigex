@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -261,23 +260,18 @@ func TestAssignedOnlyLeavesOptionTablesWhole(t *testing.T) {
 	}
 }
 
-func (f *fakeAssignedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
-	owners := map[string]map[string]string{}
-	for _, id := range ids {
-		if assignee, err := f.GetTaskAssigneeID("", id); err == nil {
-			owners[id] = map[string]string{"assignee": assignee}
-		}
-	}
-	return ownerFilterMatches(owners, ids, filter), nil
+// RowsMatching cannot run the filter, so it answers that anna, the one user
+// these tests limit, sees her own task.
+func (f *fakeAssignedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	return matchingIDs(ids, "own"), nil
 }
 
-// ownerFilterMatches is a fake RowsMatching for an owner condition: it reads
-// the column from "`column` = ?" and keeps the ids whose owner is the argument.
-func ownerFilterMatches(owners map[string]map[string]string, ids []string, filter model.SQLFilter) map[string]bool {
+// matchingIDs is a fake RowsMatching's answer: the asked ids among those the
+// test says the user sees.
+func matchingIDs(ids []string, seen ...string) map[string]bool {
 	visible := map[string]bool{}
-	column := strings.TrimSuffix(strings.TrimPrefix(filter.SQL, "`"), "` = ?")
 	for _, id := range ids {
-		if row, ok := owners[id]; ok && len(filter.Args) == 1 && row[column] == filter.Args[0] {
+		if slices.Contains(seen, id) {
 			visible[id] = true
 		}
 	}

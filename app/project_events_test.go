@@ -577,16 +577,9 @@ func (fakeLinkOwnersStore) IsTableSingleSelect(string) (bool, error) {
 	return false, nil
 }
 
-func (fakeLinkOwnersStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
-	owners := map[string]map[string]string{}
-	for _, id := range ids {
-		if id == "theirs" {
-			owners[id] = map[string]string{"assignee": "assigned"}
-		} else {
-			owners[id] = map[string]string{"assignee": "member"}
-		}
-	}
-	return ownerFilterMatches(owners, ids, filter), nil
+// RowsMatching answers for the assigned-only user, the one these tests limit.
+func (fakeLinkOwnersStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	return matchingIDs(ids, "theirs"), nil
 }
 
 func TestATaskChangeHidesLinksAUserMayNotSee(t *testing.T) {

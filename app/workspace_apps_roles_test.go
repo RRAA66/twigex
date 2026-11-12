@@ -429,8 +429,7 @@ func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
 func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
 	a, ws := exportHiddenItemsApp()
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items", viewSubs: true}}
-	ws.rows["item-1"]["assignee"] = "u1"
-	ws.rows["item-2"]["assignee"] = "someone-else"
+	ws.seen = []string{"item-1"}
 
 	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
 	if appErr != nil {

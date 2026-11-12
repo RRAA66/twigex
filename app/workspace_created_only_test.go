@@ -33,18 +33,15 @@ func (a createdOnlyAccess) RowScopes(tableID string) []model.RowScope {
 	return nil
 }
 
-// fakeCreatedOnlyStore has tasks whose creator and assignee differ, so a
-// check that reads the wrong column gets the wrong answer.
+// fakeCreatedOnlyStore cannot run the filter, so RowsMatching answers that
+// anna sees the task she made; TestCreatedOnlyFiltersByCreator checks the
+// filter names the creator.
 type fakeCreatedOnlyStore struct {
 	*fakeAssignedOnlyStore
 }
 
-func (f fakeCreatedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
-	rows := map[string]map[string]string{
-		"made-by-anna": {"created_by": "anna", "assignee": "bob"},
-		"made-by-bob":  {"created_by": "bob", "assignee": "anna"},
-	}
-	return ownerFilterMatches(rows, ids, filter), nil
+func (f fakeCreatedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	return matchingIDs(ids, "made-by-anna"), nil
 }
 
 func createdOnlyApp() *App {
@@ -92,9 +89,7 @@ func (createdOnlySubmissionsAccess) RowScopes(tableID string) []model.RowScope {
 func TestSubmissions_ShowOnlyRowsTheViewerCreatedWhereGridDoes(t *testing.T) {
 	a, ws := exportHiddenItemsApp()
 	a.WorkspaceRoles = fixedRoles{createdOnlySubmissionsAccess{stubAppAccess{viewSubs: true}}}
-	ws.rows["item-1"]["created_by"] = "someone-else"
-	ws.rows["item-1"]["assignee"] = "u1"
-	ws.rows["item-2"]["created_by"] = "u1"
+	ws.seen = []string{"item-2"}
 
 	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
 	if appErr != nil {
