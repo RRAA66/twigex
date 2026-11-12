@@ -31,7 +31,8 @@ type appSubmitSection struct {
 	fileFieldIDs map[string]string
 	restricted   map[string]string
 	// The junction-backed link fields, by name, with the table each links to.
-	linkFields map[string]string
+	linkFields  map[string]string
+	singleLinks map[string]bool
 }
 
 // appSubmitRow is a row the submission adds, or the records a list section
@@ -119,6 +120,7 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 		fileFieldIDs:        map[string]string{},
 		restricted:          restricted,
 		linkFields:          map[string]string{},
+		singleLinks:         map[string]bool{},
 	}
 
 	for _, f := range s.Fields {
@@ -138,6 +140,7 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 		// single select fields are plain columns.
 		if f.LinkedID != "" && f.FieldType != "status" && f.FieldType != "single select" {
 			section.linkFields[f.HeaderName] = f.ParentTableID
+			section.singleLinks[f.HeaderName] = f.SingleSelect
 		}
 
 		if _, limited := restricted[f.HeaderName]; f.FieldType == "calculations" && !limited {
@@ -187,14 +190,18 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 		}
 
 		for col, linkedTableID := range section.linkFields {
+			ids := linkIDs(row.fields[col])
+			if section.singleLinks[col] && len(ids) > 1 {
+				return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+
 			allowed := limits[linkedTableID]
 			if len(allowed) == 0 {
 				continue
 			}
 
-			raw, _ := row.fields[col].(string)
-			for _, id := range strings.Split(raw, ",") {
-				if id = strings.TrimSpace(id); id != "" && !slices.Contains(allowed, id) {
+			for _, id := range ids {
+				if !slices.Contains(allowed, id) {
 					return nil, model.NewAppError("workspace.record_not_allowed", http.StatusForbidden)
 				}
 			}

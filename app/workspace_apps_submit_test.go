@@ -1469,3 +1469,19 @@ func TestSubmitPublicApp_TotalsServerWorkedCalculations(t *testing.T) {
 		t.Errorf("grand_total = %v, want 13 from the lines' own qty and price", got)
 	}
 }
+
+func TestSubmitPublicApp_SingleLinkTakesOneRecord(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{
+		HeaderName: "client", Visible: true, FieldType: "link",
+		LinkedID: "link-tbl-client", ParentTableID: "t-clients", SingleSelect: true,
+	})
+
+	appErr := submitForm(a, map[string]interface{}{"name": "Order 1", "client": "c1,c2"})
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %v", appErr)
+	}
+
+	if len(ws.rows) != 0 {
+		t.Errorf("wrote %d rows, want none", len(ws.rows))
+	}
+}
