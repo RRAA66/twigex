@@ -217,7 +217,10 @@ describe("evaluateExpression — errors", () => {
         const result = evaluateExpression("NOPE(1)", () => undefined);
 
         expect(result.ok).toBe(false);
-        expect(result.error).toMatch(/Unknown function/);
+        expect(result.error).toEqual({
+            key: "projects.grid_view.formula_error.unknown_function",
+            params: { name: "NOPE" },
+        });
     });
 
     it("reports a syntax error instead of throwing", () => {
@@ -246,5 +249,54 @@ describe("validateExpression", () => {
 
     it("rejects a malformed expression", () => {
         expect(validateExpression("[Qty] *").ok).toBe(false);
+    });
+
+    it("names the problem as a translation key", () => {
+        expect(validateExpression("2 # 3").error).toEqual({
+            key: "projects.grid_view.formula_error.unexpected_character",
+            params: { char: "#", position: 2 },
+        });
+        expect(validateExpression("(2 + 3").error).toEqual({
+            key: "projects.grid_view.formula_error.expected",
+            params: { expected: ")" },
+        });
+    });
+
+    it("rejects a function it cannot evaluate", () => {
+        expect(validateExpression("SUMM([Qty])").error).toEqual({
+            key: "projects.grid_view.formula_error.unknown_function",
+            params: { name: "SUMM" },
+        });
+    });
+
+    it("rejects a field the table does not have", () => {
+        const isField = (name) => name === "Qty";
+
+        expect(validateExpression("[Qty] * 2", isField).ok).toBe(true);
+        expect(validateExpression("[Qty] * [Price]", isField).error).toEqual({
+            key: "projects.grid_view.formula_error.unknown_field",
+            params: { name: "Price" },
+        });
+    });
+});
+
+describe("evaluateExpression — numbers and dates as Simple mode reads them", () => {
+    it("reads a number out of text as formulas.js does", () => {
+        expect(evalOk("[amount] * 2", { amount: "€12.50" })).toBe(25);
+    });
+
+    it("counts the days between two dates", () => {
+        const fields = { start: "2026-01-01", end: "2026-03-15" };
+
+        expect(evalOk("[end] - [start]", fields)).toBe(73);
+        expect(evalOk("[end] > [start]", fields)).toBe(true);
+    });
+
+    it("moves a date by a number of days", () => {
+        const due = evalOk("[start] + 7", { start: "2026-01-30" });
+
+        expect(due).toBeInstanceOf(Date);
+        expect([due.getFullYear(), due.getMonth(), due.getDate()]).toEqual([2026, 1, 6]);
+        expect(evalOk("[start] - 1", { start: "2026-03-01" }).getDate()).toBe(28);
     });
 });

@@ -21,6 +21,9 @@
 // may contain spaces and punctuation that bare identifiers can't.
 
 import { coerceDate, datedif } from "./dateCoercion";
+import { toNumber } from "./formulas";
+
+const DAY_MS = 86400000;
 
 // Same names and semantics as formulas.js's functions, where a function
 // makes sense without row or column context.
@@ -97,7 +100,6 @@ const BUILTIN_FUNCTIONS = {
 
         return s.substring(start0, start0 + len);
     },
-    // qty * price * (1 + taxRate/100) -- the tax-inclusive total.
     TAX_TOTAL: (args) => {
         const [qty, price, taxRate] = args.map(toNum);
 
@@ -105,7 +107,6 @@ const BUILTIN_FUNCTIONS = {
 
         return Math.round(qty * price * (1 + taxRate / 100) * 100) / 100;
     },
-    // qty * price * taxRate/100 -- the tax portion only.
     TAX_AMOUNT: (args) => {
         const [qty, price, taxRate] = args.map(toNum);
 
@@ -154,24 +155,56 @@ const BUILTIN_FUNCTIONS = {
 
         if (!d) return NaN;
         const type = parseInt(args[1] ?? 1, 10) || 1;
-        const js = d.getDay(); // 0=Sun..6=Sat
+        const js = d.getDay();
 
-        if (type === 2 || type === 3) return js === 0 ? 7 : js; // Mon=1..Sun=7
+        if (type === 2 || type === 3) return js === 0 ? 7 : js;
 
-        return js + 1; // Sun=1..Sat=7
+        return js + 1;
     },
 };
 
 function toNum(v) {
-    if (typeof v === "number") return v;
     if (typeof v === "boolean") return v ? 1 : 0;
-    if (typeof v === "string") {
-        const n = parseFloat(v.replace(",", "."));
 
-        return Number.isFinite(n) ? n : NaN;
+    return toNumber(v);
+}
+
+// A date field's value is text such as "2026-03-15", which would otherwise
+// read as the number 2026.
+function asDate(v) {
+    if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v.trim())) return coerceDate(v);
+
+    return null;
+}
+
+function addDays(date, days) {
+    const moved = new Date(date);
+
+    moved.setDate(moved.getDate() + days);
+
+    return moved;
+}
+
+// Dates compare and subtract as whole days, as in a spreadsheet.
+function dateArithmetic(op, left, right) {
+    const l = asDate(left);
+    const r = asDate(right);
+
+    if (l && r) {
+        if (op === "-") return Math.round((l - r) / DAY_MS);
+        if (["<", "<=", ">", ">=", "==", "!="].includes(op)) return [l.getTime(), r.getTime()];
+
+        return undefined;
     }
 
-    return NaN;
+    if (l && (op === "+" || op === "-") && Number.isFinite(toNum(right))) {
+        return addDays(l, op === "+" ? toNum(right) : -toNum(right));
+    }
+
+    if (r && op === "+" && Number.isFinite(toNum(left))) return addDays(r, toNum(left));
+
+    return undefined;
 }
 
 function truthy(v) {
@@ -183,7 +216,13 @@ function truthy(v) {
 const TOKEN_PATTERN =
     /\s*(?:(\d+\.?\d*)|(\[[^\]]*\])|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<=|>=|&&|\|\||[-+*/%()<>,!]))/y;
 
-class ParseError extends Error {}
+class ParseError extends Error {
+    constructor(key, params = {}) {
+        super(key);
+        this.key = `projects.grid_view.formula_error.${key}`;
+        this.params = params;
+    }
+}
 
 function tokenize(source) {
     const tokens = [];
@@ -200,7 +239,7 @@ function tokenize(source) {
                 continue;
             }
 
-            throw new ParseError(`Unexpected character "${source[pos]}" at position ${pos}`);
+            throw new ParseError("unexpected_character", { char: source[pos], position: pos });
         }
 
         const [full, number, field, string, ident, op] = m;
@@ -231,7 +270,9 @@ function parse(tokens) {
         const t = peek();
 
         if (t.type !== type || (value !== undefined && t.value !== value)) {
-            throw new ParseError(`Expected ${value ?? type} but got "${t.value ?? t.type}"`);
+            if (type === "eof") throw new ParseError("unexpected_token", { token: t.value });
+
+            throw new ParseError("expected", { expected: value });
         }
 
         return advance();
@@ -369,7 +410,7 @@ function parse(tokens) {
             return inner;
         }
 
-        throw new ParseError(`Unexpected token "${t.value ?? t.type}"`);
+        throw new ParseError("unexpected_token", { token: t.value ?? "" });
     }
 
     const ast = parseExpression();
@@ -401,8 +442,12 @@ function evaluateNode(node, resolveField) {
         }
 
         case "binary": {
-            const left = evaluateNode(node.left, resolveField);
-            const right = evaluateNode(node.right, resolveField);
+            let left = evaluateNode(node.left, resolveField);
+            let right = evaluateNode(node.right, resolveField);
+            const dated = dateArithmetic(node.op, left, right);
+
+            if (Array.isArray(dated)) [left, right] = dated;
+            else if (dated !== undefined) return dated;
 
             switch (node.op) {
                 case "+":
@@ -434,24 +479,45 @@ function evaluateNode(node, resolveField) {
                 case ">=":
                     return toNum(left) >= toNum(right);
                 default:
-                    throw new ParseError(`Unknown operator "${node.op}"`);
+                    throw new ParseError("unexpected_token", { token: node.op });
             }
         }
 
         case "call": {
             const fn = BUILTIN_FUNCTIONS[node.name];
 
-            if (!fn) throw new ParseError(`Unknown function "${node.name}"`);
+            if (!fn) throw new ParseError("unknown_function", { name: node.name });
 
             return fn(node.args.map((a) => evaluateNode(a, resolveField)));
         }
 
         default:
-            throw new ParseError(`Unknown node type "${node.type}"`);
+            throw new ParseError("unexpected_token", { token: node.type });
     }
 }
 
-// Never throws, so a bad formula cannot break the UI it renders in.
+function errorOf(err) {
+    if (err instanceof ParseError) return { key: err.key, params: err.params };
+
+    return { key: "projects.grid_view.formula_error.invalid", params: {} };
+}
+
+function checkNode(node, isField) {
+    if (node.type === "call" && !BUILTIN_FUNCTIONS[node.name]) {
+        throw new ParseError("unknown_function", { name: node.name });
+    }
+
+    if (node.type === "field" && isField && !isField(node.name)) {
+        throw new ParseError("unknown_field", { name: node.name });
+    }
+
+    for (const child of [node.operand, node.left, node.right, ...(node.args || [])]) {
+        if (child) checkNode(child, isField);
+    }
+}
+
+// Never throws, so a bad formula cannot break the UI it renders in. An
+// error is {key, params}, a translation key and its values.
 export function evaluateExpression(source, resolveField) {
     try {
         const ast = parse(tokenize(source));
@@ -459,16 +525,17 @@ export function evaluateExpression(source, resolveField) {
 
         return { ok: true, value };
     } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        return { ok: false, error: errorOf(err) };
     }
 }
 
-export function validateExpression(source) {
+// isField, when given, says whether a [reference] names a field.
+export function validateExpression(source, isField) {
     try {
-        parse(tokenize(source));
+        checkNode(parse(tokenize(source)), isField);
 
         return { ok: true };
     } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        return { ok: false, error: errorOf(err) };
     }
 }

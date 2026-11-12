@@ -69,6 +69,18 @@ describe("useFormulaEditor — Advanced mode", () => {
         expect(editor.expressionValidation.value.ok).toBe(false);
     });
 
+    it("expressionValidation reports a field the table does not have", () => {
+        const editor = setup([{ name: "qty", display_name: "Qty", header_usage: "number" }]);
+
+        editor.mode.value = "advanced";
+        editor.expressionSource.value = "[Qty] * [qty] * [Price]";
+
+        expect(editor.expressionValidation.value.error).toEqual({
+            key: "projects.grid_view.formula_error.unknown_field",
+            params: { name: "Price" },
+        });
+    });
+
     it("reset clears advanced-mode state back to simple", () => {
         const editor = setup();
 

@@ -53,8 +53,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @keydown.tab="(e) => fieldRefs.chooseSelected() && e.preventDefault()"
                 @keydown.esc="fieldRefs.close"
             />
-            <p v-if="!expressionValidation.ok" class="mt-1 text-xs text-red-600">
-                {{ expressionValidation.error }}
+            <p v-if="!expressionValidation.ok" class="mt-1 text-xs text-red-600" role="alert">
+                {{ t(expressionValidation.error.key, expressionValidation.error.params) }}
             </p>
             <p v-else-if="!expressionSource.trim()" class="mt-1 text-xs text-gray-400">
                 {{ t("projects.grid_view.formula_expression_example_prefix") }}
