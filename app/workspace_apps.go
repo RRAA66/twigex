@@ -2201,6 +2201,10 @@ func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, wor
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if repeats(perms, func(p model.AppPermission) [2]string { return [2]string{p.AppID, p.Action} }) {
+		return model.NewAppError("workspace.app_permissions_invalid", http.StatusBadRequest)
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 

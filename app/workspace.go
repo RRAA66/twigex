@@ -5301,12 +5301,31 @@ func (a *App) UpdateRoleTablePermissions(user model.User, workspaceID, roleID st
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if repeats(perms, func(p model.TablePermission) [2]string { return [2]string{p.TableID, p.Action} }) {
+		return model.NewAppError("workspace.table_permissions_invalid", http.StatusBadRequest)
+	}
+
 	if err := a.Store.Workspace.UpdateTablePermissionsForRole(roleID, workspaceID, perms); err != nil {
 		tlog.Errorw("Failed to set table permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.table_permissions_update_failed", http.StatusInternalServerError)
 	}
 
 	return nil
+}
+
+// repeats reports whether two of the items share a key.
+func repeats[T any, K comparable](items []T, key func(T) K) bool {
+	seen := make(map[K]bool, len(items))
+	for _, item := range items {
+		k := key(item)
+		if seen[k] {
+			return true
+		}
+
+		seen[k] = true
+	}
+
+	return false
 }
 
 type RoleRuleField struct {
@@ -5451,6 +5470,9 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 	}
 
 	invalid := model.NewAppError("workspace.field_permissions_invalid", http.StatusBadRequest)
+	if repeats(perms, func(p model.FieldPermission) [2]string { return [2]string{p.TableID, p.FieldName} }) {
+		return invalid
+	}
 	fieldsByTable := make(map[string]map[string]bool)
 	for _, p := range perms {
 		if p.Access != model.FieldAccessReadOnly && p.Access != model.FieldAccessHidden {
@@ -5560,6 +5582,9 @@ func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, worksp
 	}
 
 	invalid := model.NewAppError("workspace.status_moves_invalid", http.StatusBadRequest)
+	if repeats(moves, func(m model.StatusMove) [3]string { return [3]string{m.TableID, m.FromStatus, m.ToStatus} }) {
+		return invalid
+	}
 	statusesByTable := make(map[string]map[string]bool)
 	for _, m := range moves {
 		statuses, ok := statusesByTable[m.TableID]
@@ -5627,6 +5652,9 @@ func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspace
 	}
 
 	invalid := model.NewAppError("workspace.row_rules_invalid", http.StatusBadRequest)
+	if repeats(rules, func(r model.RowRule) [3]string { return [3]string{r.TableID, r.FieldName, r.RecordID} }) {
+		return invalid
+	}
 	fieldsByTable := make(map[string]map[string]bool)
 	for _, r := range rules {
 		if r.RecordID == "" {

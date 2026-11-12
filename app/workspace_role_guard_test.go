@@ -216,3 +216,36 @@ func TestProjectRoleEditorsSaveOnlyValidFieldAccess(t *testing.T) {
 		}
 	}
 }
+
+// The store keeps each entry once, so a repeated one is the request's fault,
+// not a failure to save.
+func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	checks := map[string]*model.AppError{
+		"table permissions": a.UpdateRoleTablePermissions(projectManager, "w1", "editor", []model.TablePermission{
+			{TableID: "t-here", Action: "view"}, {TableID: "t-here", Action: "view"},
+		}),
+		"field access": a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "editor", []model.FieldPermission{
+			{TableID: "t-here", FieldName: "cost", Access: "hidden"}, {TableID: "t-here", FieldName: "cost", Access: "read_only"},
+		}),
+		"status moves": a.UpdateRoleStatusMoves(ctx, projectManager, "w1", "editor", []model.StatusMove{
+			{TableID: "t-here", FromStatus: "a", ToStatus: "b"}, {TableID: "t-here", FromStatus: "a", ToStatus: "b", LocksRow: true},
+		}),
+		"row rules": a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{
+			{TableID: "t-here", FieldName: "client", RecordID: "acme"}, {TableID: "t-here", FieldName: "client", RecordID: "acme"},
+		}),
+		"app permissions": a.UpdateRoleAppPermissions(ctx, projectManager, "w1", "editor", []model.AppPermission{
+			{AppID: "app1", Action: "view"}, {AppID: "app1", Action: "view", Level: 2},
+		}),
+	}
+
+	for name, appErr := range checks {
+		if appErr == nil || appErr.Status != http.StatusBadRequest {
+			t.Errorf("%s: got %v, want 400", name, appErr)
+		}
+	}
+}
