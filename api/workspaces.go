@@ -577,7 +577,7 @@ func (a *API) getRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	perms, appErr := a.app.GetRoleAppPermissions(*user, params["id"], params["rid"])
+	perms, appErr := a.app.GetRoleAppPermissions(r.Context(), *user, params["id"], params["rid"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -674,7 +674,7 @@ func (a *API) getRoleFieldPermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	perms, appErr := a.app.GetRoleFieldPermissions(*user, params["id"], params["rid"])
+	perms, appErr := a.app.GetRoleFieldPermissions(r.Context(), *user, params["id"], params["rid"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -753,7 +753,7 @@ func (a *API) getRoleStatusMoves(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	moves, appErr := a.app.GetRoleStatusMoves(*user, params["id"], params["rid"])
+	moves, appErr := a.app.GetRoleStatusMoves(r.Context(), *user, params["id"], params["rid"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -816,7 +816,7 @@ func (a *API) getRoleRowRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, appErr := a.app.GetRoleRowRules(*user, params["id"], params["rid"])
+	rules, appErr := a.app.GetRoleRowRules(r.Context(), *user, params["id"], params["rid"])
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

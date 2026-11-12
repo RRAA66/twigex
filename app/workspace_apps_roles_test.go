@@ -176,7 +176,7 @@ func (f *fakeRoleAppPermStore) GetAppsByWorkspace(context.Context, string) ([]mo
 	return []model.WorkspaceApp{{ID: "app1", WorkspaceID: "ws1"}}, nil
 }
 
-func (f *fakeRoleAppPermStore) UpdateAppPermissionsForRole(_, _ string, perms []model.AppPermission) error {
+func (f *fakeRoleAppPermStore) UpdateAppPermissionsForRole(_ context.Context, _, _ string, perms []model.AppPermission) error {
 	f.saved = perms
 	return nil
 }

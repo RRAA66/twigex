@@ -701,19 +701,19 @@ type WorkspaceStore interface {
 	GetTablePermissionsForRole(roleID, workspaceID string) ([]model.TablePermission, error)
 	UpdateTablePermissionsForRole(roleID, workspaceID string, perms []model.TablePermission) error
 	GetTablePermissionsForRoles(roleIDs []string, workspaceID string) ([]model.TablePermission, error)
-	GetAppPermissionsForRole(roleID, workspaceID string) ([]model.AppPermission, error)
-	GetRowRulesForRole(roleID, workspaceID string) ([]model.RowRule, error)
-	GetFieldPermissionsForRole(roleID, workspaceID string) ([]model.FieldPermission, error)
-	GetStatusMovesForRole(roleID, workspaceID string) ([]model.StatusMove, error)
-	UpdateStatusMovesForRole(roleID, workspaceID string, moves []model.StatusMove) error
+	GetAppPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.AppPermission, error)
+	GetRowRulesForRole(ctx context.Context, roleID, workspaceID string) ([]model.RowRule, error)
+	GetFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.FieldPermission, error)
+	GetStatusMovesForRole(ctx context.Context, roleID, workspaceID string) ([]model.StatusMove, error)
+	UpdateStatusMovesForRole(ctx context.Context, roleID, workspaceID string, moves []model.StatusMove) error
 	GetStatusMovesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.StatusMove, error)
-	UpdateFieldPermissionsForRole(roleID, workspaceID string, perms []model.FieldPermission) error
+	UpdateFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.FieldPermission) error
 	GetFieldPermissionsForRoleIDs(ctx context.Context, roleIDs []string) ([]model.FieldPermission, error)
-	UpdateRowRulesForRole(roleID, workspaceID string, rules []model.RowRule) error
+	UpdateRowRulesForRole(ctx context.Context, roleID, workspaceID string, rules []model.RowRule) error
 	GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error)
 	RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error)
-	UpdateAppPermissionsForRole(roleID, workspaceID string, perms []model.AppPermission) error
-	GetAppPermissionsForRoles(roleIDs []string, workspaceID string) ([]model.AppPermission, error)
+	UpdateAppPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.AppPermission) error
+	GetAppPermissionsForRoles(ctx context.Context, roleIDs []string, workspaceID string) ([]model.AppPermission, error)
 	AddGroups(ctx context.Context, workspaceID string, groupIDs []string, roles []string, addedBy string) error
 	GetGroups(ctx context.Context, workspaceID string) ([]model.WorkspaceGroup, error)
 	RemoveGroup(ctx context.Context, workspaceID, groupID string) error

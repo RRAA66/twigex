@@ -477,7 +477,7 @@ func (a *App) enforceAccessModeAndLevel(ctx context.Context, app *model.Workspac
 		return level, appErr
 	}
 
-	access, appErr := a.appAccess(*user, app.WorkspaceID)
+	access, appErr := a.appAccess(ctx, *user, app.WorkspaceID)
 	if appErr != nil {
 		return 0, appErr
 	}
@@ -491,17 +491,17 @@ func (a *App) enforceAccessModeAndLevel(ctx context.Context, app *model.Workspac
 
 // App entries are read only here, so table checks elsewhere don't pay for
 // the extra query.
-func (a *App) appAccess(user model.User, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
-	return a.appAccessFromInput(a.buildAccessInput(user, workspaceID), workspaceID)
+func (a *App) appAccess(ctx context.Context, user model.User, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
+	return a.appAccessFromInput(ctx, a.buildAccessInput(user, workspaceID), workspaceID)
 }
 
-func (a *App) appAccessFromInput(in interfaces.AccessInput, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
+func (a *App) appAccessFromInput(ctx context.Context, in interfaces.AccessInput, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
 	roleIDs := make([]string, 0, len(in.Roles))
 	for _, r := range in.Roles {
 		roleIDs = append(roleIDs, r.ID)
 	}
 
-	perms, err := a.Store.Workspace.GetAppPermissionsForRoles(roleIDs, workspaceID)
+	perms, err := a.Store.Workspace.GetAppPermissionsForRoles(ctx, roleIDs, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to read app permissions", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_access_failed", http.StatusInternalServerError)
@@ -540,7 +540,7 @@ func (a *App) appMemberCanViewSubmissions(ctx context.Context, appID, workspaceI
 	}
 
 	in := a.buildAccessInput(user, workspaceID)
-	access, appErr := a.appAccessFromInput(in, workspaceID)
+	access, appErr := a.appAccessFromInput(ctx, in, workspaceID)
 	if appErr != nil {
 		return false
 	}
@@ -2170,7 +2170,7 @@ func (a *App) UploadPublicAppFiles(ctx context.Context, token string, r *http.Re
 	return a.savePendingUpload(ctx, backendSubDir, localDir, files)
 }
 
-func (a *App) GetRoleAppPermissions(user model.User, workspaceID, roleID string) ([]model.AppPermission, *model.AppError) {
+func (a *App) GetRoleAppPermissions(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.AppPermission, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -2179,7 +2179,10 @@ func (a *App) GetRoleAppPermissions(user model.User, workspaceID, roleID string)
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	perms, err := a.Store.Workspace.GetAppPermissionsForRole(roleID, workspaceID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	perms, err := a.Store.Workspace.GetAppPermissionsForRole(ctx, roleID, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to get app permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return nil, model.NewAppError("workspace.app_permissions_retrieval_failed", http.StatusInternalServerError)
@@ -2221,7 +2224,7 @@ func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, wor
 		}
 	}
 
-	if err := a.Store.Workspace.UpdateAppPermissionsForRole(roleID, workspaceID, perms); err != nil {
+	if err := a.Store.Workspace.UpdateAppPermissionsForRole(ctx, roleID, workspaceID, perms); err != nil {
 		tlog.Errorw("Failed to set app permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.app_permissions_update_failed", http.StatusInternalServerError)
 	}

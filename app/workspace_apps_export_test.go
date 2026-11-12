@@ -75,7 +75,7 @@ func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]mo
 	return nil, nil
 }
 
-func (f *fakeAppExportStore) GetAppPermissionsForRoles([]string, string) ([]model.AppPermission, error) {
+func (f *fakeAppExportStore) GetAppPermissionsForRoles(context.Context, []string, string) ([]model.AppPermission, error) {
 	return f.appPerms, nil
 }
 

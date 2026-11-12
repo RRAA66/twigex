@@ -146,7 +146,7 @@ func (f *fakeAppSubmitStore) GetRolesByName(names []string, _ string) ([]model.P
 	return roles, nil
 }
 
-func (f *fakeAppSubmitStore) GetAppPermissionsForRoles([]string, string) ([]model.AppPermission, error) {
+func (f *fakeAppSubmitStore) GetAppPermissionsForRoles(context.Context, []string, string) ([]model.AppPermission, error) {
 	return f.appPerms, nil
 }
 

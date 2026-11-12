@@ -5260,7 +5260,7 @@ func (a *App) GetTableFieldsForRoleEditor(ctx context.Context, user model.User, 
 	return fields, nil
 }
 
-func (a *App) GetRoleFieldPermissions(user model.User, workspaceID, roleID string) ([]model.FieldPermission, *model.AppError) {
+func (a *App) GetRoleFieldPermissions(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.FieldPermission, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -5269,7 +5269,10 @@ func (a *App) GetRoleFieldPermissions(user model.User, workspaceID, roleID strin
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	perms, err := a.Store.Workspace.GetFieldPermissionsForRole(roleID, workspaceID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	perms, err := a.Store.Workspace.GetFieldPermissionsForRole(ctx, roleID, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to get field permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return nil, model.NewAppError("workspace.field_permissions_retrieval_failed", http.StatusInternalServerError)
@@ -5323,7 +5326,7 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 		}
 	}
 
-	if err := a.Store.Workspace.UpdateFieldPermissionsForRole(roleID, workspaceID, perms); err != nil {
+	if err := a.Store.Workspace.UpdateFieldPermissionsForRole(ctx, roleID, workspaceID, perms); err != nil {
 		tlog.Errorw("Failed to set field permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.field_permissions_update_failed", http.StatusInternalServerError)
 	}
@@ -5368,7 +5371,7 @@ func (a *App) GetTableStatusesForRoleEditor(ctx context.Context, user model.User
 	return options, nil
 }
 
-func (a *App) GetRoleStatusMoves(user model.User, workspaceID, roleID string) ([]model.StatusMove, *model.AppError) {
+func (a *App) GetRoleStatusMoves(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.StatusMove, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -5377,7 +5380,10 @@ func (a *App) GetRoleStatusMoves(user model.User, workspaceID, roleID string) ([
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	moves, err := a.Store.Workspace.GetStatusMovesForRole(roleID, workspaceID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	moves, err := a.Store.Workspace.GetStatusMovesForRole(ctx, roleID, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to get status moves for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return nil, model.NewAppError("workspace.status_moves_retrieval_failed", http.StatusInternalServerError)
@@ -5428,7 +5434,7 @@ func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, worksp
 		}
 	}
 
-	if err := a.Store.Workspace.UpdateStatusMovesForRole(roleID, workspaceID, moves); err != nil {
+	if err := a.Store.Workspace.UpdateStatusMovesForRole(ctx, roleID, workspaceID, moves); err != nil {
 		tlog.Errorw("Failed to set status moves for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.status_moves_update_failed", http.StatusInternalServerError)
 	}
@@ -5436,7 +5442,7 @@ func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, worksp
 	return nil
 }
 
-func (a *App) GetRoleRowRules(user model.User, workspaceID, roleID string) ([]model.RowRule, *model.AppError) {
+func (a *App) GetRoleRowRules(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.RowRule, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -5445,7 +5451,10 @@ func (a *App) GetRoleRowRules(user model.User, workspaceID, roleID string) ([]mo
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	rules, err := a.Store.Workspace.GetRowRulesForRole(roleID, workspaceID)
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	rules, err := a.Store.Workspace.GetRowRulesForRole(ctx, roleID, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to get row rules for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return nil, model.NewAppError("workspace.row_rules_retrieval_failed", http.StatusInternalServerError)
@@ -5508,7 +5517,7 @@ func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspace
 		}
 	}
 
-	if err := a.Store.Workspace.UpdateRowRulesForRole(roleID, workspaceID, rules); err != nil {
+	if err := a.Store.Workspace.UpdateRowRulesForRole(ctx, roleID, workspaceID, rules); err != nil {
 		tlog.Errorw("Failed to set row rules for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.row_rules_update_failed", http.StatusInternalServerError)
 	}

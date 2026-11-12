@@ -7879,8 +7879,8 @@ func scanAppPermissions(rows *sql.Rows) ([]model.AppPermission, error) {
 	return perms, rows.Err()
 }
 
-func (w *workspaceRepository) GetAppPermissionsForRole(roleID, workspaceID string) ([]model.AppPermission, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) GetAppPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.AppPermission, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, role_id, workspace_id, app_id, action, level, created_at, updated_at
 		FROM workspace_app_permissions
 		WHERE role_id = ? AND workspace_id = ?
@@ -7892,8 +7892,8 @@ func (w *workspaceRepository) GetAppPermissionsForRole(roleID, workspaceID strin
 	return scanAppPermissions(rows)
 }
 
-func (w *workspaceRepository) UpdateAppPermissionsForRole(roleID, workspaceID string, perms []model.AppPermission) error {
-	tx, err := w.Db.Begin()
+func (w *workspaceRepository) UpdateAppPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.AppPermission) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -7904,13 +7904,13 @@ func (w *workspaceRepository) UpdateAppPermissionsForRole(roleID, workspaceID st
 		}
 	}()
 
-	if _, err = tx.Exec(`DELETE FROM workspace_app_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_app_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
 		return err
 	}
 
 	now := time.Now().Unix()
 	for _, p := range perms {
-		if _, err = tx.Exec(`
+		if _, err = tx.ExecContext(ctx, `
 			INSERT INTO workspace_app_permissions (id, role_id, workspace_id, app_id, action, level, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		`, p.ID, roleID, workspaceID, p.AppID, p.Action, p.Level, now, now); err != nil {
@@ -7921,7 +7921,7 @@ func (w *workspaceRepository) UpdateAppPermissionsForRole(roleID, workspaceID st
 	return tx.Commit()
 }
 
-func (w *workspaceRepository) GetAppPermissionsForRoles(roleIDs []string, workspaceID string) ([]model.AppPermission, error) {
+func (w *workspaceRepository) GetAppPermissionsForRoles(ctx context.Context, roleIDs []string, workspaceID string) ([]model.AppPermission, error) {
 	if len(roleIDs) == 0 {
 		return []model.AppPermission{}, nil
 	}
@@ -7937,7 +7937,7 @@ func (w *workspaceRepository) GetAppPermissionsForRoles(roleIDs []string, worksp
 	         FROM workspace_app_permissions
 	         WHERE role_id IN (?` + strings.Repeat(",?", len(roleIDs)-1) + `) AND workspace_id = ?`
 
-	rows, err := w.Db.Query(stmt, args...)
+	rows, err := w.Db.QueryContext(ctx, stmt, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -7961,8 +7961,8 @@ func scanRowRules(rows *sql.Rows) ([]model.RowRule, error) {
 	return rules, rows.Err()
 }
 
-func (w *workspaceRepository) GetRowRulesForRole(roleID, workspaceID string) ([]model.RowRule, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) GetRowRulesForRole(ctx context.Context, roleID, workspaceID string) ([]model.RowRule, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
 		FROM workspace_role_row_rules
 		WHERE role_id = ? AND workspace_id = ?
@@ -7974,8 +7974,8 @@ func (w *workspaceRepository) GetRowRulesForRole(roleID, workspaceID string) ([]
 	return scanRowRules(rows)
 }
 
-func (w *workspaceRepository) UpdateRowRulesForRole(roleID, workspaceID string, rules []model.RowRule) error {
-	tx, err := w.Db.Begin()
+func (w *workspaceRepository) UpdateRowRulesForRole(ctx context.Context, roleID, workspaceID string, rules []model.RowRule) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -7986,13 +7986,13 @@ func (w *workspaceRepository) UpdateRowRulesForRole(roleID, workspaceID string, 
 		}
 	}()
 
-	if _, err = tx.Exec(`DELETE FROM workspace_role_row_rules WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_role_row_rules WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
 		return err
 	}
 
 	now := time.Now().Unix()
 	for _, r := range rules {
-		if _, err = tx.Exec(`
+		if _, err = tx.ExecContext(ctx, `
 			INSERT INTO workspace_role_row_rules (id, role_id, workspace_id, table_id, field_name, record_id, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`, r.ID, roleID, workspaceID, r.TableID, r.FieldName, r.RecordID, now); err != nil {
@@ -8036,8 +8036,8 @@ func scanFieldPermissions(rows *sql.Rows) ([]model.FieldPermission, error) {
 	return perms, rows.Err()
 }
 
-func (w *workspaceRepository) GetFieldPermissionsForRole(roleID, workspaceID string) ([]model.FieldPermission, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) GetFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.FieldPermission, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, role_id, workspace_id, table_id, field_name, access, created_at
 		FROM workspace_field_permissions
 		WHERE role_id = ? AND workspace_id = ?
@@ -8049,8 +8049,8 @@ func (w *workspaceRepository) GetFieldPermissionsForRole(roleID, workspaceID str
 	return scanFieldPermissions(rows)
 }
 
-func (w *workspaceRepository) UpdateFieldPermissionsForRole(roleID, workspaceID string, perms []model.FieldPermission) error {
-	tx, err := w.Db.Begin()
+func (w *workspaceRepository) UpdateFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.FieldPermission) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -8061,13 +8061,13 @@ func (w *workspaceRepository) UpdateFieldPermissionsForRole(roleID, workspaceID 
 		}
 	}()
 
-	if _, err = tx.Exec(`DELETE FROM workspace_field_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_field_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
 		return err
 	}
 
 	now := time.Now().Unix()
 	for _, p := range perms {
-		if _, err = tx.Exec(`
+		if _, err = tx.ExecContext(ctx, `
 			INSERT INTO workspace_field_permissions (id, role_id, workspace_id, table_id, field_name, access, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`, p.ID, roleID, workspaceID, p.TableID, p.FieldName, p.Access, now); err != nil {
@@ -8111,8 +8111,8 @@ func scanStatusMoves(rows *sql.Rows) ([]model.StatusMove, error) {
 	return moves, rows.Err()
 }
 
-func (w *workspaceRepository) GetStatusMovesForRole(roleID, workspaceID string) ([]model.StatusMove, error) {
-	rows, err := w.Db.Query(`
+func (w *workspaceRepository) GetStatusMovesForRole(ctx context.Context, roleID, workspaceID string) ([]model.StatusMove, error) {
+	rows, err := w.Db.QueryContext(ctx, `
 		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
 		FROM workspace_role_status_moves
 		WHERE role_id = ? AND workspace_id = ?
@@ -8124,8 +8124,8 @@ func (w *workspaceRepository) GetStatusMovesForRole(roleID, workspaceID string) 
 	return scanStatusMoves(rows)
 }
 
-func (w *workspaceRepository) UpdateStatusMovesForRole(roleID, workspaceID string, moves []model.StatusMove) error {
-	tx, err := w.Db.Begin()
+func (w *workspaceRepository) UpdateStatusMovesForRole(ctx context.Context, roleID, workspaceID string, moves []model.StatusMove) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -8136,13 +8136,13 @@ func (w *workspaceRepository) UpdateStatusMovesForRole(roleID, workspaceID strin
 		}
 	}()
 
-	if _, err = tx.Exec(`DELETE FROM workspace_role_status_moves WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_role_status_moves WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
 		return err
 	}
 
 	now := time.Now().Unix()
 	for _, m := range moves {
-		if _, err = tx.Exec(`
+		if _, err = tx.ExecContext(ctx, `
 			INSERT INTO workspace_role_status_moves (id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		`, m.ID, roleID, workspaceID, m.TableID, m.FromStatus, m.ToStatus, m.LocksRow, now); err != nil {
