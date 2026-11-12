@@ -3860,6 +3860,25 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
 	}
 
+	if header != nil && header.SingleLink && len(add) > 0 {
+		current, err := a.Store.Workspace.GetLinkedIDsBatch(ctx, header.LinkedID, []string{taskID})
+		if err != nil {
+			tlog.Errorw("Failed to read the task's links", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+			return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+		}
+
+		linked := maps.Clone(adding)
+		for _, item := range current[taskID] {
+			if !slices.Contains(remove, item.ID) {
+				linked[item.ID] = true
+			}
+		}
+
+		if len(linked) > 1 {
+			return nil, model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
+		}
+	}
+
 	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	var linkedViewersBefore map[string]map[string]bool
 	if header != nil && header.LinkBothDirections {

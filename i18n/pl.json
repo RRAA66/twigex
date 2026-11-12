@@ -1452,6 +1452,10 @@
     "translation": "Nie udało się pobrać przefiltrowanych danych tabeli. Spróbuj ponownie."
   },
   {
+    "id": "workspace.task_link_single",
+    "translation": "To pole może być powiązane tylko z jednym rekordem."
+  },
+  {
     "id": "workspace.task_link_update_failed",
     "translation": "Nie udało się zaktualizować linku zadania. Spróbuj ponownie."
   },
