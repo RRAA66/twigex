@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/config"
@@ -247,5 +248,55 @@ func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
 		if appErr == nil || appErr.Status != http.StatusBadRequest {
 			t.Errorf("%s: got %v, want 400", name, appErr)
 		}
+	}
+}
+
+type fakeRoleModeStore struct {
+	*fakeProjectRoleGuardStore
+	cleared []string
+}
+
+func (f *fakeRoleModeStore) GetRoleByID(_, roleID string) (*model.ProjectWorkspaceRole, error) {
+	return &model.ProjectWorkspaceRole{ID: roleID, Name: roleID, PerTableMode: true}, nil
+}
+
+func (f *fakeRoleModeStore) UpdateRole(string, *model.ProjectWorkspaceRole) error { return nil }
+
+func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(_, _ string, perms []model.TablePermission) error {
+	return f.clear("tables", len(perms))
+}
+
+func (f *fakeRoleModeStore) UpdateRowRulesForRole(_, _ string, rules []model.RowRule) error {
+	return f.clear("row rules", len(rules))
+}
+
+func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(_, _ string, perms []model.FieldPermission) error {
+	return f.clear("fields", len(perms))
+}
+
+func (f *fakeRoleModeStore) UpdateStatusMovesForRole(_, _ string, moves []model.StatusMove) error {
+	return f.clear("status moves", len(moves))
+}
+
+func (f *fakeRoleModeStore) clear(what string, kept int) error {
+	if kept == 0 {
+		f.cleared = append(f.cleared, what)
+	}
+	return nil
+}
+
+func TestARoleLeavingPerTableModeDropsItsTableRules(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	ws := &fakeRoleModeStore{fakeProjectRoleGuardStore: guard}
+	a.Store.Workspace = ws
+
+	off := false
+	if _, appErr := a.UpdateProjectWorkspaceRole(projectBoss, "w1", "editor", model.ProjectWorkspaceRolePatch{PerTableMode: &off}); appErr != nil {
+		t.Fatalf("UpdateProjectWorkspaceRole: %v", appErr)
+	}
+
+	slices.Sort(ws.cleared)
+	if want := []string{"fields", "row rules", "status moves", "tables"}; !slices.Equal(ws.cleared, want) {
+		t.Errorf("cleared %v, want %v", ws.cleared, want)
 	}
 }

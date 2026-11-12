@@ -113,6 +113,7 @@ func (a *App) UpdateProjectWorkspaceRole(user model.User, workspaceID, roleID st
 		return nil, model.NewAppError("workspace.role_retrieval_failed", http.StatusInternalServerError)
 	}
 
+	wasPerTable := role.PerTableMode
 	role.Patch(&patch)
 
 	if err = a.Store.Workspace.UpdateRole(workspaceID, role); err != nil {
@@ -124,7 +125,34 @@ func (a *App) UpdateProjectWorkspaceRole(user model.User, workspaceID, roleID st
 		return nil, model.NewAppError("workspace.role_update_failed", http.StatusInternalServerError)
 	}
 
+	if wasPerTable && !role.PerTableMode {
+		if appErr := a.clearPerTableRules(workspaceID, roleID); appErr != nil {
+			return nil, appErr
+		}
+	}
+
 	return role, nil
+}
+
+// clearPerTableRules drops the table entries, row rules, field access and
+// status moves of a role that no longer works per table, so they do not come
+// back with their old meaning if it is switched back.
+func (a *App) clearPerTableRules(workspaceID, roleID string) *model.AppError {
+	drops := []func() error{
+		func() error { return a.Store.Workspace.UpdateTablePermissionsForRole(roleID, workspaceID, nil) },
+		func() error { return a.Store.Workspace.UpdateRowRulesForRole(roleID, workspaceID, nil) },
+		func() error { return a.Store.Workspace.UpdateFieldPermissionsForRole(roleID, workspaceID, nil) },
+		func() error { return a.Store.Workspace.UpdateStatusMovesForRole(roleID, workspaceID, nil) },
+	}
+
+	for _, drop := range drops {
+		if err := drop(); err != nil {
+			tlog.Errorw("Failed to clear the role's per-table rules", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+			return model.NewAppError("workspace.role_update_failed", http.StatusInternalServerError)
+		}
+	}
+
+	return nil
 }
 
 func (a *App) CreateProjectWorkspaceRole(user model.User, workspaceID string, role model.ProjectWorkspaceRole) (*model.ProjectWorkspaceRole, *model.AppError) {
