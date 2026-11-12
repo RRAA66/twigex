@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <ul v-else class="divide-y divide-gray-100">
             <li v-for="session in sessions" :key="session.id" class="py-2">
                 <div class="flex items-center justify-between text-sm">
-                    <span class="text-gray-700">{{ formatTime(session.submitted_at) }}</span>
+                    <span class="text-gray-700">{{ getDateAndTime(session.submitted_at) }}</span>
                     <button
                         type="button"
                         class="rounded text-sm font-medium text-indigo-600 hover:text-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
@@ -82,6 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { onMounted, reactive, ref, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
+import useDateOperations from "@/composables/useDateOperations";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { submissionCellText } from "@/utils/projects/submissionCell";
@@ -91,15 +92,12 @@ const props = defineProps({
 });
 
 const alertStore = useAlertStore();
+const { getDateAndTime } = useDateOperations();
 const headingId = useId();
 
 const sessions = ref([]);
 const details = reactive({});
 const loaded = ref(false);
-
-function formatTime(seconds) {
-    return new Date(seconds * 1000).toLocaleString();
-}
 
 function visibleSections(detail) {
     return (detail.sections || []).filter((s) => (s.tasks || []).length > 0);
