@@ -83,6 +83,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <span class="truncate text-gray-900">{{ field.display_name }}</span>
                     <select
                         v-model="editor.access[field.name]"
+                        :aria-label="field.display_name"
                         class="rounded-md border-gray-300 py-1 pl-2 pr-7 text-sm focus:border-indigo-600 focus:ring-indigo-600"
                     >
                         <option v-for="option in accessOptions" :key="option" :value="option">
@@ -210,12 +211,29 @@ function saveEditor() {
     editor.value = null;
 }
 
+// The server refuses a whole save that names a field or table since deleted.
+function dropStaleLimits() {
+    const kept = props.modelValue.filter((perm) => {
+        if (props.tables.length && !props.tables.some((table) => table.id === perm.table_id)) {
+            return false;
+        }
+
+        const fields = fieldsByTable[perm.table_id];
+
+        return !fields || fields.some((field) => field.name === perm.field_name);
+    });
+
+    if (kept.length !== props.modelValue.length) update(kept);
+}
+
 watch(
     groups,
     async (current) => {
         for (const group of current) {
             await loadFields(group.tableId);
         }
+
+        dropStaleLimits();
     },
     { immediate: true },
 );

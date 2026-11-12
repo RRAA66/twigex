@@ -41,4 +41,43 @@ describe("RoleFieldAccess", () => {
 
         expect(w.emitted("update:modelValue")).toBeUndefined();
     });
+
+    it("drops limits on fields the table no longer has", async () => {
+        workspaceService.getTableFieldsForRoleEditor.mockResolvedValue({
+            data: [{ name: "total", display_name: "Total" }],
+        });
+
+        const w = mount(RoleFieldAccess, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Invoices" }],
+                modelValue: [
+                    { table_id: "t1", field_name: "total", access: "hidden" },
+                    { table_id: "t1", field_name: "deleted", access: "read_only" },
+                    { table_id: "gone", field_name: "x", access: "hidden" },
+                ],
+            },
+        });
+
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue").at(-1)).toEqual([
+            [{ table_id: "t1", field_name: "total", access: "hidden" }],
+        ]);
+    });
+
+    it("names each field's access control after the field", async () => {
+        workspaceService.getTableFieldsForRoleEditor.mockResolvedValue({
+            data: [{ name: "total", display_name: "Total" }],
+        });
+
+        const w = mount(RoleFieldAccess, {
+            props: { workspaceId: "ws", tables: [{ id: "t1", name: "Invoices" }], modelValue: [] },
+        });
+
+        await buttonLabelled(w, "projects.create_role.field_access.add").trigger("click");
+        await flushPromises();
+
+        expect(w.findAll("select")[1].attributes("aria-label")).toBe("Total");
+    });
 });
