@@ -4505,6 +4505,10 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 		return nil, appErr
 	}
 
+	if appErr := a.requireUnlockedField(ctx, user, workspaceID, tableID, taskID, fieldName); appErr != nil {
+		return nil, appErr
+	}
+
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
@@ -4995,6 +4999,23 @@ func (a *App) canEditLockedFields(user model.User, workspaceID, tableID string) 
 	}
 
 	return a.resolveAccess(in).CanPerformRowAction(tableID, model.PermissionEditLockedFields, model.PermissionEditLockedFields)
+}
+
+// requireUnlockedField refuses a change to a field locked on the task, unless
+// the user holds the grant to edit locked fields. It serves the paths that
+// have no override for the user to confirm.
+func (a *App) requireUnlockedField(ctx context.Context, user model.User, workspaceID, tableID, taskID, field string) *model.AppError {
+	locked, err := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
+	if err != nil {
+		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", err)
+		return model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+	}
+
+	if locked && !a.canEditLockedFields(user, workspaceID, tableID) {
+		return model.NewAppError("workspace.field_locked", http.StatusForbidden)
+	}
+
+	return nil
 }
 
 func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, tableID string, taskID string, user model.User) (bool, *model.AppError) {
@@ -5690,10 +5711,15 @@ func (a *App) DeleteWorkspaceAttachment(ctx context.Context, fileID, workspaceID
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	field := a.fieldNameByID(attachment.TableID, attachment.FieldID)
 	if restricted := a.restrictedFieldsFor(user, workspaceID, attachment.TableID); len(restricted) > 0 {
-		if _, limited := restricted[a.fieldNameByID(attachment.TableID, attachment.FieldID)]; limited {
+		if _, limited := restricted[field]; limited {
 			return model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
 		}
+	}
+
+	if appErr := a.requireUnlockedField(ctx, user, workspaceID, attachment.TableID, attachment.TaskID, field); appErr != nil {
+		return appErr
 	}
 
 	fileExt := filepath.Ext(attachment.Name)
@@ -6999,6 +7025,10 @@ func (a *App) UploadWorkspaceFiles(workspaceID, tableID, taskID, field, fieldID 
 	}
 
 	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := a.requireUnlockedField(r.Context(), user, workspaceID, tableID, taskID, field); appErr != nil {
 		return nil, appErr
 	}
 
