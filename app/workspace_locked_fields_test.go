@@ -4,6 +4,9 @@
 package app
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/twigex/twigex/interfaces"
@@ -38,6 +41,7 @@ func TestCanEditLockedFields(t *testing.T) {
 		{"workspace-level role without the permission", false, nil, "t1", false},
 		{"per-table role with the entry on this table", true, lockedFieldsRoles{lockedFieldsAccess{grantedTable: "t1"}}, "t1", true},
 		{"per-table role with the entry on another table", true, lockedFieldsRoles{lockedFieldsAccess{grantedTable: "t2"}}, "t1", false},
+		{"per-table role without the enterprise roles module", true, nil, "t1", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -51,5 +55,26 @@ func TestCanEditLockedFields(t *testing.T) {
 				t.Errorf("got %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestLockedFieldsCannotBeChangedAroundTheGrid(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	ws.lockedTasks = map[string]bool{"own": true}
+	upload := httptest.NewRequest(http.MethodPost, "/", nil)
+
+	checks := map[string]*model.AppError{}
+	checks["delete a file"] = a.DeleteWorkspaceAttachment(context.Background(), "f-own", "ws-a", anna)
+	_, checks["upload a file"] = a.UploadWorkspaceFiles("ws-a", "t-mine", "own", "files", "", anna, upload)
+	_, checks["assign the task"] = a.AddMemberToTask(context.Background(), "ws-a", "t-mine", "own", "anna", "assignee", anna)
+
+	for action, appErr := range checks {
+		if appErr == nil || appErr.ID != "workspace.field_locked" {
+			t.Errorf("%s: got %v, want field_locked", action, appErr)
+		}
+	}
+	if len(ws.deleted) != 0 {
+		t.Errorf("deleted %v, want nothing", ws.deleted)
 	}
 }

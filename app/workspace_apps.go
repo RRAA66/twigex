@@ -899,7 +899,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	extraCols = a.validTableColumns(tableName, extraCols)
 	var scope model.SQLFilter
 	if !singleSelect {
-		scope = a.assignedOnlyFilter(*user, app.WorkspaceID, linkedTableID)
+		scope = a.rowScope(*user, app.WorkspaceID, linkedTableID)
 	}
 
 	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols, scope)
@@ -1828,7 +1828,7 @@ func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) m
 	return func(sec model.WorkspaceAppSection) model.SQLFilter {
 		scope, ok := known[sec.ID]
 		if !ok {
-			scope = a.assignedOnlyFilter(user, sec.WorkspaceID, sec.TableID)
+			scope = a.rowScope(user, sec.WorkspaceID, sec.TableID)
 			known[sec.ID] = scope
 		}
 
@@ -2202,6 +2202,10 @@ func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, wor
 
 	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if repeats(perms, func(p model.AppPermission) [2]string { return [2]string{p.AppID, p.Action} }) {
+		return model.NewAppError("workspace.app_permissions_invalid", http.StatusBadRequest)
 	}
 
 	ctx, cancel := a.dbCtx(ctx)

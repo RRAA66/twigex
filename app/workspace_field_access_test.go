@@ -5,8 +5,12 @@ package app
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
@@ -147,6 +151,56 @@ func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
 	}
 }
 
+type filterProbeStore struct {
+	*fakeAssignedOnlyStore
+	filtered []string
+	sortSQL  string
+}
+
+func (f *filterProbeStore) BuildFilterSQLInline(filters model.FilterPayload, _ []model.WorkspaceHeaders, _ *time.Location, _ map[string]string) model.SQLFilter {
+	for _, c := range filters.FlatFilters {
+		f.filtered = append(f.filtered, c.Field)
+	}
+	return model.SQLFilter{SQL: "1 = 1"}
+}
+
+func (f *filterProbeStore) TaskOrParentMatches(context.Context, string, string, model.SQLFilter) (bool, error) {
+	return true, nil
+}
+
+func (f *filterProbeStore) GetBranchPosition(_ context.Context, _, _ string, _, _ model.SQLFilter, sortSQL string) (int, error) {
+	f.sortSQL = sortSQL
+	return 1, nil
+}
+
+// Whether a task is shown, or where it falls, under a filter or sort on a
+// field the user may not see would tell them the field's value.
+func TestTaskLookupsIgnoreHiddenFields(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	probe := &filterProbeStore{fakeAssignedOnlyStore: ws}
+	a.Store.Workspace = probe
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+	filters := model.FilterPayload{
+		Timezone:    "UTC",
+		FlatFilters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}},
+		Sort:        []model.SortParam{{Field: "cost"}},
+	}
+
+	if _, appErr := a.TaskShownByFilter(context.Background(), "ws-a", "t-mine", "own", filters, anna); appErr != nil {
+		t.Fatalf("TaskShownByFilter: %v", appErr)
+	}
+	if _, appErr := a.GetTaskPageNumber(context.Background(), "ws-a", "t-mine", "own", 50, filters, anna); appErr != nil {
+		t.Fatalf("GetTaskPageNumber: %v", appErr)
+	}
+	if len(probe.filtered) != 0 {
+		t.Errorf("filtered on %v, want the hidden field left out", probe.filtered)
+	}
+	if strings.Contains(probe.sortSQL, "cost") {
+		t.Errorf("sorted by %q, want the hidden field left out", probe.sortSQL)
+	}
+}
+
 type statusMoveRoles struct {
 	openAccess
 	moves []model.StatusMove
@@ -189,5 +243,37 @@ func TestANewTaskStartsOnlyInAStatusTheRoleMayReach(t *testing.T) {
 	_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "high"}, workspaceAdmin, "")
 	if appErr == nil || appErr.ID != "workspace.status_move_not_allowed" || ws.writes != 0 {
 		t.Errorf("starting in a status the role cannot reach: %v after %d writes, want status_move_not_allowed", appErr, ws.writes)
+	}
+}
+
+type lockOnCreateStore struct {
+	*fakeTaskWriteStore
+	locked bool
+}
+
+func (l *lockOnCreateStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) { return nil, nil }
+
+func (l *lockOnCreateStore) CreateTask(_, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
+	return &map[string]interface{}{}, nil
+}
+
+func (l *lockOnCreateStore) LockRowFields(context.Context, string, string, string, []string) error {
+	l.locked = true
+	return nil
+}
+
+func (l *lockOnCreateStore) SyncTaskKanban(context.Context, string, string, string, map[string]string, map[string]interface{}) error {
+	return errors.New("stop after the lock")
+}
+
+func TestATaskCreatedIntoALockingStatusIsLocked(t *testing.T) {
+	a, ws := taskWriteApp()
+	fake := &lockOnCreateStore{fakeTaskWriteStore: ws}
+	a.Store.Workspace = fake
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{FromStatus: "", ToStatus: "todo", LocksRow: true}}}
+
+	a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "todo"}, workspaceAdmin, "")
+	if !fake.locked {
+		t.Error("the row was not locked, want it locked on arriving in a status whose move locks it")
 	}
 }

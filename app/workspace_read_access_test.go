@@ -18,6 +18,7 @@ type fakeReadAccessStore struct {
 	groupMember bool
 	tableOwner  map[string]string
 	tableRows   map[string]bool
+	lockedTasks map[string]bool
 }
 
 func (f *fakeReadAccessStore) UserHasAnyGroupAccess(_, _ string) (bool, error) {
@@ -32,8 +33,8 @@ func (f *fakeReadAccessStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
 }
 
-func (f *fakeReadAccessStore) IsFieldLocked(context.Context, string, string, string) (bool, error) {
-	return false, nil
+func (f *fakeReadAccessStore) IsFieldLocked(_ context.Context, _, taskID, _ string) (bool, error) {
+	return f.lockedTasks[taskID], nil
 }
 
 func (f *fakeReadAccessStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {

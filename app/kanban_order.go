@@ -302,6 +302,7 @@ func (a *App) MoveKanbanCard(ctx context.Context, workspaceID, tableID, viewID, 
 	}
 
 	a.publishViewChange(ctx, viewID, projectChange{kind: "KANBAN_CARD_MOVED", workspaceID: workspaceID, tableID: tableID,
+		task: a.taskRef(tableID, taskID), revealsField: grouping.Section,
 		data: map[string]any{"view_id": viewID, "task_id": taskID, "column": columnID, "after_id": afterID}})
 	return nil
 }

@@ -26,27 +26,22 @@ type createdOnlyAccess struct {
 	tables map[string]bool
 }
 
-func (a createdOnlyAccess) AssignedOnly(tableID string) bool { return a.tables[tableID] }
-
-func (a createdOnlyAccess) OwnerColumn(tableID string) string {
+func (a createdOnlyAccess) RowScopes(tableID string) []model.RowScope {
 	if a.tables[tableID] {
-		return "created_by"
+		return []model.RowScope{{OwnerColumn: "created_by"}}
 	}
-	return ""
+	return nil
 }
 
-// fakeCreatedOnlyStore has tasks whose creator and assignee differ, so a
-// check that reads the wrong column gets the wrong answer.
+// fakeCreatedOnlyStore cannot run the filter, so RowsMatching answers that
+// anna sees the task she made; TestCreatedOnlyFiltersByCreator checks the
+// filter names the creator.
 type fakeCreatedOnlyStore struct {
 	*fakeAssignedOnlyStore
 }
 
-func (f fakeCreatedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
-	rows := map[string]map[string]string{
-		"made-by-anna": {"created_by": "anna", "assignee": "bob"},
-		"made-by-bob":  {"created_by": "bob", "assignee": "anna"},
-	}
-	return ownerFilterMatches(rows, ids, filter), nil
+func (f fakeCreatedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	return matchingIDs(ids, "made-by-anna"), nil
 }
 
 func createdOnlyApp() *App {
@@ -60,10 +55,10 @@ func TestCreatedOnlyFiltersByCreator(t *testing.T) {
 	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
 	a := createdOnlyApp()
 
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-mine"); got.SQL != "`created_by` = ?" {
+	if got := a.rowScope(anna, "ws-a", "t-mine"); got.SQL != "`created_by` = ?" {
 		t.Errorf("filter = %q, want her own created tasks", got.SQL)
 	}
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-open"); got.SQL != "" {
+	if got := a.rowScope(anna, "ws-a", "t-open"); got.SQL != "" {
 		t.Errorf("open table filtered by %q, want every task", got.SQL)
 	}
 }
@@ -84,19 +79,17 @@ type createdOnlySubmissionsAccess struct {
 	stubAppAccess
 }
 
-func (createdOnlySubmissionsAccess) OwnerColumn(tableID string) string {
+func (createdOnlySubmissionsAccess) RowScopes(tableID string) []model.RowScope {
 	if tableID == "t-items" {
-		return "created_by"
+		return []model.RowScope{{OwnerColumn: "created_by"}}
 	}
-	return ""
+	return nil
 }
 
 func TestSubmissions_ShowOnlyRowsTheViewerCreatedWhereGridDoes(t *testing.T) {
 	a, ws := exportHiddenItemsApp()
 	a.WorkspaceRoles = fixedRoles{createdOnlySubmissionsAccess{stubAppAccess{viewSubs: true}}}
-	ws.rows["item-1"]["created_by"] = "someone-else"
-	ws.rows["item-1"]["assignee"] = "u1"
-	ws.rows["item-2"]["created_by"] = "u1"
+	ws.seen = []string{"item-2"}
 
 	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
 	if appErr != nil {

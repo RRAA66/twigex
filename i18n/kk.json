@@ -1452,6 +1452,10 @@
     "translation": "Сүзгіленген кесте деректерін алу сәтсіз аяқталды. Қайталап көріңіз."
   },
   {
+    "id": "workspace.task_link_single",
+    "translation": "Бұл өріс тек бір жазбаға сілтеме жасай алады."
+  },
+  {
     "id": "workspace.task_link_update_failed",
     "translation": "Тапсырма сілтемесін жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   },
@@ -1618,6 +1622,10 @@
   {
     "id": "workspace.table_permissions_update_failed",
     "translation": "Кесте рұқсаттарын жаңарту сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.table_permissions_invalid",
+    "translation": "Кесте рұқсаттарында бір жазба бірнеше рет көрсетілген."
   },
   {
     "id": "workspace.kanban_data_failed",

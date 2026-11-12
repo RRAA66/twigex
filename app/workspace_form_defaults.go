@@ -163,7 +163,7 @@ func (a *App) nameFormDefaults(ctx context.Context, user model.User, workspaceID
 				continue
 			}
 
-			access = a.assignedOnlyFilter(user, workspaceID, tableID)
+			access = a.rowScope(user, workspaceID, tableID)
 		}
 
 		ids := strings.Split(f.DefaultValue, ",")

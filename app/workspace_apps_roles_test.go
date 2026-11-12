@@ -25,13 +25,11 @@ type stubAppAccess struct {
 	roleLevel   int
 }
 
-func (s stubAppAccess) AssignedOnly(tableID string) bool { return tableID == s.ownOnly }
-
-func (s stubAppAccess) OwnerColumn(tableID string) string {
+func (s stubAppAccess) RowScopes(tableID string) []model.RowScope {
 	if tableID == s.ownOnly {
-		return "assignee"
+		return []model.RowScope{{OwnerColumn: "assignee"}}
 	}
-	return ""
+	return nil
 }
 
 func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }
@@ -431,8 +429,7 @@ func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
 func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
 	a, ws := exportHiddenItemsApp()
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items", viewSubs: true}}
-	ws.rows["item-1"]["assignee"] = "u1"
-	ws.rows["item-2"]["assignee"] = "someone-else"
+	ws.seen = []string{"item-1"}
 
 	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
 	if appErr != nil {

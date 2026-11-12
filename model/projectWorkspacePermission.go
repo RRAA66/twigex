@@ -78,6 +78,16 @@ type RowCondition struct {
 	RecordIDs []string
 }
 
+// RowScope is the rows of a table one role shows: those whose OwnerColumn,
+// assignee or created_by, holds the user, that meet any of Conditions, and
+// whose links to a table in RecordLimits point only at the records listed
+// for it. An empty part limits nothing.
+type RowScope struct {
+	OwnerColumn  string
+	Conditions   []RowCondition
+	RecordLimits map[string][]string
+}
+
 const (
 	AppActionView            = "view"
 	AppActionHidden          = "hidden"

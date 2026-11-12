@@ -174,7 +174,7 @@ func TestOSSAccessIsAlwaysPermissive(t *testing.T) {
 	}
 
 	va := a.buildViewAccessStateFromInput(user, in)
-	if va.AssignedOnly(tbl1) {
+	if len(va.RowScopes(tbl1)) > 0 {
 		t.Error("view access: want no assigned-only restriction")
 	}
 	if got := va.VisibleTables(twoTables()); len(got) != 2 {
