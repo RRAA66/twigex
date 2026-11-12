@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -770,29 +771,51 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 		}
 	}
 
-	linkedTableIDs := map[string]bool{}
-	for _, s := range app.Sections {
-		for _, f := range s.Fields {
-			if f.LinkedID != "" {
-				linkedTableIDs[f.LinkedID] = true
-			}
-		}
+	tables, appErr := a.appMasterLinkTables(ctx, *user, app.Sections)
+	if appErr != nil {
+		return nil, appErr
 	}
 
-	if len(linkedTableIDs) > 0 {
-		allTables, err := a.Store.Workspace.GetAppLinkTables(ctx, app.WorkspaceID)
-		if err != nil {
-			tlog.Warnw("Failed to retrieve link tables for public app", "workspace_id", app.WorkspaceID, "error", err)
-		} else {
-			for _, t := range allTables {
-				if linkedTableIDs[t.ID] {
-					app.LinkTables = append(app.LinkTables, t)
-				}
-			}
-		}
-	}
+	app.LinkTables = tables
 
 	return app, nil
+}
+
+// appMasterLinkTables are the tables a master link field may name: those of
+// its section's workspace the user sees.
+func (a *App) appMasterLinkTables(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) ([]model.FormLinkTable, *model.AppError) {
+	var tables []model.FormLinkTable
+	seen := map[string]bool{}
+	for _, s := range sections {
+		if seen[s.WorkspaceID] || !slices.ContainsFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return f.FieldType == "master link" }) {
+			continue
+		}
+
+		seen[s.WorkspaceID] = true
+		linkable, err := a.Store.Workspace.GetAppLinkTables(ctx, s.WorkspaceID)
+		if err != nil {
+			tlog.Errorw("Failed to retrieve link tables for public app", "workspace_id", s.WorkspaceID, "error", err)
+			return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		candidates := make([]model.WorkspaceTable, 0, len(linkable))
+		for _, t := range linkable {
+			candidates = append(candidates, model.WorkspaceTable{ID: t.ID})
+		}
+
+		visible := map[string]bool{}
+		for _, t := range a.resolveAccess(a.buildAccessInput(user, s.WorkspaceID)).VisibleTables(candidates) {
+			visible[t.ID] = true
+		}
+
+		for _, t := range linkable {
+			if visible[t.ID] {
+				tables = append(tables, t)
+			}
+		}
+	}
+
+	return tables, nil
 }
 
 func (a *App) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, *model.AppError) {

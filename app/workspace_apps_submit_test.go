@@ -43,6 +43,7 @@ type fakeAppSubmitStore struct {
 	// Workspaces the user is not a member of, whatever workspaceMembers says.
 	outsideWorkspaces map[string]bool
 	linkedRowsAccess  []model.SQLFilter
+	linkTables        []model.FormLinkTable
 }
 
 // Writes all of a submission or, for insertErrTable, none of it, as the
@@ -165,7 +166,7 @@ func (f *fakeAppSubmitStore) GetAppSessionSubmitter(_ context.Context, sessionID
 }
 
 func (f *fakeAppSubmitStore) GetAppLinkTables(context.Context, string) ([]model.FormLinkTable, error) {
-	return nil, nil
+	return f.linkTables, nil
 }
 
 func (f *fakeAppSubmitStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
@@ -1659,4 +1660,29 @@ func (w workspaceScopedRoles) Resolve(in interfaces.AccessInput) interfaces.Work
 
 func (f *fakeAppSubmitStore) IsTableSingleSelect(string) (bool, error) {
 	return false, nil
+}
+
+func TestGetPublicApp_OffersTheVisibleTablesToAMasterLinkField(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "source", Visible: true, FieldType: "master link"}},
+		}},
+	}
+	fake := &fakeAppSubmitStore{
+		app: app, workspaceMembers: map[string]bool{"u1": true},
+		linkTables: []model.FormLinkTable{{ID: "t-clients", Name: "clients"}, {ID: "t-secret", Name: "secret"}},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-secret"}}
+
+	got, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(got.LinkTables) != 1 || got.LinkTables[0].ID != "t-clients" {
+		t.Errorf("link tables = %+v, want only t-clients", got.LinkTables)
+	}
 }
