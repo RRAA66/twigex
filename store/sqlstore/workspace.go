@@ -8976,6 +8976,9 @@ func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID str
 }
 
 func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, error) {
+	limit = min(max(limit, 1), 200)
+	offset = max(offset, 0)
+
 	var args []interface{}
 	where := "app_id = ?"
 	args = append(args, appID)

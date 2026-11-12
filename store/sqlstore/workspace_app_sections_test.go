@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -225,5 +226,32 @@ func TestUpdateAppRoundTripsSectionsAndFields(t *testing.T) {
 	}
 	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_section_fields"); n != 3 {
 		t.Errorf("section field rows = %d, want 3 after the re-save", n)
+	}
+}
+
+func TestGetAppSessionsClampsLimitAndOffset(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_app_sessions")
+	for i := 1; i <= 3; i++ {
+		mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at) VALUES (?, 'app-s', 'u1', ?)", "s"+strconv.Itoa(i), i)
+	}
+
+	w := &workspaceRepository{Db: testDB}
+	for _, tc := range []struct {
+		limit, offset, want int
+	}{
+		{-1, 0, 1},
+		{0, 0, 1},
+		{10, -5, 3},
+		{500, 0, 3},
+	} {
+		sessions, total, err := w.GetAppSessions(context.Background(), "app-s", tc.limit, tc.offset, 0, 0)
+		if err != nil {
+			t.Errorf("limit %d offset %d: %v", tc.limit, tc.offset, err)
+			continue
+		}
+		if len(sessions) != tc.want || total != 3 {
+			t.Errorf("limit %d offset %d: %d sessions (total %d), want %d", tc.limit, tc.offset, len(sessions), total, tc.want)
+		}
 	}
 }
