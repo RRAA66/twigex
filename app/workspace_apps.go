@@ -136,10 +136,24 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
 	}
 
+	if !a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	access, appErr := a.appAccess(user, workspaceID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	// Membership and grid access of the apps' own workspace were checked
+	// above.
+	filter := a.newAppSectionFilter(user)
+	filter.usable[workspaceID] = true
+
 	visible := make([]model.WorkspaceApp, 0, len(apps))
 	for _, app := range apps {
-		if a.enforceAccessMode(ctx, &app, &user) == nil {
-			app.Sections = a.filterAppSectionsByTableVisibility(user, app.Sections)
+		if access.AppVisible(app.ID) {
+			app.Sections = filter.sections(app.Sections)
 			visible = append(visible, app)
 		}
 	}
@@ -289,46 +303,62 @@ func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAp
 	return withWorkspace
 }
 
-// A workspace-level role, admin included, is unrestricted here, as in Grid's
-// own table list.
 func (a *App) filterAppSectionsByTableVisibility(user model.User, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+	return a.newAppSectionFilter(user).sections(sections)
+}
+
+// appSectionFilter keeps the sections whose table the user sees in Grid,
+// reading each workspace's tables and access once however many apps it is
+// asked about. A workspace-level role, admin included, is unrestricted here,
+// as in Grid's own table list.
+type appSectionFilter struct {
+	a       *App
+	user    model.User
+	usable  map[string]bool
+	visible map[string]map[string]bool
+}
+
+func (a *App) newAppSectionFilter(user model.User) *appSectionFilter {
+	return &appSectionFilter{a: a, user: user, usable: map[string]bool{}, visible: map[string]map[string]bool{}}
+}
+
+func (f *appSectionFilter) sections(sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
 	if len(sections) == 0 {
 		return sections
 	}
 
-	visibleTableIDsByWorkspace := make(map[string]map[string]bool)
 	visible := make([]model.WorkspaceAppSection, 0, len(sections))
-
 	for _, s := range sections {
-		visibleTableIDs, ok := visibleTableIDsByWorkspace[s.WorkspaceID]
-		if !ok && !a.canUseAppWorkspace(user, s.WorkspaceID) {
-			visibleTableIDsByWorkspace[s.WorkspaceID] = map[string]bool{}
-			continue
-		}
-
-		if !ok {
-			tables, err := a.Store.Workspace.GetAllTablesBasic(s.WorkspaceID)
-			if err != nil {
-				tlog.Errorw("Failed to retrieve tables for app section visibility", "workspace_id", s.WorkspaceID, "error", err)
-				visibleTableIDsByWorkspace[s.WorkspaceID] = map[string]bool{}
-				continue
-			}
-
-			in := a.buildAccessInput(user, s.WorkspaceID)
-			visibleTableIDs = make(map[string]bool, len(tables))
-			for _, t := range a.filterTablesByPerTableModeFromInput(in, tables) {
-				visibleTableIDs[t.ID] = true
-			}
-
-			visibleTableIDsByWorkspace[s.WorkspaceID] = visibleTableIDs
-		}
-
-		if visibleTableIDs[s.TableID] {
+		if f.tables(s.WorkspaceID)[s.TableID] {
 			visible = append(visible, s)
 		}
 	}
 
 	return visible
+}
+
+func (f *appSectionFilter) tables(workspaceID string) map[string]bool {
+	if tables, ok := f.visible[workspaceID]; ok {
+		return tables
+	}
+
+	f.visible[workspaceID] = map[string]bool{}
+	if !f.usable[workspaceID] && !f.a.canUseAppWorkspace(f.user, workspaceID) {
+		return f.visible[workspaceID]
+	}
+
+	tables, err := f.a.Store.Workspace.GetAllTablesBasic(workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve tables for app section visibility", "workspace_id", workspaceID, "error", err)
+		return f.visible[workspaceID]
+	}
+
+	in := f.a.buildAccessInput(f.user, workspaceID)
+	for _, t := range f.a.filterTablesByPerTableModeFromInput(in, tables) {
+		f.visible[workspaceID][t.ID] = true
+	}
+
+	return f.visible[workspaceID]
 }
 
 func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string, req model.WorkspaceApp, user model.User) (*model.WorkspaceApp, *model.AppError) {

@@ -187,3 +187,50 @@ func TestGetWorkspaceApps_IncludesEveryModeForNonAppMember(t *testing.T) {
 		t.Errorf("got %+v, want both apps: members_only no longer needs an app_members row", apps)
 	}
 }
+
+type countingAppListStore struct {
+	*fakeAppVisibilityStore
+	tableReads, appPermReads, memberReads int
+}
+
+func (f *countingAppListStore) GetAllTablesBasic(string) ([]model.WorkspaceTable, error) {
+	f.tableReads++
+	return []model.WorkspaceTable{{ID: "t1"}}, nil
+}
+
+func (f *countingAppListStore) GetAppPermissionsForRoles([]string, string) ([]model.AppPermission, error) {
+	f.appPermReads++
+	return nil, nil
+}
+
+func (f *countingAppListStore) IsMember(workspaceID, userID string) (bool, error) {
+	f.memberReads++
+	return f.fakeAppVisibilityStore.IsMember(workspaceID, userID)
+}
+
+func TestGetWorkspaceApps_ReadsAccessOnceForAllApps(t *testing.T) {
+	var apps []model.WorkspaceApp
+	for _, id := range []string{"a1", "a2", "a3", "a4"} {
+		apps = append(apps, model.WorkspaceApp{ID: id, WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{{ID: "s-" + id, WorkspaceID: "ws1", TableID: "t1"}}})
+	}
+	ws := &countingAppListStore{fakeAppVisibilityStore: &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		apps:               apps,
+		membership:         noAppMembers(),
+		workspaceMembers:   map[string]bool{"u1": true},
+	}}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	got, appErr := a.GetWorkspaceApps(context.Background(), "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(got) != 4 || len(got[3].Sections) != 1 {
+		t.Fatalf("got %+v, want all four apps with their section", got)
+	}
+
+	if ws.tableReads != 1 || ws.appPermReads != 1 || ws.memberReads != 1 {
+		t.Errorf("read tables %d, app permissions %d and membership %d times, want once each", ws.tableReads, ws.appPermReads, ws.memberReads)
+	}
+}
