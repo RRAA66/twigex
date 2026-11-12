@@ -1,17 +1,12 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
+import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import AppSectionCard from "@/components/Projects/AppBuilder/AppSectionCard.vue";
 import AppFieldRow from "@/components/Projects/AppBuilder/AppFieldRow.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
-import appService from "@/services/appService";
-
-vi.mock("@/services/appService", () => ({
-    default: { getTableFieldsForApp: vi.fn() },
-}));
 
 const invoices = {
     id: "s1",
@@ -52,11 +47,12 @@ function iconButton(w, label) {
 }
 
 describe("AppSectionCard", () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        appService.getTableFieldsForApp.mockResolvedValue({
-            data: [{ name: "line_total", display_name: "Line total", field_type: "calculations" }],
-        });
+    it("names its access and type selects", () => {
+        const w = mountCard();
+        const [perm, type] = w.findAllComponents(BaseSelect);
+
+        expect(perm.props("label")).toBe("Access level");
+        expect(type.props("label")).toBe("Section type");
     });
 
     it("moves and removes through labelled buttons", async () => {
@@ -112,11 +108,14 @@ describe("AppSectionCard", () => {
     });
 
     it("offers a repeating section's calculations to total up", async () => {
-        const w = mountCard();
+        const w = mountCard({
+            calcFieldsByTable: {
+                t2: [
+                    { name: "line_total", display_name: "Line total", field_type: "calculations" },
+                ],
+            },
+        });
 
-        await flushPromises();
-
-        expect(appService.getTableFieldsForApp).toHaveBeenCalledWith("ws", "t2");
         expect(w.findAllComponents(AppFieldRow)[1].props("aggOptions")).toContainEqual({
             value: "s2::line_total",
             label: "Lines → Line total",

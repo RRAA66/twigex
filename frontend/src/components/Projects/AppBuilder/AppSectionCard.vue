@@ -19,6 +19,8 @@
             <BaseSelect
                 class="w-36 shrink-0"
                 :model-value="section.permLevel || 0"
+                :label="t('projects.app_builder.section.perm_label')"
+                hide-label
                 :options="permLevelOptions"
                 @update:model-value="
                     emit('updateSection', section.id, { permLevel: Number($event) })
@@ -27,6 +29,8 @@
             <BaseSelect
                 class="w-32 shrink-0"
                 :model-value="section.sectionType"
+                :label="t('projects.app_builder.section.type_label')"
+                hide-label
                 :options="sectionTypeOptions"
                 :disabled="section.hasSubmissions"
                 @update:model-value="emit('changeType', section.id, $event)"
@@ -100,7 +104,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, watch } from "vue";
+import { computed } from "vue";
 import draggable from "vuedraggable";
 import {
     Bars2Icon,
@@ -110,9 +114,6 @@ import {
     XMarkIcon,
 } from "@heroicons/vue/24/outline";
 import { t } from "@/i18n/index.js";
-import appService from "@/services/appService";
-import { useAlertStore } from "@/store/alerts";
-import { extractErrorMessage } from "@/utils/errors";
 import BaseSelect from "@/components/BaseSelect.vue";
 import AppFieldRow from "@/components/Projects/AppBuilder/AppFieldRow.vue";
 import AppSectionOptions from "@/components/Projects/AppBuilder/AppSectionOptions.vue";
@@ -146,6 +147,11 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    // The calculation fields of each repeating section's table, by table id.
+    calcFieldsByTable: {
+        type: Object,
+        default: () => ({}),
+    },
 });
 
 const emit = defineEmits([
@@ -156,10 +162,6 @@ const emit = defineEmits([
     "remove",
     "applyView",
 ]);
-
-const alertStore = useAlertStore();
-
-const repeatingCalcFields = reactive({});
 
 const permLevelOptions = computed(() => [
     { value: 0, label: t.value("projects.app_builder.perm.everyone") },
@@ -184,7 +186,7 @@ const aggOptions = computed(() => {
     for (const sec of props.sections) {
         if (sec.sectionType !== "repeating") continue;
 
-        for (const f of repeatingCalcFields[sec.id] || []) {
+        for (const f of props.calcFieldsByTable[sec.tableId] || []) {
             options.push({
                 value: `${sec.id}::${f.name}`,
                 label: `${sec.tableName || sec.name} → ${f.display_name || f.name}`,
@@ -194,34 +196,4 @@ const aggOptions = computed(() => {
 
     return options;
 });
-
-async function loadCalcFields(sec) {
-    repeatingCalcFields[sec.id] = [];
-    try {
-        const { data } = await appService.getTableFieldsForApp(props.workspaceId, sec.tableId);
-
-        repeatingCalcFields[sec.id] = (data || []).filter((f) => f.field_type === "calculations");
-    } catch (err) {
-        alertStore.showError(extractErrorMessage(err));
-    }
-}
-
-// Only a form section's fields can total up a repeating section.
-watch(
-    () =>
-        [
-            props.section.sectionType,
-            ...props.sections.map((s) => `${s.id}:${s.sectionType}`),
-        ].join(),
-    () => {
-        if (props.section.sectionType !== "form") return;
-
-        for (const sec of props.sections) {
-            if (sec.sectionType === "repeating" && sec.tableId && !repeatingCalcFields[sec.id]) {
-                loadCalcFields(sec);
-            }
-        }
-    },
-    { immediate: true },
-);
 </script>

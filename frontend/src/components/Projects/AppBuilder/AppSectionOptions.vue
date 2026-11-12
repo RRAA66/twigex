@@ -10,6 +10,8 @@
                 v-if="section.views?.length"
                 class="w-56 shrink-0"
                 model-value=""
+                :label="t('projects.app_builder.section.view_label')"
+                hide-label
                 :options="viewOptions"
                 @update:model-value="applyView"
             />
