@@ -104,7 +104,7 @@ export function usePublicAppSubmit(sections) {
         }
     }
 
-    // Only the answers the row shows are sent: the server refuses the rest.
+    // Only the answers the row shows are sent: the server drops the rest.
     function normalizeRow(section, row) {
         const fields = {};
 
