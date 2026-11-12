@@ -24,7 +24,7 @@ var testAppUser = &model.User{ID: "u1"}
 
 type linkCall struct {
 	tableID, taskID, field string
-	add, remove            []string
+	add                    []string
 }
 
 type fakeAppSubmitStore struct {
