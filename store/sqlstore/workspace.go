@@ -8210,10 +8210,6 @@ func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string
 	return matching, nil
 }
 
-func escapeIdentifier(identifier string) string {
-	return fmt.Sprintf("`%s`", identifier)
-}
-
 // access is written against the table aliased as main.
 func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search, selectCols string, page, limit int, access model.SQLFilter) (*sql.Rows, int, error) {
 	if limit <= 0 {
@@ -8225,7 +8221,10 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 	}
 
 	offset := (page - 1) * limit
-	table := escapeIdentifier(tableName)
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var where []string
 	args := []interface{}{}
@@ -8285,32 +8284,6 @@ func (w *workspaceRepository) queryLinkTables(ctx context.Context, whereClause s
 	}
 
 	return tables, rows.Err()
-}
-
-func joinStrings(strs []string, separator string) string {
-	result := ""
-	for i, s := range strs {
-		if i > 0 {
-			result += separator
-		}
-
-		result += s
-	}
-
-	return result
-}
-
-func makePlaceholders(count int) string {
-	placeholders := ""
-	for i := 0; i < count; i++ {
-		if i > 0 {
-			placeholders += ", "
-		}
-
-		placeholders += "?"
-	}
-
-	return placeholders
 }
 
 // A link table resolves through parent_table_id to the real data table.
@@ -8441,7 +8414,7 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			args[i] = id
 		}
 
-		query := fmt.Sprintf(`DELETE FROM workspace_app_sequences WHERE section_id IN (%s)`, joinStrings(placeholders, ","))
+		query := fmt.Sprintf(`DELETE FROM workspace_app_sequences WHERE section_id IN (%s)`, strings.Join(placeholders, ","))
 		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
@@ -8480,8 +8453,18 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			return err
 		}
 
+		columns, err := tableColumnsTx(ctx, tx, s.TableID)
+		if err != nil {
+			return err
+		}
+
 		for j := range s.Fields {
 			f := &s.Fields[j]
+			// Rows are later read and written through these names as columns.
+			if !columns[f.HeaderName] {
+				return fmt.Errorf("section field %q is not a column of table %s", f.HeaderName, s.TableID)
+			}
+
 			if f.ID == "" {
 				f.ID = model.NewID()
 			}
@@ -8510,6 +8493,38 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 	}
 
 	return nil
+}
+
+func tableColumnsTx(ctx context.Context, tx *sql.Tx, tableID string) (map[string]bool, error) {
+	var tableName string
+	err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&tableName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return map[string]bool{}, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := tx.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`, tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+
+		columns[name] = true
+	}
+
+	return columns, rows.Err()
 }
 
 func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ...interface{}) (*model.WorkspaceApp, error) {
@@ -8789,27 +8804,37 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 
 	offset := (page - 1) * limit
 
-	baseWhere := "deleted_at = 0 OR deleted_at IS NULL"
-	var args []interface{}
-	if search != "" {
-		baseWhere = fmt.Sprintf("(deleted_at = 0 OR deleted_at IS NULL) AND %s LIKE ?", escapeIdentifier("name"))
-		args = append(args, "%"+escapeLike(search)+"%")
-	}
-
-	var total int
-	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", escapeIdentifier(tableName), baseWhere)
-	if err := w.Db.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
+	table, err := quoteIdent(tableName)
+	if err != nil {
 		return nil, 0, err
 	}
 
 	cols := make([]string, 0, len(columns)+1)
-	cols = append(cols, escapeIdentifier("id"))
+	cols = append(cols, "`id`")
 	for _, c := range columns {
-		cols = append(cols, escapeIdentifier(c))
+		quoted, err := quoteIdent(c)
+		if err != nil {
+			return nil, 0, err
+		}
+
+		cols = append(cols, quoted)
 	}
 
-	colStr := joinStrings(cols, ", ")
-	q := fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, escapeIdentifier(tableName), baseWhere)
+	baseWhere := "deleted_at = 0 OR deleted_at IS NULL"
+	var args []interface{}
+	if search != "" {
+		baseWhere = "(deleted_at = 0 OR deleted_at IS NULL) AND `name` LIKE ?"
+		args = append(args, "%"+escapeLike(search)+"%")
+	}
+
+	var total int
+	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", table, baseWhere)
+	if err := w.Db.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	colStr := strings.Join(cols, ", ")
+	q := fmt.Sprintf("SELECT %s FROM %s WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, table, baseWhere)
 	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
@@ -9185,7 +9210,12 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 }
 
 func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error) {
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM %s WHERE id = ?", escapeIdentifier(tableName)), rowID)
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM %s WHERE id = ?", table), rowID)
 	if err != nil {
 		return nil, err
 	}
@@ -9223,6 +9253,11 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 }
 
 func (w *workspaceRepository) CreateAppSectionRow(ctx context.Context, tableName string, fields map[string]interface{}) (string, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return "", err
+	}
+
 	id := model.NewID()
 	columns := []string{"id", "created_at"}
 	values := []interface{}{id, time.Now().Unix()}
@@ -9231,14 +9266,18 @@ func (w *workspaceRepository) CreateAppSectionRow(ctx context.Context, tableName
 			continue
 		}
 
-		columns = append(columns, escapeIdentifier(col))
+		quoted, err := quoteIdent(col)
+		if err != nil {
+			return "", err
+		}
+
+		columns = append(columns, quoted)
 		values = append(values, val)
 	}
 
-	colStr := fmt.Sprintf("(%s)", joinStrings(columns, ", "))
-	placeholders := makePlaceholders(len(values))
-	query := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", escapeIdentifier(tableName), colStr, placeholders)
-	_, err := w.Db.ExecContext(ctx, query, values...)
+	colStr := fmt.Sprintf("(%s)", strings.Join(columns, ", "))
+	query := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", table, colStr, sqlPlaceholders(len(values)))
+	_, err = w.Db.ExecContext(ctx, query, values...)
 	return id, err
 }
 
@@ -9259,7 +9298,7 @@ func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, ta
 	}
 
 	query := "INSERT IGNORE INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES " +
-		joinStrings(placeholders, ", ")
+		strings.Join(placeholders, ", ")
 	_, err := w.Db.ExecContext(ctx, query, args...)
 
 	return err
@@ -9292,7 +9331,7 @@ func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableI
 
 	query := fmt.Sprintf(
 		`SELECT row_id, field_name FROM workspace_row_locks WHERE table_id = ? AND row_id IN (%s)`,
-		makePlaceholders(len(rowIDs)),
+		sqlPlaceholders(len(rowIDs)),
 	)
 	rows, err := w.Db.QueryContext(ctx, query, args...)
 	if err != nil {
