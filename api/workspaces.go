@@ -2921,13 +2921,13 @@ func (a *API) submitPublicApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, appErr := a.app.SubmitPublicApp(r.Context(), params["token"], body, user, a.app.ClientIP(r))
+	sessionID, appErr := a.app.SubmitPublicApp(r.Context(), params["token"], body, user, a.app.ClientIP(r))
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
 	}
 
-	respondJSON(w, http.StatusOK, created)
+	respondJSON(w, http.StatusOK, map[string]string{"id": sessionID})
 }
 
 func (a *API) getPublicAppLinkedItems(w http.ResponseWriter, r *http.Request) {

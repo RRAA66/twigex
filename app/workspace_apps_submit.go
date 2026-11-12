@@ -43,13 +43,15 @@ type appSubmitRow struct {
 	picked  []string
 }
 
-func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSubmitRequest, user *model.User, clientIP string) ([]map[string]interface{}, *model.AppError) {
+// A filled honeypot is dropped without an error and answered with a made-up
+// id, so a bot cannot tell it was caught.
+func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSubmitRequest, user *model.User, clientIP string) (string, *model.AppError) {
 	if req.Honeypot != "" {
-		return nil, nil
+		return model.NewID(), nil
 	}
 
 	if appErr := a.checkSubmitRateLimit(a.appSubmitLimiter(), clientIP, token, "Failed to check app submit rate limit"); appErr != nil {
-		return nil, appErr
+		return "", appErr
 	}
 
 	ctx, cancel := a.dbCtx(ctx)
@@ -57,34 +59,34 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 
 	app, appErr := a.loadPublicApp(ctx, token, user)
 	if appErr != nil {
-		return nil, appErr
+		return "", appErr
 	}
 
 	level, appErr := a.enforceAccessModeAndLevel(ctx, app, user)
 	if appErr != nil {
-		return nil, appErr
+		return "", appErr
 	}
 
 	sections, appErr := a.appSubmitSections(ctx, *user, app, level)
 	if appErr != nil {
-		return nil, appErr
+		return "", appErr
 	}
 
 	rows, appErr := a.checkAppSubmission(ctx, *user, app, sections, req)
 	if appErr != nil {
-		return nil, appErr
+		return "", appErr
 	}
 
 	write, appErr := a.appSessionWrite(ctx, *user, app, rows)
 	if appErr != nil {
-		return nil, appErr
+		return "", appErr
 	}
 
 	if appErr := a.recordAppSubmission(ctx, *user, app, write); appErr != nil {
-		return nil, appErr
+		return "", appErr
 	}
 
-	return a.createdAppRows(ctx, write.Rows), nil
+	return write.Session.ID, nil
 }
 
 func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model.WorkspaceApp, level int) (map[string]*appSubmitSection, *model.AppError) {
@@ -574,31 +576,4 @@ func (a *App) recordAppSubmission(ctx context.Context, user model.User, app *mod
 	})
 
 	return nil
-}
-
-// There is no backend push for app submissions; the caller's tab pushes
-// these rows onto its own workspace socket.
-func (a *App) createdAppRows(ctx context.Context, rows []model.AppRowWrite) []map[string]interface{} {
-	var created []map[string]interface{}
-	for _, row := range rows {
-		task, err := a.Store.Workspace.GetAppSectionRow(ctx, row.TableName, row.ID)
-		if err != nil || task == nil {
-			task = map[string]interface{}{"id": row.ID}
-		}
-
-		tasks := []map[string]interface{}{task}
-		if colTypes, err := a.Store.Workspace.GetTableColumnTypes(row.TableName); err == nil {
-			headers := a.buildTableHeaders(row.TableID, colTypes, true, true)
-			a.hydrateLinkedAndSingleSelect(ctx, tasks, headers)
-			a.hydrateFileAttachments(ctx, tasks, headers, row.TableID)
-		}
-
-		created = append(created, map[string]interface{}{
-			"workspace_id": row.WorkspaceID,
-			"table_id":     row.TableID,
-			"tasks":        tasks,
-		})
-	}
-
-	return created
 }

@@ -286,12 +286,12 @@ func TestSubmitPublicApp_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "x"}},
 		},
 	}
-	created, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	sessionID, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
 	if appErr != nil {
 		t.Fatalf("expected no error (fake success) for a filled honeypot, got %v", appErr)
 	}
-	if created != nil {
-		t.Errorf("expected no rows to be returned, got %v", created)
+	if sessionID == "" || len(fake.sessions) != 0 {
+		t.Errorf("answered %q with %d sessions, want a made-up id and none stored", sessionID, len(fake.sessions))
 	}
 	if len(fake.rows) != 0 {
 		t.Errorf("expected no row to be created, got %d", len(fake.rows))
@@ -1298,5 +1298,26 @@ func TestSubmitPublicApp_LeavesOutLinksTheRoleRestricts(t *testing.T) {
 				t.Errorf("wrote links %+v, want none for fields the role restricts", ws.linkCalls)
 			}
 		})
+	}
+}
+
+func TestSubmitPublicApp_AnswersTheSessionID(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+		},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", Fields: map[string]interface{}{"name": "x"}}}}
+	sessionID, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(fake.sessions) != 1 || fake.sessions[0].ID != sessionID {
+		t.Errorf("answered %q, want the stored session's id", sessionID)
 	}
 }
