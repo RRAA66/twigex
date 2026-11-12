@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/twigex/twigex/config"
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store"
 )
@@ -38,6 +40,9 @@ type fakeAppSubmitStore struct {
 	sessions         []*model.WorkspaceAppSession
 	attachments      []model.WorkspaceAttachment
 	appPerms         []model.AppPermission
+	// Workspaces the user is not a member of, whatever workspaceMembers says.
+	outsideWorkspaces map[string]bool
+	linkedRowsAccess  []model.SQLFilter
 }
 
 // Writes all of a submission or, for insertErrTable, none of it, as the
@@ -74,7 +79,12 @@ func (f *fakeAppSubmitStore) GetAppByToken(context.Context, string) (*model.Work
 	if f.appByTokenErr != nil {
 		return nil, f.appByTokenErr
 	}
-	return f.app, nil
+	if f.app == nil {
+		return nil, nil
+	}
+	app := *f.app
+	app.Sections = slices.Clone(f.app.Sections)
+	return &app, nil
 }
 
 func (f *fakeAppSubmitStore) GetTableName(tableID string) (string, error) {
@@ -110,11 +120,13 @@ func (f *fakeAppSubmitStore) GetMembers(string) ([]model.WorkspaceMember, error)
 	return nil, nil
 }
 
-func (f *fakeAppSubmitStore) GetUserByUserID(userID, _ string) (*model.WorkspaceMember, error) {
-	if !f.workspaceMembers[userID] {
+func (f *fakeAppSubmitStore) GetUserByUserID(userID, workspaceID string) (*model.WorkspaceMember, error) {
+	if f.workspaceMembers != nil && !f.workspaceMembers[userID] || f.outsideWorkspaces[workspaceID] {
 		return nil, nil
 	}
-	return &model.WorkspaceMember{Role: "member"}, nil
+	// The workspace's id is a role name too, for tests telling workspaces
+	// apart.
+	return &model.WorkspaceMember{Role: "member " + workspaceID}, nil
 }
 
 func (f *fakeAppSubmitStore) GetGroupRolesForUser(string, string) ([]string, error) {
@@ -124,7 +136,7 @@ func (f *fakeAppSubmitStore) GetGroupRolesForUser(string, string) ([]string, err
 func (f *fakeAppSubmitStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
 	roles := make([]model.ProjectWorkspaceRole, 0, len(names))
 	for _, name := range names {
-		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name})
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, Permissions: []string{model.PermissionViewGrid}})
 	}
 	return roles, nil
 }
@@ -156,7 +168,12 @@ func (f *fakeAppSubmitStore) GetAppLinkTables(context.Context, string) ([]model.
 	return nil, nil
 }
 
-func (f *fakeAppSubmitStore) GetTableWorkspaceID(context.Context, string) (string, error) {
+func (f *fakeAppSubmitStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	for _, sec := range f.app.Sections {
+		if sec.TableID == tableID && sec.WorkspaceID != "" {
+			return sec.WorkspaceID, nil
+		}
+	}
 	return f.app.WorkspaceID, nil
 }
 
@@ -174,7 +191,10 @@ func (f *fakeAppSubmitStore) UserHasAnyGroupAccess(string, string) (bool, error)
 
 // A nil workspaceMembers makes every user a workspace member, for the tests
 // that are not about who may open the app.
-func (f *fakeAppSubmitStore) IsMember(_ string, userID string) (bool, error) {
+func (f *fakeAppSubmitStore) IsMember(workspaceID string, userID string) (bool, error) {
+	if f.outsideWorkspaces[workspaceID] {
+		return false, nil
+	}
 	if f.workspaceMembers == nil {
 		return true, nil
 	}
@@ -1551,4 +1571,92 @@ func TestSubmitPublicApp_KeepsOnlyPickedRecordsTheUserMaySee(t *testing.T) {
 	if len(ws.links) != 1 || ws.links[0].RecordID != "mine" {
 		t.Errorf("linked %+v, want only the record the user may see", ws.links)
 	}
+}
+
+func (f *fakeAppSubmitStore) GetAppLinkedTableInfo(context.Context, string) (string, bool, error) {
+	return "linked", false, nil
+}
+
+func (f *fakeAppSubmitStore) GetAppLinkedTableRows(_ context.Context, _ string, _ bool, _ string, _, _ int, _ []string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+	f.linkedRowsAccess = append(f.linkedRowsAccess, access)
+	return nil, 0, nil
+}
+
+func crossWorkspaceApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-other", AppID: "app1", WorkspaceID: "ws2", TableID: "t-other", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "client", Visible: true, FieldType: "link", LinkedID: "l-client", ParentTableID: "t-clients"}},
+			},
+			{ID: "sec-list", AppID: "app1", WorkspaceID: "ws2", TableID: "t-listed", SectionType: "list"},
+		},
+	}
+}
+
+func TestPublicApp_SectionOfAWorkspaceTheUserIsNotInIsLeftOut(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: crossWorkspaceApp(), workspaceMembers: map[string]bool{"u1": true}, outsideWorkspaces: map[string]bool{"ws2": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form", got)
+	}
+
+	if _, appErr := a.GetPublicAppListSection(context.Background(), "tok", "sec-list", testAppUser, 1, 10, ""); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("list of the other workspace's section: got %v, want 404", appErr)
+	}
+
+	if _, appErr := a.GetPublicAppLinkedItems(context.Background(), "tok", "t-clients", testAppUser, "", 1, 10); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("picker of the other workspace's section: got %v, want 404", appErr)
+	}
+
+	for _, sec := range []model.AppSectionSubmit{
+		{SectionID: "sec-other", Fields: map[string]interface{}{"name": "x"}},
+		{SectionID: "sec-list", LinkedItems: []string{"r1"}},
+	} {
+		req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{sec}}
+		if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Errorf("submit to the other workspace's %s: got %v, want 403", sec.SectionID, appErr)
+		}
+	}
+	if len(fake.rows) != 0 {
+		t.Errorf("wrote %d rows, want none", len(fake.rows))
+	}
+}
+
+func TestPublicApp_PickerScopesRowsByTheSectionsWorkspace(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: crossWorkspaceApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = workspaceScopedRoles{ownOnlyIn: "ws2"}
+
+	if _, appErr := a.GetPublicAppLinkedItems(context.Background(), "tok", "t-clients", testAppUser, "", 1, 10); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(fake.linkedRowsAccess) != 1 || fake.linkedRowsAccess[0].SQL == "" {
+		t.Errorf("picker read rows with %+v, want ws2's own-rows scope", fake.linkedRowsAccess)
+	}
+}
+
+// Resolves the user as assigned-only in one workspace, told apart by the
+// role names that workspace's member row gives.
+type workspaceScopedRoles struct{ ownOnlyIn string }
+
+func (w workspaceScopedRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	for _, r := range in.Roles {
+		if r.Name == w.ownOnlyIn {
+			return stubAppAccess{ownOnly: "t-clients"}
+		}
+	}
+	return openAccess{}
+}
+
+func (f *fakeAppSubmitStore) IsTableSingleSelect(string) (bool, error) {
+	return false, nil
 }

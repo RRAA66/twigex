@@ -35,7 +35,7 @@ type fakeAppFileStore struct {
 }
 
 func (f *fakeAppFileStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
-	return []model.ProjectWorkspaceRole{{ID: "r-member", Name: "member", Permissions: []string{model.PermissionDeleteApp}}}, nil
+	return []model.ProjectWorkspaceRole{{ID: "r-member", Name: "member", Permissions: []string{model.PermissionDeleteApp, model.PermissionViewGrid}}}, nil
 }
 
 func (f *fakeAppFileStore) DeleteApp(_ context.Context, appID, _ string) error {

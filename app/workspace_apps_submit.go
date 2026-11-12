@@ -180,12 +180,20 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			return nil, model.NewAppError("workspace.app_submit_invalid", http.StatusBadRequest)
 		}
 
+		if !a.canUseAppWorkspace(user, section.WorkspaceID) {
+			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+
 		row := &appSubmitRow{section: section, fields: sec.Fields}
 		if row.fields == nil {
 			row.fields = map[string]interface{}{}
 		}
 
 		if section.SectionType == "list" {
+			if !a.canReadTable(ctx, user, section.WorkspaceID, section.TableID) {
+				return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+			}
+
 			row.picked = sec.LinkedItems
 			rows = append(rows, row)
 			continue

@@ -59,10 +59,10 @@ func (f *fakeAppExportStore) GetRolesByName(names []string, _ string) ([]model.P
 	var roles []model.ProjectWorkspaceRole
 	for _, name := range names {
 		if name == "admin" {
-			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateApp}})
+			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateApp, model.PermissionViewGrid}})
 			continue
 		}
-		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, PerTableMode: f.perTableRole})
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, PerTableMode: f.perTableRole, Permissions: []string{model.PermissionViewGrid}})
 	}
 	return roles, nil
 }

@@ -151,7 +151,15 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 // role adds rows only through apps, never in Grid.
 func (a *App) canCreateInAppSection(ctx context.Context, user model.User, workspaceID, tableID string) bool {
 	return a.CheckTableInWorkspace(ctx, workspaceID, tableID) == nil &&
+		a.canUseAppWorkspace(user, workspaceID) &&
 		a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask)
+}
+
+// A section may sit in another workspace than its app's; it opens only to who
+// may use that workspace's grid.
+func (a *App) canUseAppWorkspace(user model.User, workspaceID string) bool {
+	return a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) &&
+		a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid)
 }
 
 // A section that adds rows needs create_task on its table, even a hidden
@@ -293,6 +301,11 @@ func (a *App) filterAppSectionsByTableVisibility(user model.User, sections []mod
 
 	for _, s := range sections {
 		visibleTableIDs, ok := visibleTableIDsByWorkspace[s.WorkspaceID]
+		if !ok && !a.canUseAppWorkspace(user, s.WorkspaceID) {
+			visibleTableIDsByWorkspace[s.WorkspaceID] = map[string]bool{}
+			continue
+		}
+
 		if !ok {
 			tables, err := a.Store.Workspace.GetAllTablesBasic(s.WorkspaceID)
 			if err != nil {
@@ -877,7 +890,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	}
 	// linkedTableID must be referenced by a field in a section the user can
 	// access, and only that section's fetch-from columns are added to the items.
-	allowed := false
+	workspaceID := ""
 	var extraCols []string
 	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
 	for _, s := range sections {
@@ -887,13 +900,13 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 
 		for _, f := range s.Fields {
 			if f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID {
-				allowed = true
+				workspaceID = s.WorkspaceID
 				extraCols = append(extraCols, fetchFromColsForLinkedField(s, f.HeaderName)...)
 			}
 		}
 	}
 
-	if !allowed {
+	if workspaceID == "" {
 		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
 	}
 
@@ -910,7 +923,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	extraCols = a.validTableColumns(tableName, extraCols)
 	var scope model.SQLFilter
 	if !singleSelect {
-		scope = a.assignedOnlyFilter(*user, app.WorkspaceID, linkedTableID)
+		scope = a.assignedOnlyFilter(*user, workspaceID, linkedTableID)
 	}
 
 	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols, scope)
