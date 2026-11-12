@@ -42,6 +42,10 @@ type appSubmitRow struct {
 	fields  map[string]interface{}
 	files   []model.WorkspaceAttachment
 	picked  []string
+	// Set once the row is worked out.
+	id string
+	// Its status is one a move locks the row on.
+	locks bool
 }
 
 // A filled honeypot is dropped without an error and answered with a made-up
@@ -85,6 +89,12 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 
 	if appErr := a.recordAppSubmission(ctx, *user, app, write); appErr != nil {
 		return "", appErr
+	}
+
+	for _, row := range rows {
+		if row.locks {
+			a.lockRowOnArrival(ctx, row.section.WorkspaceID, row.section.TableID, row.id)
+		}
 	}
 
 	return write.Session.ID, nil
@@ -208,9 +218,12 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 		}
 
 		if status, _ := row.fields["status"].(string); status != "" && section.allowed["status"] {
-			if allowed, _ := a.statusMoveAllowed(user, section.WorkspaceID, section.TableID, "", status); !allowed {
+			allowed, locks := a.statusMoveAllowed(user, section.WorkspaceID, section.TableID, "", status)
+			if !allowed {
 				return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
 			}
+
+			row.locks = locks
 		}
 
 		if !section.AllowCreate {
@@ -521,8 +534,9 @@ func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.
 		return model.AppRowWrite{}, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
 	}
 
+	row.id = model.NewID()
 	write := model.AppRowWrite{
-		ID:          model.NewID(),
+		ID:          row.id,
 		WorkspaceID: section.WorkspaceID,
 		TableID:     section.TableID,
 		TableName:   tableName,

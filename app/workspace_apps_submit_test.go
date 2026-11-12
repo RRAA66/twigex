@@ -1485,3 +1485,32 @@ func TestSubmitPublicApp_SingleLinkTakesOneRecord(t *testing.T) {
 		t.Errorf("wrote %d rows, want none", len(ws.rows))
 	}
 }
+
+type fakeRowLockStore struct {
+	*fakeAppSubmitStore
+	lockedRows []string
+}
+
+func (f *fakeRowLockStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
+	return nil, nil
+}
+
+func (f *fakeRowLockStore) LockRowFields(_ context.Context, _, _, rowID string, _ []string) error {
+	f.lockedRows = append(f.lockedRows, rowID)
+	return nil
+}
+
+func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRow(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "status", Visible: true, FieldType: "status"})
+	locks := &fakeRowLockStore{fakeAppSubmitStore: ws}
+	a.Store.Workspace = locks
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "approved", LocksRow: true}}}
+
+	if appErr := submitForm(a, map[string]interface{}{"name": "x", "status": "approved"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(locks.lockedRows) != 1 || locks.lockedRows[0] != ws.rows[0]["_id"] {
+		t.Errorf("locked rows %v, want the new row %v", locks.lockedRows, ws.rows[0]["_id"])
+	}
+}
