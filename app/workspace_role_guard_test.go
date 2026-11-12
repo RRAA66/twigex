@@ -289,6 +289,7 @@ func TestARoleLeavingPerTableModeDropsItsTableRules(t *testing.T) {
 	a, guard := projectRoleGuardApp()
 	ws := &fakeRoleModeStore{fakeProjectRoleGuardStore: guard}
 	a.Store.Workspace = ws
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
 
 	off := false
 	if _, appErr := a.UpdateProjectWorkspaceRole(projectBoss, "w1", "editor", model.ProjectWorkspaceRolePatch{PerTableMode: &off}); appErr != nil {
