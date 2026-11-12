@@ -154,7 +154,7 @@ func (a *App) GetPublicLinkedItems(ctx context.Context, token, tableID, search s
 	}
 
 	// One row past the page tells whether another page follows.
-	access := a.assignedOnlyFilter(*user, form.WorkspaceID, tableID)
+	access := a.rowScope(*user, form.WorkspaceID, tableID)
 	rows, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, nil, limit+1, (page-1)*limit, access)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked items for a form",
@@ -510,7 +510,7 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 	// The grid leaves out rows an assigned-only user may not see, so their
 	// submissions are left out too rather than shown without their answers.
 	filter.TableName = tableName
-	filter.Access = a.assignedOnlyFilter(user, workspaceID, tableID)
+	filter.Access = a.rowScope(user, workspaceID, tableID)
 
 	submissions, err := a.Store.Workspace.GetFormSubmissions(ctx, formID, filter, submissionsPageSize, (page-1)*submissionsPageSize)
 	if err != nil {
@@ -612,7 +612,7 @@ func (a *App) attachSubmissionRows(ctx context.Context, submissions []model.Work
 		taskIDs = append(taskIDs, s.TaskID)
 	}
 
-	rows, err := a.Store.Workspace.GetTasksByIDs(ctx, tableName, taskIDs, a.assignedOnlyFilter(user, workspaceID, tableID))
+	rows, err := a.Store.Workspace.GetTasksByIDs(ctx, tableName, taskIDs, a.rowScope(user, workspaceID, tableID))
 	if err != nil {
 		return err
 	}

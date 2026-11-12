@@ -231,7 +231,7 @@ func (a *App) CanPerformRowAction(user model.User, workspaceID, tableID, workspa
 // named by its id. A task that does not exist is refused the same way, so
 // the answer does not tell which ids are tasks.
 func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID string) *model.AppError {
-	scope := a.assignedOnlyFilter(user, workspaceID, tableID)
+	scope := a.rowScope(user, workspaceID, tableID)
 	if scope.SQL == "" {
 		return nil
 	}

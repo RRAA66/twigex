@@ -58,10 +58,10 @@ func TestCreatedOnlyFiltersByCreator(t *testing.T) {
 	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
 	a := createdOnlyApp()
 
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-mine"); got.SQL != "`created_by` = ?" {
+	if got := a.rowScope(anna, "ws-a", "t-mine"); got.SQL != "`created_by` = ?" {
 		t.Errorf("filter = %q, want her own created tasks", got.SQL)
 	}
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-open"); got.SQL != "" {
+	if got := a.rowScope(anna, "ws-a", "t-open"); got.SQL != "" {
 		t.Errorf("open table filtered by %q, want every task", got.SQL)
 	}
 }

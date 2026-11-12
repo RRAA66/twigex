@@ -253,10 +253,10 @@ func TestAssignedOnlyLeavesOptionTablesWhole(t *testing.T) {
 	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
 	a, _ := assignedOnlyApp(map[string]bool{"t-mine": true, "t-statuses": true})
 
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-statuses"); got.SQL != "" {
+	if got := a.rowScope(anna, "ws-a", "t-statuses"); got.SQL != "" {
 		t.Errorf("status options filtered by %q, want every option shown", got.SQL)
 	}
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-mine"); got.SQL != "`assignee` = ?" {
+	if got := a.rowScope(anna, "ws-a", "t-mine"); got.SQL != "`assignee` = ?" {
 		t.Errorf("task table filter = %q, want her tasks only", got.SQL)
 	}
 }

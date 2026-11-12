@@ -535,10 +535,10 @@ func normalizeStatusFilters(filters model.FilterPayload) model.FilterPayload {
 	return filters
 }
 
-// assignedOnlyFilter limits rows to the user's own tasks when their roles make
-// them assigned-only for the table. The column is unqualified because some
-// callers query the table without the "main" alias.
-func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) model.SQLFilter {
+// rowScope limits rows to those the user's roles show them in the table:
+// their own where a role shows only those, rows meeting a row rule, and rows
+// within record limits. Roles that cannot be read show no row.
+func (a *App) rowScope(user model.User, workspaceID, tableID string) model.SQLFilter {
 	return a.rowScopeFilter(a.resolveAccess(a.buildAccessInput(user, workspaceID)), user.ID, tableID)
 }
 
@@ -1821,7 +1821,7 @@ func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID stri
 		return nil, model.NewAppError("workspace.date_range_failed", http.StatusInternalServerError)
 	}
 
-	filter = filter.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	filter = filter.And(a.rowScope(user, workspaceID, tableID))
 	items, total, err := a.Store.Workspace.GetTasksByDateRange(ctx, tableName, from, to, filter, GanttTaskLimit)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve tasks by date range",
@@ -1880,7 +1880,7 @@ func (a *App) GetTasksByCalendarRange(ctx context.Context, workspaceID, tableID 
 		return nil, model.NewAppError("workspace.calendar_range_failed", http.StatusInternalServerError)
 	}
 
-	filter = filter.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	filter = filter.And(a.rowScope(user, workspaceID, tableID))
 	items, err := a.Store.Workspace.GetTasksByCalendarRange(ctx, tableName, from, to, filter)
 	if err != nil {
 		if !clientLeft(ctx) {
@@ -1925,7 +1925,7 @@ func (a *App) GetLinkedRecordsLite(ctx context.Context, workspaceID, tableID, se
 		return nil, model.NewAppError("workspace.linked_records_failed", http.StatusInternalServerError)
 	}
 
-	items, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, ids, limit, offset, a.assignedOnlyFilter(user, workspaceID, tableID))
+	items, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, ids, limit, offset, a.rowScope(user, workspaceID, tableID))
 	if err != nil {
 		tlog.Errorw("GetLinkedRecordsLite: failed to get records", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.linked_records_failed", http.StatusInternalServerError)
@@ -2020,7 +2020,7 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 		return failed("failed to build filter", err)
 	}
 
-	filter = filter.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	filter = filter.And(a.rowScope(user, workspaceID, tableID))
 	cards := filter.And(model.SQLFilter{SQL: kanbanCardsSQL})
 
 	allGroups := kanbanColumnFilters(order)
@@ -2948,7 +2948,7 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 	}
 
 	sortSQL := gridSortSQL(filters.Sort, columnSet(colTypes))
-	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.assignedOnlyFilter(user, workspaceID, tableID), filter, sortSQL)
+	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
 	}
@@ -3079,7 +3079,7 @@ func (a *App) GetSubtasks(ctx context.Context, workspaceID, tableID, parentID st
 	filter := model.SQLFilter{
 		SQL:  "main.parent_task_id = ? AND main.id <> main.parent_task_id",
 		Args: []any{parentID},
-	}.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	}.And(a.rowScope(user, workspaceID, tableID))
 
 	subtasks, err := a.Store.Workspace.GetTableRowsFiltered(ctx, tableName, filter)
 	if err != nil {
@@ -3134,7 +3134,7 @@ func (a *App) GetTaskCompletion(ctx context.Context, workspaceID, tableID, taskI
 		return nil, failed
 	}
 
-	access := a.assignedOnlyFilter(user, workspaceID, tableID)
+	access := a.rowScope(user, workspaceID, tableID)
 
 	open, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, done, access)
 	if err != nil {
@@ -3214,7 +3214,7 @@ func (a *App) CompleteSubtasks(ctx context.Context, workspaceID, tableID, taskID
 		return 0, model.NewAppError("request.invalid", http.StatusBadRequest)
 	}
 
-	open, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, done, a.assignedOnlyFilter(user, workspaceID, tableID))
+	open, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, done, a.rowScope(user, workspaceID, tableID))
 	if err != nil {
 		tlog.Errorw("Failed to find open subtasks", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return 0, failed
@@ -3573,7 +3573,7 @@ func (a *App) TaskShownByFilter(ctx context.Context, workspaceID, tableID, taskI
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
-	shown, err := a.Store.Workspace.TaskOrParentMatches(ctx, tableName, taskID, filter.And(a.assignedOnlyFilter(user, workspaceID, tableID)))
+	shown, err := a.Store.Workspace.TaskOrParentMatches(ctx, tableName, taskID, filter.And(a.rowScope(user, workspaceID, tableID)))
 	if err != nil {
 		tlog.Errorw("Failed to check task against filter", "workspace_id", workspaceID, "table_id", tableID, "task_id", taskID, "error", err)
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
@@ -3739,7 +3739,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		tableName: tableName,
 		headers:   headers,
 		hidden:    hidden,
-		access:    a.assignedOnlyFilter(user, workspaceID, tableID),
+		access:    a.rowScope(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
 	}, nil
 }
@@ -5091,7 +5091,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 
 		// A user who sees only their own tasks may not delete, with theirs,
 		// subtasks assigned to others that they cannot see.
-		if access := a.assignedOnlyFilter(user, workspaceID, tableID); access.SQL != "" {
+		if access := a.rowScope(user, workspaceID, tableID); access.SQL != "" {
 			visible, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, nil, access)
 			if err != nil {
 				tlog.Errorw("Failed to find the subtasks of a deleted task", "workspace_id", workspaceID, "table_id", tableID, "error", err)
