@@ -168,7 +168,6 @@ const rolesStore = useWorkspaceRolesStore();
 
 const workspaceId = toRef(props, "workspaceId");
 const appId = toRef(props, "appId");
-const sessionsCount = computed(() => submissions.sessions.length);
 
 const {
     currentApp,
@@ -193,7 +192,7 @@ const {
     applyView,
     moveSection,
     reorderSections,
-} = useAppBuilder(workspaceId, appId, sessionsCount);
+} = useAppBuilder(workspaceId, appId);
 
 // Kept here rather than in the tabs so the opened submission, like the rows
 // typed into the preview, survives switching tabs.

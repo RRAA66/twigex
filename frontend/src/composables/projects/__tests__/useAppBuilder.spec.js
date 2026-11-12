@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { appDraft, useAppBuilder } from "@/composables/projects/useAppBuilder";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
@@ -35,11 +35,7 @@ function app(id, name) {
 
 function setup(appId = "a1") {
     const id = ref(appId);
-    const builder = useAppBuilder(
-        ref("ws"),
-        id,
-        computed(() => 0),
-    );
+    const builder = useAppBuilder(ref("ws"), id);
 
     return { id, builder };
 }
@@ -113,6 +109,156 @@ describe("useAppBuilder", () => {
         await builder.saveApp();
 
         expect(appService.updateWorkspaceApp).not.toHaveBeenCalled();
+    });
+
+    it("keeps a section's own workspace when the app is saved again", async () => {
+        const saved = {
+            id: "a1",
+            name: "App",
+            sections: [{ id: "s1", table_id: "t1", workspace_id: "other", fields: [] }],
+        };
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: saved });
+        appService.updateWorkspaceApp.mockResolvedValue({ data: saved });
+
+        const { builder } = setup();
+
+        await flushPromises();
+        await builder.saveApp();
+
+        const payload = appService.updateWorkspaceApp.mock.calls[0][2];
+
+        expect(payload.sections[0].workspace_id).toBe("other");
+    });
+
+    it("keeps an edit made while the save was on its way", async () => {
+        const saving = deferred();
+        const loaded = {
+            id: "a1",
+            name: "App",
+            sections: [
+                {
+                    id: "s1",
+                    table_id: "t1",
+                    fields: [{ header_name: "qty", label: "Qty", visible: true }],
+                },
+            ],
+        };
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: loaded });
+        appService.updateWorkspaceApp.mockReturnValue(saving.promise);
+
+        const { builder } = setup();
+
+        await flushPromises();
+        const pending = builder.saveApp();
+
+        builder.updateApp({ name: "Renamed" });
+        builder.updateField("s1", "qty", { label: "Quantity" });
+        saving.resolve({ data: loaded });
+        await pending;
+
+        expect(builder.currentApp.value.name).toBe("Renamed");
+        expect(builder.currentApp.value.sections[0].fields[0].label).toBe("Quantity");
+        expect(builder.isDirty.value).toBe(true);
+    });
+
+    it("counts the app as changed only after an edit, until it is saved", async () => {
+        const loaded = { id: "a1", name: "App", sections: [] };
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: loaded });
+        appService.updateWorkspaceApp.mockResolvedValue({
+            data: { ...loaded, name: "Renamed" },
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+        expect(builder.isDirty.value).toBe(false);
+
+        builder.updateApp({ name: "Renamed" });
+        expect(builder.isDirty.value).toBe(true);
+
+        await builder.saveApp();
+        expect(builder.isDirty.value).toBe(false);
+    });
+
+    it("asks before changing a section type when another section has submissions", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({
+            data: {
+                id: "a1",
+                name: "App",
+                sections: [
+                    { id: "s1", table_id: "t1", has_submissions: true, fields: [] },
+                    { id: "s2", table_id: "t2", fields: [] },
+                ],
+            },
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+        builder.changeSectionType("s2", "repeating");
+
+        expect(builder.typeChangeConfirm.show).toBe(true);
+        expect(builder.currentApp.value.sections[1].sectionType).toBe("form");
+    });
+
+    it("keeps a table's calculation columns as fields", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        appService.getAllTablesForUser.mockResolvedValueOnce({
+            data: [
+                {
+                    id: "t1",
+                    name: "lines",
+                    headers: [
+                        { name: "qty", header_usage: "number" },
+                        {
+                            name: "total",
+                            header_usage: "calculations",
+                            formula: { name: "SUM", args: [] },
+                        },
+                    ],
+                    options: [{ id: "v1", name: "Kanban", order: "not json" }],
+                },
+            ],
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+
+        const [table] = builder.availableTables.value;
+
+        expect(table.headers.map((h) => h.name)).toEqual(["qty", "total"]);
+        expect(table.views[0].order).toEqual([]);
+
+        builder.addSection(table);
+
+        expect(builder.currentApp.value.sections[0].fields[1]).toMatchObject({
+            name: "total",
+            fieldType: "calculations",
+            formula: { name: "SUM", args: [] },
+            required: false,
+        });
+    });
+
+    it("drops the tables and members of a workspace it has left", async () => {
+        const tables = deferred();
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        appService.getAllTablesForUser.mockReturnValueOnce(tables.promise);
+        appService.getAllTablesForUser.mockResolvedValueOnce({ data: [] });
+
+        const workspaceId = ref("ws");
+        const builder = useAppBuilder(workspaceId, ref("a1"));
+
+        workspaceId.value = "ws2";
+        await flushPromises();
+        tables.resolve({ data: [{ id: "t1", name: "old", headers: [] }] });
+        await flushPromises();
+
+        expect(builder.availableTables.value).toEqual([]);
     });
 });
 

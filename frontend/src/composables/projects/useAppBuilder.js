@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { nextTick, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import workspaceService from "@/services/workspaceService";
@@ -57,6 +57,7 @@ function mapSectionFromApi(s) {
         sectionType: s.section_type || "form",
         permLevel: s.perm_level || 0,
         tableId: s.table_id,
+        workspaceId: s.workspace_id || "",
         tableName: s.table_display_name || s.name,
         nameFillSectionId: s.name_fill_section_id || "",
         nameFillField: s.name_fill_field || "",
@@ -151,9 +152,66 @@ export function appDraft(app, workspaceId, members, tables) {
     };
 }
 
-// sessionsCount lets a section type change warn about existing submissions
-// without this composable owning the submissions list.
-export function useAppBuilder(workspaceId, appId, sessionsCount) {
+function appPayload(app, workspaceId) {
+    return {
+        name: app.name,
+        description: app.description || "",
+        requires_login: !!app.requireLogin,
+        access_mode: app.accessMode || "workspace",
+        accent_color: app.accentColor || app.accent_color || "#4F46E5",
+        active: true,
+        success_message: app.success_message || null,
+        sections: app.sections.map((s, si) => ({
+            id: s.id || "",
+            table_id: s.tableId,
+            workspace_id: s.workspaceId || workspaceId,
+            name: s.tableName,
+            section_type: s.sectionType,
+            perm_level: s.permLevel || 0,
+            sort_order: si,
+            allow_create: true,
+            allow_edit: false,
+            allow_delete: false,
+            columns: 1,
+            name_fill_section_id: s.nameFillSectionId || "",
+            name_fill_field: s.nameFillField || "",
+            aggregation_rules: s.aggregationRules || [],
+            auto_number_enabled: !!s.autoNumberEnabled,
+            auto_number_field: s.autoNumberField || "",
+            auto_number_prefix: s.autoNumberPrefix || "",
+            auto_number_padding: s.autoNumberPadding || 4,
+            display_mode: s.displayMode || "vertical",
+            fields: s.fields.map((f, fi) => ({
+                id: f.id || "",
+                header_name: f.name,
+                label: f.label,
+                placeholder: f.placeholder || "",
+                required: !!f.required,
+                visible: !!f.visible,
+                sort_order: fi,
+                column_position: { full: 0, left: 1, right: 2 }[f.columnWidth] ?? 0,
+                fetch_from_field: f.fetchFromField || "",
+                fetch_from_col: f.fetchFromCol || "",
+                table_column: f.tableColumn !== false,
+                column_width: f.columnWidthPx || 0,
+                visibility_rule: visibilityRuleToApi(f.visibilityRule),
+            })),
+        })),
+    };
+}
+
+function viewOrder(order) {
+    if (!order) return [];
+    try {
+        const parsed = JSON.parse(order);
+
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+export function useAppBuilder(workspaceId, appId) {
     const alertStore = useAlertStore();
 
     const currentApp = ref({ name: "", sections: [] });
@@ -166,7 +224,17 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
     const previewMembers = ref([]);
     const typeChangeConfirm = reactive({ show: false, sectionId: "", newType: "" });
 
+    const savedPayload = ref("");
+
     let loadRequest = 0;
+    let tablesRequest = 0;
+    let membersRequest = 0;
+
+    const payloadOf = (app) => JSON.stringify(appPayload(app, workspaceId.value));
+
+    const isDirty = computed(
+        () => status.value === "ready" && payloadOf(currentApp.value) !== savedPayload.value,
+    );
 
     async function load() {
         const request = ++loadRequest;
@@ -178,6 +246,7 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
             if (request !== loadRequest) return;
 
             currentApp.value = appFromApi(data);
+            savedPayload.value = payloadOf(currentApp.value);
             status.value = "ready";
         } catch (err) {
             if (request !== loadRequest) return;
@@ -232,55 +301,17 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
 
         savePending.value = true;
         try {
-            const payload = {
-                name: app.name,
-                description: app.description || "",
-                requires_login: !!app.requireLogin,
-                access_mode: app.accessMode || "workspace",
-                accent_color: app.accentColor || app.accent_color || "#4F46E5",
-                active: true,
-                success_message: app.success_message || null,
-                sections: app.sections.map((s, si) => ({
-                    id: s.id || "",
-                    table_id: s.tableId,
-                    workspace_id: s.workspaceId || workspaceId.value,
-                    name: s.tableName,
-                    section_type: s.sectionType,
-                    perm_level: s.permLevel || 0,
-                    sort_order: si,
-                    allow_create: true,
-                    allow_edit: false,
-                    allow_delete: false,
-                    columns: 1,
-                    name_fill_section_id: s.nameFillSectionId || "",
-                    name_fill_field: s.nameFillField || "",
-                    aggregation_rules: s.aggregationRules || [],
-                    auto_number_enabled: !!s.autoNumberEnabled,
-                    auto_number_field: s.autoNumberField || "",
-                    auto_number_prefix: s.autoNumberPrefix || "",
-                    auto_number_padding: s.autoNumberPadding || 4,
-                    display_mode: s.displayMode || "vertical",
-                    fields: s.fields.map((f, fi) => ({
-                        id: f.id || "",
-                        header_name: f.name,
-                        label: f.label,
-                        placeholder: f.placeholder || "",
-                        required: !!f.required,
-                        visible: !!f.visible,
-                        sort_order: fi,
-                        column_position: { full: 0, left: 1, right: 2 }[f.columnWidth] ?? 0,
-                        fetch_from_field: f.fetchFromField || "",
-                        fetch_from_col: f.fetchFromCol || "",
-                        table_column: f.tableColumn !== false,
-                        column_width: f.columnWidthPx || 0,
-                        visibility_rule: visibilityRuleToApi(f.visibilityRule),
-                    })),
-                })),
-            };
+            const payload = appPayload(app, workspaceId.value);
+            const sent = JSON.stringify(payload);
             const res = await appService.updateWorkspaceApp(workspaceId.value, app.id, payload);
 
             if (currentApp.value === app) {
-                currentApp.value = { ...app, ...appFromApi(res.data) };
+                if (payloadOf(app) === sent) {
+                    currentApp.value = { ...app, ...appFromApi(res.data) };
+                    savedPayload.value = payloadOf(currentApp.value);
+                } else {
+                    savedPayload.value = sent;
+                }
             }
 
             alertStore.showSuccess(t.value("projects.app_builder.saved"));
@@ -292,10 +323,15 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
     }
 
     async function loadTables() {
+        const request = ++tablesRequest;
+
+        availableTables.value = [];
         if (!workspaceId.value) return;
         loadingTables.value = true;
         try {
             const res = await appService.getAllTablesForUser(workspaceId.value);
+
+            if (request !== tablesRequest) return;
 
             availableTables.value = (res?.data || [])
                 .filter((tbl) => tbl.id)
@@ -315,8 +351,7 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
                                 "updated_at",
                                 "deleted_at",
                                 "created_by",
-                            ].includes(h.name) &&
-                            (h.header_usage || "").toLowerCase() !== "calculations",
+                            ].includes(h.name),
                     ),
                     views: (tbl.options || [])
                         .filter((v) => v.id && v.name)
@@ -324,13 +359,13 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
                             id: v.id,
                             name: v.name,
                             viewType: v.view_type,
-                            order: v.order ? JSON.parse(v.order) : [],
+                            order: viewOrder(v.order),
                         })),
                 }));
         } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
+            if (request === tablesRequest) alertStore.showError(extractErrorMessage(err));
         } finally {
-            loadingTables.value = false;
+            if (request === tablesRequest) loadingTables.value = false;
         }
     }
 
@@ -361,6 +396,7 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
                 linkedId: h.linked_id || "",
                 parentTableId: h.parent_table_id || h.table_data?.parent_table_id || "",
                 singleSelect: Boolean(h.single_select || h.single_link),
+                formula: h.formula || null,
             })),
         });
     }
@@ -394,7 +430,9 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
         const section = findSection(sectionId);
 
         if (!section || section.hasSubmissions) return;
-        if (section.sectionType !== newType && sessionsCount.value > 0) {
+        const appHasSubmissions = currentApp.value.sections.some((s) => s.hasSubmissions);
+
+        if (section.sectionType !== newType && appHasSubmissions) {
             typeChangeConfirm.show = true;
             typeChangeConfirm.sectionId = sectionId;
             typeChangeConfirm.newType = newType;
@@ -455,6 +493,9 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
     }
 
     async function loadPreviewMembers() {
+        const request = ++membersRequest;
+
+        previewMembers.value = [];
         if (!workspaceId.value) return;
         try {
             const res = await workspaceService.searchWorkspaceMembers(
@@ -464,17 +505,19 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
                 0,
             );
 
+            if (request !== membersRequest) return;
+
             previewMembers.value = (res?.data || []).filter((m) => m?.id);
         } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
+            if (request === membersRequest) alertStore.showError(extractErrorMessage(err));
         }
     }
 
     watch(
         workspaceId,
-        (id) => {
+        () => {
             loadTables();
-            if (id) loadPreviewMembers();
+            loadPreviewMembers();
         },
         { immediate: true },
     );
@@ -491,6 +534,7 @@ export function useAppBuilder(workspaceId, appId, sessionsCount) {
         currentApp,
         status,
         savePending,
+        isDirty,
         fieldExpandRequest,
         nameFillErrors,
         availableTables,

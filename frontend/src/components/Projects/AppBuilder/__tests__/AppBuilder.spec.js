@@ -199,16 +199,17 @@ describe("AppBuilder", () => {
     });
 
     it("confirms a type change once the app has submissions", async () => {
-        appService.getAppSessions.mockResolvedValue({
-            data: { sessions: [{ id: "x1" }], total: 1 },
+        appService.getWorkspaceApp.mockResolvedValue({
+            data: {
+                ...savedApp,
+                sections: [
+                    ...savedApp.sections,
+                    { id: "s2", table_id: "t2", name: "Notes", has_submissions: true, fields: [] },
+                ],
+            },
         });
 
         const w = await mountBuilder();
-        const tabs = w.findAll("nav button");
-
-        await tabs[2].trigger("click");
-        await flushPromises();
-        await tabs[0].trigger("click");
 
         w.findComponent(AppSectionCard).vm.$emit("changeType", "s1", "list");
         await flushPromises();

@@ -187,4 +187,13 @@ describe("AppFieldRow", () => {
 
         expect(w.findComponent(AppFieldFetchFrom).exists()).toBe(false);
     });
+
+    it("offers a calculation field neither an answer nor copying", async () => {
+        const w = mountRow({ ...city, name: "total", fieldType: "calculations" });
+
+        await expand(w);
+
+        expect(w.text()).not.toContain("Required");
+        expect(w.findComponent(AppFieldFetchFrom).exists()).toBe(false);
+    });
 });
