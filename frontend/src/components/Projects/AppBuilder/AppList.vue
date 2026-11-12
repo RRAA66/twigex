@@ -6,7 +6,13 @@
             <h1 class="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">
                 {{ t("projects.app_builder.title") }}
             </h1>
-            <BaseButton v-if="canCreate" size="small" :prepend-icon="PlusIcon" @click="createApp">
+            <BaseButton
+                v-if="canCreate"
+                size="small"
+                :prepend-icon="PlusIcon"
+                :is-loading="creating"
+                @click="createApp(workspaceId)"
+            >
                 {{ t("projects.app_builder.new_app") }}
             </BaseButton>
         </div>
@@ -69,7 +75,8 @@
                     class="mt-2"
                     size="small"
                     :prepend-icon="PlusIcon"
-                    @click="createApp"
+                    :is-loading="creating"
+                    @click="createApp(workspaceId)"
                 >
                     {{ t("projects.app_builder.new_app") }}
                 </BaseButton>
@@ -84,6 +91,7 @@ import { RectangleGroupIcon, XMarkIcon } from "@heroicons/vue/24/outline";
 import { PlusIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useAppList } from "@/composables/projects/useAppList";
+import { useCreateApp } from "@/composables/projects/useCreateApp";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
@@ -96,7 +104,8 @@ const props = defineProps({
 });
 
 const rolesStore = useWorkspaceRolesStore();
-const { apps, loading, createApp, deleteApp } = useAppList(toRef(props, "workspaceId"));
+const { apps, loading, deleteApp } = useAppList(toRef(props, "workspaceId"));
+const { creating, createApp } = useCreateApp();
 
 const canCreate = computed(() => rolesStore.hasPermission("create_app"));
 
