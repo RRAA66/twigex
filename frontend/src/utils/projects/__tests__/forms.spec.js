@@ -499,6 +499,20 @@ describe("calculations on a form", () => {
         expect(calculatedAnswer(total, { qty: "4", price: "2.5" })).toBe("10");
     });
 
+    it("works out an advanced formula that names the form's fields", () => {
+        const fields = [
+            { header_name: "qty", label: "Quantity" },
+            { header_name: "price", label: "Price" },
+        ];
+        const advanced = {
+            header_name: "total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[Quantity] * [price]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: "3", price: "2" }, fields)).toBe("6");
+    });
+
     it("sends no calculation and asks none to be filled in", () => {
         const fields = [
             { header_name: "qty", field_type: "number" },

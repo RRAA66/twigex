@@ -79,6 +79,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             >
                 <select
                     v-model="move.from"
+                    :aria-label="t('projects.create_role.status_moves.from_label')"
                     class="rounded-md border-gray-300 py-1 pl-2 pr-7 text-sm focus:border-indigo-600 focus:ring-indigo-600"
                 >
                     <option value="">{{ t("projects.create_role.status_moves.any") }}</option>
@@ -93,6 +94,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <span class="text-gray-400">→</span>
                 <select
                     v-model="move.to"
+                    :aria-label="t('projects.create_role.status_moves.to_label')"
                     class="rounded-md border-gray-300 py-1 pl-2 pr-7 text-sm focus:border-indigo-600 focus:ring-indigo-600"
                 >
                     <option
@@ -124,10 +126,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                 v-if="editor.tableId"
                 type="button"
                 class="self-start text-sm font-medium text-indigo-600 hover:text-indigo-500"
-                @click="editor.moves.push({ from: '', to: '', locks: false })"
+                @click="addMove"
             >
                 + {{ t("projects.create_role.status_moves.add_move") }}
             </button>
+
+            <p v-if="editor.incomplete" role="alert" class="text-xs text-red-600">
+                {{ t("projects.create_role.status_moves.incomplete") }}
+            </p>
 
             <div class="flex justify-end gap-3">
                 <button
@@ -227,8 +233,20 @@ async function onTableChange() {
     editor.value.moves = movesFor(editor.value.tableId);
 }
 
+function addMove() {
+    const [first] = statusesByTable[editor.value.tableId] || [];
+
+    editor.value.moves.push({ from: "", to: first?.id || "", locks: false });
+}
+
 function saveEditor() {
     const { tableId, moves } = editor.value;
+
+    if (moves.some((m) => !m.to || m.from === m.to)) {
+        editor.value.incomplete = true;
+
+        return;
+    }
 
     update(setTableMoves(props.modelValue, tableId, moves));
     editor.value = null;

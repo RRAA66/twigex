@@ -9,6 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             <button
                 type="button"
                 class="flex-1 rounded py-1 font-medium"
+                :aria-pressed="mode === 'simple'"
                 :class="mode === 'simple' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
                 @click="mode = 'simple'"
             >
@@ -17,6 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             <button
                 type="button"
                 class="flex-1 rounded py-1 font-medium"
+                :aria-pressed="mode === 'advanced'"
                 :class="mode === 'advanced' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
                 @click="mode = 'advanced'"
             >
@@ -25,13 +27,14 @@ SPDX-License-Identifier: AGPL-3.0-only
         </div>
 
         <div v-if="mode === 'advanced'" class="mt-3 relative">
-            <label class="block text-sm font-medium text-gray-900">{{
+            <label :for="`${id}-expression`" class="block text-sm font-medium text-gray-900">{{
                 t("projects.grid_view.formula_expression_label")
             }}</label>
             <p class="mt-1 text-xs text-gray-500">
                 {{ t("projects.grid_view.formula_expression_intro") }}
             </p>
             <textarea
+                :id="`${id}-expression`"
                 ref="expressionInput"
                 v-model="expressionSource"
                 rows="3"
@@ -53,8 +56,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @keydown.tab="(e) => fieldRefs.chooseSelected() && e.preventDefault()"
                 @keydown.esc="fieldRefs.close"
             />
-            <p v-if="!expressionValidation.ok" class="mt-1 text-xs text-red-600">
-                {{ expressionValidation.error }}
+            <p v-if="!expressionValidation.ok" class="mt-1 text-xs text-red-600" role="alert">
+                {{ t(expressionValidation.error.key, expressionValidation.error.params) }}
             </p>
             <p v-else-if="!expressionSource.trim()" class="mt-1 text-xs text-gray-400">
                 {{ t("projects.grid_view.formula_expression_example_prefix") }}
@@ -92,6 +95,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             <Listbox v-model="chosenFormula" as="div">
                 <div class="relative mt-2">
                     <ListboxButton
+                        :aria-label="t('projects.grid_view.formula')"
                         class="relative w-full cursor-default rounded-md bg-white py-1.5 pl-3 pr-10 text-left text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-600 sm:text-sm"
                     >
                         <span class="block truncate">
@@ -268,6 +272,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <Listbox v-model="formulaArgs[i]" :by="'header_name'" as="div">
                                 <div class="relative mt-2">
                                     <ListboxButton
+                                        :aria-label="arg.label"
                                         class="relative w-full cursor-default rounded-md bg-white py-1.5 pl-3 pr-10 text-left text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-600 sm:text-sm"
                                     >
                                         <span class="block truncate">
@@ -316,6 +321,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <div v-else-if="arg.kind === 'const'">
                             <input
                                 v-model.number="formulaArgs[i]"
+                                :aria-label="arg.label"
                                 :type="arg.type === 'number' ? 'number' : 'text'"
                                 class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600 sm:text-sm"
                                 :placeholder="arg.label"
@@ -345,7 +351,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref } from "vue";
+import { ref, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import { Listbox, ListboxButton, ListboxOptions, ListboxOption } from "@headlessui/vue";
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
@@ -370,6 +376,7 @@ const {
     fieldOptionsForArg,
 } = props.editor;
 
+const id = useId();
 const expressionInput = ref(null);
 const fieldRefs = useFieldRefAutocomplete({
     text: expressionSource,

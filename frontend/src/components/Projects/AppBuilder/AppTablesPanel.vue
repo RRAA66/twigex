@@ -16,24 +16,24 @@
             {{ t("projects.app_builder.no_tables") }}
         </p>
 
-        <div v-for="(group, index) in groups" :key="group.name">
+        <div v-for="(group, index) in groups" :key="group.id">
             <button
                 type="button"
                 class="flex w-full items-center gap-x-1.5 rounded py-1 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 hover:text-gray-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600"
-                :aria-expanded="expanded.has(group.name)"
+                :aria-expanded="expanded.has(group.id)"
                 :aria-controls="`${id}-group-${index}`"
-                @click="toggleGroup(group.name)"
+                @click="toggleGroup(group.id)"
             >
                 <ChevronRightIcon
                     :class="[
                         'h-3 w-3 shrink-0 text-gray-400 transition-transform',
-                        expanded.has(group.name) ? 'rotate-90' : '',
+                        expanded.has(group.id) ? 'rotate-90' : '',
                     ]"
                     aria-hidden="true"
                 />
                 <span class="truncate">{{ group.name }}</span>
             </button>
-            <ul v-show="expanded.has(group.name)" :id="`${id}-group-${index}`" class="mt-1">
+            <ul v-show="expanded.has(group.id)" :id="`${id}-group-${index}`" class="mt-1">
                 <li v-for="table in group.tables" :key="table.id">
                     <button
                         type="button"
@@ -98,30 +98,39 @@ const id = useId();
 const expanded = ref(new Set());
 
 // Linked and single-select tables only exist to feed pickers, so an app
-// cannot be built on them.
+// cannot be built on them. Two workspaces may share a name, so they are told
+// apart by id.
 const groups = computed(() => {
-    const byWorkspace = {};
+    const byWorkspace = new Map();
 
     for (const table of props.tables) {
         if (table.linked || table.singleSelect) continue;
 
-        const name = table.workspaceName || t.value("projects.app_builder.workspace_default_name");
+        const groupId = table.workspaceId || "";
 
-        (byWorkspace[name] ||= []).push(table);
+        if (!byWorkspace.has(groupId)) {
+            byWorkspace.set(groupId, {
+                id: groupId,
+                name: table.workspaceName || t.value("projects.app_builder.workspace_default_name"),
+                tables: [],
+            });
+        }
+
+        byWorkspace.get(groupId).tables.push(table);
     }
 
-    return Object.entries(byWorkspace).map(([name, tables]) => ({ name, tables }));
+    return [...byWorkspace.values()];
 });
 
 function isAdded(tableId) {
     return props.addedTableIds.includes(tableId);
 }
 
-function toggleGroup(name) {
+function toggleGroup(groupId) {
     const next = new Set(expanded.value);
 
-    if (next.has(name)) next.delete(name);
-    else next.add(name);
+    if (next.has(groupId)) next.delete(groupId);
+    else next.add(groupId);
 
     expanded.value = next;
 }
@@ -130,7 +139,7 @@ watch(
     groups,
     (list) => {
         if (list.length && !expanded.value.size) {
-            expanded.value = new Set(list.map((g) => g.name));
+            expanded.value = new Set(list.map((g) => g.id));
         }
     },
     { immediate: true },

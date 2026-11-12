@@ -15,6 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <div class="flex gap-3 mb-5">
             <button
                 type="button"
+                :aria-pressed="!custom"
                 @click="setCustom(false)"
                 :class="[
                     'px-3 py-1.5 rounded-md text-sm font-medium border transition-colors',
@@ -27,6 +28,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </button>
             <button
                 type="button"
+                :aria-pressed="custom"
                 @click="setCustom(true)"
                 :class="[
                     'px-3 py-1.5 rounded-md text-sm font-medium border transition-colors',
@@ -69,6 +71,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <td class="px-3 py-2 text-center">
                             <input
                                 type="checkbox"
+                                :aria-label="controlLabel(columns[0].label, app)"
                                 :checked="hasAppPerm(modelValue, app.id, 'view')"
                                 @change="
                                     update(setAppView(modelValue, app.id, $event.target.checked))
@@ -78,6 +81,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </td>
                         <td class="px-3 py-2 text-center">
                             <select
+                                :aria-label="controlLabel(columns[1].label, app)"
                                 :value="appPermLevel(modelValue, app.id)"
                                 :disabled="!hasAppPerm(modelValue, app.id, 'view')"
                                 @change="
@@ -103,6 +107,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         >
                             <input
                                 type="checkbox"
+                                :aria-label="controlLabel(action.label, app)"
                                 :checked="hasAppPerm(modelValue, app.id, action.value)"
                                 :disabled="!hasAppPerm(modelValue, app.id, 'view')"
                                 @change="
@@ -171,6 +176,10 @@ const columns = computed(() => [
     { key: "level", label: t.value("projects.create_role.apps.action.level") },
     ...actions.value.map((a) => ({ key: a.value, label: a.label })),
 ]);
+
+function controlLabel(action, app) {
+    return t.value("projects.create_role.apps.control_label", { action, app: app.name });
+}
 
 function update(perms) {
     emit("update:modelValue", perms);

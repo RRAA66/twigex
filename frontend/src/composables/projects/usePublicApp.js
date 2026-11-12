@@ -47,8 +47,11 @@ export function usePublicApp(token, { live = false, draft = null } = {}) {
         }
     }
 
+    // The event names the workspace, not the app, so only a newer save of
+    // this app is a change worth telling the user about.
     async function reloadChanged() {
         const current = ++request;
+        const shownSave = app.value?.updated_at;
 
         try {
             const { data } = await appService.getPublicApp(toValue(token));
@@ -56,7 +59,7 @@ export function usePublicApp(token, { live = false, draft = null } = {}) {
             if (current !== request) return;
 
             app.value = data;
-            configChanged.value = true;
+            if (data.updated_at !== shownSave) configChanged.value = true;
         } catch (error) {
             if (current !== request) return;
 

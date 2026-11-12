@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { t } from "@/i18n/index.js";
 import AppListSection from "@/components/Projects/AppBuilder/AppListSection.vue";
 import appService from "@/services/appService";
 
@@ -85,6 +86,9 @@ describe("AppListSection", () => {
 
         expect(w.find("input[type='checkbox']").element.checked).toBe(true);
         expect(w.text()).toContain("1 selected");
+        expect(t.value("projects.app_builder.list_selected_count", { count: 3 })).toBe(
+            "3 selected",
+        );
 
         await w.find("tbody tr").trigger("click");
         await w.find("input[type='checkbox']").trigger("click");

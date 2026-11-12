@@ -3,6 +3,7 @@
 <template>
     <AppBuilder
         v-if="route.params.appId"
+        :key="`${route.params.id}/${route.params.appId}`"
         :workspace-id="route.params.id"
         :app-id="route.params.appId"
     />

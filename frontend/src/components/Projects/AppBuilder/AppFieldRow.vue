@@ -79,7 +79,7 @@
                 :options="columnOptions"
                 @update:model-value="emit('update', { columnWidth: $event })"
             />
-            <div v-if="!isNameField" class="flex items-end pb-1.5">
+            <div v-if="!isNameField && !isCalculated" class="flex items-end pb-1.5">
                 <BaseCheckbox
                     :model-value="!!field.required"
                     :label="t('projects.app_builder.field.required')"
@@ -118,7 +118,7 @@
                 @update="emit('updateSection', { aggregationRules: $event })"
             />
             <AppFieldFetchFrom
-                v-if="!isNameField && !isPicker(field)"
+                v-if="!isNameField && !isCalculated && !isPicker(field)"
                 class="col-span-2"
                 :field="field"
                 :pickers="section.fields.filter(isPicker)"
@@ -191,6 +191,8 @@ const inputClass =
 const expanded = ref(false);
 
 const isNameField = computed(() => props.field.name === "name");
+
+const isCalculated = computed(() => props.field.fieldType === "calculations");
 
 const halfWidth = computed(() => ["left", "right"].includes(props.field.columnWidth));
 

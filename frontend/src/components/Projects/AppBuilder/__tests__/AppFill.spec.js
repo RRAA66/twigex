@@ -136,6 +136,18 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("counts a required answer of only spaces as empty", async () => {
+        const w = await mountFill();
+
+        await titleInput(w).setValue("   ");
+        await w.find("form").trigger("submit");
+        await flushPromises();
+
+        expect(appService.submitPublicApp).not.toHaveBeenCalled();
+        expect(titleInput(w).attributes("aria-invalid")).toBe("true");
+        w.unmount();
+    });
+
     it("sends every row with the honeypot, then thanks the user", async () => {
         appService.submitPublicApp.mockResolvedValue({ data: {} });
         const w = await mountFill();
@@ -150,7 +162,7 @@ describe("AppFill", () => {
                     section_id: "s1",
                     table_id: "t1",
                     workspace_id: "w1",
-                    fields: { name: "Order", notes: "", number: "", secret: "" },
+                    fields: { name: "Order", notes: "", number: "" },
                 },
             ],
             honeypot: "",
@@ -206,6 +218,28 @@ describe("AppFill", () => {
         expect(appService.submitPublicApp).not.toHaveBeenCalled();
         expect(w.text()).toContain("Thank you!");
         expect(w.text()).toContain("nothing sent here is saved");
+        w.unmount();
+    });
+
+    it("asks to save before previewing a section the server does not have yet", async () => {
+        const draft = {
+            ...app,
+            sections: [
+                formSection,
+                {
+                    id: "s2",
+                    name: "Clients",
+                    section_type: "list",
+                    table_id: "t2",
+                    unsaved: true,
+                    fields: [{ header_name: "name", label: "Name", visible: true }],
+                },
+            ],
+        };
+        const w = await mountFill({ token: "tok", draft, preview: true });
+
+        expect(w.text()).toContain("Save the app to preview this section with live data");
+        expect(appService.getPublicAppListSection).not.toHaveBeenCalled();
         w.unmount();
     });
 });

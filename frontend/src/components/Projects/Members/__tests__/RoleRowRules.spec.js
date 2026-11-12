@@ -75,4 +75,26 @@ describe("RoleRowRules", () => {
 
         expect(shown).toEqual(["ab"]);
     });
+
+    it("names a rule's records in pages the server accepts", async () => {
+        const ids = Array.from({ length: 250 }, (_, i) => `r${i}`);
+
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: [] });
+
+        mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Clients" }],
+                modelValue: ids.map((id) => ({ table_id: "t1", field_name: "", record_id: id })),
+            },
+        });
+
+        await flushPromises();
+
+        const asked = workspaceService.getLinkedRecordsLite.mock.calls.map(
+            ([, , params]) => params.ids.split(",").length,
+        );
+
+        expect(asked).toEqual([200, 50]);
+    });
 });

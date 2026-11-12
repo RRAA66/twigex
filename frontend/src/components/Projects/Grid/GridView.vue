@@ -81,14 +81,22 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         'rounded-lg outline outline-1 -outline-offset-4 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300',
                                 ]"
                             >
-                                <LockClosedIcon
+                                <span
                                     v-if="
                                         item.locked_fields?.includes(header.name) &&
                                         !isEditing(colIndex, item)
                                     "
-                                    class="flex-shrink-0 w-3 h-3 mr-1 text-red-400 pointer-events-none"
+                                    class="flex-shrink-0 mr-1"
                                     :title="t('projects.grid_view.locked_field_hint')"
-                                />
+                                >
+                                    <LockClosedIcon
+                                        class="w-3 h-3 text-red-400"
+                                        aria-hidden="true"
+                                    />
+                                    <span class="sr-only">
+                                        {{ t("projects.grid_view.locked_field_hint") }}
+                                    </span>
+                                </span>
                                 <div
                                     v-if="getHeaderType(colIndex).header_type === 'TINYINT'"
                                     class="text-left alignLeft flex items-center"
@@ -1038,6 +1046,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :linkedItemsForCheckbox="linkedItemsForCheckbox"
                 :isAtFirstLinkedLevel="isAtFirstLinkedLevel"
                 :title="linkedTitle"
+                :lock-override="linkLockOverride"
                 @saved="applyLinkedSave"
             />
         </div>
@@ -1139,6 +1148,7 @@ import workspaceService from "@/services/workspaceService";
 import { useShownFilter } from "@/composables/projects/useShownFilter";
 import { useGoToTable } from "@/composables/projects/useGoToTable";
 import { useLinkedTableDialog } from "@/composables/projects/useLinkedTableDialog";
+import { useLockedFieldGuard } from "@/composables/projects/useLockedFieldGuard";
 import { useDatePickerPopover } from "@/composables/projects/useDatePickerPopover";
 import { useItemMenu } from "@/composables/projects/useItemMenu";
 import { onReconnect } from "@/js/websocket";
@@ -1807,6 +1817,7 @@ const {
     linkedID,
     editItemLink,
     linkedItemsForCheckbox,
+    lockOverride: linkLockOverride,
     isAtFirstLinkedLevel,
     openFor: openLinkedTableDialog,
     close: closeLinkedDialog,
@@ -2035,13 +2046,15 @@ const startCellEdit = (colIndex, item, opts = {}, event = null) => {
     if (!canEditRow.value || isEditing(colIndex, item)) return;
 
     const header = tableHeaders.value[colIndex];
+    const open = cellEditorOpener(colIndex, item, opts);
 
     // An admin confirms before any editor opens, rather than having the save
-    // rejected afterwards.
-    guardLockedField(header, item, event, () => openCellEditor(colIndex, item, opts));
+    // rejected afterwards, and only when one does open.
+    if (open) guardLockedField(header, item, event, open);
 };
 
-const openCellEditor = (colIndex, item, { name = false } = {}) => {
+// What opens to edit the cell, or null when nothing does.
+const cellEditorOpener = (colIndex, item, { name = false } = {}) => {
     const header = tableHeaders.value[colIndex];
 
     // An option or linked records cell opens its picker from anywhere in it,
@@ -2054,33 +2067,27 @@ const openCellEditor = (colIndex, item, { name = false } = {}) => {
         !["assignee", "default_assignee", "master link", "file", "url"].includes(usage) &&
         ["TEXT", "VARCHAR", "INT"].includes((header.header_type || "").toUpperCase())
     ) {
-        openLinkedTableDialog(item, colIndex);
-
-        return;
+        // The dialog saves the link itself, so the approval travels with it.
+        return () =>
+            openLinkedTableDialog(item, colIndex, {
+                override: consumeLockOverrideApproval(item, header.name),
+            });
     }
 
     // A link to a table, a website or a file opens from anywhere in its cell
     // too. What the cell shows, a link or a file, stops its own clicks.
-    if (!name && usage === "master link") {
-        openMasterLinkTableDialog(item, colIndex);
-
-        return;
-    }
+    if (!name && usage === "master link") return () => openMasterLinkTableDialog(item, colIndex);
 
     if (!name && usage === "url") {
-        editableField.colIndex = colIndex;
-        editableField.item = item;
-
-        return;
+        return () => {
+            editableField.colIndex = colIndex;
+            editableField.item = item;
+        };
     }
 
-    if (!name && usage === "file") {
-        triggerFileInput(item, colIndex);
+    if (!name && usage === "file") return () => triggerFileInput(item, colIndex);
 
-        return;
-    }
-
-    if (!name && !isTypedInPlace(header)) return;
+    if (!name && !isTypedInPlace(header)) return null;
 
     const PROTECTED_STATUSES = ["Completed", "Cancelled"];
 
@@ -2089,14 +2096,16 @@ const openCellEditor = (colIndex, item, { name = false } = {}) => {
         header?.name === "name" &&
         PROTECTED_STATUSES.includes(item._original_name || item.name)
     ) {
-        return;
+        return null;
     }
 
-    editableField.colIndex = colIndex;
-    editableField.item = item;
-    editableField.fieldName = header?.name || null;
-    editableValue.value = item[header?.name];
-    bumpRowEdit(item.id);
+    return () => {
+        editableField.colIndex = colIndex;
+        editableField.item = item;
+        editableField.fieldName = header?.name || null;
+        editableValue.value = item[header?.name];
+        bumpRowEdit(item.id);
+    };
 };
 
 // preventDefault on a checkbox's own click (not change, which fires too late
@@ -2144,31 +2153,18 @@ const toggleCheckbox = async (item, colIndex, event) => {
 
 const lastClickedElement = ref(null);
 const lockWarningRef = ref(null);
-const lockConfirmOpen = ref(false);
-const pendingLockOverride = ref(null);
 
-// One confirmed override covers exactly one save of that field, so
-// saveValue does not ask again.
-const lockOverrideApprovedKey = ref(null);
-
-const consumeLockOverrideApproval = (item, fieldName) => {
-    const key = `${item?.id}:${fieldName}`;
-
-    if (lockOverrideApprovedKey.value !== key) return false;
-
-    lockOverrideApprovedKey.value = null;
-
-    return true;
-};
-
-const guardLockedField = (header, item, event, onApproved) => {
-    if (!item?.locked_fields?.includes(header?.name)) {
-        onApproved();
-
-        return;
-    }
-
-    if (!canOverrideLockedFields.value) {
+const {
+    confirmOpen: lockConfirmOpen,
+    guard: guardLockedField,
+    consumeApproval: consumeLockOverrideApproval,
+    clearApproval: clearLockOverrideApproval,
+    askOverride: askLockOverride,
+    confirm: confirmLockOverride,
+    cancel: cancelLockOverride,
+} = useLockedFieldGuard({
+    canOverride: canOverrideLockedFields,
+    warn: (event) => {
         const anchor = event?.currentTarget || event?.target;
         const message = t.value("projects.grid_view.locked_field_message");
 
@@ -2177,18 +2173,8 @@ const guardLockedField = (header, item, event, onApproved) => {
         } else {
             useAlertStore().showError(message);
         }
-
-        return;
-    }
-
-    pendingLockOverride.value = {
-        onApproved: () => {
-            lockOverrideApprovedKey.value = `${item.id}:${header.name}`;
-            onApproved();
-        },
-    };
-    lockConfirmOpen.value = true;
-};
+    },
+});
 
 const emit = defineEmits(["selected", "update:assigneeDialog", "update:tableData"]);
 
@@ -2360,10 +2346,7 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
             // separate editor (checkbox, status menu), so there was no earlier
             // point for guardLockedField to ask before the fact.
             if (canOverrideLockedFields.value && !opts.override) {
-                pendingLockOverride.value = {
-                    onApproved: () => saveValue(colIndex, item, event, { override: true }),
-                };
-                lockConfirmOpen.value = true;
+                askLockOverride(() => saveValue(colIndex, item, event, { override: true }));
             } else if (event?.target instanceof Element) {
                 lockWarningRef.value?.show(event.target, message);
             } else {
@@ -2375,19 +2358,6 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
 
         return false;
     }
-};
-
-const confirmLockOverride = () => {
-    const pending = pendingLockOverride.value;
-
-    lockConfirmOpen.value = false;
-    pendingLockOverride.value = null;
-    pending?.onApproved?.();
-};
-
-const cancelLockOverride = () => {
-    lockConfirmOpen.value = false;
-    pendingLockOverride.value = null;
 };
 
 const handleNewTaskSave = (colIndex, item, event) => {
@@ -2426,6 +2396,7 @@ const handleNewTaskSave = (colIndex, item, event) => {
 };
 
 const cancelEdit = () => {
+    clearLockOverrideApproval();
     resetEditState();
 };
 

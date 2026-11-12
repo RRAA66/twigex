@@ -253,14 +253,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <input
                                 type="checkbox"
                                 v-model="singleLink"
-                                id="single-link"
+                                :id="`${id}-single-link`"
+                                :aria-describedby="`${id}-single-link-hint`"
                                 class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
                             />
-                            <span class="ml-2 text-gray-900 sm:text-sm sm:leading-6">
+                            <label
+                                :for="`${id}-single-link`"
+                                class="ml-2 text-gray-900 sm:text-sm sm:leading-6"
+                            >
                                 {{ t("projects.grid_view.single_link") }}
-                            </span>
+                            </label>
                         </div>
-                        <p class="mt-1 text-xs text-gray-400">
+                        <p :id="`${id}-single-link-hint`" class="mt-1 text-xs text-gray-400">
                             {{ t("projects.grid_view.single_link_hint") }}
                         </p>
                     </div>
@@ -334,7 +338,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { t } from "@/i18n/index.js";
-import { ref, computed, watch, nextTick, onBeforeUnmount, toRef } from "vue";
+import { ref, computed, watch, nextTick, onBeforeUnmount, toRef, useId } from "vue";
 import { useRoute } from "vue-router";
 import {
     Popover,
@@ -371,6 +375,8 @@ const emit = defineEmits(["created", "update-header"]);
 
 const route = useRoute();
 const workspaceStore = useWorkspaceStore();
+
+const id = useId();
 
 const linkBothDirections = ref(false);
 const singleLink = ref(false);
@@ -508,6 +514,7 @@ const {
     useMultipleFields,
     mode: formulaMode,
     expressionSource,
+    expressionValidation,
     allHeaders,
     payload: getFormulaPayload,
 } = formulaEditor;
@@ -515,6 +522,17 @@ const {
 // A formula spec is complete once it names a simple-mode function or holds
 // an Advanced-mode expression — the two shapes payload() can return.
 const isValidFormulaSpec = (spec) => !!spec && (!!spec.name || spec.type === "expression");
+
+// Why the formula cannot be saved, or "" when it can.
+function formulaProblem(spec) {
+    if (!isValidFormulaSpec(spec)) return t.value("projects.grid_view.pick_formula_alert");
+
+    const { ok, error } = expressionValidation.value;
+
+    if (spec.type === "expression" && !ok) return t.value(error.key, error.params);
+
+    return "";
+}
 
 function createNewField() {
     if (!props.canManageFields) {
@@ -529,9 +547,10 @@ function createNewField() {
     // field has one.
     const linkedTableID = selected.value.value === "link" ? selectedTable.value?.id || null : null;
     const formulaSpec = isCalculations ? getFormulaPayload() : null;
+    const problem = isCalculations ? formulaProblem(formulaSpec) : "";
 
-    if (isCalculations && !isValidFormulaSpec(formulaSpec)) {
-        useAlertStore().showError(t.value("projects.grid_view.pick_formula_alert"));
+    if (problem) {
+        useAlertStore().showError(problem);
 
         return;
     }
@@ -629,6 +648,8 @@ watch(popoverVisible, (visible) => {
     if (!visible) {
         newField.value = "";
         fieldNameInSecondTable.value = "";
+        linkBothDirections.value = false;
+        singleLink.value = false;
 
         editingField.value = null;
         formulaEditor.reset();
@@ -775,9 +796,10 @@ async function saveDisplayNameIfChanged() {
 
 async function saveFieldFormula() {
     const formulaSpec = getFormulaPayload();
+    const problem = formulaProblem(formulaSpec);
 
-    if (!isValidFormulaSpec(formulaSpec)) {
-        useAlertStore().showError(t.value("projects.grid_view.pick_formula_alert"));
+    if (problem) {
+        useAlertStore().showError(problem);
 
         return;
     }

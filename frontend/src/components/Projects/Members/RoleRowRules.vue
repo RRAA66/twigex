@@ -91,6 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <input
                     v-model="editor.search"
                     type="search"
+                    :aria-label="t('projects.create_role.row_rules.search')"
                     class="rounded-md border-gray-300 py-1.5 text-sm focus:border-indigo-600 focus:ring-indigo-600"
                     :placeholder="t('projects.create_role.row_rules.search')"
                     @input="searchRecords"
@@ -172,6 +173,9 @@ const alertStore = useAlertStore();
 // needs a value of its own for that choice, as "" means none is chosen.
 const OWN_RECORDS = "__own_records__";
 
+// The most ids rows-lite takes in one request.
+const MAX_IDS_PER_REQUEST = 200;
+
 const groups = computed(() => rulesByTable(props.modelValue));
 const fieldsByTable = reactive({});
 const names = reactive({});
@@ -248,8 +252,11 @@ async function loadGroupLabels() {
         const field = fieldOf(group.tableId, group.field);
         const missing = group.recordIds.filter((id) => !(id in names));
 
-        if (field && missing.length) {
-            await loadRecords(field.linked_table_id, { ids: missing.join(",") });
+        if (!field) continue;
+        for (let i = 0; i < missing.length; i += MAX_IDS_PER_REQUEST) {
+            const ids = missing.slice(i, i + MAX_IDS_PER_REQUEST);
+
+            await loadRecords(field.linked_table_id, { ids: ids.join(",") });
         }
     }
 }

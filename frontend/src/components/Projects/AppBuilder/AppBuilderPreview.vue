@@ -25,11 +25,14 @@ const props = defineProps({
     workspaceId: { type: String, required: true },
     members: { type: Array, default: () => [] },
     tables: { type: Array, default: () => [] },
+    savedSectionIds: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(["updateField"]);
 
-const draft = computed(() => appDraft(props.app, props.workspaceId, props.members, props.tables));
+const draft = computed(() =>
+    appDraft(props.app, props.workspaceId, props.members, props.tables, props.savedSectionIds),
+);
 
 function resizeColumn(sectionId, fieldName, width) {
     emit("updateField", sectionId, fieldName, { columnWidthPx: width });

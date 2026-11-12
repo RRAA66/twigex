@@ -10,10 +10,13 @@ SPDX-License-Identifier: AGPL-3.0-only
         :disabled="disabled"
         @update:model-value="$emit('update:modelValue', $event)"
     >
-        <ListboxLabel v-if="label" class="block text-sm font-medium leading-6 text-gray-900">
+        <ListboxLabel
+            v-if="label"
+            :class="hideLabel ? 'sr-only' : 'block text-sm font-medium leading-6 text-gray-900'"
+        >
             {{ label }}
         </ListboxLabel>
-        <div class="relative" :class="label ? 'mt-2' : ''">
+        <div class="relative" :class="label && !hideLabel ? 'mt-2' : ''">
             <ListboxButton
                 ref="button"
                 :aria-invalid="error ? 'true' : undefined"
@@ -115,6 +118,12 @@ const props = defineProps({
     label: {
         type: String,
         default: "",
+    },
+    // Names the select for a screen reader only, where the row around it
+    // already says what it is.
+    hideLabel: {
+        type: Boolean,
+        default: false,
     },
     placeholder: {
         type: String,

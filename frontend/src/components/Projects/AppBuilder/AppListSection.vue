@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 class="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700"
                 role="status"
             >
-                {{ selected.size }} {{ t("projects.app_builder.list_selected") }}
+                {{ t("projects.app_builder.list_selected_count", { count: selected.size }) }}
             </span>
         </div>
 
@@ -116,8 +116,11 @@ SPDX-License-Identifier: AGPL-3.0-only
             :is-loading="loading"
             @click="loadMore"
         >
-            {{ t("projects.app_builder.list_load_more") }}
-            ({{ data.total - data.rows.length }} {{ t("projects.app_builder.list_more") }})
+            {{
+                t("projects.app_builder.list_load_more_count", {
+                    count: data.total - data.rows.length,
+                })
+            }}
         </BaseButton>
     </div>
 </template>

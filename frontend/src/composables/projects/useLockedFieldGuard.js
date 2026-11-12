@@ -1,0 +1,71 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { ref } from "vue";
+
+// A role that may edit locked fields confirms before an edit of one starts;
+// any other role is told why it cannot. canOverride is a ref, warn(anchor)
+// shows the reason.
+export function useLockedFieldGuard({ canOverride, warn }) {
+    const confirmOpen = ref(false);
+    const pending = ref(null);
+
+    // One confirmed override covers exactly one save of that field, so the
+    // save does not ask again.
+    const approvedKey = ref(null);
+
+    function consumeApproval(item, fieldName) {
+        const key = `${item?.id}:${fieldName}`;
+
+        if (approvedKey.value !== key) return false;
+
+        approvedKey.value = null;
+
+        return true;
+    }
+
+    function clearApproval() {
+        approvedKey.value = null;
+    }
+
+    function askOverride(onApproved) {
+        pending.value = onApproved;
+        confirmOpen.value = true;
+    }
+
+    function guard(header, item, anchor, onApproved) {
+        clearApproval();
+
+        if (!item?.locked_fields?.includes(header?.name)) {
+            onApproved();
+
+            return;
+        }
+
+        if (!canOverride.value) {
+            warn(anchor);
+
+            return;
+        }
+
+        askOverride(() => {
+            approvedKey.value = `${item.id}:${header.name}`;
+            onApproved();
+        });
+    }
+
+    function confirm() {
+        const run = pending.value;
+
+        confirmOpen.value = false;
+        pending.value = null;
+        run?.();
+    }
+
+    function cancel() {
+        confirmOpen.value = false;
+        pending.value = null;
+    }
+
+    return { confirmOpen, guard, consumeApproval, clearApproval, askOverride, confirm, cancel };
+}

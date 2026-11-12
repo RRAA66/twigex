@@ -2,14 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { ref, watch } from "vue";
-import { useRouter } from "vue-router";
-import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 
 export function useAppList(workspaceId) {
-    const router = useRouter();
     const alertStore = useAlertStore();
 
     const apps = ref([]);
@@ -36,25 +33,6 @@ export function useAppList(workspaceId) {
         }
     }
 
-    async function createApp() {
-        try {
-            const { data } = await appService.createWorkspaceApp(workspaceId.value, {
-                name: t.value("projects.app_builder.untitled"),
-                description: "",
-                requires_login: false,
-                accent_color: "#4F46E5",
-                sections: [],
-            });
-
-            router.push({
-                name: "app-builder",
-                params: { id: workspaceId.value, appId: data.id },
-            });
-        } catch (err) {
-            alertStore.showError(extractErrorMessage(err));
-        }
-    }
-
     async function deleteApp(id) {
         try {
             await appService.deleteWorkspaceApp(workspaceId.value, id);
@@ -72,5 +50,5 @@ export function useAppList(workspaceId) {
         { immediate: true },
     );
 
-    return { apps, loading, createApp, deleteApp };
+    return { apps, loading, deleteApp };
 }

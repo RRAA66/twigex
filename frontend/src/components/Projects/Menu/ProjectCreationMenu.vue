@@ -64,10 +64,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </div>
                         </MenuItem>
 
-                        <!-- Create New App -->
-                        <MenuItem v-slot="{ active }">
+                        <MenuItem v-if="canCreateApp" v-slot="{ active }">
                             <div
-                                @click="createApp"
+                                @click="createApp(route.params.id)"
                                 :class="[
                                     active ? 'bg-gray-100 text-gray-900' : 'text-gray-700',
                                     'group flex items-center px-4 py-2 text-sm cursor-pointer',
@@ -126,18 +125,20 @@ import { t } from "@/i18n/index.js";
 import { computed, ref } from "vue";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/vue";
 import { PlusIcon, FolderIcon, TableCellsIcon, RectangleGroupIcon } from "@heroicons/vue/20/solid";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
-import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+import { useCreateApp } from "@/composables/projects/useCreateApp";
 import { extractErrorMessage } from "@/utils/errors";
 import { findTreeNode } from "@/utils/projects/tree";
 import FormDialog from "@/components/FormDialog.vue";
 
 const workspaceStore = useWorkspaceStore();
 const route = useRoute();
-const router = useRouter();
+const rolesStore = useWorkspaceRolesStore();
+const { createApp } = useCreateApp();
 const createSubtasks = ref(false);
 
 const currentWorkspace = computed({
@@ -148,6 +149,8 @@ const currentWorkspace = computed({
         workspaceStore.setCurrentWorkspace(value);
     },
 });
+
+const canCreateApp = computed(() => rolesStore.hasPermission("create_app"));
 
 const workspaceTableName = ref("");
 const workspaceFolderName = ref("");
@@ -407,26 +410,6 @@ const createWorkspaceFolder = () => {
             closeFolderModal();
         });
 };
-
-function createApp() {
-    appService
-        .createWorkspaceApp(route.params.id, {
-            name: t.value("projects.app_builder.untitled"),
-            description: "",
-            requires_login: false,
-            accent_color: "#4F46E5",
-            sections: [],
-        })
-        .then((response) => {
-            router.push({
-                name: "app-builder",
-                params: { id: route.params.id, appId: response.data.id },
-            });
-        })
-        .catch((error) => {
-            useAlertStore().showError(extractErrorMessage(error));
-        });
-}
 
 function closeTableModal() {
     tableDialog.value = false;

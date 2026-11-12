@@ -186,6 +186,7 @@ for (const [shapeName, s] of Object.entries(shapes)) {
         it("recomputeSectionCalcFields writes computed values back onto each row", () => {
             const section = {
                 fields: [
+                    s.field("a", { visible: true }),
                     s.field("total", {
                         ...s.fieldType("calculations"),
                         formula: { name: "SUM", args: [{ type: "field", value: "a" }] },
@@ -197,6 +198,44 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             recomputeSectionCalcFields(store, "sec1", section);
             expect(store.sec1[0].total).toBe("2");
             expect(store.sec1[1].total).toBe("5");
+        });
+
+        it("recomputeSectionCalcFields reads advanced formulas' fields by label or name", () => {
+            const section = {
+                fields: [
+                    s.field("qty", { label: "Quantity", visible: true }),
+                    s.field("price", { label: "Price", visible: true }),
+                    s.field("total", {
+                        ...s.fieldType("calculations"),
+                        formula: { type: "expression", source: "[Quantity] * [price]" },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ qty: "3", price: "2" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].total).toBe("6");
+        });
+
+        it("recomputeSectionCalcFields leaves hidden answers out of the sum", () => {
+            const section = {
+                fields: [
+                    s.field("a", { visible: true }),
+                    s.field("b", { visible: false }),
+                    s.field("c", { visible: true, ...s.visRule("a", "equals", "x") }),
+                    s.field("total", {
+                        ...s.fieldType("calculations"),
+                        formula: {
+                            name: "SUM",
+                            args: ["a", "b", "c"].map((value) => ({ type: "field", value })),
+                        },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ a: "2", b: "5", c: "7" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].total).toBe("2");
         });
 
         it("syncCrossSectionAggregation sums a repeating section into the form section's field", () => {

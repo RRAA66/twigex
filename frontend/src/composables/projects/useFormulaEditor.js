@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { computed, ref, watch } from "vue";
+import { t } from "@/i18n/index.js";
 import { validateExpression } from "@/utils/projects/expressionParser";
-import { fieldRefLabel } from "@/utils/projects/formulas";
+import { fieldRefLabel, resolveFieldRef } from "@/utils/projects/formulas";
 
 const EXCLUDED_USAGE = new Set(["link", "master link", "status", "assignee", "default_assignee"]);
 const USAGE_KEY = "calc_header_usage_v1";
@@ -25,8 +26,11 @@ export function useFormulaEditor(tableHeaders) {
     // returns.
     const mode = ref("simple");
     const expressionSource = ref("");
+    const isField = (refText) => !!resolveFieldRef(refText, tableHeaders.value);
     const expressionValidation = computed(() =>
-        expressionSource.value.trim() ? validateExpression(expressionSource.value) : { ok: true },
+        expressionSource.value.trim()
+            ? validateExpression(expressionSource.value, isField)
+            : { ok: true },
     );
 
     const usageCounts = ref({});
@@ -72,7 +76,7 @@ export function useFormulaEditor(tableHeaders) {
             return `[${fieldRefLabel(a, allHeaders.value)}] * [${fieldRefLabel(b, allHeaders.value)}]`;
         if (a) return `[${fieldRefLabel(a, allHeaders.value)}] * 1.2`;
 
-        return "([Price] - [Discount]) * [Qty]";
+        return t.value("projects.grid_view.formula_expression_example_default");
     });
 
     const fieldOptionsForArg = (arg) => {

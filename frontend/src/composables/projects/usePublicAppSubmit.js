@@ -11,6 +11,7 @@ import {
     isFieldVisible,
     normalizeFieldValue,
     recomputeSectionCalcFields,
+    rowFields,
     SYSTEM_FIELDS,
     syncCrossSectionAggregation,
     syncNameFill,
@@ -90,7 +91,7 @@ export function usePublicAppSubmit(sections) {
         return (
             val === undefined ||
             val === null ||
-            val === "" ||
+            (typeof val === "string" && val.trim() === "") ||
             (Array.isArray(val) && val.length === 0)
         );
     }
@@ -103,11 +104,12 @@ export function usePublicAppSubmit(sections) {
         }
     }
 
-    function normalizeRow(row) {
+    // Only the answers the row shows are sent: the server drops the rest.
+    function normalizeRow(section, row) {
         const fields = {};
 
-        for (const [k, v] of Object.entries(row)) {
-            fields[k] = normalizeFieldValue(v);
+        for (const field of rowFields(section, row)) {
+            fields[field.header_name] = normalizeFieldValue(row[field.header_name]);
         }
 
         return fields;
@@ -162,7 +164,7 @@ export function usePublicAppSubmit(sections) {
                 section_id: s.id,
                 table_id: s.table_id,
                 workspace_id: s.workspace_id || "",
-                fields: normalizeRow(row),
+                fields: normalizeRow(s, row),
             }));
         });
     }

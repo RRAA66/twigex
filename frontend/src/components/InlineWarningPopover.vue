@@ -8,6 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <TransitionRoot :show="visible" as="template">
             <TransitionChild
                 as="div"
+                role="alert"
                 class="fixed bg-gray-800 text-white text-sm rounded py-2 px-4 z-[9999] max-w-xs"
                 :style="fixedStyle"
                 enter="transition ease-out duration-150"

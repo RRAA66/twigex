@@ -34,9 +34,30 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
 
     const sessionPage = computed(() => Math.floor(sessionOffset.value / sessionLimit.value) + 1);
 
-    const exportUrl = computed(
-        () => `/api/workspaces/${workspaceId.value}/apps/${appId.value}/sessions/export`,
-    );
+    const dateParams = computed(() => {
+        const params = {};
+
+        if (sessionDateFrom.value) {
+            params.date_from = Math.floor(
+                new Date(`${sessionDateFrom.value}T00:00:00`).getTime() / 1000,
+            );
+        }
+
+        if (sessionDateTo.value) {
+            params.date_to = Math.floor(
+                new Date(`${sessionDateTo.value}T23:59:59`).getTime() / 1000,
+            );
+        }
+
+        return params;
+    });
+
+    const exportUrl = computed(() => {
+        const url = `/api/workspaces/${workspaceId.value}/apps/${appId.value}/sessions/export`;
+        const query = new URLSearchParams(dateParams.value).toString();
+
+        return query ? `${url}?${query}` : url;
+    });
 
     async function loadSessions() {
         if (!appId.value || !workspaceId.value) return;
@@ -48,19 +69,8 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
             const params = {
                 limit: sessionLimit.value,
                 offset: sessionOffset.value,
+                ...dateParams.value,
             };
-
-            if (sessionDateFrom.value) {
-                params.date_from = Math.floor(
-                    new Date(`${sessionDateFrom.value}T00:00:00`).getTime() / 1000,
-                );
-            }
-
-            if (sessionDateTo.value) {
-                params.date_to = Math.floor(
-                    new Date(`${sessionDateTo.value}T23:59:59`).getTime() / 1000,
-                );
-            }
 
             const res = await appService.getAppSessions(workspaceId.value, appId.value, params);
 

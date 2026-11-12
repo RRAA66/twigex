@@ -125,12 +125,24 @@ describe("usePublicApp", () => {
         it("reloads when its workspace's apps change, and says so", async () => {
             const { state } = await setup({ live: true });
 
-            appService.getPublicApp.mockResolvedValueOnce({ data: { ...app, name: "Changed" } });
+            appService.getPublicApp.mockResolvedValueOnce({
+                data: { ...app, name: "Changed", updated_at: 2 },
+            });
             deliver({ type: "APP_CONFIG_CHANGED", workspace_id: "w1" });
             await flushPromises();
 
             expect(state.app.value.name).toBe("Changed");
             expect(state.configChanged.value).toBe(true);
+        });
+
+        it("says nothing when another app of its workspace changed", async () => {
+            const { state } = await setup({ live: true });
+
+            appService.getPublicApp.mockResolvedValueOnce({ data: app });
+            deliver({ type: "APP_CONFIG_CHANGED", workspace_id: "w1" });
+            await flushPromises();
+
+            expect(state.configChanged.value).toBe(false);
         });
 
         it("ignores other workspaces and other changes", async () => {

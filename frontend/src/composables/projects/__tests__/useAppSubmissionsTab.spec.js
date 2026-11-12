@@ -144,4 +144,16 @@ describe("useAppSubmissionsTab", () => {
     it("links the export to the app's sessions", () => {
         expect(setup().exportUrl.value).toBe("/api/workspaces/w1/apps/a1/sessions/export");
     });
+
+    it("exports only the days the list is filtered to", () => {
+        const tab = setup();
+
+        tab.sessionDateFrom.value = "2026-11-01";
+
+        const from = Math.floor(new Date("2026-11-01T00:00:00").getTime() / 1000);
+
+        expect(tab.exportUrl.value).toBe(
+            `/api/workspaces/w1/apps/a1/sessions/export?date_from=${from}`,
+        );
+    });
 });
