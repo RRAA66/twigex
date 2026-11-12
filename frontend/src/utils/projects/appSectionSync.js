@@ -99,6 +99,7 @@ export function appFieldType(field) {
     return formFieldType(appFormField(field));
 }
 
+// A calculation reads only the answers the row shows, as the server does.
 export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     const rows = dataStore[sectionId] || [];
     const calcFields = (section.fields || []).filter((f) => fieldTypeOf(f) === "calculations");
@@ -106,7 +107,11 @@ export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     if (!calcFields.length) return;
     for (const row of rows) {
         for (const field of calcFields) {
-            const val = evaluateFormulaForRow(field, row, section.fields || []);
+            const shown = rowFields(section, row);
+            const shownRow = Object.fromEntries(
+                shown.map((f) => [headerKey(f), row[headerKey(f)]]),
+            );
+            const val = evaluateFormulaForRow(field, shownRow, section.fields || []);
 
             row[headerKey(field)] = val === "" ? "" : String(val);
         }

@@ -18,9 +18,17 @@ export function fieldRefLabel(header, allHeaders) {
     return collides ? `${label} (${headerKey(header)})` : label;
 }
 
+// A form or app field carries its label as label, a table header as
+// display_name.
+const refLabelOf = (h) => h?.label || fieldLabel(h);
+
+// An internal name never changes, so it is tried before a label.
 export function resolveFieldRef(refText, allHeaders) {
     const headers = allHeaders || [];
     const text = (refText || "").trim();
+    const byName = headers.find((h) => headerKey(h) === text);
+
+    if (byName) return byName;
     const m = /^(.*) \(([^()]+)\)$/.exec(text);
 
     if (m) {
@@ -29,7 +37,7 @@ export function resolveFieldRef(refText, allHeaders) {
         if (byInternal) return byInternal;
     }
 
-    const matches = headers.filter((h) => fieldLabel(h) === text);
+    const matches = headers.filter((h) => refLabelOf(h) === text);
 
     return matches.length === 1 ? matches[0] : null;
 }
@@ -235,7 +243,6 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
             return Number.isFinite(base) && Number.isFinite(exp) ? Math.pow(base, exp) : "";
         }
 
-        // qty * price * (1 + taxRate/100) -- the tax-inclusive total.
         case "TAX_TOTAL": {
             const [qty, price, taxRate] = rawArgs.map(toNumber);
 
@@ -244,7 +251,6 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
             return round2(qty * price * (1 + taxRate / 100));
         }
 
-        // qty * price * taxRate/100 -- the tax portion only.
         case "TAX_AMOUNT": {
             const [qty, price, taxRate] = rawArgs.map(toNumber);
 

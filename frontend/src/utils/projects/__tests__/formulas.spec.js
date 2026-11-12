@@ -362,6 +362,19 @@ describe("fieldRefLabel / resolveFieldRef", () => {
     it("returns null for a reference that matches nothing", () => {
         expect(resolveFieldRef("Nope", [qty, price])).toBe(null);
     });
+
+    it("resolves an internal name before a label", () => {
+        const renamed = { name: "Qty", display_name: "Amount" };
+
+        expect(resolveFieldRef("price_usd", [price, price2, qty])).toBe(price2);
+        expect(resolveFieldRef("Qty", [qty, renamed])).toBe(renamed);
+    });
+
+    it("resolves the label of a form or app field", () => {
+        const field = { header_name: "qty", label: "Quantity" };
+
+        expect(resolveFieldRef("Quantity", [field])).toBe(field);
+    });
 });
 
 describe("evaluateFormulaForRow — Advanced (expression) formulas", () => {
