@@ -37,6 +37,14 @@ func (f *fakeTaskLinkStore) GetTableMeta(string) (string, bool, error) {
 	return "", false, errors.New("not needed")
 }
 
+func (f *fakeTaskLinkStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{
+		Links:            map[string]string{"related": "j-related"},
+		LinkedTables:     map[string]model.LinkedTableMeta{"j-related": {ParentTableID: "t-b"}},
+		SingleLinkFields: map[string]bool{},
+	}, nil
+}
+
 func TestChangeTaskLinksChecksTheRequestBeforeTheStore(t *testing.T) {
 	admin := workspaceAdmin
 	tooMany := make([]string, maxLinkChanges+1)

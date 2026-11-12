@@ -2641,9 +2641,9 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	syncColors := field == "color" && typedValue != nil
 
-	var previousAssignee string
+	var viewersBefore map[string]bool
 	if field == "assignee" {
-		previousAssignee, _ = a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
+		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
 	locksRow := false
@@ -2672,7 +2672,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	if field == "assignee" {
-		a.publishTaskAssignment(ctx, workspaceID, tableID, taskID, previousAssignee)
+		a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
 	} else {
 		a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	}
@@ -3778,6 +3778,29 @@ func validLinkID(id string) bool {
 	return linkIDPattern.MatchString(id)
 }
 
+// linkFieldHeader returns what the table's link field links to, or nil when
+// the table has no such link field.
+func (a *App) linkFieldHeader(tableID, field string) (*model.WorkspaceHeaders, error) {
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	linkedID, ok := meta.Links[field]
+	linked := meta.LinkedTables[linkedID]
+	if !ok || linked.SingleSelect {
+		return nil, nil
+	}
+
+	return &model.WorkspaceHeaders{
+		Name:               field,
+		LinkedID:           linkedID,
+		ParentTableID:      linked.ParentTableID,
+		LinkBothDirections: linked.BothDirections,
+		SingleLink:         meta.SingleLinkFields[field],
+	}, nil
+}
+
 // ChangeTaskLinks adds and removes links in a task's link field. Links the
 // request does not name are never touched, so a client that saw only part of
 // them cannot remove the rest.
@@ -3831,6 +3854,18 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	header, err := a.linkFieldHeader(tableID, field)
+	if err != nil {
+		tlog.Errorw("Failed to read the link field", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+		return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+	}
+
+	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
+	var linkedViewersBefore map[string]map[string]bool
+	if header != nil && header.LinkBothDirections {
+		linkedViewersBefore = a.scopedViewers(ctx, workspaceID, header.ParentTableID, append(slices.Clone(add), remove...))
+	}
+
 	workspaceTask, err := a.Store.Workspace.ChangeTaskLinks(ctx, workspaceID, tableID, taskID, field, add, remove)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -3848,7 +3883,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
 	}
 
-	a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
+	a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
 	if workspaceTask != nil {
 		published := map[string]bool{}
 		for _, key := range []string{"secondLinkedItemsToAdd", "secondLinkedItemsToDelete"} {
@@ -3860,7 +3895,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 				}
 
 				published[otherTable+"/"+otherTask] = true
-				a.publishTaskRow(ctx, "task_updated", workspaceID, otherTable, otherTask)
+				a.publishTaskUpdate(ctx, workspaceID, otherTable, otherTask, linkedViewersBefore[otherTask])
 			}
 		}
 	}
@@ -4472,9 +4507,9 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 		}
 	}
 
-	var previousAssignee string
+	var viewersBefore map[string]bool
 	if fieldName == "assignee" {
-		previousAssignee, _ = a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
+		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
 	if err := a.Store.Workspace.CreateMemberToTask(workspaceID, tableID, taskID, userID, fieldName); err != nil {
@@ -4488,7 +4523,7 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 	}
 
 	if fieldName == "assignee" {
-		a.publishTaskAssignment(ctx, workspaceID, tableID, taskID, previousAssignee)
+		a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
 	} else {
 		a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	}
