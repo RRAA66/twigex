@@ -1344,20 +1344,18 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 
 	type colDef struct{ section, field string }
 	var colDefs []colDef
-	for _, sec := range app.Sections {
-		for _, f := range sec.Fields {
-			if f.Visible {
-				colDefs = append(colDefs, colDef{section: sec.Name, field: f.Label})
-			}
-		}
-	}
 
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 
 	header := []string{"Session ID", "Submitted At", "Submitter"}
-	for _, c := range colDefs {
-		header = append(header, c.section+": "+c.field)
+	for _, sec := range app.Sections {
+		for _, f := range sec.Fields {
+			if f.Visible {
+				colDefs = append(colDefs, colDef{section: sec.ID, field: f.HeaderName})
+				header = append(header, inertCell(sec.Name+": "+f.Label))
+			}
+		}
 	}
 
 	_ = w.Write(header)
@@ -1379,19 +1377,15 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 
 		// A form section has one row, repeated on every line; repeating and list
 		// sections give a line per row.
-		singleVals := map[string]string{}
-		multiRowVals := make([][]map[string]string, 0)
+		singleVals := map[colDef]string{}
+		multiRowVals := make([][]map[colDef]string, 0)
 		rowCount := 1
 		for _, sec := range detail.Sections {
 			if sec.SectionType != "repeating" && sec.SectionType != "list" {
 				for _, task := range sec.Tasks {
 					for _, f := range sec.Headers {
-						if !f.Visible {
-							continue
-						}
-
-						if v, ok := task[f.HeaderName]; ok && v != nil {
-							singleVals[sec.SectionName+":"+f.Label] = csvCellText(v)
+						if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+							singleVals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvCellText(v)
 						}
 					}
 				}
@@ -1399,49 +1393,33 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 				continue
 			}
 
-			var perTaskVals []map[string]string
+			var perTaskVals []map[colDef]string
 			for _, task := range sec.Tasks {
-				vals := map[string]string{}
+				vals := map[colDef]string{}
 				for _, f := range sec.Headers {
-					if !f.Visible {
-						continue
-					}
-
-					if v, ok := task[f.HeaderName]; ok && v != nil {
-						vals[sec.SectionName+":"+f.Label] = csvCellText(v)
+					if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+						vals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvCellText(v)
 					}
 				}
 
 				perTaskVals = append(perTaskVals, vals)
 			}
 
-			if len(perTaskVals) > rowCount {
-				rowCount = len(perTaskVals)
-			}
-
+			rowCount = max(rowCount, len(perTaskVals))
 			multiRowVals = append(multiRowVals, perTaskVals)
 		}
 
 		for i := 0; i < rowCount; i++ {
-			row := []string{s.ID, fmt.Sprintf("%d", s.SubmittedAt), submitter}
+			row := []string{s.ID, fmt.Sprintf("%d", s.SubmittedAt), inertCell(submitter)}
 			for _, c := range colDefs {
-				key := c.section + ":" + c.field
-				if v, ok := singleVals[key]; ok {
-					row = append(row, v)
-					continue
-				}
-
-				val := ""
+				val, ok := singleVals[c]
 				for _, perTaskVals := range multiRowVals {
-					if i < len(perTaskVals) {
-						if v, ok := perTaskVals[i][key]; ok {
-							val = v
-							break
-						}
+					if !ok && i < len(perTaskVals) {
+						val, ok = perTaskVals[i][c]
 					}
 				}
 
-				row = append(row, val)
+				row = append(row, inertCell(val))
 			}
 
 			_ = w.Write(row)

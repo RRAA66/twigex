@@ -383,3 +383,56 @@ func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
 		}
 	})
 }
+
+func exportSingleOrder(t *testing.T, fields []model.WorkspaceAppSectionField, row map[string]interface{}) [][]string {
+	t.Helper()
+
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "=Order", TableID: "t-order", SectionType: "form", Fields: fields},
+		}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		rows:        map[string]map[string]interface{}{"order-1": row},
+	}
+
+	data, appErr := exportAppTestApp(ws).ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+
+	return records
+}
+
+func TestExportAppSessionsCSV_KeepsCellsFromRunningAsFormulas(t *testing.T) {
+	records := exportSingleOrder(t,
+		[]model.WorkspaceAppSectionField{{HeaderName: "note", Label: "+Note", Visible: true}},
+		map[string]interface{}{"id": "order-1", "note": "=HYPERLINK(\"http://x\")"},
+	)
+
+	if got := records[0][3]; got != "'=Order: +Note" {
+		t.Errorf("header = %q, want it kept from running as a formula", got)
+	}
+	if got := records[1][3]; got != "'=HYPERLINK(\"http://x\")" {
+		t.Errorf("cell = %q, want it kept from running as a formula", got)
+	}
+}
+
+func TestExportAppSessionsCSV_FieldsWithTheSameLabelKeepTheirOwnColumns(t *testing.T) {
+	records := exportSingleOrder(t,
+		[]model.WorkspaceAppSectionField{
+			{HeaderName: "start", Label: "Date", Visible: true},
+			{HeaderName: "end", Label: "Date", Visible: true},
+		},
+		map[string]interface{}{"id": "order-1", "start": "2026-01-01", "end": "2026-02-01"},
+	)
+
+	if got := records[1][3:]; len(got) != 2 || got[0] != "2026-01-01" || got[1] != "2026-02-01" {
+		t.Errorf("cells = %v, want each date in its own column", got)
+	}
+}
