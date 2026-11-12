@@ -735,7 +735,6 @@ type WorkspaceStore interface {
 	TableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
 	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
-	CreateAppSectionRow(ctx context.Context, tableName string, fields map[string]interface{}) (string, error)
 	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
 	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
 	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
@@ -748,14 +747,12 @@ type WorkspaceStore interface {
 	// public caller is only token-scoped.
 	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string) ([]map[string]interface{}, int, error)
-	CreateAppSession(ctx context.Context, session *model.WorkspaceAppSession) error
-	CreateAppSubmission(ctx context.Context, submission *model.WorkspaceAppSubmission) error
+	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
 	IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error)
 	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, error)
 	GetAllAppSessions(ctx context.Context, appID string) ([]model.WorkspaceAppSession, error)
-	CreateAppSubmissionLink(ctx context.Context, link *model.WorkspaceAppSubmissionLink) error
 	GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error)
 	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error)
 	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error)

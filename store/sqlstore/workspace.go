@@ -8904,22 +8904,6 @@ func (w *workspaceRepository) GetAppLinkedTableInfo(ctx context.Context, linkedT
 	return tableName, singleSelect, err
 }
 
-func (w *workspaceRepository) CreateAppSession(ctx context.Context, s *model.WorkspaceAppSession) error {
-	_, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at, submitter_info) VALUES (?, ?, ?, ?, ?)`,
-		s.ID, s.AppID, s.SubmittedBy, s.SubmittedAt, s.SubmitterInfo,
-	)
-	return err
-}
-
-func (w *workspaceRepository) CreateAppSubmission(ctx context.Context, sub *model.WorkspaceAppSubmission) error {
-	_, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id, parent_task_id, submitted_by, submitted_at, submitter_info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sub.ID, sub.SessionID, sub.AppID, sub.SectionID, sub.TaskID, sub.ParentTaskID, sub.SubmittedBy, sub.SubmittedAt, sub.SubmitterInfo,
-	)
-	return err
-}
-
 func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
 	_, err := w.Db.ExecContext(ctx, `
 		INSERT INTO workspace_app_members (id, app_id, user_id, can_view_submissions, max_perm_level, created_at)
@@ -9047,14 +9031,6 @@ func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID strin
 	}
 
 	return sessions, rows.Err()
-}
-
-func (w *workspaceRepository) CreateAppSubmissionLink(ctx context.Context, link *model.WorkspaceAppSubmissionLink) error {
-	_, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_submission_links (id, session_id, app_id, section_id, workspace_id, table_id, record_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		link.ID, link.SessionID, link.AppID, link.SectionID, link.WorkspaceID, link.TableID, link.RecordID, link.CreatedAt,
-	)
-	return err
 }
 
 func (w *workspaceRepository) GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error) {
@@ -9225,26 +9201,6 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 	}
 
 	return result, nil
-}
-
-func (w *workspaceRepository) CreateAppSectionRow(ctx context.Context, tableName string, fields map[string]interface{}) (string, error) {
-	id := model.NewID()
-	columns := []string{"id", "created_at"}
-	values := []interface{}{id, time.Now().Unix()}
-	for col, val := range fields {
-		if col == "" || val == nil {
-			continue
-		}
-
-		columns = append(columns, escapeIdentifier(col))
-		values = append(values, val)
-	}
-
-	colStr := fmt.Sprintf("(%s)", joinStrings(columns, ", "))
-	placeholders := makePlaceholders(len(values))
-	query := fmt.Sprintf("INSERT INTO %s %s VALUES (%s)", escapeIdentifier(tableName), colStr, placeholders)
-	_, err := w.Db.ExecContext(ctx, query, values...)
-	return id, err
 }
 
 // Written once at App Builder submission for the fields the section owns;

@@ -31,13 +31,7 @@ func TestCheckAppUploadIsRateLimited(t *testing.T) {
 
 type fakeAppFileStore struct {
 	*fakeAppSubmitStore
-	attachments []model.WorkspaceAttachment
-	deletedApp  string
-}
-
-func (f *fakeAppFileStore) UpdateAttachment(attachment *model.WorkspaceAttachment) error {
-	f.attachments = append(f.attachments, *attachment)
-	return nil
+	deletedApp string
 }
 
 func (f *fakeAppFileStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
