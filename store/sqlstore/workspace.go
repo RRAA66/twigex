@@ -4069,8 +4069,8 @@ func (w *workspaceRepository) createWorkspaceTableWithTX(tx *sql.Tx, tableID str
 
 	query := `
 		INSERT INTO workspace_tables 
-		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at) 
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at, created_at) 
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())
 	`
 
 	_, err = tx.Exec(query,
@@ -4237,8 +4237,8 @@ func (w *workspaceRepository) CreateTable(tableID string, workspaceID string, na
 	_, err = tx.Exec(`
 		INSERT INTO workspace_tables
 		(id, workspace_id, name, display_name, linked, single_select, parent_table_id,
-		 both_direction_link, second_table_id, folder_id, deleted_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 both_direction_link, second_table_id, folder_id, deleted_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())
 	`, tableID, workspaceID, tableName, name, linked, single_select, parent_table_id, linkBothDirections, secondTableID, folder_id, 0)
 	if err != nil {
 		return nil, err
@@ -4335,8 +4335,8 @@ func (w *workspaceRepository) createSingleSelectTableTx(tx *sql.Tx, workspaceID,
 
 	_, err = tx.Exec(`
 		INSERT INTO workspace_tables
-		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())
 	`, tableID, workspaceID, tableName, "", linked, single_select, parent_table_id, false, "", "", 0)
 	return err
 }
