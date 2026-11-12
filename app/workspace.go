@@ -7268,7 +7268,7 @@ func requiredFieldMissing(rule *model.AppVisibilityRule, fields map[string]inter
 	}
 
 	val, ok := fields[name]
-	if !ok || val == nil || val == "" {
+	if text, isText := val.(string); !ok || val == nil || isText && strings.TrimSpace(text) == "" {
 		return true
 	}
 

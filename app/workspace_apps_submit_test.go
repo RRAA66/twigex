@@ -1366,3 +1366,28 @@ func TestSubmitPublicApp_DropsAnswersARuleHides(t *testing.T) {
 		t.Errorf("kind = %v, want normal", row["kind"])
 	}
 }
+
+func TestSubmitPublicApp_SpacesDoNotAnswerARequiredField(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "amount", Visible: true, Required: true})
+
+	appErr := submitForm(a, map[string]interface{}{"amount": "   "})
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %v", appErr)
+	}
+
+	if len(ws.rows) != 0 {
+		t.Errorf("wrote %d rows, want none", len(ws.rows))
+	}
+}
+
+func TestSubmitPublicApp_SpacesAreNotStored(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "note", Visible: true})
+
+	if appErr := submitForm(a, map[string]interface{}{"name": "x", "note": "  "}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if note, ok := ws.rows[0]["note"]; ok {
+		t.Errorf("stored note %q, want none", note)
+	}
+}

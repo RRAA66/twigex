@@ -511,8 +511,9 @@ func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.
 
 			continue
 		}
-		// Integer and date columns refuse '' and want NULL.
-		if s, ok := val.(string); ok && s == "" {
+		// Integer and date columns refuse '' and want NULL, and an answer of
+		// spaces is no answer.
+		if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
 			continue
 		}
 		// start_date and due_date are columns of every task, not workspace
