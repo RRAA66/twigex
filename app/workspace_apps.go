@@ -38,6 +38,10 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	if appErr := a.checkAppSectionTables(ctx, user, req.Sections); appErr != nil {
+		return nil, appErr
+	}
+
 	token, err := generateAppToken()
 	if err != nil {
 		tlog.Errorw("Failed to generate app public token", "workspace_id", workspaceID, "error", err)
@@ -73,6 +77,27 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 	}
 
 	return &req, nil
+}
+
+// A foreign table id would otherwise write across workspaces.
+func (a *App) checkAppSectionTables(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) *model.AppError {
+	for _, sec := range sections {
+		if sec.TableID == "" {
+			continue
+		}
+
+		ok, err := a.Store.Workspace.TableBelongsToWorkspace(ctx, sec.TableID, sec.WorkspaceID)
+		if err != nil {
+			tlog.Errorw("Failed to verify table ownership", "table_id", sec.TableID, "workspace_id", sec.WorkspaceID, "error", err)
+			return model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		if !ok || !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) {
+			return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+	}
+
+	return nil
 }
 
 func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, user model.User) (*model.WorkspaceApp, *model.AppError) {
@@ -308,25 +333,8 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	req.ID = appID
 	req.WorkspaceID = workspaceID
 
-	// A foreign table id would otherwise write across workspaces.
-	for _, sec := range req.Sections {
-		if sec.TableID == "" {
-			continue
-		}
-
-		ok, terr := a.Store.Workspace.TableBelongsToWorkspace(ctx, sec.TableID, sec.WorkspaceID)
-		if terr != nil {
-			tlog.Errorw("Failed to verify table ownership", "table_id", sec.TableID, "workspace_id", sec.WorkspaceID, "error", terr)
-			return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
-		}
-
-		if !ok {
-			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-		}
-
-		if !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) {
-			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-		}
+	if appErr := a.checkAppSectionTables(ctx, user, req.Sections); appErr != nil {
+		return nil, appErr
 	}
 
 	current, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
