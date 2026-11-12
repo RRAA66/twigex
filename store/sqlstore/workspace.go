@@ -9170,7 +9170,12 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 	sections := `SELECT s.id FROM workspace_app_sections s
 		INNER JOIN workspace_apps a ON a.id = s.app_id
 		WHERE a.id = ? AND a.workspace_id = ?`
+	app := `SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?`
 	for _, query := range []string{
+		`DELETE FROM workspace_app_submission_links WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_submissions WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_sessions WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_members WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_sequences WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_section_fields WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_sections WHERE app_id IN (SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?)`,

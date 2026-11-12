@@ -28,3 +28,31 @@ func TestRemoveUserFromWorkspaceAppsKeepsOtherWorkspacesAndUsers(t *testing.T) {
 		t.Errorf("want the removed member's row gone, got %d", n)
 	}
 }
+
+func TestDeleteAppRemovesItsSessionsSubmissionsAndMembers(t *testing.T) {
+	db := requireDB(t)
+	tables := []string{"workspace_app_submission_links", "workspace_app_submissions", "workspace_app_sessions", "workspace_app_members"}
+	cleanTables(t, append(tables, "workspace_apps")...)
+
+	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES ('app-a', 'ws-a'), ('app-b', 'ws-b')")
+	for _, app := range []string{"app-a", "app-b"} {
+		mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id) VALUES (?, ?)", "s-"+app, app)
+		mustExec(t, "INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id) VALUES (?, ?, ?, 'sec')", "sub-"+app, "s-"+app, app)
+		mustExec(t, "INSERT INTO workspace_app_submission_links (id, session_id, app_id) VALUES (?, ?, ?)", "l-"+app, "s-"+app, app)
+		mustExec(t, "INSERT INTO workspace_app_members (id, app_id, user_id) VALUES (?, ?, 'u1')", "m-"+app, app)
+	}
+
+	w := &workspaceRepository{Db: db}
+	if err := w.DeleteApp(context.Background(), "app-a", "ws-a"); err != nil {
+		t.Fatalf("DeleteApp: %v", err)
+	}
+
+	for _, table := range tables {
+		if n := countRows(t, db, "SELECT COUNT(*) FROM "+table+" WHERE app_id = 'app-a'"); n != 0 {
+			t.Errorf("%s: want the deleted app's rows gone, got %d", table, n)
+		}
+		if n := countRows(t, db, "SELECT COUNT(*) FROM "+table+" WHERE app_id = 'app-b'"); n != 1 {
+			t.Errorf("%s: want the other app's row kept, got %d", table, n)
+		}
+	}
+}
