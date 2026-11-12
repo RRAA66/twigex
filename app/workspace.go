@@ -517,6 +517,11 @@ func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) m
 // Written against the table aliased as main, with the owner column left
 // unqualified for the queries that read a single table.
 func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
+	noMatch := model.SQLFilter{SQL: "1 = 0"}
+	if _, closed := access.(closedAccess); closed {
+		return noMatch
+	}
+
 	column := access.OwnerColumn(tableID)
 	conditions := access.RowConditions(tableID)
 	limits := access.RecordLimits()
@@ -554,8 +559,13 @@ func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID 
 func (a *App) recordLimitFilter(tableID string, limits map[string][]string) model.SQLFilter {
 	noMatch := model.SQLFilter{SQL: "1 = 0"}
 
+	fields, err := a.limitedLinkFields(tableID, limits)
+	if err != nil {
+		return noMatch
+	}
+
 	var filter model.SQLFilter
-	for _, h := range a.limitedLinkFields(tableID, limits) {
+	for _, h := range fields {
 		junction, err := a.Store.Workspace.GetTableName(h.LinkedID)
 		if err != nil || !safeTableName.MatchString(junction) {
 			return noMatch
@@ -579,15 +589,15 @@ func (a *App) recordLimitFilter(tableID string, limits map[string][]string) mode
 	return filter
 }
 
-func (a *App) limitedLinkFields(tableID string, limits map[string][]string) []model.WorkspaceHeaders {
+func (a *App) limitedLinkFields(tableID string, limits map[string][]string) ([]model.WorkspaceHeaders, error) {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	var fields []model.WorkspaceHeaders
@@ -597,16 +607,27 @@ func (a *App) limitedLinkFields(tableID string, limits map[string][]string) []mo
 		}
 	}
 
-	return fields
+	return fields, nil
 }
 
 func (a *App) requireAllowedRecords(user model.User, workspaceID, tableID, field string, ids []string) *model.AppError {
-	limits := a.resolveAccess(a.buildAccessInput(user, workspaceID)).RecordLimits()
+	in := a.buildAccessInput(user, workspaceID)
+	if in.Unread {
+		return model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	limits := a.resolveAccess(in).RecordLimits()
 	if len(limits) == 0 || len(ids) == 0 {
 		return nil
 	}
 
-	for _, h := range a.limitedLinkFields(tableID, limits) {
+	fields, err := a.limitedLinkFields(tableID, limits)
+	if err != nil {
+		tlog.Errorw("Failed to read the table's link fields", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		return model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	for _, h := range fields {
 		if h.Name != field {
 			continue
 		}
@@ -4844,8 +4865,29 @@ func (a *App) fieldNameByID(tableID, fieldID string) string {
 	return ""
 }
 
+// Roles that could not be read hide every field of the table.
 func (a *App) restrictedFieldsFor(user model.User, workspaceID, tableID string) map[string]string {
-	return a.resolveAccess(a.buildAccessInput(user, workspaceID)).RestrictedFields(tableID)
+	in := a.buildAccessInput(user, workspaceID)
+	if !in.Unread {
+		return a.resolveAccess(in).RestrictedFields(tableID)
+	}
+
+	hidden := map[string]string{}
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return hidden
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return hidden
+	}
+
+	for _, c := range colTypes {
+		hidden[c.Name()] = model.FieldAccessHidden
+	}
+
+	return hidden
 }
 
 func (a *App) requireEditableField(user model.User, workspaceID, tableID, field string) *model.AppError {
@@ -6090,14 +6132,23 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 // A "*" key means workspace-level assigned-only (applies to all tables).
 
 func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.AccessInput {
-	roleNames, ok := a.effectiveWorkspaceRoleNames(user.ID, workspaceID)
-	if !ok {
+	unread := func(err error) interfaces.AccessInput {
+		tlog.Errorw("Failed to load the user's workspace roles", "workspace_id", workspaceID, "user_id", user.ID, "error", err)
+		return interfaces.AccessInput{Unread: true}
+	}
+
+	roleNames, err := a.workspaceRoleNames(user.ID, workspaceID)
+	if err != nil {
+		return unread(err)
+	}
+
+	if len(roleNames) == 0 {
 		return interfaces.AccessInput{}
 	}
 
 	roles, err := a.Store.Workspace.GetRolesByName(roleNames, workspaceID)
 	if err != nil {
-		return interfaces.AccessInput{}
+		return unread(err)
 	}
 
 	var roleIDs []string
@@ -6109,18 +6160,29 @@ func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.A
 		}
 	}
 
-	var tablePerms []model.TablePermission
-	var rowRules []model.RowRule
-	var fieldPerms []model.FieldPermission
-	var statusMoves []model.StatusMove
-	if anyPerTableMode {
-		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID)
-		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(context.Background(), roleIDs)
-		fieldPerms, _ = a.Store.Workspace.GetFieldPermissionsForRoleIDs(context.Background(), roleIDs)
-		statusMoves, _ = a.Store.Workspace.GetStatusMovesForRoleIDs(context.Background(), roleIDs)
+	in := interfaces.AccessInput{Roles: roles}
+	if !anyPerTableMode {
+		return in
 	}
 
-	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms, RowRules: rowRules, FieldPerms: fieldPerms, StatusMoves: statusMoves}
+	ctx := context.Background()
+	if in.TablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
+		return unread(err)
+	}
+
+	if in.RowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
+		return unread(err)
+	}
+
+	if in.FieldPerms, err = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, roleIDs); err != nil {
+		return unread(err)
+	}
+
+	if in.StatusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs); err != nil {
+		return unread(err)
+	}
+
+	return in
 }
 
 // buildAccessInputs builds what buildAccessInput builds for each of the
@@ -6138,10 +6200,18 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 		return inputs
 	}
 
+	unread := func(err error) map[string]interfaces.AccessInput {
+		tlog.Errorw("Failed to load workspace roles", "workspace_id", workspaceID, "error", err)
+		for id := range inputs {
+			inputs[id] = interfaces.AccessInput{Unread: true}
+		}
+
+		return inputs
+	}
+
 	roleNames, err := a.Store.Workspace.GetRoleNamesForUsers(ctx, workspaceID, ids)
 	if err != nil {
-		tlog.Errorw("Failed to load workspace roles", "workspace_id", workspaceID, "error", err)
-		return inputs
+		return unread(err)
 	}
 
 	seen := map[string]bool{}
@@ -6157,8 +6227,7 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 
 	roles, err := a.Store.Workspace.GetRolesByName(allNames, workspaceID)
 	if err != nil {
-		tlog.Errorw("Failed to load workspace roles", "workspace_id", workspaceID, "error", err)
-		return inputs
+		return unread(err)
 	}
 
 	userRoles := make(map[string][]model.ProjectWorkspaceRole, len(roleNames))
@@ -6189,10 +6258,22 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 	var fieldPerms []model.FieldPermission
 	var statusMoves []model.StatusMove
 	if len(perTableRoleIDs) > 0 {
-		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(slices.Collect(maps.Keys(perTableRoleIDs)), workspaceID)
-		rowRules, _ = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
-		fieldPerms, _ = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
-		statusMoves, _ = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, slices.Collect(maps.Keys(perTableRoleIDs)))
+		roleIDs := slices.Collect(maps.Keys(perTableRoleIDs))
+		if tablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
+			return unread(err)
+		}
+
+		if rowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
+			return unread(err)
+		}
+
+		if fieldPerms, err = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, roleIDs); err != nil {
+			return unread(err)
+		}
+
+		if statusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs); err != nil {
+			return unread(err)
+		}
 	}
 
 	for userID := range roleNames {
@@ -6253,7 +6334,30 @@ func (openAccess) TableHasPermission(_, _ string) bool                          
 func (openAccess) AppVisible(_ string) bool                                           { return true }
 func (openAccess) AppLevel(_ string) int                                              { return 0 }
 func (openAccess) CanViewAppSubmissions(_ string) bool                                { return false }
+
+// closedAccess stands for roles that could not be read: it grants nothing,
+// and rowScopeFilter matches no row under it.
+type closedAccess struct{}
+
+func (closedAccess) VisibleTables(_ []model.WorkspaceTable) []model.WorkspaceTable { return nil }
+func (closedAccess) AssignedOnlyAll() bool                                         { return true }
+func (closedAccess) AssignedOnly(_ string) bool                                    { return true }
+func (closedAccess) OwnerColumn(_ string) string                                   { return "" }
+func (closedAccess) RowConditions(_ string) []model.RowCondition                   { return nil }
+func (closedAccess) RecordLimits() map[string][]string                             { return nil }
+func (closedAccess) RestrictedFields(_ string) map[string]string                   { return nil }
+func (closedAccess) StatusMoves(_ string) ([]model.StatusMove, bool)               { return nil, true }
+func (closedAccess) CanPerformRowAction(_, _, _ string) bool                       { return false }
+func (closedAccess) TableHasPermission(_, _ string) bool                           { return false }
+func (closedAccess) AppVisible(_ string) bool                                      { return false }
+func (closedAccess) AppLevel(_ string) int                                         { return 0 }
+func (closedAccess) CanViewAppSubmissions(_ string) bool                           { return false }
+
 func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	if in.Unread {
+		return closedAccess{}
+	}
+
 	if a.WorkspaceRoles != nil {
 		return a.WorkspaceRoles.Resolve(in)
 	}

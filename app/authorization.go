@@ -145,10 +145,23 @@ func (a *App) holdsCollimatoWorkspaceAdmin(user model.User, workspaceID string) 
 // Combines a user's direct workspace roles with the roles from any groups they
 // belong to, deduplicated.
 func (a *App) effectiveWorkspaceRoleNames(userID, workspaceID string) ([]string, bool) {
+	roles, err := a.workspaceRoleNames(userID, workspaceID)
+	if err != nil {
+		return nil, false
+	}
+
+	return roles, len(roles) > 0
+}
+
+func (a *App) workspaceRoleNames(userID, workspaceID string) ([]string, error) {
 	seen := map[string]bool{}
 	var roles []string
 
-	workspaceUser, _ := a.Store.Workspace.GetUserByUserID(userID, workspaceID)
+	workspaceUser, err := a.Store.Workspace.GetUserByUserID(userID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
 	if workspaceUser != nil {
 		for _, r := range strings.Split(workspaceUser.Role, " ") {
 			if !seen[r] {
@@ -158,7 +171,11 @@ func (a *App) effectiveWorkspaceRoleNames(userID, workspaceID string) ([]string,
 		}
 	}
 
-	groupRoles, _ := a.Store.Workspace.GetGroupRolesForUser(userID, workspaceID)
+	groupRoles, err := a.Store.Workspace.GetGroupRolesForUser(userID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, r := range groupRoles {
 		if !seen[r] {
 			seen[r] = true
@@ -166,7 +183,7 @@ func (a *App) effectiveWorkspaceRoleNames(userID, workspaceID string) ([]string,
 		}
 	}
 
-	return roles, len(roles) > 0
+	return roles, nil
 }
 
 func (a *App) ProjectWorkspaceGrantPermission(user model.User, workspaceId, permissionId string) bool {

@@ -12,6 +12,9 @@ type AccessInput struct {
 	RowRules    []model.RowRule
 	FieldPerms  []model.FieldPermission
 	StatusMoves []model.StatusMove
+	// Unread marks an input whose roles or rules could not be read, which
+	// grants no access at all.
+	Unread bool
 }
 
 type WorkspaceAccess interface {

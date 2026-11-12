@@ -114,7 +114,7 @@ func (r recordLimitAccess) Resolve(interfaces.AccessInput) interfaces.WorkspaceA
 
 func TestRowScope_RecordLimitKeepsTheTablesOwnRecords(t *testing.T) {
 	access := recordLimitAccess{limits: map[string][]string{"t-mine": {"acme", "nordic"}}}
-	a, _ := rowRuleApp(rowRuleAccess{}, nil)
+	a, _ := assignedOnlyApp(nil)
 
 	got := a.rowScopeFilter(access, "anna", "t-mine")
 	if got.SQL != "main.id IN (?,?)" || len(got.Args) != 2 {
@@ -122,6 +122,27 @@ func TestRowScope_RecordLimitKeepsTheTablesOwnRecords(t *testing.T) {
 	}
 	if got := a.rowScopeFilter(access, "anna", "t-open"); got.SQL != "" {
 		t.Errorf("a table without links to a limited one: filter = %q, want none", got.SQL)
+	}
+}
+
+func TestRowScope_RecordLimitMatchesNothingWhenTheLinksCannotBeRead(t *testing.T) {
+	access := recordLimitAccess{limits: map[string][]string{"t-clients": {"acme"}}}
+	a, _ := rowRuleApp(rowRuleAccess{}, nil)
+
+	if got := a.rowScopeFilter(access, "anna", "t-mine"); got.SQL != "1 = 0" {
+		t.Errorf("filter = %q, want 1 = 0 when the table's link fields cannot be read", got.SQL)
+	}
+}
+
+func TestRowScope_UnreadRolesMatchNothing(t *testing.T) {
+	a, _ := assignedOnlyApp(nil)
+	access := a.resolveAccess(interfaces.AccessInput{Unread: true})
+
+	if got := a.rowScopeFilter(access, "anna", "t-mine"); got.SQL != "1 = 0" {
+		t.Errorf("filter = %q, want 1 = 0 when the roles could not be read", got.SQL)
+	}
+	if len(access.VisibleTables([]model.WorkspaceTable{{ID: "t-mine"}})) != 0 || access.CanPerformRowAction("t-mine", "update_task", "update_task") {
+		t.Error("roles that could not be read grant access, want none")
 	}
 }
 
