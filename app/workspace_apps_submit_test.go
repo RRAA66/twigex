@@ -1321,3 +1321,48 @@ func TestSubmitPublicApp_AnswersTheSessionID(t *testing.T) {
 		t.Errorf("answered %q, want the stored session's id", sessionID)
 	}
 }
+
+func ruleApp(fields ...model.WorkspaceAppSectionField) (*App, *fakeAppSubmitStore) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true, Fields: fields},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+
+	return newSubmitAppTestApp(ws, &fakeAuthCounter{}), ws
+}
+
+func submitForm(a *App, fields map[string]interface{}) *model.AppError {
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", Fields: fields}}}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+
+	return appErr
+}
+
+func TestSubmitPublicApp_DropsAnswersARuleHides(t *testing.T) {
+	shownWhen := func(trigger, value string) *model.AppVisibilityRule {
+		return &model.AppVisibilityRule{TriggerField: trigger, Operator: "equals", Value: value}
+	}
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "kind", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "reason", Visible: true, VisibilityRule: shownWhen("kind", "other")},
+		model.WorkspaceAppSectionField{HeaderName: "detail", Visible: true, VisibilityRule: shownWhen("reason", "late")},
+	)
+
+	if appErr := submitForm(a, map[string]interface{}{"kind": "normal", "reason": "late", "detail": "an hour"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	row := ws.rows[0]
+	if _, ok := row["reason"]; ok {
+		t.Errorf("stored reason %v, which its rule hides", row["reason"])
+	}
+	if _, ok := row["detail"]; ok {
+		t.Errorf("stored detail %v, whose rule watches a hidden field", row["detail"])
+	}
+	if row["kind"] != "normal" {
+		t.Errorf("kind = %v, want normal", row["kind"])
+	}
+}

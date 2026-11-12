@@ -178,6 +178,8 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			continue
 		}
 
+		row.fields = shownAppAnswers(section.Fields, row.fields)
+
 		limits, ok := limitsByWorkspace[section.WorkspaceID]
 		if !ok {
 			limits = a.resolveAccess(a.buildAccessInput(user, section.WorkspaceID)).RecordLimits()
@@ -252,6 +254,78 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 	}
 
 	return rows, nil
+}
+
+// shownAppAnswers leaves out the answers to fields a visibility rule hides,
+// so they are neither written nor counted. A rule watching a hidden field
+// sees it empty, as the app shows it.
+func shownAppAnswers(fields []model.WorkspaceAppSectionField, answers map[string]interface{}) map[string]interface{} {
+	rules := make(map[string]*model.AppVisibilityRule, len(fields))
+	for _, f := range fields {
+		if f.VisibilityRule != nil {
+			rules[f.HeaderName] = f.VisibilityRule
+		}
+	}
+
+	const (
+		checking = iota + 1
+		shown
+		hidden
+	)
+
+	state := make(map[string]int, len(rules))
+
+	var isShown func(name string) bool
+	isShown = func(name string) bool {
+		rule := rules[name]
+		if rule == nil {
+			return true
+		}
+
+		switch state[name] {
+		case shown:
+			return true
+		case hidden, checking:
+			return false
+		}
+
+		state[name] = checking
+		seen := map[string]interface{}{}
+		for _, trigger := range ruleTriggers(rule) {
+			if isShown(trigger) {
+				seen[trigger] = answers[trigger]
+			}
+		}
+
+		state[name] = hidden
+		if visibilityRuleMet(rule, seen) {
+			state[name] = shown
+		}
+
+		return state[name] == shown
+	}
+
+	kept := make(map[string]interface{}, len(answers))
+	for name, value := range answers {
+		if isShown(name) {
+			kept[name] = value
+		}
+	}
+
+	return kept
+}
+
+func ruleTriggers(rule *model.AppVisibilityRule) []string {
+	if len(rule.Conditions) == 0 {
+		return []string{rule.TriggerField}
+	}
+
+	triggers := make([]string, 0, len(rule.Conditions))
+	for _, c := range rule.Conditions {
+		triggers = append(triggers, c.TriggerField)
+	}
+
+	return triggers
 }
 
 // appSessionWrite works out the rows a checked submission adds: their
