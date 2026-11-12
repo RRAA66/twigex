@@ -81,13 +81,11 @@ func (a changeAccess) VisibleTables(tables []model.WorkspaceTable) []model.Works
 	return tables
 }
 
-func (a changeAccess) AssignedOnly(string) bool { return a.roles.assignedOnly[a.name()] }
-
-func (a changeAccess) OwnerColumn(table string) string {
-	if a.AssignedOnly(table) {
-		return "assignee"
+func (a changeAccess) RowScopes(string) []model.RowScope {
+	if a.roles.assignedOnly[a.name()] {
+		return []model.RowScope{{OwnerColumn: "assignee"}}
 	}
-	return ""
+	return nil
 }
 
 // perUserRoleStore gives each user a role whose display name is their id, so

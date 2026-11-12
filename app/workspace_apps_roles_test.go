@@ -25,13 +25,11 @@ type stubAppAccess struct {
 	roleLevel   int
 }
 
-func (s stubAppAccess) AssignedOnly(tableID string) bool { return tableID == s.ownOnly }
-
-func (s stubAppAccess) OwnerColumn(tableID string) string {
+func (s stubAppAccess) RowScopes(tableID string) []model.RowScope {
 	if tableID == s.ownOnly {
-		return "assignee"
+		return []model.RowScope{{OwnerColumn: "assignee"}}
 	}
-	return ""
+	return nil
 }
 
 func (s stubAppAccess) AppVisible(string) bool            { return !s.hidden }

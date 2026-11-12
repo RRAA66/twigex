@@ -137,7 +137,6 @@ type formAccess struct {
 }
 
 func (formAccess) AssignedOnlyAll() bool                   { return false }
-func (formAccess) AssignedOnly(string) bool                { return false }
 func (formAccess) CanPerformRowAction(_, _, _ string) bool { return true }
 func (f formAccess) TableHasPermission(tableID, action string) bool {
 	return tableID == f.viewsTable && action == "manage_views"

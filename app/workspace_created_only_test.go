@@ -26,13 +26,11 @@ type createdOnlyAccess struct {
 	tables map[string]bool
 }
 
-func (a createdOnlyAccess) AssignedOnly(tableID string) bool { return a.tables[tableID] }
-
-func (a createdOnlyAccess) OwnerColumn(tableID string) string {
+func (a createdOnlyAccess) RowScopes(tableID string) []model.RowScope {
 	if a.tables[tableID] {
-		return "created_by"
+		return []model.RowScope{{OwnerColumn: "created_by"}}
 	}
-	return ""
+	return nil
 }
 
 // fakeCreatedOnlyStore has tasks whose creator and assignee differ, so a
@@ -84,11 +82,11 @@ type createdOnlySubmissionsAccess struct {
 	stubAppAccess
 }
 
-func (createdOnlySubmissionsAccess) OwnerColumn(tableID string) string {
+func (createdOnlySubmissionsAccess) RowScopes(tableID string) []model.RowScope {
 	if tableID == "t-items" {
-		return "created_by"
+		return []model.RowScope{{OwnerColumn: "created_by"}}
 	}
-	return ""
+	return nil
 }
 
 func TestSubmissions_ShowOnlyRowsTheViewerCreatedWhereGridDoes(t *testing.T) {

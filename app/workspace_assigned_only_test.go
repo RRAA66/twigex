@@ -30,13 +30,11 @@ type assignedOnlyAccess struct {
 	tables map[string]bool
 }
 
-func (a assignedOnlyAccess) AssignedOnly(tableID string) bool { return a.tables[tableID] }
-
-func (a assignedOnlyAccess) OwnerColumn(tableID string) string {
+func (a assignedOnlyAccess) RowScopes(tableID string) []model.RowScope {
 	if a.tables[tableID] {
-		return "assignee"
+		return []model.RowScope{{OwnerColumn: "assignee"}}
 	}
-	return ""
+	return nil
 }
 
 type fakeAssignedOnlyStore struct {

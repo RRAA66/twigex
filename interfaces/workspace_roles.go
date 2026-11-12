@@ -20,15 +20,12 @@ type AccessInput struct {
 type WorkspaceAccess interface {
 	VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable
 	AssignedOnlyAll() bool
-	AssignedOnly(tableID string) bool
-	// OwnerColumn names the column, assignee or created_by, that decides
-	// which rows are the user's own where they see only those; "" otherwise.
-	OwnerColumn(tableID string) string
-	// RowConditions lists the link conditions a row of the table must meet,
-	// any one of them; none when no rule limits the table.
-	RowConditions(tableID string) []model.RowCondition
-	// RecordLimits maps each table whose records are limited to the record
-	// ids the user may see; rows linking to such a table must point at them.
+	// RowScopes lists the rows each role showing the table shows; a row is
+	// shown when it is in any one. None when one of those roles shows every
+	// row.
+	RowScopes(tableID string) []model.RowScope
+	// RecordLimits maps each table whose records every role limits to the
+	// record ids the user may see; links to such a table must point at them.
 	RecordLimits() map[string][]string
 	// RestrictedFields maps the table's fields the user may not edit to
 	// read_only or hidden; editable fields are left out.

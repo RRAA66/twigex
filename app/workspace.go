@@ -522,10 +522,8 @@ func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID 
 		return noMatch
 	}
 
-	column := access.OwnerColumn(tableID)
-	conditions := access.RowConditions(tableID)
-	limits := access.RecordLimits()
-	if (column != "assignee" && column != "created_by") && len(conditions) == 0 && len(limits) == 0 {
+	scopes := access.RowScopes(tableID)
+	if len(scopes) == 0 {
 		return model.SQLFilter{}
 	}
 	// A workspace-wide rule names every table, but an option table, such as
@@ -534,15 +532,41 @@ func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID 
 		return model.SQLFilter{}
 	}
 
+	var filters []model.SQLFilter
+	for _, scope := range scopes {
+		filter := a.oneScopeFilter(scope, userID, tableID)
+		if filter.SQL == "" {
+			return model.SQLFilter{}
+		}
+
+		filters = append(filters, filter)
+	}
+
+	if len(filters) == 1 {
+		return filters[0]
+	}
+
+	var parts []string
+	var args []any
+	for _, f := range filters {
+		parts = append(parts, "("+f.SQL+")")
+		args = append(args, f.Args...)
+	}
+
+	return model.SQLFilter{SQL: "(" + strings.Join(parts, " OR ") + ")", Args: args}
+}
+
+func (a *App) oneScopeFilter(scope model.RowScope, userID, tableID string) model.SQLFilter {
 	var filter model.SQLFilter
-	if column == "assignee" || column == "created_by" {
-		filter = model.SQLFilter{SQL: "`" + column + "` = ?", Args: []any{userID}}
+	if scope.OwnerColumn == "assignee" || scope.OwnerColumn == "created_by" {
+		filter = model.SQLFilter{SQL: "`" + scope.OwnerColumn + "` = ?", Args: []any{userID}}
 	}
 
-	if len(conditions) > 0 {
-		filter = filter.And(a.rowRuleFilter(tableID, conditions))
+	if len(scope.Conditions) > 0 {
+		filter = filter.And(a.rowRuleFilter(tableID, scope.Conditions))
 	}
 
+	limits := scope.RecordLimits
 	if ids := limits[tableID]; len(ids) > 0 {
 		filter = filter.And(model.SQLFilter{SQL: "main.id IN (" + placeholders(len(ids)) + ")", Args: stringArgs(ids)})
 	}
@@ -6323,9 +6347,7 @@ type openAccess struct{}
 
 func (openAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable { return tables }
 func (openAccess) AssignedOnlyAll() bool                                              { return false }
-func (openAccess) AssignedOnly(_ string) bool                                         { return false }
-func (openAccess) OwnerColumn(_ string) string                                        { return "" }
-func (openAccess) RowConditions(_ string) []model.RowCondition                        { return nil }
+func (openAccess) RowScopes(_ string) []model.RowScope                                { return nil }
 func (openAccess) RecordLimits() map[string][]string                                  { return nil }
 func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
 func (openAccess) StatusMoves(_ string) ([]model.StatusMove, bool)                    { return nil, false }
@@ -6341,9 +6363,7 @@ type closedAccess struct{}
 
 func (closedAccess) VisibleTables(_ []model.WorkspaceTable) []model.WorkspaceTable { return nil }
 func (closedAccess) AssignedOnlyAll() bool                                         { return true }
-func (closedAccess) AssignedOnly(_ string) bool                                    { return true }
-func (closedAccess) OwnerColumn(_ string) string                                   { return "" }
-func (closedAccess) RowConditions(_ string) []model.RowCondition                   { return nil }
+func (closedAccess) RowScopes(_ string) []model.RowScope                           { return nil }
 func (closedAccess) RecordLimits() map[string][]string                             { return nil }
 func (closedAccess) RestrictedFields(_ string) map[string]string                   { return nil }
 func (closedAccess) StatusMoves(_ string) ([]model.StatusMove, bool)               { return nil, true }

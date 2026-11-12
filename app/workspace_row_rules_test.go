@@ -19,9 +19,21 @@ type rowRuleAccess struct {
 	conditions []model.RowCondition
 }
 
-func (r rowRuleAccess) OwnerColumn(string) string                                 { return r.owner }
-func (r rowRuleAccess) RowConditions(string) []model.RowCondition                 { return r.conditions }
+func (r rowRuleAccess) RowScopes(string) []model.RowScope {
+	if r.owner == "" && len(r.conditions) == 0 {
+		return nil
+	}
+	return []model.RowScope{{OwnerColumn: r.owner, Conditions: r.conditions}}
+}
+
 func (r rowRuleAccess) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return r }
+
+type scopesAccess struct {
+	openAccess
+	scopes []model.RowScope
+}
+
+func (s scopesAccess) RowScopes(string) []model.RowScope { return s.scopes }
 
 // fakeRowRuleStore cannot run SQL: a table's column types are unknown, so a
 // rule never resolves, and RowsMatching answers from a fixed set of rows.
@@ -77,6 +89,21 @@ func TestRowScope_CombinesOwnerAndRule(t *testing.T) {
 	}
 }
 
+func TestRowScope_EachRoleAddsRows(t *testing.T) {
+	a, _ := assignedOnlyApp(nil)
+	mine := scopesAccess{scopes: []model.RowScope{{OwnerColumn: "assignee"}, {OwnerColumn: "created_by"}}}
+
+	got := a.rowScopeFilter(mine, "anna", "t-mine")
+	if got.SQL != "((`assignee` = ?) OR (`created_by` = ?))" || len(got.Args) != 2 {
+		t.Errorf("filter = %q %v, want rows assigned to her or created by her", got.SQL, got.Args)
+	}
+
+	open := scopesAccess{scopes: []model.RowScope{{OwnerColumn: "assignee"}, {}}}
+	if got := a.rowScopeFilter(open, "anna", "t-mine"); got.SQL != "" {
+		t.Errorf("a role that shows every row: filter = %q, want none", got.SQL)
+	}
+}
+
 func TestRowScope_OpeningATaskChecksTheRow(t *testing.T) {
 	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
 	a, _ := rowRuleApp(rowRuleAccess{conditions: clientAcme}, map[string]bool{"acme-order": true})
@@ -109,7 +136,10 @@ type recordLimitAccess struct {
 	limits map[string][]string
 }
 
-func (r recordLimitAccess) RecordLimits() map[string][]string                         { return r.limits }
+func (r recordLimitAccess) RecordLimits() map[string][]string { return r.limits }
+func (r recordLimitAccess) RowScopes(string) []model.RowScope {
+	return []model.RowScope{{RecordLimits: r.limits}}
+}
 func (r recordLimitAccess) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return r }
 
 func TestRowScope_RecordLimitKeepsTheTablesOwnRecords(t *testing.T) {

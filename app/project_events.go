@@ -182,9 +182,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			hiddenFields[user.ID] = hidden
 		}
 
-		scoped := func(tableID string) bool {
-			return access.OwnerColumn(tableID) != "" || len(access.RowConditions(tableID)) > 0
-		}
+		scoped := func(tableID string) bool { return len(access.RowScopes(tableID)) > 0 }
 		if change.task != nil && linksToOwnTasksOnly(change.headers, scoped) {
 			ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
 		}
@@ -193,18 +191,18 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 	return recipients, ownTasksOnly, hiddenFields
 }
 
-// The assignee travels with the change, so assigned-only is decided from it;
-// a creator or a row rule is checked against the table.
+// The assignee travels with the change, so a user who sees only the tasks
+// assigned to them is decided from it; any other scope is checked against
+// the table.
 func (a *App) taskInScope(ctx context.Context, change projectChange, access interfaces.WorkspaceAccess, userID string) bool {
-	column := access.OwnerColumn(change.tableID)
-	if len(access.RowConditions(change.tableID)) == 0 {
-		switch column {
-		case "":
-			return true
-		case "assignee":
-			assignee, _ := change.task["assignee"].(string)
-			return assignee == userID
-		}
+	scopes := access.RowScopes(change.tableID)
+	if len(scopes) == 0 {
+		return true
+	}
+
+	if assignedOnly(scopes) {
+		assignee, _ := change.task["assignee"].(string)
+		return assignee == userID
 	}
 
 	scope := a.rowScopeFilter(access, userID, change.tableID)
@@ -220,6 +218,12 @@ func (a *App) taskInScope(ctx context.Context, change projectChange, access inte
 
 	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
 	return err == nil && visible[taskID]
+}
+
+// assignedOnly reports whether the user sees only the tasks assigned to them,
+// with no rule or record limit beside.
+func assignedOnly(scopes []model.RowScope) bool {
+	return len(scopes) == 1 && scopes[0].OwnerColumn == "assignee" && len(scopes[0].Conditions) == 0 && len(scopes[0].RecordLimits) == 0
 }
 
 // linksToOwnTasksOnly reports whether a link field among headers leads to a
@@ -397,7 +401,7 @@ func (a *App) seesOnlyOwnTasks(userID, workspaceID, tableID string) bool {
 		return false
 	}
 
-	return a.resolveAccess(a.buildAccessInput(users[0], workspaceID)).OwnerColumn(tableID) == "assignee"
+	return assignedOnly(a.resolveAccess(a.buildAccessInput(users[0], workspaceID)).RowScopes(tableID))
 }
 
 func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[string]interface{}, []model.WorkspaceHeaders, bool, bool) {
