@@ -108,6 +108,21 @@ describe("AppBuilderSubmissions", () => {
         w.unmount();
     });
 
+    it("says when no submission falls in the days picked", async () => {
+        const w = await mountTab();
+
+        appService.getAppSessions.mockResolvedValue({ data: { sessions: [], total: 0 } });
+        w.findAllComponents({ name: "DatePickerField" })[0].vm.$emit(
+            "update:modelValue",
+            "2026-11-01",
+        );
+        await flushPromises();
+
+        expect(w.text()).toContain("No submissions in this date range");
+        expect(w.text()).not.toContain("No submissions yet");
+        w.unmount();
+    });
+
     it("opens a submission below its row and closes it again", async () => {
         const w = await mountTab();
         const toggle = w.find("tbody button[aria-expanded]");

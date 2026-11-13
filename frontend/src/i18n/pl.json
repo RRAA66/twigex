@@ -2724,6 +2724,7 @@
     "projects.app_builder.settings.success_message_desc": "Wyświetlany zgłaszającemu po pomyślnym wysłaniu publicznego formularza.",
     "projects.app_builder.settings.success_message_placeholder": "Dziękujemy! Twoja odpowiedź została zarejestrowana.",
     "projects.app_builder.submissions_empty": "Brak zgłoszeń",
+    "projects.app_builder.submissions_empty_range": "Brak zgłoszeń w tym zakresie dat",
     "projects.app_builder.submissions.id": "ID",
     "projects.app_builder.submissions.public_link": "Link publiczny",
     "projects.app_builder.submit": "Wyślij",

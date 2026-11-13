@@ -58,7 +58,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
             </template>
             <template #empty>
-                {{ t("projects.app_builder.submissions_empty") }}
+                {{
+                    sessionDateFrom || sessionDateTo
+                        ? t("projects.app_builder.submissions_empty_range")
+                        : t("projects.app_builder.submissions_empty")
+                }}
             </template>
             <template #id="{ item }">
                 <span class="font-mono text-gray-500">#{{ item.id.slice(0, 8) }}</span>
