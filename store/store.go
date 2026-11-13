@@ -732,7 +732,7 @@ type WorkspaceStore interface {
 	GetFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter, limit, offset int) ([]model.WorkspaceFormSubmission, error)
 	CountFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter) (int, error)
 
-	TableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
+	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
 	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
 	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)

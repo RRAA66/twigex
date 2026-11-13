@@ -83,7 +83,7 @@ func (a *App) checkAppSectionTables(ctx context.Context, user model.User, sectio
 			continue
 		}
 
-		ok, err := a.Store.Workspace.TableBelongsToWorkspace(ctx, sec.TableID, sec.WorkspaceID)
+		ok, err := a.Store.Workspace.DataTableBelongsToWorkspace(ctx, sec.TableID, sec.WorkspaceID)
 		if err != nil {
 			tlog.Errorw("Failed to verify table ownership", "table_id", sec.TableID, "workspace_id", sec.WorkspaceID, "error", err)
 			return model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)

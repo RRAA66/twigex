@@ -23,7 +23,7 @@ func (f *fakeAppCreateStore) GetRolesByName(names []string, _ string) ([]model.P
 	return []model.ProjectWorkspaceRole{{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionCreateApp, model.PermissionViewGrid}}}, nil
 }
 
-func (f *fakeAppCreateStore) TableBelongsToWorkspace(_ context.Context, tableID, workspaceID string) (bool, error) {
+func (f *fakeAppCreateStore) DataTableBelongsToWorkspace(_ context.Context, tableID, workspaceID string) (bool, error) {
 	return f.tablesOf[tableID] == workspaceID, nil
 }
 

@@ -8344,10 +8344,13 @@ func (w *workspaceRepository) NextAutoNumber(ctx context.Context, sectionID stri
 	return res.LastInsertId()
 }
 
-func (w *workspaceRepository) TableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error) {
+// DataTableBelongsToWorkspace is false for a link or single-select options
+// table, and for a deleted one.
+func (w *workspaceRepository) DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error) {
 	var count int
 	err := w.Db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+		`SELECT COUNT(*) FROM workspace_tables
+		 WHERE id = ? AND workspace_id = ? AND linked = 0 AND single_select = 0 AND COALESCE(deleted_at, 0) = 0`,
 		tableID, workspaceID,
 	).Scan(&count)
 	if err != nil {

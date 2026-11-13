@@ -94,3 +94,40 @@ func TestNextAutoNumberStartsAtOneAndCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestDataTableBelongsToWorkspaceOnlyForALiveDataTable(t *testing.T) {
+	db := requireDB(t)
+	cleanTables(t, "workspace_tables")
+
+	for _, tbl := range []struct {
+		id                   string
+		linked, singleSelect int
+		deletedAt            int64
+	}{
+		{"t-data", 0, 0, 0},
+		{"t-link", 1, 0, 0},
+		{"t-options", 0, 1, 0},
+		{"t-deleted", 0, 0, 1700000000},
+	} {
+		mustExec(t, `INSERT INTO workspace_tables
+			(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+			VALUES (?, 'ws', ?, '', ?, ?, '', 0, '', '', ?)`,
+			tbl.id, "zz_"+tbl.id, tbl.linked, tbl.singleSelect, tbl.deletedAt)
+	}
+
+	w := &workspaceRepository{Db: db}
+	for tableID, want := range map[string]bool{"t-data": true, "t-link": false, "t-options": false, "t-deleted": false} {
+		got, err := w.DataTableBelongsToWorkspace(context.Background(), tableID, "ws")
+		if err != nil {
+			t.Fatalf("DataTableBelongsToWorkspace: %v", err)
+		}
+
+		if got != want {
+			t.Errorf("%s: got %v, want %v", tableID, got, want)
+		}
+	}
+
+	if got, _ := w.DataTableBelongsToWorkspace(context.Background(), "t-data", "ws-other"); got {
+		t.Error("t-data counted in another workspace")
+	}
+}
