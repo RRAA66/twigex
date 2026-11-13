@@ -244,7 +244,7 @@ func (f *fakeAuthCounter) Incr(key string, _ time.Duration) (int64, error) {
 
 func (f *fakeAuthCounter) Delete(string) error { return nil }
 
-// Serves the asynchronous creator notification, called with no ids here.
+// Serves the notifications a submission sends, with no users to find here.
 type fakeAppSubmitUserStore struct {
 	store.UserStore
 }
@@ -253,9 +253,13 @@ func (fakeAppSubmitUserStore) GetByIDs([]string) ([]model.User, error) {
 	return nil, nil
 }
 
+func (fakeAppSubmitUserStore) Get(string) (*model.User, error) {
+	return nil, nil
+}
+
 func newSubmitAppTestApp(ws *fakeAppSubmitStore, auth *fakeAuthCounter) *App {
 	return &App{
-		Store: store.Store{Workspace: ws, Auth: auth, User: fakeAppSubmitUserStore{}},
+		Store: store.Store{Workspace: ws, Auth: auth, User: fakeAppSubmitUserStore{}, Activity: &fakeFormActivityStore{}},
 		ConfigStore: config.ConfigStore{
 			Config: &model.ServerConfig{
 				SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)},
@@ -2119,5 +2123,41 @@ func TestSubmitPublicApp_UnknownTokenAddsNoRateLimitKey(t *testing.T) {
 
 	if len(auth.counts) != 0 {
 		t.Errorf("counted %v for a token that is no app", auth.counts)
+	}
+}
+
+func (f *fakeAppSubmitStore) GetMainViewByTableID(string, string) (string, error) {
+	return "view-1", nil
+}
+
+func TestSubmitPublicApp_RecordsEachRowCreatedAsTheGridDoes(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "qty", Visible: true}},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+	activity := a.Store.Activity.(*fakeFormActivityStore)
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", Fields: map[string]interface{}{"name": "Order 1"}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"name": "Line 1", "qty": "2"}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"name": "Line 2", "qty": "3"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("SubmitPublicApp: %v", appErr)
+	}
+
+	created := "u1 " + model.ActivityTaskCreated
+	if want := []string{created, created, created}; !slices.Equal(activity.actions, want) {
+		t.Errorf("recorded %v, want %v: one per row the app created", activity.actions, want)
 	}
 }

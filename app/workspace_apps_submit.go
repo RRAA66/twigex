@@ -832,6 +832,12 @@ func (a *App) recordAppSubmission(ctx context.Context, user model.User, app *mod
 
 	for _, row := range write.Rows {
 		a.publishTaskRow(ctx, "task_created", row.WorkspaceID, row.TableID, row.ID)
+
+		name, _ := row.Values["name"].(string)
+		assignee, _ := row.Values["assignee"].(string)
+		// The submission is saved, so a failed announcement must not report it
+		// as failed and invite a second one.
+		_ = a.announceTaskCreated(row.WorkspaceID, row.TableID, row.ID, name, assignee, user)
 	}
 
 	go a.createProjectNotification(app.WorkspaceID, user, model.NOTIFICATION_APP_SUBMISSION, map[string]interface{}{
