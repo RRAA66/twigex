@@ -208,7 +208,9 @@ describe("AppFill", () => {
         const w = await mountFill({ token: "tok", draft, preview: true });
 
         expect(appService.getPublicApp).not.toHaveBeenCalled();
-        expect(w.find("[aria-readonly='true']").text()).toBe("INV-001");
+        // The real number is the server's next one, which the preview cannot
+        // know, so it says so as the app does.
+        expect(w.find("[aria-readonly='true']").text()).toBe("Auto-generated");
         expect(w.text()).not.toContain("My submissions");
 
         await titleInput(w).setValue("Order");

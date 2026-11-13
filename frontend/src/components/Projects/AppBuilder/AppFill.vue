@@ -149,7 +149,7 @@ import {
 import { t } from "@/i18n/index.js";
 import { usePublicApp } from "@/composables/projects/usePublicApp";
 import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
-import { computeAggregatedTotals, formatAutoNumberPreview } from "@/utils/projects/appSectionSync";
+import { computeAggregatedTotals } from "@/utils/projects/appSectionSync";
 import { DEFAULT_ACCENT_COLOR } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
@@ -235,15 +235,6 @@ function autoNumberFor(section) {
     const field = section.auto_number_field;
 
     if (!field) return null;
-
-    if (props.preview) {
-        const text = formatAutoNumberPreview(
-            section.auto_number_prefix,
-            section.auto_number_padding,
-        );
-
-        return { field, text, cellText: text };
-    }
 
     return {
         field,
