@@ -931,13 +931,23 @@ func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID str
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	fields, err := a.Store.Workspace.GetTableFieldsForApp(ctx, workspaceID, tableID)
+	dataTableID, err := a.Store.Workspace.GetDataTableID(ctx, workspaceID, tableID)
 	if err != nil {
-		tlog.Errorw("Failed to retrieve table fields for app", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		tlog.Errorw("Failed to resolve the table an app reads fields from", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
 	}
 
-	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	if dataTableID == "" || !a.canReadTable(ctx, user, workspaceID, dataTableID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	fields, err := a.Store.Workspace.GetTableFieldsForApp(ctx, workspaceID, dataTableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve table fields for app", "workspace_id", workspaceID, "table_id", dataTableID, "error", err)
+		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
+	}
+
+	hidden := a.hiddenFieldsFor(user, workspaceID, dataTableID)
 
 	return slices.DeleteFunc(fields, func(f model.TableFieldInfo) bool { return hidden[f.Name] }), nil
 }

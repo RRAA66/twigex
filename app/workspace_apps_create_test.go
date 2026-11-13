@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -59,6 +60,18 @@ func TestCreateWorkspaceAppRefusesATableOfAnotherWorkspace(t *testing.T) {
 type fakeTableFieldsStore struct {
 	*fakeAppExportStore
 	tablesOf map[string]string
+	parents  map[string]string
+}
+
+func (f *fakeTableFieldsStore) GetDataTableID(_ context.Context, workspaceID, tableID string) (string, error) {
+	if f.tablesOf[tableID] != workspaceID {
+		return "", nil
+	}
+
+	if parent, ok := f.parents[tableID]; ok {
+		return parent, nil
+	}
+	return tableID, nil
 }
 
 func (f *fakeTableFieldsStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
@@ -70,7 +83,11 @@ func (f *fakeTableFieldsStore) GetTableFieldsForApp(context.Context, string, str
 }
 
 func tableFieldsApp() *App {
-	ws := &fakeTableFieldsStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-mine": "ws1", "t-foreign": "ws2"}}
+	ws := &fakeTableFieldsStore{
+		fakeAppExportStore: &fakeAppExportStore{},
+		tablesOf:           map[string]string{"t-mine": "ws1", "l-mine": "ws1", "t-foreign": "ws2"},
+		parents:            map[string]string{"l-mine": "t-mine"},
+	}
 	a := exportAppTestApp(ws.fakeAppExportStore)
 	a.Store.Workspace = ws
 
@@ -197,6 +214,48 @@ func TestCreateWorkspaceAppRefusesAFieldTheServerKeeps(t *testing.T) {
 
 			if ws.created {
 				t.Error("created the app")
+			}
+		})
+	}
+}
+
+type tableFieldsAccess struct {
+	openAccess
+	hiddenTable string
+	hidden      map[string]map[string]string
+}
+
+func (r tableFieldsAccess) RestrictedFields(tableID string) map[string]string {
+	return r.hidden[tableID]
+}
+
+func (r tableFieldsAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	return slices.DeleteFunc(slices.Clone(tables), func(t model.WorkspaceTable) bool { return t.ID == r.hiddenTable })
+}
+
+func TestGetTableFieldsForAppHidesFieldsOfALinkTablesParent(t *testing.T) {
+	a := tableFieldsApp()
+	a.WorkspaceRoles = fixedRoles{tableFieldsAccess{hidden: map[string]map[string]string{"t-mine": {"cost": model.FieldAccessHidden}}}}
+
+	fields, appErr := a.GetTableFieldsForApp(context.Background(), "ws1", "l-mine", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetTableFieldsForApp: %v", appErr)
+	}
+
+	if len(fields) != 1 || fields[0].Name != "price" {
+		t.Errorf("fields = %+v, want only price", fields)
+	}
+}
+
+func TestGetTableFieldsForAppRefusesATableTheRoleHides(t *testing.T) {
+	for _, tableID := range []string{"t-mine", "l-mine"} {
+		t.Run(tableID, func(t *testing.T) {
+			a := tableFieldsApp()
+			a.WorkspaceRoles = fixedRoles{tableFieldsAccess{hiddenTable: "t-mine"}}
+
+			_, appErr := a.GetTableFieldsForApp(context.Background(), "ws1", tableID, model.User{ID: "u1"})
+			if appErr == nil || appErr.Status != http.StatusForbidden {
+				t.Fatalf("want 403, got %v", appErr)
 			}
 		})
 	}

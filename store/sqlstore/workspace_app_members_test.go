@@ -74,3 +74,23 @@ func TestGetTableFieldsForAppOnlyInTheNamedWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestGetDataTableIDResolvesALinkTableToItsParent(t *testing.T) {
+	w := setupTaskLinks(t)
+
+	for _, tc := range []struct{ workspaceID, tableID, want string }{
+		{"ws", "t-a", "t-a"},
+		{"ws", "l-ab", "t-b"},
+		{"ws-other", "l-ab", ""},
+		{"ws", "t-missing", ""},
+	} {
+		got, err := w.GetDataTableID(context.Background(), tc.workspaceID, tc.tableID)
+		if err != nil {
+			t.Fatalf("GetDataTableID: %v", err)
+		}
+
+		if got != tc.want {
+			t.Errorf("%s in %s: got %q, want %q", tc.tableID, tc.workspaceID, got, tc.want)
+		}
+	}
+}

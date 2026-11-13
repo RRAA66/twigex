@@ -8313,6 +8313,22 @@ func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspac
 	return fields, rows.Err()
 }
 
+// GetDataTableID is the table whose fields tableID shows: a link table's
+// parent, or the table itself. It is empty for a table of another workspace.
+func (w *workspaceRepository) GetDataTableID(ctx context.Context, workspaceID, tableID string) (string, error) {
+	var id string
+	err := w.Db.QueryRowContext(ctx, `
+		SELECT COALESCE(NULLIF(parent_table_id, ''), id)
+		FROM workspace_tables
+		WHERE id = ? AND workspace_id = ?`, tableID, workspaceID,
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	return id, err
+}
+
 func (w *workspaceRepository) NextAutoNumber(ctx context.Context, sectionID string) (int64, error) {
 	res, err := w.Db.ExecContext(ctx,
 		`INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, LAST_INSERT_ID(1))
