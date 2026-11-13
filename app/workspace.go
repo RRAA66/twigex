@@ -4512,6 +4512,10 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if !formula.IsValid() {
+		return model.NewAppError("workspace.field_formula_invalid", http.StatusBadRequest)
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -6049,6 +6053,10 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 
 	if fieldType == "link" && linkedTableID == "" {
 		return nil, model.NewAppError("workspace.link_table_id_empty", http.StatusBadRequest)
+	}
+
+	if fieldType == "calculations" && formula != nil && !formula.IsValid() {
+		return nil, model.NewAppError("workspace.field_formula_invalid", http.StatusBadRequest)
 	}
 
 	// Only a link points at another table. Given to a single select, the
