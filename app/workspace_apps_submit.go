@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -121,7 +122,7 @@ func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model
 }
 
 // A field the submitter may only read, or not see, is neither taken from them
-// nor required of them.
+// nor required of them. What the server works out is still written there.
 func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]string) *appSubmitSection {
 	section := &appSubmitSection{
 		WorkspaceAppSection: s,
@@ -153,13 +154,13 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 			section.singleLinks[f.HeaderName] = f.SingleSelect
 		}
 
-		if _, limited := restricted[f.HeaderName]; f.FieldType == "calculations" && !limited {
+		if f.FieldType == "calculations" && !model.IsServerKeptColumn(f.HeaderName) {
 			section.allowed[f.HeaderName] = true
 		}
 	}
 
 	for _, rule := range s.AggregationRules {
-		if _, limited := restricted[rule.TargetField]; !limited && !model.IsServerKeptColumn(rule.TargetField) {
+		if !model.IsServerKeptColumn(rule.TargetField) {
 			section.allowed[rule.TargetField] = true
 		}
 	}
@@ -201,7 +202,17 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			continue
 		}
 
-		row.fields = section.answers(row.fields)
+		answers := section.answers(row.fields, nil)
+		fetched, appErr := a.fetchRestrictedValues(ctx, user, section, answers)
+		if appErr != nil {
+			return nil, appErr
+		}
+
+		if len(fetched) > 0 {
+			answers = section.answers(row.fields, fetched)
+		}
+
+		row.fields = answers
 
 		limits, ok := limitsByWorkspace[section.WorkspaceID]
 		if !ok {
@@ -332,16 +343,18 @@ func (a *App) checkAppRowValues(ctx context.Context, user model.User, section *a
 	return nil
 }
 
-// answers keeps what the submitter may answer and the app shows them. A
-// calculation is never taken from the client: it is worked out from the
-// shown answers, as the app shows it.
-func (s *appSubmitSection) answers(sent map[string]interface{}) map[string]interface{} {
-	answers := make(map[string]interface{}, len(sent))
+// answers keeps what the submitter may answer and the app shows them, with
+// the values the server fetched for them. A calculation is never taken from
+// the client: it is worked out from the shown answers, as the app shows it.
+func (s *appSubmitSection) answers(sent, fetched map[string]interface{}) map[string]interface{} {
+	answers := make(map[string]interface{}, len(sent)+len(fetched))
 	for name, value := range sent {
 		if _, limited := s.restricted[name]; !limited && s.fieldTypes[name] != "calculations" {
 			answers[name] = value
 		}
 	}
+
+	maps.Copy(answers, fetched)
 
 	shown := appFieldShown(s.Fields, answers)
 
@@ -363,6 +376,66 @@ func (s *appSubmitSection) answers(sent map[string]interface{}) map[string]inter
 	}
 
 	return kept
+}
+
+// fetchRestrictedValues fetches the value of each fetch-from field the role
+// restricts from the record the submitter picked, as the app showed it them:
+// they could not type it, so the server copies it. A column the role hides
+// in the linked table, or a record outside the rows it shows, gives nothing.
+func (a *App) fetchRestrictedValues(ctx context.Context, user model.User, section *appSubmitSection, answers map[string]interface{}) (map[string]interface{}, *model.AppError) {
+	fetched := map[string]interface{}{}
+	for _, f := range section.Fields {
+		if f.FetchFromField == "" || f.FetchFromCol == "" || model.IsServerKeptColumn(f.HeaderName) {
+			continue
+		}
+
+		if _, limited := section.restricted[f.HeaderName]; !limited {
+			continue
+		}
+
+		linkedTableID, isLink := section.linkFields[f.FetchFromField]
+		ids := linkIDs(answers[f.FetchFromField])
+		if !isLink || !section.allowed[f.FetchFromField] || len(ids) == 0 {
+			continue
+		}
+
+		value, appErr := a.appFetchedValue(ctx, user, section.WorkspaceID, linkedTableID, ids[len(ids)-1], f.FetchFromCol)
+		if appErr != nil {
+			return nil, appErr
+		}
+
+		if value != "" {
+			fetched[f.HeaderName] = value
+			section.allowed[f.HeaderName] = true
+		}
+	}
+
+	return fetched, nil
+}
+
+func (a *App) appFetchedValue(ctx context.Context, user model.User, workspaceID, tableID, recordID, col string) (string, *model.AppError) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) || a.hiddenFieldsFor(user, workspaceID, tableID)[col] {
+		return "", nil
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to get the table an app field fetches from", "table_id", tableID, "error", err)
+		return "", model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	filter := model.SQLFilter{SQL: "main.id = ?", Args: []any{recordID}}.And(a.rowScope(user, workspaceID, tableID))
+	records, err := a.Store.Workspace.GetTableRowsFiltered(ctx, tableName, filter)
+	if err != nil {
+		tlog.Errorw("Failed to read the record an app field fetches from", "table_id", tableID, "error", err)
+		return "", model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	if len(records) == 0 || records[0][col] == nil {
+		return "", nil
+	}
+
+	return fmt.Sprint(records[0][col]), nil
 }
 
 // appFieldShown answers whether a field's visibility rule shows it. A rule

@@ -48,6 +48,21 @@ type fakeAppSubmitStore struct {
 	headerMeta        *model.TableHeaderMeta
 	options           []string
 	tableWorkspaces   map[string]string
+	// Rows of a linked table, by id, for fetch-from.
+	records map[string]map[string]interface{}
+}
+
+func (f *fakeAppSubmitStore) GetTableRowsFiltered(_ context.Context, _ string, filter model.SQLFilter) ([]map[string]interface{}, error) {
+	if len(filter.Args) == 0 {
+		return nil, nil
+	}
+
+	id, _ := filter.Args[0].(string)
+	if row, ok := f.records[id]; ok {
+		return []map[string]interface{}{row}, nil
+	}
+
+	return nil, nil
 }
 
 // Writes all of a submission or, for insertErrTable, none of it, as the
@@ -1495,19 +1510,115 @@ func TestSubmitPublicApp_CalculationsReadFieldsByIDNotLabel(t *testing.T) {
 	}
 }
 
-func TestSubmitPublicApp_LeavesOutCalculationsTheRoleRestricts(t *testing.T) {
-	a, ws := ruleApp(
-		model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true},
-		calcField("total", formula("SUM", fieldArg("qty"))),
-	)
-	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"total": model.FieldAccessReadOnly}}}
+func TestSubmitPublicApp_WorksOutCalculationsTheRoleRestricts(t *testing.T) {
+	for _, access := range []string{model.FieldAccessReadOnly, model.FieldAccessHidden} {
+		t.Run(access, func(t *testing.T) {
+			a, ws := ruleApp(
+				model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true},
+				calcField("total", formula("SUM", fieldArg("qty"))),
+			)
+			a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"total": access}}}
 
-	if appErr := submitForm(a, map[string]interface{}{"qty": "3", "total": "999"}); appErr != nil {
+			if appErr := submitForm(a, map[string]interface{}{"qty": "3", "total": "999"}); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if total := ws.rows[0]["total"]; total != "3" {
+				t.Errorf("total = %v, want the server's 3", total)
+			}
+		})
+	}
+}
+
+func TestSubmitPublicApp_TotalsIntoAFieldTheRoleRestricts(t *testing.T) {
+	for _, access := range []string{model.FieldAccessReadOnly, model.FieldAccessHidden} {
+		t.Run(access, func(t *testing.T) {
+			app := &model.WorkspaceApp{
+				ID: "app1", WorkspaceID: "ws1",
+				Sections: []model.WorkspaceAppSection{
+					{
+						ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+						AggregationRules: []model.AggregationRule{{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "qty", Op: "SUM"}},
+					},
+					{
+						ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+						Fields: []model.WorkspaceAppSectionField{{HeaderName: "qty", Visible: true}},
+					},
+				},
+			}
+			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+			a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"grand_total": access}}}
+
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", Fields: map[string]interface{}{"grand_total": "1000"}},
+					{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "2"}},
+					{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "3"}},
+				},
+			}
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if got := ws.rows[0]["grand_total"]; got != "5" {
+				t.Errorf("grand_total = %v, want the server's 5", got)
+			}
+		})
+	}
+}
+
+func fetchFromApp(restricted map[string]string) (*App, *fakeAppSubmitStore) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "client", Visible: true, FieldType: "link", LinkedID: "link-tbl-client", ParentTableID: "t-clients"},
+		model.WorkspaceAppSectionField{HeaderName: "city", Visible: true, FetchFromField: "client", FetchFromCol: "town"},
+	)
+	ws.records = map[string]map[string]interface{}{
+		"c1": {"id": "c1", "town": "Riga"},
+		"c2": {"id": "c2", "town": "Cesis"},
+	}
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: restricted}}
+
+	return a, ws
+}
+
+func TestSubmitPublicApp_FetchesIntoAFieldTheRoleRestricts(t *testing.T) {
+	for _, access := range []string{model.FieldAccessReadOnly, model.FieldAccessHidden} {
+		t.Run(access, func(t *testing.T) {
+			a, ws := fetchFromApp(map[string]string{"city": access})
+
+			if appErr := submitForm(a, map[string]interface{}{"client": "c2,c1", "city": "typed"}); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if got := ws.rows[0]["city"]; got != "Riga" {
+				t.Errorf("city = %v, want Riga fetched from the last picked client", got)
+			}
+		})
+	}
+}
+
+func TestSubmitPublicApp_FetchesNothingTheRoleHidesInTheLinkedTable(t *testing.T) {
+	a, ws := fetchFromApp(map[string]string{"city": model.FieldAccessReadOnly, "town": model.FieldAccessHidden})
+
+	if appErr := submitForm(a, map[string]interface{}{"client": "c1"}); appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 
-	if total, ok := ws.rows[0]["total"]; ok {
-		t.Errorf("stored total %v, which the role makes read-only", total)
+	if got, ok := ws.rows[0]["city"]; ok {
+		t.Errorf("city = %v, want nothing fetched from a column the role hides", got)
+	}
+}
+
+func TestSubmitPublicApp_KeepsTheTypedValueOfAnOpenFetchField(t *testing.T) {
+	a, ws := fetchFromApp(nil)
+
+	if appErr := submitForm(a, map[string]interface{}{"client": "c1", "city": "Jurmala"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["city"]; got != "Jurmala" {
+		t.Errorf("city = %v, want the submitter's own Jurmala", got)
 	}
 }
 
