@@ -44,6 +44,7 @@ type fakeAppSubmitStore struct {
 	outsideWorkspaces map[string]bool
 	linkedRowsAccess  []model.SQLFilter
 	linkTables        []model.FormLinkTable
+	autoNumber        int64
 }
 
 // Writes all of a submission or, for insertErrTable, none of it, as the
@@ -316,6 +317,39 @@ func TestSubmitPublicApp_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 	}
 	if len(fake.rows) != 0 {
 		t.Errorf("expected no row to be created, got %d", len(fake.rows))
+	}
+}
+
+func (f *fakeAppSubmitStore) NextAutoNumber(context.Context, string) (int64, error) {
+	f.autoNumber++
+	return f.autoNumber, nil
+}
+
+func TestSubmitPublicApp_NumbersTheRowWhenAutoNumberIsSet(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			AutoNumberEnabled: true, AutoNumberField: "number", AutoNumberPrefix: "INV-", AutoNumberPadding: 4,
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "number", Visible: true},
+				{HeaderName: "amount", Visible: true},
+			},
+		}},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}, autoNumber: 6}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{
+		SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1",
+		Fields: map[string]interface{}{"amount": "10", "number": "typed by hand"},
+	}}}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("SubmitPublicApp: %v", appErr)
+	}
+
+	if len(ws.rows) != 1 || ws.rows[0]["number"] != "INV-0007" || ws.rows[0]["name"] != "INV-0007" {
+		t.Errorf("want the row numbered INV-0007 and named after it, got %v", ws.rows)
 	}
 }
 
