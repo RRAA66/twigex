@@ -156,11 +156,10 @@ import {
 const props = defineProps({
     apps: { type: Array, required: true },
     modelValue: { type: Array, required: true },
+    custom: { type: Boolean, required: true },
 });
 
-const emit = defineEmits(["update:modelValue"]);
-
-const custom = computed(() => props.modelValue.length > 0);
+const emit = defineEmits(["update:modelValue", "update:custom"]);
 
 const levels = Array.from({ length: MAX_APP_PERM_LEVEL + 1 }, (_, i) => i);
 
@@ -186,10 +185,11 @@ function update(perms) {
 }
 
 function setCustom(enabled) {
-    if (enabled === custom.value) {
+    if (enabled === props.custom) {
         return;
     }
 
+    emit("update:custom", enabled);
     update(enabled ? customAppPerms(props.apps) : []);
 }
 </script>

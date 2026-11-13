@@ -17,8 +17,6 @@ export function customAppPerms(apps) {
     return apps.map((app) => ({ app_id: app.id, action: "view", level: 0 }));
 }
 
-// An unticked app keeps a "hidden" entry, which keeps the role in Custom mode
-// even when it grants no app at all.
 export function setAppView(perms, appId, visible) {
     const others = perms.filter((p) => p.app_id !== appId);
 

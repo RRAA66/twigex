@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/db"
@@ -17,7 +18,11 @@ func runMigrationFile(t *testing.T, name string) {
 		t.Fatalf("read %s: %v", name, err)
 	}
 
-	mustExec(t, string(body))
+	for _, stmt := range strings.Split(string(body), ";") {
+		if strings.TrimSpace(stmt) != "" {
+			mustExec(t, stmt)
+		}
+	}
 }
 
 func TestBackfillAdminEditLockedFieldsCoversEveryAdminRole(t *testing.T) {
@@ -53,6 +58,66 @@ func TestBackfillAdminEditLockedFieldsCoversEveryAdminRole(t *testing.T) {
 		if got.String != want {
 			t.Errorf("%s permissions = %q, want %q", id, got.String, want)
 		}
+	}
+}
+
+func TestAppPermissionsMigrationMarksRolesWithAppEntriesCustom(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_app_permissions", "workspace_roles", "workspace_apps")
+
+	// Run 131 again as on a database that applied it before the column existed.
+	mustExec(t, `ALTER TABLE workspace_roles DROP COLUMN apps_custom`)
+	t.Cleanup(func() {
+		_, _ = testDB.Exec(`ALTER TABLE workspace_roles ADD COLUMN apps_custom TINYINT(1) NOT NULL DEFAULT 0`)
+	})
+
+	for _, r := range []struct {
+		id          string
+		permissions sql.NullString
+	}{
+		{"r-apps", sql.NullString{String: "views_grid update_task", Valid: true}},
+		{"r-null-apps", sql.NullString{}},
+		{"r-hidden-only", sql.NullString{String: "", Valid: true}},
+		{"r-none", sql.NullString{String: "views_grid", Valid: true}},
+		{"r-null-none", sql.NullString{}},
+	} {
+		mustExec(t, `INSERT INTO workspace_roles (id, workspace_id, name, permissions) VALUES (?, 'w1', ?, ?)`, r.id, r.id, r.permissions)
+	}
+
+	mustExec(t, `INSERT INTO workspace_apps (id, workspace_id) VALUES ('app-1', 'w1')`)
+	for _, p := range []struct{ id, role, action string }{
+		{"p1", "r-apps", "view"},
+		{"p2", "r-null-apps", "view"},
+		{"p3", "r-hidden-only", "hidden"},
+	} {
+		mustExec(t, `INSERT INTO workspace_app_permissions (id, role_id, workspace_id, app_id, action, level, created_at, updated_at)
+			VALUES (?, ?, 'w1', 'app-1', ?, 0, 1, 1)`, p.id, p.role, p.action)
+	}
+
+	runMigrationFile(t, "131_create_workspace_app_permissions.up.sql")
+
+	for id, want := range map[string]bool{
+		"r-apps":        true,
+		"r-null-apps":   true,
+		"r-hidden-only": true,
+		"r-none":        false,
+		"r-null-none":   false,
+	} {
+		var got bool
+		if err := testDB.QueryRow("SELECT apps_custom FROM workspace_roles WHERE id = ?", id).Scan(&got); err != nil {
+			t.Fatalf("read %s: %v", id, err)
+		}
+		if got != want {
+			t.Errorf("%s apps_custom = %v, want %v", id, got, want)
+		}
+	}
+
+	var permissions sql.NullString
+	if err := testDB.QueryRow("SELECT permissions FROM workspace_roles WHERE id = 'r-apps'").Scan(&permissions); err != nil {
+		t.Fatal(err)
+	}
+	if permissions.String != "views_grid update_task" {
+		t.Errorf("the migration changed the role's permissions to %q", permissions.String)
 	}
 }
 

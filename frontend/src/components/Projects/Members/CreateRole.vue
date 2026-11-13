@@ -578,8 +578,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </div>
 
                     <RoleAppPermissions
-                        v-if="workspaceApps.length > 0"
+                        v-if="workspaceApps.length > 0 || appsCustom"
                         v-model="appPerms"
+                        v-model:custom="appsCustom"
                         :apps="workspaceApps"
                     />
                 </div>
@@ -745,6 +746,7 @@ const tablePerms = ref([]);
 
 const workspaceApps = ref([]);
 const appPerms = ref([]);
+const appsCustom = ref(false);
 const rowRules = ref([]);
 const fieldPerms = ref([]);
 const statusMoves = ref([]);
@@ -949,6 +951,7 @@ async function createWorkspaceRole() {
             description: description.value,
             permissions: permissions.value,
             per_table_mode: tableRestrictEnabled.value,
+            apps_custom: appsCustom.value,
         });
     } catch (err) {
         showError(extractErrorMessage(err, t.value("projects.create_role.create_failed")));
@@ -1034,6 +1037,7 @@ async function updateRole(roleId) {
     const patch = {
         permissions: permissions.value,
         per_table_mode: tableRestrictEnabled.value,
+        apps_custom: appsCustom.value,
     };
 
     if (!isBuiltIn.value) {
@@ -1134,6 +1138,7 @@ onMounted(async () => {
                     ({ table_id, field_name, record_id }) => ({ table_id, field_name, record_id }),
                 );
                 tableRestrictEnabled.value = !!roleData.per_table_mode;
+                appsCustom.value = !!roleData.apps_custom;
                 tableVisibilityCustom.value = tablePerms.value.some(
                     (p) => p.action === "view" || p.action === "hidden",
                 );

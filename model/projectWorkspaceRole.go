@@ -21,6 +21,7 @@ type ProjectWorkspaceRole struct {
 	Permissions  []string `json:"permissions"`
 	WorkspaceID  string   `json:"workspace_id"`
 	PerTableMode bool     `json:"per_table_mode"`
+	AppsCustom   bool     `json:"apps_custom"`
 	CreatedAt    int64    `json:"created_at"`
 	UpdatedAt    int64    `json:"updated_at"`
 }
@@ -30,6 +31,7 @@ type ProjectWorkspaceRolePatch struct {
 	Description  *string   `json:"description"`
 	Permissions  *[]string `json:"permissions"`
 	PerTableMode *bool     `json:"per_table_mode"`
+	AppsCustom   *bool     `json:"apps_custom"`
 }
 
 func (p *ProjectWorkspaceRole) Patch(patch *ProjectWorkspaceRolePatch) {
@@ -47,6 +49,10 @@ func (p *ProjectWorkspaceRole) Patch(patch *ProjectWorkspaceRolePatch) {
 
 	if patch.PerTableMode != nil {
 		p.PerTableMode = *patch.PerTableMode
+	}
+
+	if patch.AppsCustom != nil {
+		p.AppsCustom = *patch.AppsCustom
 	}
 }
 
