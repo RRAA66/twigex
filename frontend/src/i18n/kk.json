@@ -2178,6 +2178,8 @@
     "notifications.message.meeting_updated": " \"{channel}\" арнасындағы кездесуді жаңартты.",
     "notifications.message.meeting_cancelled": " \"{channel}\" арнасындағы кездесуді болдырмады.",
     "notifications.message.post_mention": " сізді \"{channel}\" арнасында атап өтті.",
+    "notifications.message.app_submission": " \"{app}\" қолданбасын жіберді.",
+    "notifications.message.unknown": " сізге хабарландыру жіберді.",
     "files.share_dialog.tab_people": "Адамдар",
     "files.share_dialog.tab_link": "Сілтеме",
     "files.share_dialog.link.create": "Сілтеме жасау",

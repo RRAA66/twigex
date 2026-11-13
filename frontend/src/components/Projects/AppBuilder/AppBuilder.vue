@@ -144,7 +144,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import {
     ArrowLeftIcon,
     DocumentMagnifyingGlassIcon,
@@ -176,6 +176,7 @@ const props = defineProps({
     },
 });
 
+const route = useRoute();
 const rolesStore = useWorkspaceRolesStore();
 
 const workspaceId = toRef(props, "workspaceId");
@@ -214,7 +215,7 @@ const submissions = reactive(useAppSubmissionsTab(workspaceId, appId, currentApp
 
 const tabs = ["build", "preview", "submissions", "settings"];
 
-const activeTab = ref("build");
+const activeTab = ref(tabs.includes(route.query.tab) ? route.query.tab : "build");
 const shareOpen = ref(false);
 const previewOpened = ref(false);
 const answerLeave = ref(null);

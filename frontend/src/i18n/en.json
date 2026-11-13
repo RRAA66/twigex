@@ -2178,6 +2178,8 @@
     "notifications.message.meeting_updated": " updated a meeting in \"{channel}\".",
     "notifications.message.meeting_cancelled": " cancelled a meeting in \"{channel}\".",
     "notifications.message.post_mention": " mentioned you in \"{channel}\".",
+    "notifications.message.app_submission": " submitted the app \"{app}\".",
+    "notifications.message.unknown": " sent you a notification.",
     "files.share_dialog.tab_people": "People",
     "files.share_dialog.tab_link": "Link",
     "files.share_dialog.link.create": "Create link",

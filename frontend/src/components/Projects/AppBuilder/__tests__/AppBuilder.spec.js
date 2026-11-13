@@ -46,7 +46,7 @@ const savedApp = {
     ],
 };
 
-async function mountBuilder({ permissions = ["update_app"] } = {}) {
+async function mountBuilder({ permissions = ["update_app"], path = "/p/ws/app-builder/a1" } = {}) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
@@ -60,7 +60,7 @@ async function mountBuilder({ permissions = ["update_app"] } = {}) {
         ],
     });
 
-    await router.push("/p/ws/app-builder/a1");
+    await router.push(path);
 
     const w = mount(AppBuilder, {
         props: { workspaceId: "ws", appId: "a1" },
@@ -152,6 +152,16 @@ describe("AppBuilder", () => {
         await flushPromises();
 
         expect(appService.getAppSessions).toHaveBeenCalledWith("ws", "a1", expect.any(Object));
+        w.unmount();
+    });
+
+    it("opens on the tab a link asks for", async () => {
+        const w = await mountBuilder({ path: "/p/ws/app-builder/a1?tab=submissions" });
+
+        await flushPromises();
+
+        expect(w.findAll("nav button")[2].attributes("aria-current")).toBe("page");
+        expect(appService.getAppSessions).toHaveBeenCalled();
         w.unmount();
     });
 

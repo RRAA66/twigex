@@ -2178,6 +2178,8 @@
     "notifications.message.meeting_updated": " atjaunoja sapulci kanālā \"{channel}\".",
     "notifications.message.meeting_cancelled": " atcēla sapulci kanālā \"{channel}\".",
     "notifications.message.post_mention": " pieminēja jūs kanālā \"{channel}\".",
+    "notifications.message.app_submission": " iesniedza lietotni \"{app}\".",
+    "notifications.message.unknown": " nosūtīja jums paziņojumu.",
     "files.share_dialog.tab_people": "Cilvēki",
     "files.share_dialog.tab_link": "Saite",
     "files.share_dialog.link.create": "Izveidot saiti",

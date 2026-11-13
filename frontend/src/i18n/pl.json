@@ -2178,6 +2178,8 @@
     "notifications.message.meeting_updated": " aktualizuje spotkanie w kanale \"{channel}\".",
     "notifications.message.meeting_cancelled": " odwołuje spotkanie w kanale \"{channel}\".",
     "notifications.message.post_mention": " wspomina o Tobie w kanale \"{channel}\".",
+    "notifications.message.app_submission": " przesyła aplikację \"{app}\".",
+    "notifications.message.unknown": " wysyła Ci powiadomienie.",
     "files.share_dialog.tab_people": "Osoby",
     "files.share_dialog.tab_link": "Link",
     "files.share_dialog.link.create": "Utwórz link",
