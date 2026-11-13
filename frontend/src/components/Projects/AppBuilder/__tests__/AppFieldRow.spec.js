@@ -135,7 +135,10 @@ describe("AppFieldRow", () => {
 
     it("replaces only this field's totalling rule", async () => {
         const other = { target_field: "total", source_section_id: "s2", source_field: "x" };
-        const w = mountRow(city, { sec: section({ aggregationRules: [other] }) });
+        const w = mountRow(
+            { ...city, fieldType: "decimal" },
+            { sec: section({ aggregationRules: [other] }) },
+        );
 
         await expand(w);
         w.findComponent(AppFieldAggregation)
@@ -157,6 +160,22 @@ describe("AppFieldRow", () => {
                 },
             ],
         ]);
+    });
+
+    it("offers totalling only on a number field", async () => {
+        for (const [fieldType, offered] of [
+            ["url", false],
+            ["text", false],
+            ["number", true],
+            ["decimal", true],
+        ]) {
+            const w = mountRow({ ...city, fieldType });
+
+            await expand(w);
+
+            expect(w.findComponent(AppFieldAggregation).exists(), fieldType).toBe(offered);
+            w.unmount();
+        }
     });
 
     it("lists the picked link's columns to copy from", async () => {
