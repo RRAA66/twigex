@@ -1473,8 +1473,8 @@ func TestSubmitPublicApp_WorksCalculationsOutFromShownAnswers(t *testing.T) {
 	if row["total"] != "3" {
 		t.Errorf("total = %v, want 3 from the shown qty only", row["total"])
 	}
-	if later, ok := row["later"]; ok {
-		t.Errorf("stored the client's %v for an expression the server does not work out", later)
+	if row["later"] != "6" {
+		t.Errorf("later = %v, want 6 from the advanced formula", row["later"])
 	}
 }
 
@@ -1545,6 +1545,46 @@ func TestSubmitPublicApp_TotalsServerWorkedCalculations(t *testing.T) {
 
 	if got := ws.rows[0]["grand_total"]; got != "13" {
 		t.Errorf("grand_total = %v, want 13 from the lines' own qty and price", got)
+	}
+}
+
+func TestSubmitPublicApp_TotalsAdvancedFormulaCalculations(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "amount", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"}},
+			},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "qty", Visible: true},
+					{HeaderName: "price", Visible: true},
+					calcField("line_total", map[string]interface{}{"type": "expression", "source": "[qty] * [price]"}),
+				},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", Fields: map[string]interface{}{}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "2", "price": "7,25"}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "1", "price": "€10"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["amount"]; got != "24.5" {
+		t.Errorf("amount = %v, want 24.5 from the lines' advanced formula", got)
+	}
+	if got := ws.rows[1]["line_total"]; got != "14.5" {
+		t.Errorf("line_total = %v, want 14.5", got)
 	}
 }
 

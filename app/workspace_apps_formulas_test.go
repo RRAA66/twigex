@@ -44,12 +44,12 @@ func TestAppCalculation(t *testing.T) {
 		{"trim", formula("TRIM", fieldArg("note")), "a b", true},
 		{"left of a missing count", formula("LEFT", constArg("abc")), "a", true},
 		{"date functions are left to the grid", formula("TODAY"), "", false},
-		{"advanced expressions are left to the grid", map[string]interface{}{"type": "expression", "source": "[qty] * 2"}, "", false},
+		{"expression naming no field of the section", map[string]interface{}{"type": "expression", "source": "[qty] * 2"}, "", false},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := appCalculation(tc.formula, answers)
+			got, ok := appCalculation(tc.formula, nil, answers)
 			if got != tc.want || ok != tc.ok {
 				t.Errorf("got %q, %v; want %q, %v", got, ok, tc.want, tc.ok)
 			}

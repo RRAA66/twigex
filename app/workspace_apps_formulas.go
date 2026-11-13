@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/twigex/twigex/model"
@@ -25,17 +26,25 @@ type appFormula struct {
 
 // appCalculation works a calculation field out from a row's answers, as
 // evaluateFormulaForRow in formulas.js does. ok is false where the server
-// does not work it out, an advanced expression or a date function: the row
-// is then left without it, as a row added in the grid is, and the grid
-// works it out on screen.
-func appCalculation(formula interface{}, answers map[string]interface{}) (value string, ok bool) {
+// does not work it out, a date function or an expression naming what does
+// not exist: the row is then left without it, as a row added in the grid is,
+// and the grid works it out on screen. fields are the section's fields.
+func appCalculation(formula interface{}, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (value string, ok bool) {
 	raw, err := json.Marshal(formula)
 	if err != nil {
 		return "", false
 	}
 
 	var spec appFormula
-	if err := json.Unmarshal(raw, &spec); err != nil || spec.Type == "expression" || spec.Name == "" {
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return "", false
+	}
+
+	if spec.Type == "expression" {
+		return appExpression(spec.Source, fields, answers)
+	}
+
+	if spec.Name == "" {
 		return "", false
 	}
 
@@ -69,6 +78,47 @@ func appCalculation(formula interface{}, answers map[string]interface{}) (value 
 	}
 
 	return formulaText(result), true
+}
+
+func appExpression(source string, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (string, bool) {
+	known := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		known[f.HeaderName] = true
+	}
+
+	result, ok := evaluateAppExpression(source, func(name string) (interface{}, bool) {
+		value, answered := answers[name]
+		if answered && value == nil {
+			return exprNull{}, known[name]
+		}
+
+		return value, known[name]
+	})
+	if !ok {
+		return "", false
+	}
+
+	return exprResultText(result), true
+}
+
+// exprResultText is the text the app shows for an expression's result.
+func exprResultText(v interface{}) string {
+	switch val := v.(type) {
+	case nil, exprNull:
+		return ""
+	case float64:
+		if !isFinite(val) {
+			return ""
+		}
+	case time.Time:
+		if val.Hour() == 0 && val.Minute() == 0 && val.Second() == 0 && val.Nanosecond() == 0 {
+			return val.Format(time.DateOnly)
+		}
+
+		return val.Format("2006-01-02 15:04")
+	}
+
+	return exprString(v)
 }
 
 func aggregateFormula(name string, args []interface{}) (string, bool) {

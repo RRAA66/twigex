@@ -357,7 +357,7 @@ func (s *appSubmitSection) answers(sent map[string]interface{}) map[string]inter
 			continue
 		}
 
-		if value, ok := appCalculation(f.Formula, kept); ok {
+		if value, ok := appCalculation(f.Formula, s.Fields, kept); ok {
 			kept[f.HeaderName] = value
 		}
 	}
