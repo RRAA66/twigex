@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -383,5 +384,34 @@ func TestTheTableListMarksTheFieldsTheRoleMayOnlyRead(t *testing.T) {
 	}
 	if !got["priority"] || got["name"] {
 		t.Errorf("read-only marks %v, want only priority", got)
+	}
+}
+
+type lockedTaskStore struct {
+	*fakeAssignedOnlyStore
+}
+
+func (l lockedTaskStore) GetTableName(string) (string, error) { return "ws_tasks", nil }
+
+func (l lockedTaskStore) GetTableRowByID(_, id string) (map[string]interface{}, error) {
+	return map[string]interface{}{"id": id, "name": "Order"}, nil
+}
+
+func (l lockedTaskStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return map[string][]string{"task-1": {"amount"}}, nil
+}
+
+func TestAnOpenedTaskNamesItsLockedFields(t *testing.T) {
+	a, ws := assignedOnlyApp(nil)
+	a.Store.Workspace = lockedTaskStore{ws}
+	user := model.User{ID: "anna", Role: model.SystemUserRoleId}
+
+	item, _, appErr := a.GetItemForTableByID(context.Background(), "ws-a", "t-open", "task-1", user)
+	if appErr != nil {
+		t.Fatalf("open: %v", appErr)
+	}
+
+	if got, _ := item["locked_fields"].([]string); !slices.Equal(got, []string{"amount"}) {
+		t.Errorf("locked_fields = %v, want [amount]", item["locked_fields"])
 	}
 }
