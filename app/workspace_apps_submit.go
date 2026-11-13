@@ -845,6 +845,7 @@ func (a *App) recordAppSubmission(ctx context.Context, user model.User, app *mod
 
 	go a.createProjectNotification(app.WorkspaceID, user, model.NOTIFICATION_APP_SUBMISSION, map[string]interface{}{
 		"userID":        app.CreatedBy,
+		"appID":         app.ID,
 		"appName":       app.Name,
 		"sessionID":     write.Session.ID,
 		"submitterName": user.Name + " " + user.LastName,
