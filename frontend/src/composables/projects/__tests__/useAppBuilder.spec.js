@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
-import { appDraft, useAppBuilder } from "@/composables/projects/useAppBuilder";
+import { NEW_APP_ID, appDraft, useAppBuilder } from "@/composables/projects/useAppBuilder";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 
@@ -14,6 +14,7 @@ vi.mock("@/services/appService", () => ({
         getWorkspaceApp: vi.fn(),
         getAllTablesForUser: vi.fn().mockResolvedValue({ data: [] }),
         updateWorkspaceApp: vi.fn(),
+        createWorkspaceApp: vi.fn(),
     },
 }));
 vi.mock("@/services/workspaceService", () => ({
@@ -181,6 +182,28 @@ describe("useAppBuilder", () => {
 
         await builder.saveApp();
         expect(builder.isDirty.value).toBe(false);
+    });
+
+    it("creates a new app only when it is first saved, and only once", async () => {
+        appService.createWorkspaceApp.mockResolvedValue({ data: app("a9", "Untitled app") });
+        appService.updateWorkspaceApp.mockResolvedValue({ data: app("a9", "Orders") });
+
+        const { builder } = setup(NEW_APP_ID);
+
+        await flushPromises();
+        expect(appService.getWorkspaceApp).not.toHaveBeenCalled();
+        expect(builder.status.value).toBe("ready");
+        expect(builder.isDirty.value).toBe(false);
+        expect(appService.createWorkspaceApp).not.toHaveBeenCalled();
+
+        builder.updateApp({ name: "Orders" });
+        await builder.saveApp();
+        await builder.saveApp();
+
+        expect(appService.createWorkspaceApp).toHaveBeenCalledTimes(1);
+        expect(appService.createWorkspaceApp.mock.calls[0][1].name).toBe("Orders");
+        expect(appService.updateWorkspaceApp).toHaveBeenCalledWith("ws", "a9", expect.any(Object));
+        expect(builder.currentApp.value.id).toBe("a9");
     });
 
     it("asks before changing a section type when another section has submissions", async () => {

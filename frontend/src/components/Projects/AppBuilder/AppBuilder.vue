@@ -72,7 +72,7 @@
             >
                 {{ t("projects.app_builder.share.title") }}
             </BaseButton>
-            <BaseButton v-if="canUpdate" size="small" :is-loading="savePending" @click="saveApp">
+            <BaseButton v-if="canUpdate" size="small" :is-loading="savePending" @click="save">
                 {{ t("common.button.save") }}
             </BaseButton>
         </div>
@@ -144,7 +144,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import {
     ArrowLeftIcon,
     DocumentMagnifyingGlassIcon,
@@ -152,7 +152,7 @@ import {
 } from "@heroicons/vue/24/outline";
 import { LinkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
-import { useAppBuilder } from "@/composables/projects/useAppBuilder";
+import { NEW_APP_ID, useAppBuilder } from "@/composables/projects/useAppBuilder";
 import { useAppSubmissionsTab } from "@/composables/projects/useAppSubmissionsTab";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
@@ -177,6 +177,7 @@ const props = defineProps({
 });
 
 const route = useRoute();
+const router = useRouter();
 const rolesStore = useWorkspaceRolesStore();
 
 const workspaceId = toRef(props, "workspaceId");
@@ -211,7 +212,13 @@ const {
 
 // Kept here rather than in the tabs so the opened submission, like the rows
 // typed into the preview, survives switching tabs.
-const submissions = reactive(useAppSubmissionsTab(workspaceId, appId, currentApp));
+const submissions = reactive(
+    useAppSubmissionsTab(
+        workspaceId,
+        computed(() => (appId.value === NEW_APP_ID ? "" : appId.value)),
+        currentApp,
+    ),
+);
 
 const tabs = ["build", "preview", "submissions", "settings"];
 
@@ -221,6 +228,18 @@ const previewOpened = ref(false);
 const answerLeave = ref(null);
 
 const canUpdate = computed(() => rolesStore.hasPermission("update_app"));
+
+// A new app moves to its own address once the first save has created it.
+async function save() {
+    await saveApp();
+
+    if (appId.value === NEW_APP_ID && currentApp.value.id) {
+        router.replace({
+            name: "app-builder",
+            params: { id: workspaceId.value, appId: currentApp.value.id },
+        });
+    }
+}
 
 function confirmLeave() {
     if (!isDirty.value) return true;

@@ -10,7 +10,6 @@
                 v-if="canCreate"
                 size="small"
                 :prepend-icon="PlusIcon"
-                :is-loading="creating"
                 @click="createApp(workspaceId)"
             >
                 {{ t("projects.app_builder.new_app") }}
@@ -75,7 +74,6 @@
                     class="mt-2"
                     size="small"
                     :prepend-icon="PlusIcon"
-                    :is-loading="creating"
                     @click="createApp(workspaceId)"
                 >
                     {{ t("projects.app_builder.new_app") }}
@@ -115,7 +113,7 @@ const props = defineProps({
 
 const rolesStore = useWorkspaceRolesStore();
 const { apps, loading, deleteApp } = useAppList(toRef(props, "workspaceId"));
-const { creating, createApp } = useCreateApp();
+const { createApp } = useCreateApp();
 
 const appToDelete = ref(null);
 

@@ -22,6 +22,7 @@ vi.mock("@/services/appService", () => ({
         getAllTablesForUser: vi.fn(),
         getTableFieldsForApp: vi.fn(),
         updateWorkspaceApp: vi.fn(),
+        createWorkspaceApp: vi.fn(),
         getAppSessions: vi.fn(),
         getPublicAppListSection: vi.fn(),
     },
@@ -46,7 +47,11 @@ const savedApp = {
     ],
 };
 
-async function mountBuilder({ permissions = ["update_app"], path = "/p/ws/app-builder/a1" } = {}) {
+async function mountBuilder({
+    permissions = ["update_app"],
+    path = "/p/ws/app-builder/a1",
+    appId = "a1",
+} = {}) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
@@ -63,14 +68,14 @@ async function mountBuilder({ permissions = ["update_app"], path = "/p/ws/app-bu
     await router.push(path);
 
     const w = mount(AppBuilder, {
-        props: { workspaceId: "ws", appId: "a1" },
+        props: { workspaceId: "ws", appId },
         global: { plugins: [pinia, router] },
         attachTo: document.body,
     });
 
     await flushPromises();
 
-    return w;
+    return Object.assign(w, { router });
 }
 
 async function mountRoutedBuilder() {
@@ -162,6 +167,22 @@ describe("AppBuilder", () => {
 
         expect(w.findAll("nav button")[2].attributes("aria-current")).toBe("page");
         expect(appService.getAppSessions).toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it("creates a new app on its first save and moves to it", async () => {
+        appService.createWorkspaceApp.mockResolvedValue({ data: { id: "a9" } });
+        appService.updateWorkspaceApp.mockResolvedValue({ data: { ...savedApp, id: "a9" } });
+
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        expect(appService.getWorkspaceApp).not.toHaveBeenCalled();
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+
+        expect(appService.createWorkspaceApp).toHaveBeenCalledTimes(1);
+        expect(w.router.currentRoute.value.params.appId).toBe("a9");
         w.unmount();
     });
 
