@@ -9,6 +9,7 @@ import { useAlertStore } from "@/store/alerts";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { useOfficeStore } from "@/store/office";
 import { useMediaStore } from "@/store/media";
+import { useUserStore } from "@/store/user";
 import { extractErrorMessage } from "@/utils/errors";
 import { getFileExtension, getFileName, isViewable } from "@/utils/projects/files";
 import { toNumber } from "@/utils/projects/formulas";
@@ -18,6 +19,7 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     const workspaceStore = useWorkspaceStore();
     const officeStore = useOfficeStore();
     const mediaStore = useMediaStore();
+    const userStore = useUserStore();
 
     const sessions = ref([]);
     const sessionsTotal = ref(0);
@@ -54,7 +56,14 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
 
     const exportUrl = computed(() => {
         const url = `/api/workspaces/${workspaceId.value}/apps/${appId.value}/sessions/export`;
-        const query = new URLSearchParams(dateParams.value).toString();
+        const params = new URLSearchParams(dateParams.value);
+
+        // The file's dates read as the user's own time zone and clock show
+        // them, as the form export's do.
+        if (userStore.getTimezone) params.set("tz", userStore.getTimezone);
+        params.set("clock", userStore.getClockDisplay);
+
+        const query = params.toString();
 
         return query ? `${url}?${query}` : url;
     });

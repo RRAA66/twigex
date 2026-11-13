@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from "pinia";
 import AppBuilderSubmissions from "@/components/Projects/AppBuilder/AppBuilderSubmissions.vue";
 import { useAppSubmissionsTab } from "@/composables/projects/useAppSubmissionsTab";
 import appService from "@/services/appService";
+import { useUserStore } from "@/store/user";
 
 vi.mock("@/services/appService", () => ({
     default: { getAppSessions: vi.fn(), getSessionDetail: vi.fn() },
@@ -182,6 +183,8 @@ describe("AppBuilderSubmissions", () => {
 
     it("downloads the CSV from the app's export link", async () => {
         const w = await mountTab();
+
+        useUserStore().user = { timezone: { manualTimezone: "Europe/Riga" } };
         const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
         await w
@@ -191,7 +194,12 @@ describe("AppBuilderSubmissions", () => {
 
         const anchor = click.mock.contexts[0];
 
-        expect(anchor.getAttribute("href")).toBe("/api/workspaces/w1/apps/a1/sessions/export");
+        const href = new URL(anchor.getAttribute("href"), "http://x");
+
+        expect(href.pathname).toBe("/api/workspaces/w1/apps/a1/sessions/export");
+        // The file's dates read as the user's own clock shows them.
+        expect(href.searchParams.get("tz")).toBe("Europe/Riga");
+        expect(href.searchParams.get("clock")).toBe("24h");
         expect(anchor.hasAttribute("download")).toBe(true);
         click.mockRestore();
         w.unmount();
