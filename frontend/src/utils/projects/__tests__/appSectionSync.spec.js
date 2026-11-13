@@ -566,12 +566,12 @@ describe("withoutServerFilledLinks", () => {
         ]);
     });
 
-    it("leaves a required link, which the server still asks for", () => {
+    it("hides the link even when required, as the server does not ask for it", () => {
         const required = {
             ...lines,
             fields: lines.fields.map((f) => ({ ...f, required: true })),
         };
 
-        expect(shown(withoutServerFilledLinks([order, required]))).toEqual(["order", "product"]);
+        expect(shown(withoutServerFilledLinks([order, required]))).toEqual(["product"]);
     });
 });

@@ -776,6 +776,93 @@ func TestSubmitPublicApp_AutoLinksHiddenField(t *testing.T) {
 	}
 }
 
+// The server links the row itself, so the app does not ask for the link and
+// what the client sent for it does not count.
+func TestSubmitPublicApp_RequiredParentLinkIsFilledNotAsked(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "order", Visible: true, Required: true, LinkedID: "link-tbl-order", ParentTableID: "t-order"},
+				},
+			},
+		},
+	}
+
+	cases := map[string]map[string]interface{}{
+		"left empty":         {"name": "Item 1"},
+		"sent another order": {"name": "Item 1", "order": "other-order"},
+	}
+	for name, fields := range cases {
+		t.Run(name, func(t *testing.T) {
+			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+					{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: fields},
+				},
+			}
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			var orderID string
+			for _, sub := range ws.submissions {
+				if sub.SectionID == "sec-form" {
+					orderID = sub.TaskID
+				}
+			}
+
+			var links [][]string
+			for _, lc := range ws.linkCalls {
+				if lc.field == "order" {
+					links = append(links, lc.add)
+				}
+			}
+			if len(links) != 1 || len(links[0]) != 1 || links[0][0] != orderID {
+				t.Errorf("order links %v, want only [[%s]], the new order", links, orderID)
+			}
+		})
+	}
+}
+
+// With two forms the parent is not plain, so nothing is filled in and the
+// requirement stands.
+func TestSubmitPublicApp_RequiredLinkStandsWithTwoForms(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{ID: "sec-form2", AppID: "app1", TableID: "t-client", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "order", Visible: true, Required: true, LinkedID: "link-tbl-order", ParentTableID: "t-order"},
+				},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+			{SectionID: "sec-form2", TableID: "t-client", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Client 1"}},
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
+		},
+	}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.ID != "workspace.app_submit_required_field" {
+		t.Errorf("got %v, want workspace.app_submit_required_field", appErr)
+	}
+}
+
 func TestSubmitPublicApp_DoesNotAutoLinkUnrelatedField(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",

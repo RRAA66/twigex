@@ -171,6 +171,36 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 	return section
 }
 
+// A repeating row's parent is unambiguous only when the submission has
+// exactly one form section.
+func appParentTableID(submitted []model.AppSectionSubmit, sections map[string]*appSubmitSection) string {
+	forms := map[string]string{}
+	for _, sec := range submitted {
+		if s, ok := sections[sec.SectionID]; ok && s.SectionType == "form" {
+			forms[s.ID] = s.TableID
+		}
+	}
+
+	if len(forms) != 1 {
+		return ""
+	}
+
+	for _, tableID := range forms {
+		return tableID
+	}
+
+	return ""
+}
+
+// fillsParentLink answers whether col is the link of a repeating row that the
+// server fills in with the row the app's one form creates.
+func (s *appSubmitSection) fillsParentLink(col, parentTableID string) bool {
+	linkedTableID, isLink := s.linkFields[col]
+	_, limited := s.restricted[col]
+
+	return s.SectionType == "repeating" && parentTableID != "" && isLink && linkedTableID == parentTableID && !limited
+}
+
 // checkAppSubmission refuses a submission the user may not make, before
 // anything is written.
 func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *model.WorkspaceApp, sections map[string]*appSubmitSection, req model.AppSubmitRequest) ([]*appSubmitRow, *model.AppError) {
@@ -178,6 +208,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 	canCreate := map[string]bool{}
 	limitsByWorkspace := map[string]map[string][]string{}
 	sentFiles := map[string]bool{}
+	parentTableID := appParentTableID(req.Sections, sections)
 
 	rows := make([]*appSubmitRow, 0, len(req.Sections))
 	for _, sec := range req.Sections {
@@ -190,7 +221,10 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
 
-		row := &appSubmitRow{section: section, fields: sec.Fields}
+		fields := maps.Clone(sec.Fields)
+		maps.DeleteFunc(fields, func(col string, _ interface{}) bool { return section.fillsParentLink(col, parentTableID) })
+
+		row := &appSubmitRow{section: section, fields: fields}
 		if row.fields == nil {
 			row.fields = map[string]interface{}{}
 		}
@@ -269,6 +303,9 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 		}
 
 		for _, f := range section.required {
+			if section.fillsParentLink(f.HeaderName, parentTableID) {
+				continue
+			}
 			// Evaluated against the submission, so a client cannot skip a
 			// requirement by lying about the trigger field's value.
 			if requiredFieldMissing(f.VisibilityRule, row.fields, f.HeaderName) {
@@ -576,8 +613,8 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 
 		// The client can't submit this link: the parent row doesn't exist
 		// until this request creates it.
-		for col, linkedTableID := range row.section.linkFields {
-			if _, limited := row.section.restricted[col]; parentID != "" && linkedTableID == parentTableID && !limited {
+		for col := range row.section.linkFields {
+			if row.section.fillsParentLink(col, parentTableID) {
 				rowWrite.Links[col] = []string{parentID}
 			}
 		}
