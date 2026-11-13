@@ -1033,7 +1033,7 @@ func TestSubmitPublicApp_RateLimited(t *testing.T) {
 
 	var lastErr *model.AppError
 	for i := 0; i < 21; i++ {
-		_, lastErr = a.SubmitPublicApp(context.Background(), "tok", model.AppSubmitRequest{}, nil, "9.9.9.9")
+		_, lastErr = a.SubmitPublicApp(context.Background(), "tok", model.AppSubmitRequest{}, testAppUser, "9.9.9.9")
 	}
 	if lastErr == nil || lastErr.ID != "link.rate_limited" {
 		t.Fatalf("expected link.rate_limited on the 21st call within a minute, got %+v", lastErr)
@@ -1976,5 +1976,37 @@ func TestSubmitPublicApp_DoesNotNumberAColumnTheServerKeeps(t *testing.T) {
 
 	if v, ok := ws.rows[0]["deleted_at"]; ok {
 		t.Errorf("wrote deleted_at = %v", v)
+	}
+}
+
+func TestSubmitPublicApp_RateLimitCountsPerUserAndApp(t *testing.T) {
+	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
+	auth := &fakeAuthCounter{}
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, auth)
+
+	var lastErr *model.AppError
+	for i := range 21 {
+		_, lastErr = a.SubmitPublicApp(context.Background(), fmt.Sprintf("tok-%d", i), model.AppSubmitRequest{}, testAppUser, fmt.Sprintf("10.0.0.%d", i))
+	}
+
+	if lastErr == nil || lastErr.Status != http.StatusTooManyRequests {
+		t.Fatalf("21st submit to one app from new tokens and addresses: want 429, got %v", lastErr)
+	}
+
+	if len(auth.counts) != 1 {
+		t.Errorf("counted under %d keys, want one", len(auth.counts))
+	}
+}
+
+func TestSubmitPublicApp_UnknownTokenAddsNoRateLimitKey(t *testing.T) {
+	auth := &fakeAuthCounter{}
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{}, auth)
+
+	if _, appErr := a.SubmitPublicApp(context.Background(), "made-up", model.AppSubmitRequest{}, testAppUser, "9.9.9.9"); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Fatalf("want 404, got %v", appErr)
+	}
+
+	if len(auth.counts) != 0 {
+		t.Errorf("counted %v for a token that is no app", auth.counts)
 	}
 }

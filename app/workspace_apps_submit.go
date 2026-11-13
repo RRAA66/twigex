@@ -50,13 +50,9 @@ type appSubmitRow struct {
 
 // A filled honeypot is dropped without an error and answered with a made-up
 // id, so a bot cannot tell it was caught.
-func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSubmitRequest, user *model.User, clientIP string) (string, *model.AppError) {
+func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSubmitRequest, user *model.User, _ string) (string, *model.AppError) {
 	if req.Honeypot != "" {
 		return model.NewID(), nil
-	}
-
-	if appErr := a.checkSubmitRateLimit(a.appSubmitLimiter(), clientIP, token, "Failed to check app submit rate limit"); appErr != nil {
-		return "", appErr
 	}
 
 	ctx, cancel := a.dbCtx(ctx)
@@ -64,6 +60,10 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 
 	app, appErr := a.loadPublicApp(ctx, token, user)
 	if appErr != nil {
+		return "", appErr
+	}
+	// Counted once the app is known, so made-up tokens add no counters.
+	if appErr := a.checkSubmitRateLimit(a.appSubmitLimiter(), user.ID, app.ID, "Failed to check app submit rate limit"); appErr != nil {
 		return "", appErr
 	}
 
