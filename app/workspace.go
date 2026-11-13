@@ -1933,6 +1933,11 @@ func (a *App) GetLinkedRecordsLite(ctx context.Context, workspaceID, tableID, se
 
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
+	if !a.canReadRowsOf(ctx, user, workspaceID, tableID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
 		tlog.Errorw("GetLinkedRecordsLite: failed to get table name", "table_id", tableID, "error", err)
@@ -1946,6 +1951,21 @@ func (a *App) GetLinkedRecordsLite(ctx context.Context, workspaceID, tableID, se
 	}
 
 	return items, nil
+}
+
+// canReadRowsOf answers for a table the user sees in Grid. The options of a
+// single-select field go with the table the field belongs to.
+func (a *App) canReadRowsOf(ctx context.Context, user model.User, workspaceID, tableID string) bool {
+	isOptions, err := a.Store.Workspace.IsTableSingleSelect(tableID)
+	if err != nil {
+		return false
+	}
+
+	if isOptions {
+		tableID = a.Store.Workspace.GetTableParentID(tableID)
+	}
+
+	return tableID != "" && a.canReadTable(ctx, user, workspaceID, tableID)
 }
 
 // kanbanSavedOrderLimit caps how many cards of a column's saved order decide
