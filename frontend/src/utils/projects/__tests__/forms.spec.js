@@ -499,7 +499,7 @@ describe("calculations on a form", () => {
         expect(calculatedAnswer(total, { qty: "4", price: "2.5" })).toBe("10");
     });
 
-    it("works out an advanced formula that names the form's fields", () => {
+    it("works out an advanced formula that names the form's fields by id", () => {
         const fields = [
             { header_name: "qty", label: "Quantity" },
             { header_name: "price", label: "Price" },
@@ -507,10 +507,27 @@ describe("calculations on a form", () => {
         const advanced = {
             header_name: "total",
             field_type: "calculations",
-            formula: { type: "expression", source: "[Quantity] * [price]" },
+            formula: { type: "expression", source: "[qty] * [price]" },
         };
 
         expect(calculatedAnswer(advanced, { qty: "3", price: "2" }, fields)).toBe("6");
+    });
+
+    it("works an advanced formula out after a field is renamed or shares a label", () => {
+        const fields = [
+            { header_name: "qty", label: "Renamed" },
+            { header_name: "price", label: "Price" },
+            { header_name: "price_usd", label: "Price" },
+        ];
+        const advanced = {
+            header_name: "total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price_usd]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: "3", price: "100", price_usd: "2" }, fields)).toBe(
+            "6",
+        );
     });
 
     it("sends no calculation and asks none to be filled in", () => {

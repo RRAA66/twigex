@@ -4,7 +4,12 @@
 import { computed, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import { validateExpression } from "@/utils/projects/expressionParser";
-import { fieldRefLabel, resolveFieldRef } from "@/utils/projects/formulas";
+import {
+    expressionWithIds,
+    expressionWithLabels,
+    fieldRefLabel,
+    resolveFieldRef,
+} from "@/utils/projects/formulas";
 
 const EXCLUDED_USAGE = new Set(["link", "master link", "status", "assignee", "default_assignee"]);
 const USAGE_KEY = "calc_header_usage_v1";
@@ -117,7 +122,9 @@ export function useFormulaEditor(tableHeaders) {
         if (mode.value === "advanced") {
             const source = expressionSource.value.trim();
 
-            return source ? { type: "expression", source } : null;
+            return source
+                ? { type: "expression", source: expressionWithIds(source, tableHeaders.value) }
+                : null;
         }
 
         const f = chosenFormula.value;
@@ -147,6 +154,10 @@ export function useFormulaEditor(tableHeaders) {
         return { name: f.name, args };
     };
 
+    const loadExpression = (source) => {
+        expressionSource.value = expressionWithLabels(source || "", tableHeaders.value);
+    };
+
     const reset = () => {
         chosenFormula.value = null;
         formulaArgs.value = [];
@@ -166,6 +177,7 @@ export function useFormulaEditor(tableHeaders) {
         allHeaders,
         fieldOptionsForArg,
         payload,
+        loadExpression,
         reset,
     };
 }

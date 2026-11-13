@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { fieldLabel } from "./rows";
-import { evaluateExpression } from "./expressionParser";
+import { evaluateExpression, mapFieldRefs } from "./expressionParser";
 import { coerceDate, datedif } from "./dateCoercion";
 
 export const headerKey = (h) => h?.header_name || h?.name || "";
@@ -22,13 +22,15 @@ export function fieldRefLabel(header, allHeaders) {
 // display_name.
 const refLabelOf = (h) => h?.label || fieldLabel(h);
 
-// An internal name never changes, so it is tried before a label.
+// resolveFieldRef finds the field a reference typed in the formula editor
+// names: a label first, as the editor shows labels, then a label told apart
+// by its internal name, then an internal name.
 export function resolveFieldRef(refText, allHeaders) {
     const headers = allHeaders || [];
     const text = (refText || "").trim();
-    const byName = headers.find((h) => headerKey(h) === text);
+    const matches = headers.filter((h) => refLabelOf(h) === text);
 
-    if (byName) return byName;
+    if (matches.length === 1) return matches[0];
     const m = /^(.*) \(([^()]+)\)$/.exec(text);
 
     if (m) {
@@ -37,10 +39,28 @@ export function resolveFieldRef(refText, allHeaders) {
         if (byInternal) return byInternal;
     }
 
-    const matches = headers.filter((h) => refLabelOf(h) === text);
-
-    return matches.length === 1 ? matches[0] : null;
+    return headers.find((h) => headerKey(h) === text) || null;
 }
+
+// A saved advanced formula names fields by internal name, which renaming a
+// field or giving two fields one label does not change. A reference that
+// names no field is kept as it is.
+export const expressionWithIds = (source, allHeaders) =>
+    mapFieldRefs(source, (ref) => {
+        const field = resolveFieldRef(ref, allHeaders);
+
+        return field ? headerKey(field) : ref;
+    });
+
+// The editor shows a saved formula's internal names as labels. A label
+// holding "]" cannot be written as a reference, so its internal name stays.
+export const expressionWithLabels = (source, allHeaders) =>
+    mapFieldRefs(source, (ref) => {
+        const field = (allHeaders || []).find((h) => headerKey(h) === ref.trim());
+        const label = field ? fieldRefLabel(field, allHeaders) : "";
+
+        return label && !label.includes("]") ? label : ref;
+    });
 
 const stripQuotes = (s) =>
     typeof s === "string" &&
@@ -127,7 +147,7 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     if (spec.type === "expression") {
         if (!spec.source) return "";
         const result = evaluateExpression(spec.source, (refText) => {
-            const field = resolveFieldRef(refText, allHeaders);
+            const field = (allHeaders || []).find((h) => headerKey(h) === refText.trim());
 
             return field ? row?.[headerKey(field)] : undefined;
         });

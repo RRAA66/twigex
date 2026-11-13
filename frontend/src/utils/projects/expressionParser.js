@@ -539,3 +539,39 @@ export function validateExpression(source, isField) {
         return { ok: false, error: errorOf(err) };
     }
 }
+
+// mapFieldRefs rewrites each [reference] with mapRef's answer and leaves the
+// rest of the text, quoted strings included, as it was.
+export function mapFieldRefs(source, mapRef) {
+    let out = "";
+    let pos = 0;
+
+    while (pos < source.length) {
+        const ch = source[pos];
+
+        if (ch === '"' || ch === "'") {
+            let end = pos + 1;
+
+            while (end < source.length && source[end] !== ch) {
+                end += source[end] === "\\" ? 2 : 1;
+            }
+
+            out += source.slice(pos, end + 1);
+            pos = end + 1;
+            continue;
+        }
+
+        const close = ch === "[" ? source.indexOf("]", pos) : -1;
+
+        if (close === -1) {
+            out += ch;
+            pos++;
+            continue;
+        }
+
+        out += `[${mapRef(source.slice(pos + 1, close))}]`;
+        pos = close + 1;
+    }
+
+    return out;
+}

@@ -200,18 +200,19 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(store.sec1[1].total).toBe("5");
         });
 
-        it("recomputeSectionCalcFields reads advanced formulas' fields by label or name", () => {
+        it("recomputeSectionCalcFields reads advanced formulas' fields by id", () => {
             const section = {
                 fields: [
-                    s.field("qty", { label: "Quantity", visible: true }),
+                    s.field("qty", { label: "Renamed", visible: true }),
                     s.field("price", { label: "Price", visible: true }),
+                    s.field("price_usd", { label: "Price", visible: true }),
                     s.field("total", {
                         ...s.fieldType("calculations"),
-                        formula: { type: "expression", source: "[Quantity] * [price]" },
+                        formula: { type: "expression", source: "[qty] * [price_usd]" },
                     }),
                 ],
             };
-            const store = { sec1: [{ qty: "3", price: "2" }] };
+            const store = { sec1: [{ qty: "3", price: "100", price_usd: "2" }] };
 
             recomputeSectionCalcFields(store, "sec1", section);
             expect(store.sec1[0].total).toBe("6");

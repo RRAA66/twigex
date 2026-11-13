@@ -737,7 +737,7 @@ async function handleEditField(field, anchor) {
 
     if (spec?.type === "expression") {
         formulaMode.value = "advanced";
-        expressionSource.value = spec.source || "";
+        formulaEditor.loadExpression(spec.source);
     } else {
         formulaMode.value = "simple";
         expressionSource.value = "";

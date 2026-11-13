@@ -8,6 +8,8 @@ import {
     fieldRefLabel,
     formatCellValue,
     columnTotal,
+    expressionWithIds,
+    expressionWithLabels,
     formulaArgsFor,
     isComputedCalculations,
     resolveFieldRef,
@@ -363,11 +365,11 @@ describe("fieldRefLabel / resolveFieldRef", () => {
         expect(resolveFieldRef("Nope", [qty, price])).toBe(null);
     });
 
-    it("resolves an internal name before a label", () => {
+    it("resolves a label before an internal name, as the editor shows labels", () => {
         const renamed = { name: "Qty", display_name: "Amount" };
 
         expect(resolveFieldRef("price_usd", [price, price2, qty])).toBe(price2);
-        expect(resolveFieldRef("Qty", [qty, renamed])).toBe(renamed);
+        expect(resolveFieldRef("Qty", [qty, renamed])).toBe(qty);
     });
 
     it("resolves the label of a form or app field", () => {
@@ -378,12 +380,34 @@ describe("fieldRefLabel / resolveFieldRef", () => {
 });
 
 describe("evaluateFormulaForRow — Advanced (expression) formulas", () => {
-    it("evaluates an expression formula against the row via field labels", () => {
-        const qty = { name: "qty", display_name: "Qty" };
-        const price = { name: "price", display_name: "Price" };
-        const header = { formula: { type: "expression", source: "[Qty] * [Price]" } };
+    const qty = { name: "qty", display_name: "Qty" };
+    const price = { name: "price", display_name: "Price" };
+
+    it("evaluates an expression formula against the row via field ids", () => {
+        const header = { formula: { type: "expression", source: "[qty] * [price]" } };
 
         expect(evaluateFormulaForRow(header, { qty: 3, price: 2.5 }, [qty, price])).toBe(7.5);
+    });
+
+    it("keeps working after a field it reads is renamed", () => {
+        const renamed = { name: "qty", display_name: "Amount" };
+        const header = { formula: { type: "expression", source: "[qty] * 2" } };
+
+        expect(evaluateFormulaForRow(header, { qty: 4 }, [renamed])).toBe(8);
+    });
+
+    it("reads the right field when two fields share a label", () => {
+        const price2 = { name: "price_usd", display_name: "Price" };
+        const header = { formula: { type: "expression", source: "[price_usd] * [qty]" } };
+        const row = { price: 100, price_usd: 3, qty: 2 };
+
+        expect(evaluateFormulaForRow(header, row, [price, price2, qty])).toBe(6);
+    });
+
+    it("does not read a field by its label", () => {
+        const header = { formula: { type: "expression", source: "[Qty] * 2" } };
+
+        expect(evaluateFormulaForRow(header, { qty: 3 }, [qty])).toBe("");
     });
 
     it("returns an empty string when the expression fails to resolve or parse", () => {
@@ -399,24 +423,65 @@ describe("evaluateFormulaForRow — Advanced (expression) formulas", () => {
     });
 
     it("calculateRowValueForRow computes an expression formula on a calculations field", () => {
-        const qty = { name: "qty", display_name: "Qty" };
-        const price = { name: "price", display_name: "Price" };
         const header = {
             header_usage: "calculations",
-            formula: { type: "expression", source: "[Qty] * [Price]" },
+            formula: { type: "expression", source: "[qty] * [price]" },
         };
 
         expect(calculateRowValueForRow(header, { qty: 2, price: 5 }, [qty, price])).toBe(10);
     });
 
     it("columnTotal sums an expression formula's per-row values", () => {
-        const qty = { name: "qty", display_name: "Qty" };
         const header = {
             header_usage: "calculations",
-            formula: { type: "expression", source: "[Qty] * 2" },
+            formula: { type: "expression", source: "[qty] * 2" },
         };
         const rows = [{ qty: 1 }, { qty: 2 }, { qty: 3 }];
 
         expect(columnTotal(header, rows, [qty])).toBe(12);
+    });
+});
+
+describe("expressionWithIds / expressionWithLabels", () => {
+    const price = { name: "price", display_name: "Price" };
+    const price2 = { name: "price_usd", display_name: "Price" };
+    const qty = { name: "qty", display_name: "Qty" };
+    const headers = [price, price2, qty];
+
+    it("saves the labels a person typed as field ids", () => {
+        expect(expressionWithIds("[Qty] * [Price (price_usd)]", headers)).toBe(
+            "[qty] * [price_usd]",
+        );
+    });
+
+    it("shows saved field ids as labels, told apart where two are the same", () => {
+        expect(expressionWithLabels("[qty] * [price_usd] + [price]", headers)).toBe(
+            "[Qty] * [Price (price_usd)] + [Price (price)]",
+        );
+    });
+
+    it("shows a renamed field's new label", () => {
+        const renamed = { name: "qty", display_name: "Amount" };
+
+        expect(expressionWithLabels("[qty] * 2", [renamed])).toBe("[Amount] * 2");
+        expect(expressionWithIds("[Amount] * 2", [renamed])).toBe("[qty] * 2");
+    });
+
+    it("leaves a reference it cannot place as it is", () => {
+        expect(expressionWithIds("[Nope] + [Price]", headers)).toBe("[Nope] + [Price]");
+        expect(expressionWithLabels("[gone] * 2", headers)).toBe("[gone] * 2");
+    });
+
+    it("leaves text in quotes alone", () => {
+        expect(expressionWithIds("IF([Qty] > 1, \"[Qty]\", '[Qty]')", headers)).toBe(
+            "IF([qty] > 1, \"[Qty]\", '[Qty]')",
+        );
+    });
+
+    it("keeps the id of a field whose label the syntax cannot hold", () => {
+        const odd = { name: "odd", display_name: "a]b" };
+
+        expect(expressionWithLabels("[odd] * 2", [odd])).toBe("[odd] * 2");
+        expect(expressionWithIds("[odd] * 2", [odd])).toBe("[odd] * 2");
     });
 });

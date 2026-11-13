@@ -105,6 +105,42 @@ describe("useFormulaEditor — Advanced mode", () => {
     });
 });
 
+describe("useFormulaEditor — field ids in advanced formulas", () => {
+    const headers = () => [
+        { name: "qty", display_name: "Qty", header_usage: "number" },
+        { name: "price", display_name: "Price", header_usage: "number" },
+        { name: "price_usd", display_name: "Price", header_usage: "number" },
+    ];
+
+    it("saves the labels typed as field ids", () => {
+        const editor = setup(headers());
+
+        editor.mode.value = "advanced";
+        editor.expressionSource.value = "[Qty] * [Price (price_usd)]";
+
+        expect(editor.payload()).toEqual({ type: "expression", source: "[qty] * [price_usd]" });
+    });
+
+    it("shows a saved formula with labels, told apart where two are the same", () => {
+        const editor = setup(headers());
+
+        editor.loadExpression("[qty] * [price_usd]");
+
+        expect(editor.expressionSource.value).toBe("[Qty] * [Price (price_usd)]");
+        expect(editor.expressionValidation.value.ok).toBe(true);
+    });
+
+    it("shows a renamed field's new label and saves the same id", () => {
+        const editor = setup([{ name: "qty", display_name: "Amount", header_usage: "number" }]);
+
+        editor.mode.value = "advanced";
+        editor.loadExpression("[qty] * 2");
+
+        expect(editor.expressionSource.value).toBe("[Amount] * 2");
+        expect(editor.payload()).toEqual({ type: "expression", source: "[qty] * 2" });
+    });
+});
+
 describe("useFormulaEditor — exampleExpression", () => {
     it("falls back to a generic example when the table has no numeric fields", () => {
         const editor = setup([{ name: "notes", header_usage: "text" }]);
