@@ -41,6 +41,15 @@ describe("appRowsLoader", () => {
         expect((await loader({ page: 2, limit: 2 })).has_more).toBe(false);
     });
 
+    it("keeps only the options it is given, when given some", async () => {
+        appService.getPublicLinkedItems.mockResolvedValue({ data: { items: rows, total: 2 } });
+
+        expect((await appRowsLoader("tok", "t", ["r2"])({ page: 1, limit: 50 })).items).toEqual([
+            rows[1],
+        ]);
+        expect((await appRowsLoader("tok", "t", [])({ page: 1, limit: 50 })).items).toEqual([]);
+    });
+
     it("answers no rows when the link sends none", async () => {
         appService.getPublicLinkedItems.mockResolvedValue({ data: {} });
 

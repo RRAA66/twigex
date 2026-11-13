@@ -297,6 +297,16 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 	return kept, false
 }
 
+func addsRowsWithStatus(s model.WorkspaceAppSection) bool {
+	if s.SectionType == "list" || !s.AllowCreate {
+		return false
+	}
+
+	return slices.ContainsFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool {
+		return f.HeaderName == "status" && f.Visible
+	})
+}
+
 // A read-only field is dropped where the section adds rows, since the user
 // may not set it there.
 func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map[string]string, addsRows bool) []model.WorkspaceAppSectionField {
@@ -911,6 +921,11 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 	}
 
 	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, user, app, visible)
+	for i, s := range app.Sections {
+		if addsRowsWithStatus(s) {
+			app.Sections[i].NewRowStatuses = a.newRowStatuses(*user, s.WorkspaceID, s.TableID)
+		}
+	}
 
 	if user != nil {
 		if isMember, _ := a.Store.Workspace.IsMember(app.WorkspaceID, user.ID); isMember {

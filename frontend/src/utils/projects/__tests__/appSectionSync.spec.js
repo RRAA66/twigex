@@ -16,6 +16,7 @@ import {
     syncCrossSectionAggregation,
     syncNameFill,
     tableColumnWidth,
+    withNewRowStatuses,
     withoutServerFilledLinks,
 } from "../appSectionSync";
 
@@ -573,5 +574,30 @@ describe("withoutServerFilledLinks", () => {
         };
 
         expect(shown(withoutServerFilledLinks([order, required]))).toEqual(["product"]);
+    });
+});
+
+describe("withNewRowStatuses", () => {
+    const section = (extra) => ({
+        id: "s",
+        fields: [
+            { header_name: "status", field_type: "status", linked_id: "t-status" },
+            { header_name: "name" },
+        ],
+        ...extra,
+    });
+
+    it("gives the status field the statuses the server allows a new row", () => {
+        const [s] = withNewRowStatuses([section({ new_row_statuses: ["draft"] })]);
+
+        expect(s.fields[0].allowed_options).toEqual(["draft"]);
+        expect(s.fields[1].allowed_options).toBeUndefined();
+    });
+
+    it("leaves every status when the server sends no list", () => {
+        const sections = [section()];
+
+        expect(withNewRowStatuses(sections)).toBe(sections);
+        expect(sections[0].fields[0].allowed_options).toBeUndefined();
     });
 });

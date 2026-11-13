@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -1987,6 +1988,50 @@ func TestGetPublicApp_OffersTheVisibleTablesToAMasterLinkField(t *testing.T) {
 	if len(got.LinkTables) != 1 || got.LinkTables[0].ID != "t-clients" {
 		t.Errorf("link tables = %+v, want only t-clients", got.LinkTables)
 	}
+}
+
+func TestGetPublicApp_OffersOnlyTheStatusesANewRowMayStartIn(t *testing.T) {
+	statusField := model.WorkspaceAppSectionField{HeaderName: "status", Visible: true, FieldType: "status", LinkedID: "t-status"}
+	moves := []model.StatusMove{
+		{FromStatus: "", ToStatus: "draft"},
+		{FromStatus: "", ToStatus: "draft", LocksRow: true},
+		{FromStatus: "draft", ToStatus: "submitted"},
+	}
+
+	cases := []struct {
+		name  string
+		roles interfaces.WorkspaceRoles
+		want  *[]string
+	}{
+		{"without status move rules", nil, nil},
+		{"with status move rules", statusMoveRoles{moves: moves}, &[]string{"draft"}},
+		{"with none from a new row", statusMoveRoles{moves: moves[2:]}, &[]string{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, ws := ruleApp(statusField)
+			ws.app.AccessMode = "workspace"
+			ws.workspaceMembers = map[string]bool{"u1": true}
+			a.WorkspaceRoles = c.roles
+
+			got, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+			if appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if statuses := got.Sections[0].NewRowStatuses; !reflect.DeepEqual(statuses, c.want) {
+				t.Errorf("new row statuses %v, want %v", statusList(statuses), statusList(c.want))
+			}
+		})
+	}
+}
+
+func statusList(s *[]string) any {
+	if s == nil {
+		return nil
+	}
+
+	return *s
 }
 
 type fakeListSectionStore struct {

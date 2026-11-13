@@ -56,6 +56,34 @@ describe("AppSectionFieldInput", () => {
         expect(w.find("input[role='combobox']").attributes("aria-multiselectable")).toBeUndefined();
     });
 
+    it("offers only the statuses the role lets a new row start in", async () => {
+        appService.getPublicLinkedItems.mockResolvedValue({
+            data: {
+                items: [
+                    { id: "st-draft", name: "Draft" },
+                    { id: "st-done", name: "Done" },
+                ],
+                total: 2,
+            },
+        });
+        mountInput({
+            field: {
+                header_name: "status",
+                label: "Status",
+                field_type: "status",
+                linked_id: "t-status",
+                single_select: true,
+                allowed_options: ["st-draft"],
+            },
+        });
+
+        await w.find("input[role='combobox']").trigger("click");
+        await flushPromises();
+
+        expect(document.body.textContent).toContain("Draft");
+        expect(document.body.textContent).not.toContain("Done");
+    });
+
     it("labels a block field with its own label", () => {
         mountInput({ field: { header_name: "notes", label: "Notes", field_type: "text" } });
 

@@ -73,6 +73,23 @@ export function withoutServerFilledLinks(sections) {
     );
 }
 
+// withNewRowStatuses narrows a section's status picker to the statuses the
+// server says the user's role lets a new row start in.
+export function withNewRowStatuses(sections) {
+    if (!sections.some((s) => Array.isArray(s.new_row_statuses))) return sections;
+
+    return sections.map((s) =>
+        Array.isArray(s.new_row_statuses)
+            ? {
+                  ...s,
+                  fields: (s.fields || []).map((f) =>
+                      headerKey(f) === "status" ? { ...f, allowed_options: s.new_row_statuses } : f,
+                  ),
+              }
+            : s,
+    );
+}
+
 // Shared by the header, every row and the resize handler so they stay in
 // step.
 export function tableColumns(section) {

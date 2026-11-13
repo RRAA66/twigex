@@ -4981,6 +4981,10 @@ func (a *App) statusMoveAllowed(user model.User, workspaceID, tableID, from, to 
 		return true, false
 	}
 
+	return statusMovesAllow(moves, from, to)
+}
+
+func statusMovesAllow(moves []model.StatusMove, from, to string) (allowed, locks bool) {
 	for _, m := range moves {
 		if (m.FromStatus == "" || m.FromStatus == from) && m.ToStatus == to {
 			allowed = true
@@ -4989,6 +4993,25 @@ func (a *App) statusMoveAllowed(user model.User, workspaceID, tableID, from, to 
 	}
 
 	return allowed, locks
+}
+
+// newRowStatuses are the statuses a new row may start in, as
+// statusMoveAllowed judges a move from no status; nil when the user's roles
+// do not limit status moves on the table.
+func (a *App) newRowStatuses(user model.User, workspaceID, tableID string) *[]string {
+	moves, limited := a.resolveAccess(a.buildAccessInput(user, workspaceID)).StatusMoves(tableID)
+	if !limited {
+		return nil
+	}
+
+	statuses := []string{}
+	for _, m := range moves {
+		if allowed, _ := statusMovesAllow(moves, "", m.ToStatus); allowed && !slices.Contains(statuses, m.ToStatus) {
+			statuses = append(statuses, m.ToStatus)
+		}
+	}
+
+	return &statuses
 }
 
 // The status stays editable so the row keeps moving through the workflow.

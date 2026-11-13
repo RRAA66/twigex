@@ -897,6 +897,9 @@ type WorkspaceAppSection struct {
 	CreatedAt         int64                      `json:"created_at"`
 	HasSubmissions    bool                       `json:"has_submissions"`
 	Fields            []WorkspaceAppSectionField `json:"fields,omitempty"`
+	// NewRowStatuses are the statuses the viewer may give a row the section
+	// adds; nil when their role does not limit status moves.
+	NewRowStatuses *[]string `json:"new_row_statuses,omitempty"`
 }
 
 type WorkspaceAppSectionField struct {

@@ -90,7 +90,7 @@ const readOnlyText = computed(() => {
 
 const rowsLoader = computed(() =>
     ["single-select", "link"].includes(type.value)
-        ? appRowsLoader(props.token, linkedTableId(formField.value))
+        ? appRowsLoader(props.token, linkedTableId(formField.value), props.field.allowed_options)
         : null,
 );
 
