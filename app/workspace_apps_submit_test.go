@@ -1438,6 +1438,23 @@ func TestSubmitPublicApp_WorksCalculationsOutFromShownAnswers(t *testing.T) {
 	}
 }
 
+func TestSubmitPublicApp_CalculationsReadFieldsByIDNotLabel(t *testing.T) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "c_price", Label: "Price", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "c_price_usd", Label: "Price", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "c_qty", Label: "Renamed", Visible: true},
+		calcField("total", formula("PRODUCT", fieldArg("c_price_usd"), fieldArg("c_qty"))),
+	)
+
+	if appErr := submitForm(a, map[string]interface{}{"c_price": "100", "c_price_usd": "2", "c_qty": "3"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["total"]; got != "6" {
+		t.Errorf("total = %v, want 6 from c_price_usd and c_qty", got)
+	}
+}
+
 func TestSubmitPublicApp_LeavesOutCalculationsTheRoleRestricts(t *testing.T) {
 	a, ws := ruleApp(
 		model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true},
