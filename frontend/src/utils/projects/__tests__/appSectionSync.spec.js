@@ -16,6 +16,7 @@ import {
     syncCrossSectionAggregation,
     syncNameFill,
     tableColumnWidth,
+    withoutServerFilledLinks,
 } from "../appSectionSync";
 
 describe("formatAutoNumberPreview", () => {
@@ -516,3 +517,61 @@ for (const [shapeName, s] of Object.entries(shapes)) {
         });
     });
 }
+
+describe("withoutServerFilledLinks", () => {
+    const order = {
+        id: "f",
+        section_type: "form",
+        table_id: "orders",
+        fields: [{ header_name: "name", visible: true }],
+    };
+    const lines = {
+        id: "r",
+        section_type: "repeating",
+        table_id: "lines",
+        fields: [
+            {
+                header_name: "order",
+                field_type: "link",
+                linked_id: "j1",
+                parent_table_id: "orders",
+                visible: true,
+            },
+            {
+                header_name: "product",
+                field_type: "link",
+                linked_id: "j2",
+                parent_table_id: "products",
+                visible: true,
+            },
+        ],
+    };
+
+    const shown = (sections) =>
+        sections
+            .find((s) => s.id === "r")
+            .fields.filter((f) => f.visible)
+            .map((f) => f.header_name);
+
+    it("hides a repeating row's link to the form's row, which the server fills in", () => {
+        expect(shown(withoutServerFilledLinks([order, lines]))).toEqual(["product"]);
+    });
+
+    it("leaves the link when there is more than one form, as the server does", () => {
+        const other = { ...order, id: "f2" };
+
+        expect(shown(withoutServerFilledLinks([order, other, lines]))).toEqual([
+            "order",
+            "product",
+        ]);
+    });
+
+    it("leaves a required link, which the server still asks for", () => {
+        const required = {
+            ...lines,
+            fields: lines.fields.map((f) => ({ ...f, required: true })),
+        };
+
+        expect(shown(withoutServerFilledLinks([order, required]))).toEqual(["order", "product"]);
+    });
+});

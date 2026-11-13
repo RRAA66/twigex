@@ -110,7 +110,7 @@
                 </p>
             </div>
             <AppFieldAggregation
-                v-if="section.sectionType === 'form' && !isNameField"
+                v-if="section.sectionType === 'form' && isNumber"
                 class="col-span-2"
                 :field="field"
                 :rules="section.aggregationRules || []"
@@ -191,6 +191,11 @@ const inputClass =
 const expanded = ref(false);
 
 const isNameField = computed(() => props.field.name === "name");
+
+// A total is a number, so only a number field can hold one.
+const isNumber = computed(() =>
+    ["number", "decimal"].includes((props.field.fieldType || "").toLowerCase()),
+);
 
 const isCalculated = computed(() => props.field.fieldType === "calculations");
 

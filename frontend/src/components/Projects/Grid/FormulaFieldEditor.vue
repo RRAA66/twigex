@@ -39,13 +39,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                 v-model="expressionSource"
                 rows="3"
                 class="mt-2 block w-full rounded-md border-0 py-1.5 font-mono text-sm text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600"
-                :class="{ 'ring-red-400 focus:ring-red-500': !expressionValidation.ok }"
+                :class="{ 'ring-red-400 focus:ring-red-500': showError }"
                 :placeholder="
                     t('projects.grid_view.formula_expression_example_prefix') +
                     ' ' +
                     exampleExpression
                 "
-                @input="fieldRefs.onInput"
+                @input="onExpressionInput"
+                @blur="typing = false"
                 @keydown.down.prevent="fieldRefs.move(1)"
                 @keydown.up.prevent="fieldRefs.move(-1)"
                 @keydown.enter.prevent="
@@ -56,7 +57,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @keydown.tab="(e) => fieldRefs.chooseSelected() && e.preventDefault()"
                 @keydown.esc="fieldRefs.close"
             />
-            <p v-if="!expressionValidation.ok" class="mt-1 text-xs text-red-600" role="alert">
+            <p v-if="showError" class="mt-1 text-xs text-red-600" role="alert">
                 {{ t(expressionValidation.error.key, expressionValidation.error.params) }}
             </p>
             <p v-else-if="!expressionSource.trim()" class="mt-1 text-xs text-gray-400">
@@ -351,7 +352,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref, useId } from "vue";
+import { computed, onBeforeUnmount, ref, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import { Listbox, ListboxButton, ListboxOptions, ListboxOption } from "@headlessui/vue";
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
@@ -383,4 +384,24 @@ const fieldRefs = useFieldRefAutocomplete({
     input: () => expressionInput.value,
     fields: allHeaders,
 });
+
+// A half-typed expression is nearly always wrong, so it is called wrong
+// only after a pause, on leaving the box, and never while a field is being
+// picked from the list.
+const TYPING_PAUSE_MS = 800;
+const typing = ref(false);
+let typingTimer = 0;
+
+const showError = computed(
+    () => !expressionValidation.value.ok && !typing.value && !fieldRefs.visible.value,
+);
+
+function onExpressionInput(event) {
+    fieldRefs.onInput(event);
+    typing.value = true;
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => (typing.value = false), TYPING_PAUSE_MS);
+}
+
+onBeforeUnmount(() => clearTimeout(typingTimer));
 </script>

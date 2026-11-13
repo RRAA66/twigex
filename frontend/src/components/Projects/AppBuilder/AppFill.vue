@@ -79,7 +79,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
 
                 <p v-if="!shownSections.length" class="py-8 text-center text-sm text-gray-400">
-                    {{ t("projects.app_builder.preview_empty") }}
+                    {{
+                        preview
+                            ? t("projects.app_builder.preview_empty")
+                            : t("projects.app_builder.public.nothing_to_fill")
+                    }}
                 </p>
 
                 <fieldset :disabled="!canSubmit" class="min-w-0 divide-y divide-gray-100">
@@ -149,7 +153,7 @@ import {
 import { t } from "@/i18n/index.js";
 import { usePublicApp } from "@/composables/projects/usePublicApp";
 import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
-import { computeAggregatedTotals, formatAutoNumberPreview } from "@/utils/projects/appSectionSync";
+import { computeAggregatedTotals, withoutServerFilledLinks } from "@/utils/projects/appSectionSync";
 import { DEFAULT_ACCENT_COLOR } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
@@ -173,7 +177,7 @@ const { status, loadError, app, configChanged, load } = usePublicApp(() => props
     draft: props.draft ? () => props.draft : null,
 });
 
-const allSections = computed(() => app.value?.sections || []);
+const allSections = computed(() => withoutServerFilledLinks(app.value?.sections || []));
 
 const {
     formData,
@@ -235,15 +239,6 @@ function autoNumberFor(section) {
     const field = section.auto_number_field;
 
     if (!field) return null;
-
-    if (props.preview) {
-        const text = formatAutoNumberPreview(
-            section.auto_number_prefix,
-            section.auto_number_padding,
-        );
-
-        return { field, text, cellText: text };
-    }
 
     return {
         field,

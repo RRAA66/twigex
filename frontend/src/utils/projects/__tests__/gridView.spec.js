@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    keepServedColumns,
     parseViewSort,
     pickView,
     tableDisplayNames,
@@ -57,6 +58,26 @@ describe("viewHeaders", () => {
 
     it("keeps the headers as they are when the table sent none", () => {
         expect(viewHeaders({}, null)).toEqual({ headers: null, widths: [] });
+    });
+});
+
+describe("keepServedColumns", () => {
+    it("drops a column the server left out of the page, with its width", () => {
+        const kept = keepServedColumns(
+            table.headers,
+            [100, 200, 300],
+            [{ name: "name" }, { name: "c2" }],
+        );
+
+        expect(kept.headers.map((h) => h.name)).toEqual(["name", "c2"]);
+        expect(kept.widths).toEqual([100, 300]);
+    });
+
+    it("keeps every column when the page names no headers", () => {
+        const kept = keepServedColumns(table.headers, [100, 200, 300], undefined);
+
+        expect(kept.headers).toBe(table.headers);
+        expect(kept.widths).toEqual([100, 200, 300]);
     });
 });
 

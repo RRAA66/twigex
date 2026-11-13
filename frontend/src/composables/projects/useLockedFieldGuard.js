@@ -54,18 +54,38 @@ export function useLockedFieldGuard({ canOverride, warn }) {
         });
     }
 
-    function confirm() {
-        const run = pending.value;
+    // The approved edit waits for closed(), the dialog's leave, and then for
+    // the dialog to give the focus back to where it was: opened sooner, its
+    // editor would lose the focus.
+    let approvedRun = null;
 
+    function confirm() {
+        approvedRun = pending.value;
         confirmOpen.value = false;
         pending.value = null;
-        run?.();
     }
 
     function cancel() {
         confirmOpen.value = false;
         pending.value = null;
+        approvedRun = null;
     }
 
-    return { confirmOpen, guard, consumeApproval, clearApproval, askOverride, confirm, cancel };
+    function closed() {
+        const run = approvedRun;
+
+        approvedRun = null;
+        if (run) setTimeout(run);
+    }
+
+    return {
+        confirmOpen,
+        guard,
+        consumeApproval,
+        clearApproval,
+        askOverride,
+        confirm,
+        cancel,
+        closed,
+    };
 }

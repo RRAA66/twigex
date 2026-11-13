@@ -22,6 +22,7 @@ vi.mock("@/services/appService", () => ({
         getAllTablesForUser: vi.fn(),
         getTableFieldsForApp: vi.fn(),
         updateWorkspaceApp: vi.fn(),
+        createWorkspaceApp: vi.fn(),
         getAppSessions: vi.fn(),
         getPublicAppListSection: vi.fn(),
     },
@@ -46,7 +47,11 @@ const savedApp = {
     ],
 };
 
-async function mountBuilder({ permissions = ["update_app"] } = {}) {
+async function mountBuilder({
+    permissions = ["update_app"],
+    path = "/p/ws/app-builder/a1",
+    appId = "a1",
+} = {}) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
@@ -60,17 +65,17 @@ async function mountBuilder({ permissions = ["update_app"] } = {}) {
         ],
     });
 
-    await router.push("/p/ws/app-builder/a1");
+    await router.push(path);
 
     const w = mount(AppBuilder, {
-        props: { workspaceId: "ws", appId: "a1" },
+        props: { workspaceId: "ws", appId },
         global: { plugins: [pinia, router] },
         attachTo: document.body,
     });
 
     await flushPromises();
 
-    return w;
+    return Object.assign(w, { router });
 }
 
 async function mountRoutedBuilder() {
@@ -155,6 +160,32 @@ describe("AppBuilder", () => {
         w.unmount();
     });
 
+    it("opens on the tab a link asks for", async () => {
+        const w = await mountBuilder({ path: "/p/ws/app-builder/a1?tab=submissions" });
+
+        await flushPromises();
+
+        expect(w.findAll("nav button")[2].attributes("aria-current")).toBe("page");
+        expect(appService.getAppSessions).toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it("creates a new app on its first save and moves to it", async () => {
+        appService.createWorkspaceApp.mockResolvedValue({ data: { id: "a9" } });
+        appService.updateWorkspaceApp.mockResolvedValue({ data: { ...savedApp, id: "a9" } });
+
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        expect(appService.getWorkspaceApp).not.toHaveBeenCalled();
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+
+        expect(appService.createWorkspaceApp).toHaveBeenCalledTimes(1);
+        expect(w.router.currentRoute.value.params.appId).toBe("a9");
+        w.unmount();
+    });
+
     it("explains a missing permission instead of showing an error", async () => {
         appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
 
@@ -192,6 +223,19 @@ describe("AppBuilder", () => {
         const w = await mountBuilder({ permissions: [] });
 
         expect(button(w, "Save")).toBeUndefined();
+        w.unmount();
+    });
+
+    it("shows the app read-only to a member who may not change apps", async () => {
+        const w = await mountBuilder({ permissions: [] });
+
+        expect(w.text()).toContain("You can look at this app but not change it.");
+        expect(w.find("fieldset").attributes("disabled")).toBeDefined();
+        expect(w.find("fieldset").text()).toContain("Lines");
+
+        await w.findAll("nav button")[3].trigger("click");
+
+        expect(w.find("textarea").element.matches(":disabled")).toBe(true);
         w.unmount();
     });
 

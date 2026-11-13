@@ -8,16 +8,16 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-for="file in value"
             :key="file.id"
             type="button"
-            class="flex h-6 w-7 items-center justify-center rounded bg-gray-100 ring-1 ring-inset ring-gray-300 hover:bg-gray-200"
-            :aria-label="getFileName(file)"
+            class="flex h-6 max-w-xs items-center gap-x-1 rounded bg-gray-100 px-1.5 text-xs text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-200"
             :title="getFileName(file)"
             @click.stop="emit('openFile', file, value)"
         >
             <component
                 :is="fileTypeOf(file).icon"
-                :class="['h-3.5 w-3.5', fileTypeOf(file).color]"
+                :class="['h-3.5 w-3.5 shrink-0', fileTypeOf(file).color]"
                 aria-hidden="true"
             />
+            <span class="truncate">{{ getFileName(file) }}</span>
         </button>
     </span>
 

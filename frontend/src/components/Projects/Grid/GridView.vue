@@ -638,7 +638,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                 v-if="
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name' &&
-                                                                    !props.isSingleSelect
+                                                                    !props.isSingleSelect &&
+                                                                    canCreateRow
                                                                 "
                                                                 class="p-1 rounded-full hover:bg-gray-100 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-gray-300 flex-shrink-0"
                                                                 @click.stop="addSubtask(item)"
@@ -657,6 +658,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                         <button
                                                             v-if="
                                                                 isDialog &&
+                                                                canDeleteRow &&
                                                                 getHeaderType(colIndex)
                                                                     .header_name === 'name' &&
                                                                 !isProtectedStatus(colIndex, item)
@@ -925,7 +927,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </div>
                     </div>
 
-                    <div class="new-task-row-sticky">
+                    <div v-if="canCreateRow" class="new-task-row-sticky">
                         <div :class="!isAddingTask ? 'grid-row empty-row' : 'grid-row'">
                             <div
                                 class="grid-item-text"
@@ -1110,6 +1112,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :confirm-label="t('projects.grid_view.locked_field_confirm_button')"
             @confirm="confirmLockOverride"
             @close="cancelLockOverride"
+            @after-leave="lockConfirmClosed"
         />
     </div>
 </template>
@@ -1170,6 +1173,7 @@ import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { isBlank, newFieldColumn, normalizeTaskRow, withoutTask } from "@/utils/projects/rows";
 import {
+    keepServedColumns,
     parseViewSort,
     pickView,
     tableDisplayNames,
@@ -1369,7 +1373,9 @@ function onHeaderDrop(evt) {
         .updateGridHeaderOrder({
             workspace_id: route.params.id,
             table_id: route.params.tid,
-            headers: tableHeaders.value.map((header) => ({
+            // The view's order is shared, so the columns this user's role
+            // withholds keep their place for everyone else.
+            headers: [...tableHeaders.value, ...withheldColumns].map((header) => ({
                 id: header.id,
                 name: header.name,
             })),
@@ -1511,6 +1517,12 @@ const { loadTablePreset, storeTablePreset } = useTableFilters();
 const rolesStore = useWorkspaceRolesStore();
 const canEditRow = computed(() =>
     rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "update_task"),
+);
+const canCreateRow = computed(() =>
+    rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "create_task"),
+);
+const canDeleteRow = computed(() =>
+    rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "delete_task"),
 );
 const canEditFields = computed(() => {
     const permissions = rolesStore.userPermissions;
@@ -2162,6 +2174,7 @@ const {
     askOverride: askLockOverride,
     confirm: confirmLockOverride,
     cancel: cancelLockOverride,
+    closed: lockConfirmClosed,
 } = useLockedFieldGuard({
     canOverride: canOverrideLockedFields,
     warn: (event) => {
@@ -2347,6 +2360,8 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
             // point for guardLockedField to ask before the fact.
             if (canOverrideLockedFields.value && !opts.override) {
                 askLockOverride(() => saveValue(colIndex, item, event, { override: true }));
+
+                return false;
             } else if (event?.target instanceof Element) {
                 lockWarningRef.value?.show(event.target, message);
             } else {
@@ -2355,6 +2370,10 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
         } else {
             useAlertStore().showError(message);
         }
+
+        // The editor has finished with its value, so leaving it open would
+        // show the refused value as if it were saved.
+        resetEditState();
 
         return false;
     }
@@ -2589,6 +2608,10 @@ async function loadCount(request, { keepShown = false } = {}) {
 
 // Moving to another page keeps the total, since only a new view, filter or
 // reload can change it.
+// Columns the table list named but the rows did not carry: fields the role
+// hides.
+let withheldColumns = [];
+
 const fetchPage = async (page, { reuseCount = false } = {}) => {
     const req = pageLoad.start();
     const { signal } = req;
@@ -2625,6 +2648,20 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
 
         if (!req.isCurrent()) return;
         const base = resp?.data?.data_base || [];
+
+        if (!props.isDialog) {
+            const kept = keepServedColumns(
+                tableHeaders.value,
+                columnWidths.value,
+                resp?.data?.headers,
+            );
+
+            if (kept.headers !== tableHeaders.value) {
+                withheldColumns = tableHeaders.value.filter((h) => !kept.headers.includes(h));
+                updateTableHeaders(kept.headers);
+                columnWidths.value = kept.widths;
+            }
+        }
 
         currentPage.value = page;
         if (!props.isDialog) workspaceStore.gridPage = page;
@@ -3141,6 +3178,8 @@ const loadData = async () => {
         selectedView.value = selectedViewData;
 
         const { headers, widths } = viewHeaders(table, selectedViewData);
+
+        withheldColumns = [];
 
         if (headers) {
             updateTableHeaders(headers);

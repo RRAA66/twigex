@@ -5,6 +5,7 @@ import { reactive, ref, toValue, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import { extractErrorMessage } from "@/utils/errors";
+import { safeHref } from "@/utils/links";
 import {
     appFieldType,
     applyLinkedFieldChange,
@@ -29,6 +30,9 @@ export function usePublicAppSubmit(sections) {
     // A bot fills every input; the server then drops the submission while
     // answering as if it was saved.
     const honeypot = ref("");
+    // The keys of fieldErrors that hold a link the server would refuse; those
+    // stay until the link is safe, not merely filled.
+    const unsafeLinks = new Set();
 
     function makeEmptyRow(section) {
         const row = {};
@@ -96,11 +100,18 @@ export function usePublicAppSubmit(sections) {
         );
     }
 
+    function isUnsafeLink(val) {
+        return !isEmpty(val) && safeHref(val) === null;
+    }
+
     function clearFilledErrors() {
         for (const key of Object.keys(fieldErrors)) {
             const [sectionId, rowIdx, name] = key.split(".");
+            const val = formData[sectionId]?.[rowIdx]?.[name];
 
-            if (!isEmpty(formData[sectionId]?.[rowIdx]?.[name])) delete fieldErrors[key];
+            if (isEmpty(val) || (unsafeLinks.has(key) && isUnsafeLink(val))) continue;
+            delete fieldErrors[key];
+            unsafeLinks.delete(key);
         }
     }
 
@@ -117,6 +128,7 @@ export function usePublicAppSubmit(sections) {
 
     function validate(visibleSections) {
         Object.keys(fieldErrors).forEach((k) => delete fieldErrors[k]);
+        unsafeLinks.clear();
 
         for (const section of visibleSections) {
             if (section.section_type === "list") continue;
@@ -134,6 +146,19 @@ export function usePublicAppSubmit(sections) {
                         fieldErrors[`${section.id}.${rowIdx}.${field.header_name}`] = t.value(
                             "common.error.required_field",
                         );
+                    }
+                }
+
+                // The server refuses these too; saying so at the field shows
+                // which answer to change.
+                for (const field of section.fields.filter(
+                    (f) => f.visible && appFieldType(f) === "url" && isFieldVisible(f, row),
+                )) {
+                    if (isUnsafeLink(row[field.header_name])) {
+                        const key = `${section.id}.${rowIdx}.${field.header_name}`;
+
+                        fieldErrors[key] = t.value("projects.app_builder.unsafe_link");
+                        unsafeLinks.add(key);
                     }
                 }
             }

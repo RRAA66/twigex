@@ -31,4 +31,19 @@ describe("AppSubmissionValue", () => {
         expect(w.text()).toContain("Acme");
         expect(w.emitted("openLinked")).toHaveLength(1);
     });
+
+    it("names each file sent, and opens it", async () => {
+        setActivePinia(createPinia());
+
+        const files = [{ id: "f1", name: "contract.pdf" }];
+        const w = mount(AppSubmissionValue, {
+            props: { header: { header_name: "doc", field_type: "file" }, value: files },
+        });
+
+        expect(w.text()).toContain("contract.pdf");
+
+        await w.find("button").trigger("click");
+
+        expect(w.emitted("openFile")[0]).toEqual([files[0], files]);
+    });
 });

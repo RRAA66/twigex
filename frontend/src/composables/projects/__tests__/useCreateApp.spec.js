@@ -17,29 +17,15 @@ describe("useCreateApp", () => {
         setActivePinia(createPinia());
     });
 
-    it("creates one app however often it is asked while the first is on its way", async () => {
-        appService.createWorkspaceApp.mockResolvedValue({ data: { id: "a1" } });
-
+    it("opens a blank app without creating it, so leaving it leaves nothing behind", () => {
         const { createApp } = useCreateApp();
 
-        await Promise.all([createApp("ws"), createApp("ws")]);
+        createApp("ws");
 
-        expect(appService.createWorkspaceApp).toHaveBeenCalledTimes(1);
+        expect(appService.createWorkspaceApp).not.toHaveBeenCalled();
         expect(push).toHaveBeenCalledWith({
             name: "app-builder",
-            params: { id: "ws", appId: "a1" },
+            params: { id: "ws", appId: "new" },
         });
-    });
-
-    it("can create another once the first has failed", async () => {
-        appService.createWorkspaceApp.mockRejectedValueOnce(new Error("down"));
-        appService.createWorkspaceApp.mockResolvedValueOnce({ data: { id: "a2" } });
-
-        const { createApp } = useCreateApp();
-
-        await createApp("ws");
-        await createApp("ws");
-
-        expect(appService.createWorkspaceApp).toHaveBeenCalledTimes(2);
     });
 });

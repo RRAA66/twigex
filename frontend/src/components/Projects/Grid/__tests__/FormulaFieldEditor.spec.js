@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { nextTick, ref } from "vue";
 import FormulaFieldEditor from "@/components/Projects/Grid/FormulaFieldEditor.vue";
@@ -44,5 +44,37 @@ describe("FormulaFieldEditor", () => {
             .filter((label) => labels.includes(label));
 
         expect(named).toEqual(labels);
+    });
+
+    describe("a half-typed expression", () => {
+        afterEach(() => vi.useRealTimers());
+
+        it("is not called wrong while being typed, only after a pause or on leaving", async () => {
+            vi.useFakeTimers();
+            const { editor, w } = mountEditor();
+
+            editor.mode.value = "advanced";
+            await nextTick();
+
+            const box = w.find("textarea");
+
+            await box.setValue("1 +");
+            expect(w.find("[role='alert']").exists()).toBe(false);
+
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(w.find("[role='alert']").exists()).toBe(true);
+
+            // Picking a field from the list is still under way.
+            await box.setValue("1 + [Qt");
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(w.find("li").text()).toBe("Qty");
+            expect(w.find("[role='alert']").exists()).toBe(false);
+
+            await box.setValue("2 *");
+            expect(w.find("[role='alert']").exists()).toBe(false);
+
+            await box.trigger("blur");
+            expect(w.find("[role='alert']").exists()).toBe(true);
+        });
     });
 });

@@ -213,6 +213,20 @@ function viewOrder(order) {
     }
 }
 
+// The route id of an app not created yet: the server creates it on the first
+// save, so leaving it unsaved leaves nothing behind.
+export const NEW_APP_ID = "new";
+
+function blankApp() {
+    return appFromApi({
+        name: t.value("projects.app_builder.untitled"),
+        description: "",
+        requires_login: false,
+        accent_color: "#4F46E5",
+        sections: [],
+    });
+}
+
 export function useAppBuilder(workspaceId, appId) {
     const alertStore = useAlertStore();
 
@@ -241,6 +255,15 @@ export function useAppBuilder(workspaceId, appId) {
 
     async function load() {
         const request = ++loadRequest;
+
+        if (appId.value === NEW_APP_ID) {
+            currentApp.value = blankApp();
+            savedPayload.value = payloadOf(currentApp.value);
+            savedSectionIds.value = [];
+            status.value = "ready";
+
+            return;
+        }
 
         status.value = "loading";
         try {
@@ -307,6 +330,18 @@ export function useAppBuilder(workspaceId, appId) {
         try {
             const payload = appPayload(app, workspaceId.value);
             const sent = JSON.stringify(payload);
+
+            if (!app.id) {
+                const { data } = await appService.createWorkspaceApp(workspaceId.value, {
+                    ...payload,
+                    sections: [],
+                });
+
+                // Kept at once, so a retry after a failed update below
+                // updates this app rather than creating another.
+                app.id = data.id;
+            }
+
             const res = await appService.updateWorkspaceApp(workspaceId.value, app.id, payload);
 
             savedSectionIds.value = (res.data?.sections || []).map((s) => s.id);
