@@ -7,8 +7,8 @@ import RoleAppPermissions from "@/components/Projects/Members/RoleAppPermissions
 
 const apps = [{ id: "a1", name: "Invoices" }];
 
-function mountPerms(modelValue) {
-    return mount(RoleAppPermissions, { props: { apps, modelValue } });
+function mountPerms(modelValue, custom = modelValue.length > 0) {
+    return mount(RoleAppPermissions, { props: { apps, modelValue, custom } });
 }
 
 describe("RoleAppPermissions", () => {
@@ -20,9 +20,29 @@ describe("RoleAppPermissions", () => {
 
         await custom.trigger("click");
 
+        expect(w.emitted("update:custom")).toEqual([[true]]);
         expect(w.emitted("update:modelValue")).toEqual([
             [[{ app_id: "a1", action: "view", level: 0 }]],
         ]);
+    });
+
+    it("switches back to all apps by clearing the ticks", async () => {
+        const w = mountPerms([{ app_id: "a1", action: "view", level: 0 }]);
+        const [all] = w.findAll("button");
+
+        await all.trigger("click");
+
+        expect(w.emitted("update:custom")).toEqual([[false]]);
+        expect(w.emitted("update:modelValue")).toEqual([[[]]]);
+    });
+
+    it("stays on custom with no app ticked", () => {
+        const w = mountPerms([], true);
+        const [all, custom] = w.findAll("button");
+
+        expect(all.attributes("aria-pressed")).toBe("false");
+        expect(custom.attributes("aria-pressed")).toBe("true");
+        expect(w.find("input[aria-label='View: Invoices']").element.checked).toBe(false);
     });
 
     it("names each app's controls and sends their changes", async () => {
