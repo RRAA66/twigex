@@ -33,14 +33,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <span v-else-if="Array.isArray(value)" class="flex flex-wrap gap-1">
         <component
-            :is="linkTable && item.id ? 'button' : 'span'"
+            :is="opensLinked(item) ? 'button' : 'span'"
             v-for="item in value"
             :key="item.id || item"
-            :type="linkTable && item.id ? 'button' : undefined"
-            :class="[CHIP, linkTable && item.id ? CHIP_LINK : 'bg-gray-100 text-gray-700']"
-            @click.stop="linkTable && item.id && emit('openLinked', item, linkTable)"
+            :type="opensLinked(item) ? 'button' : undefined"
+            :class="[CHIP, opensLinked(item) ? CHIP_LINK : 'bg-gray-100 text-gray-700']"
+            @click.stop="opensLinked(item) && emit('openLinked', item, linkTable)"
         >
-            {{ item.name || item }}
+            {{ chipLabel(item) }}
         </component>
     </span>
 
@@ -80,6 +80,7 @@ import { computed } from "vue";
 import useDateOperations from "@/composables/useDateOperations.js";
 import { fileTypeOf, getFileName } from "@/utils/projects/files";
 import FormSubmissionValue from "@/components/Projects/Form/FormSubmissionValue.vue";
+import { t } from "@/i18n/index.js";
 
 const CHIP = "inline-flex max-w-xs truncate rounded-md px-2 py-0.5 text-xs font-medium";
 const CHIP_LINK = "bg-indigo-50 text-indigo-700 hover:bg-indigo-100";
@@ -97,6 +98,17 @@ const { getDate, getTimestampFromDateString } = useDateOperations();
 const isFiles = computed(() => props.header.field_type === "file" && Array.isArray(props.value));
 
 const linkTable = computed(() => props.header.linked_id);
+
+// A linked task the viewer may not see comes without its name, as in Grid.
+const opensLinked = (item) => Boolean(linkTable.value && item?.id && !item.restricted);
+
+const chipLabel = (item) => {
+    if (item?.restricted) return t.value("projects.grid_view.restricted_record");
+    if (item && typeof item === "object")
+        return item.name || t.value("projects.grid_view.unnamed_record");
+
+    return item;
+};
 
 const isDate = computed(() => ["date", "default_date"].includes(props.header.field_type));
 
