@@ -81,6 +81,12 @@ export function readOnlyFieldNames(served) {
     return new Set((served || []).filter((h) => h.read_only).map((h) => h.name));
 }
 
+// withReadOnly marks the headers the server named read-only, so the task
+// panel opened from a grid locks the same fields the grid does.
+export function withReadOnly(headers, names) {
+    return headers.map((h) => (names.has(h.name) ? { ...h, read_only: true } : h));
+}
+
 // tableDisplayNames maps each table's id to the name it is shown by.
 export function tableDisplayNames(tables) {
     const names = {};

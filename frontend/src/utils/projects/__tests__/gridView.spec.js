@@ -10,6 +10,7 @@ import {
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
+    withReadOnly,
 } from "../gridView";
 
 const table = {
@@ -95,6 +96,17 @@ describe("readOnlyFieldNames", () => {
 
     it("names none when the page names no headers", () => {
         expect(readOnlyFieldNames(undefined).size).toBe(0);
+    });
+});
+
+describe("withReadOnly", () => {
+    it("marks the named fields read-only and leaves the headers given unchanged", () => {
+        const headers = [{ name: "name" }, { name: "email" }];
+
+        const marked = withReadOnly(headers, new Set(["email"]));
+
+        expect(marked.map((h) => !!h.read_only)).toEqual([false, true]);
+        expect(headers[1].read_only).toBeUndefined();
     });
 });
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
 )
 
 type fieldAccessRoles struct {
@@ -341,5 +342,46 @@ func TestHeadersMarkTheFieldsTheRoleMayOnlyRead(t *testing.T) {
 	}
 	if headers[1].ReadOnly {
 		t.Error("the headers passed in were changed, want them left as they are")
+	}
+}
+
+type navTablesStore struct {
+	store.WorkspaceStore
+	columns []*sql.ColumnType
+}
+
+func (n navTablesStore) GetTableList(context.Context, string, string) ([]model.WorkspaceTable, error) {
+	return []model.WorkspaceTable{{ID: "t1", Name: "ws_tasks"}}, nil
+}
+
+func (n navTablesStore) GetTableViewMetadata(string, string, []string) (map[string]*model.WorkspaceTableViewMetadata, error) {
+	return map[string]*model.WorkspaceTableViewMetadata{"t1": {}}, nil
+}
+
+func (n navTablesStore) GetSharedViewIDsForUser(string, string) ([]string, error) { return nil, nil }
+
+func (n navTablesStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
+	return n.columns, nil
+}
+
+func (n navTablesStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"priority": {Name: "priority"}}}, nil
+}
+
+func TestTheTableListMarksTheFieldsTheRoleMayOnlyRead(t *testing.T) {
+	a := &App{Store: store.Store{Workspace: navTablesStore{columns: columnTypes(t, "name", "priority")}}}
+	va := fieldAccessRoles{restricted: map[string]string{"priority": model.FieldAccessReadOnly}}
+
+	tables, err := a.hydrateWorkspaceTables(context.Background(), "ws", "u1", nil, va, true, 0, 0)
+	if err != nil {
+		t.Fatalf("hydrate: %v", err)
+	}
+
+	got := map[string]bool{}
+	for _, h := range tables[0].Headers {
+		got[h.Name] = h.ReadOnly
+	}
+	if !got["priority"] || got["name"] {
+		t.Errorf("read-only marks %v, want only priority", got)
 	}
 }

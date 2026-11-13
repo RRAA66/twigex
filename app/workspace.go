@@ -6297,7 +6297,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 			if (navOnly || rt.ParentTableID != "") && !rt.SingleSelect {
 				table.DataBase = []map[string]any{}
 				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rawName); err == nil {
-					table.Headers = a.buildTableHeaders(rt.ID, colTypes, true, true)
+					table.Headers = markReadOnlyHeaders(a.buildTableHeaders(rt.ID, colTypes, true, true), va.RestrictedFields(table.ID))
 				} else {
 					table.Headers = []model.WorkspaceHeaders{}
 				}

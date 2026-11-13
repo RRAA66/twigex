@@ -1183,6 +1183,7 @@ import {
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
+    withReadOnly,
 } from "@/utils/projects/gridView";
 import { safeHref } from "@/utils/links";
 import { withoutFilterOptions } from "@/utils/projects/filterCombine";
@@ -2770,7 +2771,7 @@ function showFullView(item, colIndex, type) {
                 useAlertStore().showError(extractErrorMessage(error));
             });
     } else {
-        setFullViewHeaders.value = tableHeaders.value;
+        setFullViewHeaders.value = withReadOnly(tableHeaders.value, readOnlyFields.value);
         setTableID.value = route.params.tid;
         selectedItem.value = item;
         showFullTask.value = true;
