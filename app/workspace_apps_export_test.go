@@ -17,6 +17,9 @@ import (
 	"github.com/twigex/twigex/store"
 )
 
+// noGridRole is a role without view_grid.
+const noGridRole = "no-grid"
+
 type fakeAppExportStore struct {
 	store.WorkspaceStore
 	app         *model.WorkspaceApp
@@ -62,6 +65,10 @@ func (f *fakeAppExportStore) GetRolesByName(names []string, _ string) ([]model.P
 	for _, name := range names {
 		if name == "admin" {
 			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-admin", Name: "admin", Permissions: []string{model.PermissionUpdateApp, model.PermissionViewGrid}})
+			continue
+		}
+		if name == noGridRole {
+			roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name})
 			continue
 		}
 		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, PerTableMode: f.perTableRole, Permissions: []string{model.PermissionViewGrid}})
