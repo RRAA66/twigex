@@ -513,7 +513,8 @@ export const columnTotal = (header, rows, allHeaders = []) => {
             .map((row) => toNumber(evaluateFormulaForRow({ ...header, formula: spec }, row)))
             .filter(Number.isFinite);
 
-        return combineTotals(name, nums);
+        // Each row's product is an amount of its own, such as a line total.
+        return combineTotals(name === "PRODUCT" ? "SUM" : name, nums);
     }
 
     if (AGGREGATORS.has(name) && !hasFieldArgs) {

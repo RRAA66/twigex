@@ -136,6 +136,10 @@ describe("columnTotal", () => {
         expect(columnTotal(calc({ name: "MIN", args: fields("a", "b") }), rows)).toBe(1);
     });
 
+    it("adds up each row's PRODUCT over fields instead of multiplying the rows", () => {
+        expect(columnTotal(calc({ name: "PRODUCT", args: fields("a", "b") }), rows)).toBe(14);
+    });
+
     it("combines the typed values of an aggregate over no fields", () => {
         expect(columnTotal(calc({ name: "MAX", args: [] }), rows)).toBe(6);
     });
