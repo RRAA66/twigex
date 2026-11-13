@@ -92,15 +92,21 @@ func (a *App) checkAppSectionTables(ctx context.Context, user model.User, sectio
 		if !ok || !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) {
 			return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
+
+		for _, f := range sec.Fields {
+			if model.IsServerKeptColumn(f.HeaderName) {
+				return model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+		}
 	}
 
-	return a.checkAppAggregationRules(ctx, user, sections)
+	return a.checkAppServerWrites(ctx, user, sections)
 }
 
-// A total is written into its target on every submit, so both ends must be
-// fields of their tables the editor may change, never a column the server
-// keeps.
-func (a *App) checkAppAggregationRules(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) *model.AppError {
+// A total is written into its target, and an auto-number into its field, on
+// every submit, so each must be a field of its table the editor may change,
+// never a column the server keeps.
+func (a *App) checkAppServerWrites(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) *model.AppError {
 	byID := make(map[string]model.WorkspaceAppSection, len(sections))
 	for _, sec := range sections {
 		byID[sec.ID] = sec
@@ -130,6 +136,17 @@ func (a *App) checkAppAggregationRules(ctx context.Context, user model.User, sec
 	}
 
 	for _, sec := range sections {
+		if sec.AutoNumberField != "" {
+			ok, appErr := editable(sec, sec.AutoNumberField)
+			if appErr != nil {
+				return appErr
+			}
+
+			if !ok {
+				return model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+		}
+
 		for _, rule := range sec.AggregationRules {
 			source, found := byID[rule.SourceSectionID]
 			if !found || rule.SourceSectionID == "" {

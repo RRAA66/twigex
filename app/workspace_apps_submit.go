@@ -541,7 +541,11 @@ func aggregateAppTotals(rows []*appSubmitRow) {
 
 func (a *App) numberAppRow(ctx context.Context, row *appSubmitRow) *model.AppError {
 	section := row.section
-	if !section.AutoNumberEnabled || section.AutoNumberField == "" {
+	if !section.AutoNumberEnabled || section.AutoNumberField == "" || model.IsServerKeptColumn(section.AutoNumberField) {
+		return nil
+	}
+
+	if _, limited := section.restricted[section.AutoNumberField]; limited {
 		return nil
 	}
 

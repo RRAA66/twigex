@@ -1939,3 +1939,42 @@ func TestGetPublicAppLinkedItems_IgnoresAFieldTheAppHides(t *testing.T) {
 		t.Errorf("read the rows of a hidden field's table")
 	}
 }
+
+func autoNumberApp(field string) (*App, *fakeAppSubmitStore) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			AutoNumberEnabled: true, AutoNumberField: field, AutoNumberPrefix: "INV-", AutoNumberPadding: 4,
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "amount", Visible: true}},
+		}},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+
+	return newSubmitAppTestApp(ws, &fakeAuthCounter{}), ws
+}
+
+func TestSubmitPublicApp_DoesNotNumberAFieldTheRoleRestricts(t *testing.T) {
+	a, ws := autoNumberApp("number")
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"number": model.FieldAccessReadOnly}}}
+
+	if appErr := submitForm(a, map[string]interface{}{"amount": "10"}); appErr != nil {
+		t.Fatalf("SubmitPublicApp: %v", appErr)
+	}
+
+	if v, ok := ws.rows[0]["number"]; ok {
+		t.Errorf("wrote number = %v into a field the role restricts", v)
+	}
+}
+
+func TestSubmitPublicApp_DoesNotNumberAColumnTheServerKeeps(t *testing.T) {
+	a, ws := autoNumberApp("deleted_at")
+
+	if appErr := submitForm(a, map[string]interface{}{"amount": "10"}); appErr != nil {
+		t.Fatalf("SubmitPublicApp: %v", appErr)
+	}
+
+	if v, ok := ws.rows[0]["deleted_at"]; ok {
+		t.Errorf("wrote deleted_at = %v", v)
+	}
+}
