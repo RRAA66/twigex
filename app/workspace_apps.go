@@ -1018,7 +1018,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 		}
 
 		for _, f := range s.Fields {
-			if f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID {
+			if f.Visible && (f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID) {
 				workspaceID = s.WorkspaceID
 				hidden := a.hiddenFieldsFor(*user, s.WorkspaceID, linkedTableID)
 				extraCols = append(extraCols, fetchFromColsForLinkedField(s, f.HeaderName, hidden)...)
@@ -1037,6 +1037,12 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	}
 
 	if tableName == "" {
+		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
+	}
+
+	// A single-select's options belong to the section's own table; a link's
+	// rows are another table's.
+	if !singleSelect && !a.canReadTable(ctx, *user, workspaceID, linkedTableID) {
 		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
 	}
 

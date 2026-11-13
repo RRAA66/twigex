@@ -47,6 +47,7 @@ type fakeAppSubmitStore struct {
 	autoNumber        int64
 	headerMeta        *model.TableHeaderMeta
 	options           []string
+	tableWorkspaces   map[string]string
 }
 
 // Writes all of a submission or, for insertErrTable, none of it, as the
@@ -173,6 +174,9 @@ func (f *fakeAppSubmitStore) GetAppLinkTables(context.Context, string) ([]model.
 }
 
 func (f *fakeAppSubmitStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	if ws, ok := f.tableWorkspaces[tableID]; ok {
+		return ws, nil
+	}
 	for _, sec := range f.app.Sections {
 		if sec.TableID == tableID && sec.WorkspaceID != "" {
 			return sec.WorkspaceID, nil
@@ -1685,7 +1689,10 @@ func TestPublicApp_SectionOfAWorkspaceTheUserIsNotInIsLeftOut(t *testing.T) {
 }
 
 func TestPublicApp_PickerScopesRowsByTheSectionsWorkspace(t *testing.T) {
-	fake := &fakeAppSubmitStore{app: crossWorkspaceApp(), workspaceMembers: map[string]bool{"u1": true}}
+	fake := &fakeAppSubmitStore{
+		app: crossWorkspaceApp(), workspaceMembers: map[string]bool{"u1": true},
+		tableWorkspaces: map[string]string{"t-clients": "ws2"},
+	}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 	a.WorkspaceRoles = workspaceScopedRoles{ownOnlyIn: "ws2"}
 
@@ -1891,5 +1898,44 @@ func TestSubmitPublicApp_RefusesValuesAFieldWouldNotTake(t *testing.T) {
 				t.Errorf("wrote %v", ws.rows)
 			}
 		})
+	}
+}
+
+func pickerApp(visible bool) *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "client", Visible: visible, FieldType: "link", LinkedID: "l-client", ParentTableID: "t-clients"}},
+		}},
+	}
+}
+
+func TestGetPublicAppLinkedItems_HidesATableTheRoleHides(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: pickerApp(true), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-clients"}}
+
+	_, appErr := a.GetPublicAppLinkedItems(context.Background(), "tok", "t-clients", testAppUser, "", 1, 10)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Fatalf("want 404, got %v", appErr)
+	}
+
+	if len(fake.linkedRowsAccess) != 0 {
+		t.Errorf("read the hidden table's rows")
+	}
+}
+
+func TestGetPublicAppLinkedItems_IgnoresAFieldTheAppHides(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: pickerApp(false), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	_, appErr := a.GetPublicAppLinkedItems(context.Background(), "tok", "t-clients", testAppUser, "", 1, 10)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Fatalf("want 404, got %v", appErr)
+	}
+
+	if len(fake.linkedRowsAccess) != 0 {
+		t.Errorf("read the rows of a hidden field's table")
 	}
 }
