@@ -741,7 +741,7 @@ type WorkspaceStore interface {
 	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
 	GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error)
 	UpdateApp(ctx context.Context, app *model.WorkspaceApp) error
-	DeleteApp(ctx context.Context, appID, workspaceID string) error
+	DeleteApp(ctx context.Context, appID, workspaceID string) (bool, error)
 	GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error)
 	// extraCols must stay exactly the columns a fetch-from field needs: the
 	// public caller is only token-scoped.

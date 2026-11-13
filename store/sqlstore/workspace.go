@@ -9172,10 +9172,11 @@ func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.Workspac
 	return tx.Commit()
 }
 
-func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID string) error {
+// DeleteApp reports whether the workspace had the app.
+func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID string) (bool, error) {
 	tx, err := w.Db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	defer tx.Rollback()
@@ -9192,14 +9193,23 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 		`DELETE FROM workspace_app_sequences WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_section_fields WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_sections WHERE app_id IN (SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?)`,
-		`DELETE FROM workspace_apps WHERE id = ? AND workspace_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, query, appID, workspaceID); err != nil {
-			return err
+			return false, err
 		}
 	}
 
-	return tx.Commit()
+	res, err := tx.ExecContext(ctx, `DELETE FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
+	if err != nil {
+		return false, err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+
+	return n > 0, tx.Commit()
 }
 
 func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error) {

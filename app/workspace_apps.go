@@ -512,12 +512,21 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if !validLinkID(appID) {
+		return model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	if err := a.Store.Workspace.DeleteApp(ctx, appID, workspaceID); err != nil {
+	deleted, err := a.Store.Workspace.DeleteApp(ctx, appID, workspaceID)
+	if err != nil {
 		tlog.Errorw("Failed to delete workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
 		return model.NewAppError("workspace.app_delete_failed", http.StatusInternalServerError)
+	}
+
+	if !deleted {
+		return model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 
 	a.removePendingAppFiles(ctx, appID)

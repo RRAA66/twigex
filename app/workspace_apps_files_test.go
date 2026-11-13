@@ -38,9 +38,9 @@ func (f *fakeAppFileStore) GetRolesByName(names []string, _ string) ([]model.Pro
 	return []model.ProjectWorkspaceRole{{ID: "r-member", Name: "member", Permissions: []string{model.PermissionDeleteApp, model.PermissionViewGrid}}}, nil
 }
 
-func (f *fakeAppFileStore) DeleteApp(_ context.Context, appID, _ string) error {
+func (f *fakeAppFileStore) DeleteApp(_ context.Context, appID, workspaceID string) (bool, error) {
 	f.deletedApp = appID
-	return nil
+	return appID == f.app.ID && workspaceID == f.app.WorkspaceID, nil
 }
 
 func fileFieldApp() (*App, *fakeAppFileStore) {
@@ -199,5 +199,37 @@ func TestDeleteWorkspaceAppRemovesItsPendingFiles(t *testing.T) {
 
 	if left, _ := os.ReadDir(filepath.Join(root, "app-uploads", "app1")); len(left) != 0 {
 		t.Errorf("deleted app's pending area holds %v", left)
+	}
+}
+
+func TestDeleteWorkspaceAppKeepsFilesWhenNoAppWasDeleted(t *testing.T) {
+	a, ws := fileFieldApp()
+	ws.workspaceMembers = map[string]bool{testAppUser.ID: true}
+	root := useLocalProjectFiles(t, a)
+
+	uploadToApp(t, a, testAppUser, "report.pdf", "%PDF-1.4")
+	ws.app.WorkspaceID = "ws2"
+
+	appErr := a.DeleteWorkspaceApp(context.Background(), "app1", "ws1", *testAppUser)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Fatalf("want 404, got %v", appErr)
+	}
+
+	if left, _ := os.ReadDir(filepath.Join(root, "app-uploads", "app1")); len(left) == 0 {
+		t.Error("removed the uploads of an app that was not deleted")
+	}
+}
+
+func TestDeleteWorkspaceAppRefusesAnIDThatIsNotOne(t *testing.T) {
+	a, ws := fileFieldApp()
+	ws.workspaceMembers = map[string]bool{testAppUser.ID: true}
+
+	appErr := a.DeleteWorkspaceApp(context.Background(), "../app1", "ws1", *testAppUser)
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %v", appErr)
+	}
+
+	if ws.deletedApp != "" {
+		t.Errorf("deleted %q", ws.deletedApp)
 	}
 }

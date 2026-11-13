@@ -32,8 +32,13 @@ func TestDeleteAppLeavesAnotherWorkspacesAppIntact(t *testing.T) {
 	seedWorkspaceApp(t, "app-b", "ws-b")
 
 	w := &workspaceRepository{Db: db}
-	if err := w.DeleteApp(context.Background(), "app-b", "ws-a"); err != nil {
+	deleted, err := w.DeleteApp(context.Background(), "app-b", "ws-a")
+	if err != nil {
 		t.Fatalf("DeleteApp: %v", err)
+	}
+
+	if deleted {
+		t.Error("reported another workspace's app deleted")
 	}
 
 	for _, table := range []string{"workspace_apps", "workspace_app_sections", "workspace_app_section_fields", "workspace_app_sequences"} {
@@ -50,8 +55,13 @@ func TestDeleteAppRemovesItsSectionsFieldsAndSequences(t *testing.T) {
 	seedWorkspaceApp(t, "app-b", "ws-b")
 
 	w := &workspaceRepository{Db: db}
-	if err := w.DeleteApp(context.Background(), "app-a", "ws-a"); err != nil {
+	deleted, err := w.DeleteApp(context.Background(), "app-a", "ws-a")
+	if err != nil {
 		t.Fatalf("DeleteApp: %v", err)
+	}
+
+	if !deleted {
+		t.Error("did not report the app deleted")
 	}
 
 	for _, table := range []string{"workspace_apps", "workspace_app_sections", "workspace_app_section_fields", "workspace_app_sequences"} {

@@ -43,7 +43,7 @@ func TestDeleteAppRemovesItsSessionsSubmissionsAndMembers(t *testing.T) {
 	}
 
 	w := &workspaceRepository{Db: db}
-	if err := w.DeleteApp(context.Background(), "app-a", "ws-a"); err != nil {
+	if _, err := w.DeleteApp(context.Background(), "app-a", "ws-a"); err != nil {
 		t.Fatalf("DeleteApp: %v", err)
 	}
 
