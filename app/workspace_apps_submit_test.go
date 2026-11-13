@@ -2161,3 +2161,43 @@ func TestSubmitPublicApp_RecordsEachRowCreatedAsTheGridDoes(t *testing.T) {
 		t.Errorf("recorded %v, want %v: one per row the app created", activity.actions, want)
 	}
 }
+
+func hiddenLinkApp() (*App, *fakeAppSubmitStore) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "client", Visible: true, Required: true, FieldType: "link", LinkedID: "link-tbl-client", ParentTableID: "t-clients"},
+		model.WorkspaceAppSectionField{HeaderName: "notes", Visible: true},
+	)
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-clients"}}
+
+	return a, ws
+}
+
+func TestAppHidesALinkFieldToATableTheUserCannotSee(t *testing.T) {
+	a, ws := hiddenLinkApp()
+
+	sections, _ := a.sectionsForUser(context.Background(), testAppUser, ws.app, ws.app.Sections)
+	if len(sections) != 1 {
+		t.Fatalf("got %d sections, want the form", len(sections))
+	}
+	for _, f := range sections[0].Fields {
+		if f.HeaderName == "client" {
+			t.Errorf("the app shows the link to a table the role hides")
+		}
+	}
+}
+
+func TestSubmitPublicApp_LinkToATableTheUserCannotSeeIsNeitherRequiredNorWritten(t *testing.T) {
+	a, ws := hiddenLinkApp()
+
+	if appErr := submitForm(a, map[string]interface{}{"notes": "hi"}); appErr != nil {
+		t.Fatalf("got %v, want the submission accepted: the hidden link is not required", appErr)
+	}
+
+	if appErr := submitForm(a, map[string]interface{}{"notes": "hi", "client": "c1"}); appErr != nil {
+		t.Fatalf("got %v, want the submission accepted without the hidden link", appErr)
+	}
+
+	if len(ws.linkCalls) != 0 {
+		t.Errorf("linked %+v, want nothing written to a table the role hides", ws.linkCalls)
+	}
+}

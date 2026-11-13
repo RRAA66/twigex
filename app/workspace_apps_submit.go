@@ -31,6 +31,8 @@ type appSubmitSection struct {
 	fieldTypes   map[string]string
 	fileFieldIDs map[string]string
 	restricted   map[string]string
+	// Link fields to a table the submitter does not see in Grid.
+	unseen map[string]bool
 	// The junction-backed link fields, by name, with the table each links to.
 	linkFields  map[string]string
 	singleLinks map[string]bool
@@ -115,28 +117,30 @@ func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model
 
 	sections := make(map[string]*appSubmitSection, len(reachable))
 	for _, s := range sectionsWithWorkspace(app, reachable) {
-		sections[s.ID] = newAppSubmitSection(s, a.restrictedFieldsFor(user, s.WorkspaceID, s.TableID))
+		sections[s.ID] = newAppSubmitSection(s, a.restrictedFieldsFor(user, s.WorkspaceID, s.TableID), a.unseenLinkFields(ctx, user, s))
 	}
 
 	return sections, nil
 }
 
 // A field the submitter may only read, or not see, is neither taken from them
-// nor required of them. What the server works out is still written there.
-func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]string) *appSubmitSection {
+// nor required of them, and neither is a link to a table they do not see.
+// What the server works out is still written there.
+func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]string, unseen map[string]bool) *appSubmitSection {
 	section := &appSubmitSection{
 		WorkspaceAppSection: s,
 		allowed:             map[string]bool{"name": true},
 		fieldTypes:          make(map[string]string, len(s.Fields)),
 		fileFieldIDs:        map[string]string{},
 		restricted:          restricted,
+		unseen:              unseen,
 		linkFields:          map[string]string{},
 		singleLinks:         map[string]bool{},
 	}
 
 	for _, f := range s.Fields {
 		section.fieldTypes[f.HeaderName] = f.FieldType
-		if _, limited := restricted[f.HeaderName]; f.Visible && !limited {
+		if _, limited := restricted[f.HeaderName]; f.Visible && !limited && !unseen[f.HeaderName] {
 			section.allowed[f.HeaderName] = true
 			if f.Required {
 				section.required = append(section.required, f)
@@ -147,9 +151,8 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 			}
 		}
 		// Tracked even when hidden: the link to the parent row is filled in.
-		// A single_link field still uses the junction table; only status and
-		// single select fields are plain columns.
-		if f.LinkedID != "" && f.FieldType != "status" && f.FieldType != "single select" {
+		// A single_link field still uses the junction table.
+		if isAppLinkField(f) {
 			section.linkFields[f.HeaderName] = f.ParentTableID
 			section.singleLinks[f.HeaderName] = f.SingleSelect
 		}
@@ -349,7 +352,7 @@ func (a *App) checkAppRowValues(ctx context.Context, user model.User, section *a
 func (s *appSubmitSection) answers(sent, fetched map[string]interface{}) map[string]interface{} {
 	answers := make(map[string]interface{}, len(sent)+len(fetched))
 	for name, value := range sent {
-		if _, limited := s.restricted[name]; !limited && s.fieldTypes[name] != "calculations" {
+		if _, limited := s.restricted[name]; !limited && !s.unseen[name] && s.fieldTypes[name] != "calculations" {
 			answers[name] = value
 		}
 	}

@@ -278,6 +278,8 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 
 		if usable {
 			s.Fields = usableSectionFields(s.Fields, a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID), addsRows)
+			unseen := a.unseenLinkFields(ctx, *user, s)
+			s.Fields = slices.DeleteFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return unseen[f.HeaderName] })
 			kept = append(kept, s)
 		} else {
 			dropped[s.ID] = true
@@ -313,6 +315,29 @@ func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map
 	}
 
 	return kept
+}
+
+// unseenLinkFields are the section's link fields to a table the user does
+// not see in Grid: the app neither shows them nor takes them from the user.
+func (a *App) unseenLinkFields(ctx context.Context, user model.User, s model.WorkspaceAppSection) map[string]bool {
+	unseen := map[string]bool{}
+	for _, f := range s.Fields {
+		if !isAppLinkField(f) || f.ParentTableID == "" {
+			continue
+		}
+
+		if !a.canReadTable(ctx, user, s.WorkspaceID, f.ParentTableID) {
+			unseen[f.HeaderName] = true
+		}
+	}
+
+	return unseen
+}
+
+// A link field writes through its junction table; status and single-select
+// fields are plain columns.
+func isAppLinkField(f model.WorkspaceAppSectionField) bool {
+	return f.LinkedID != "" && f.FieldType != "status" && f.FieldType != "single select"
 }
 
 func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSection) []string {
