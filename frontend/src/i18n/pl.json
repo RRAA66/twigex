@@ -2738,6 +2738,7 @@
     "projects.app_builder.tab_submissions": "Zgłoszenia",
     "projects.app_builder.title": "Kreator aplikacji",
     "projects.app_builder.untitled": "Aplikacja bez nazwy",
+    "projects.app_builder.read_only": "Możesz przeglądać tę aplikację, ale nie możesz jej zmieniać.",
     "projects.app_builder.unsaved_title": "Wyjść bez zapisywania?",
     "projects.app_builder.unsaved_message": "Zmiany w tej aplikacji nie zostały zapisane i zostaną utracone.",
     "projects.app_builder.unsaved_leave": "Wyjdź",

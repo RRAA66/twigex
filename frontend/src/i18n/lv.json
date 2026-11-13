@@ -2738,6 +2738,7 @@
     "projects.app_builder.tab_submissions": "Iesniegumi",
     "projects.app_builder.title": "Lietotņu veidotājs",
     "projects.app_builder.untitled": "Lietotne bez nosaukuma",
+    "projects.app_builder.read_only": "Jūs varat skatīt šo lietotni, bet nevarat to mainīt.",
     "projects.app_builder.unsaved_title": "Aiziet, nesaglabājot?",
     "projects.app_builder.unsaved_message": "Jūsu izmaiņas šajā lietotnē nav saglabātas un tiks zaudētas.",
     "projects.app_builder.unsaved_leave": "Aiziet",

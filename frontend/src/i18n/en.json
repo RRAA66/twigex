@@ -2738,6 +2738,7 @@
     "projects.app_builder.tab_submissions": "Submissions",
     "projects.app_builder.title": "App Builder",
     "projects.app_builder.untitled": "Untitled app",
+    "projects.app_builder.read_only": "You can look at this app but not change it.",
     "projects.app_builder.unsaved_title": "Leave without saving?",
     "projects.app_builder.unsaved_message": "Your changes to this app have not been saved and will be lost.",
     "projects.app_builder.unsaved_leave": "Leave",

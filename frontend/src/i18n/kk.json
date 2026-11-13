@@ -2738,6 +2738,7 @@
     "projects.app_builder.tab_submissions": "Жауаптар",
     "projects.app_builder.title": "Қолданба құрастырушы",
     "projects.app_builder.untitled": "Атаусыз қолданба",
+    "projects.app_builder.read_only": "Бұл қолданбаны көре аласыз, бірақ өзгерте алмайсыз.",
     "projects.app_builder.unsaved_title": "Сақтамай шығасыз ба?",
     "projects.app_builder.unsaved_message": "Осы қолданбадағы өзгерістер сақталмаған және жоғалады.",
     "projects.app_builder.unsaved_leave": "Шығу",

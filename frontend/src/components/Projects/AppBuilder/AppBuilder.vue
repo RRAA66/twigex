@@ -77,23 +77,43 @@
             </BaseButton>
         </div>
 
-        <AppBuilderBuild
-            v-if="activeTab === 'build'"
-            :app="currentApp"
-            :workspace-id="workspaceId"
-            :tables="availableTables"
-            :loading-tables="loadingTables"
-            :field-expand-request="fieldExpandRequest"
-            :name-fill-errors="nameFillErrors"
-            @add-section="addSection"
-            @reorder="reorderSections"
-            @update-section="updateSection"
-            @update-field="updateField"
-            @change-type="changeSectionType"
-            @move="moveSection"
-            @remove="removeSection"
-            @apply-view="applyView"
-        />
+        <p
+            v-if="!canUpdate"
+            role="status"
+            class="shrink-0 border-b border-gray-200 bg-gray-50 px-4 py-2 text-sm text-gray-600"
+        >
+            {{ t("projects.app_builder.read_only") }}
+        </p>
+
+        <!-- Disabled, the fieldset turns every input under it read-only. -->
+        <fieldset
+            v-if="activeTab === 'build' || activeTab === 'settings'"
+            :disabled="!canUpdate"
+            :class="[
+                'flex min-h-0 min-w-0 flex-1 flex-col',
+                !canUpdate &&
+                    '[&_.app-field-drag-handle]:hidden [&_.app-section-drag-handle]:hidden',
+            ]"
+        >
+            <AppBuilderBuild
+                v-if="activeTab === 'build'"
+                :app="currentApp"
+                :workspace-id="workspaceId"
+                :tables="availableTables"
+                :loading-tables="loadingTables"
+                :field-expand-request="fieldExpandRequest"
+                :name-fill-errors="nameFillErrors"
+                @add-section="addSection"
+                @reorder="reorderSections"
+                @update-section="updateSection"
+                @update-field="updateField"
+                @change-type="changeSectionType"
+                @move="moveSection"
+                @remove="removeSection"
+                @apply-view="applyView"
+            />
+            <AppBuilderSettings v-else :app="currentApp" @update="updateApp" />
+        </fieldset>
         <AppBuilderPreview
             v-if="previewOpened"
             v-show="activeTab === 'preview'"
@@ -105,11 +125,6 @@
             @update-field="updateField"
         />
         <AppBuilderSubmissions v-if="activeTab === 'submissions'" :submissions="submissions" />
-        <AppBuilderSettings
-            v-else-if="activeTab === 'settings'"
-            :app="currentApp"
-            @update="updateApp"
-        />
 
         <AppShareDialog
             v-if="currentApp.public_token"

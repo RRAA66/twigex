@@ -226,6 +226,19 @@ describe("AppBuilder", () => {
         w.unmount();
     });
 
+    it("shows the app read-only to a member who may not change apps", async () => {
+        const w = await mountBuilder({ permissions: [] });
+
+        expect(w.text()).toContain("You can look at this app but not change it.");
+        expect(w.find("fieldset").attributes("disabled")).toBeDefined();
+        expect(w.find("fieldset").text()).toContain("Lines");
+
+        await w.findAll("nav button")[3].trigger("click");
+
+        expect(w.find("textarea").element.matches(":disabled")).toBe(true);
+        w.unmount();
+    });
+
     it("saves the name typed in the settings tab", async () => {
         appService.updateWorkspaceApp.mockResolvedValue({ data: { ...savedApp, name: "Bills" } });
 
