@@ -44,7 +44,11 @@
                 <ArrowLeftIcon class="h-4 w-4" aria-hidden="true" />
             </RouterLink>
             <span class="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">
-                {{ currentApp.name || t("projects.app_builder.untitled") }}
+                {{
+                    submissionsOnly
+                        ? t("projects.app_builder.tab_submissions")
+                        : currentApp.name || t("projects.app_builder.untitled")
+                }}
             </span>
             <nav class="flex gap-x-1" :aria-label="t('projects.app_builder.tabs')">
                 <button
@@ -64,7 +68,7 @@
                 </button>
             </nav>
             <BaseButton
-                v-if="currentApp.public_token"
+                v-if="currentApp.public_token && !submissionsOnly"
                 size="small"
                 variant="secondary"
                 :prepend-icon="LinkIcon"
@@ -72,13 +76,18 @@
             >
                 {{ t("projects.app_builder.share.title") }}
             </BaseButton>
-            <BaseButton v-if="canUpdate" size="small" :is-loading="savePending" @click="save">
+            <BaseButton
+                v-if="canUpdate && !submissionsOnly"
+                size="small"
+                :is-loading="savePending"
+                @click="save"
+            >
                 {{ t("common.button.save") }}
             </BaseButton>
         </div>
 
         <p
-            v-if="!canUpdate"
+            v-if="!canUpdate && !submissionsOnly"
             role="status"
             class="shrink-0 border-b border-gray-200 bg-gray-50 px-4 py-2 text-sm text-gray-600"
         >
@@ -235,9 +244,12 @@ const submissions = reactive(
     ),
 );
 
-const tabs = ["build", "preview", "submissions", "settings"];
+const allTabs = ["build", "preview", "submissions", "settings"];
 
-const activeTab = ref(tabs.includes(route.query.tab) ? route.query.tab : "build");
+const submissionsOnly = computed(() => status.value === "submissions_only");
+const tabs = computed(() => (submissionsOnly.value ? ["submissions"] : allTabs));
+
+const activeTab = ref(allTabs.includes(route.query.tab) ? route.query.tab : "build");
 const shareOpen = ref(false);
 const previewOpened = ref(false);
 const answerLeave = ref(null);
@@ -272,6 +284,10 @@ function warnBeforeUnload(event) {
     event.preventDefault();
     event.returnValue = "";
 }
+
+watch(submissionsOnly, (only) => {
+    if (only) activeTab.value = "submissions";
+});
 
 watch(activeTab, (tab) => {
     if (tab === "preview") previewOpened.value = true;

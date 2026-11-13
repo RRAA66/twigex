@@ -188,12 +188,28 @@ describe("AppBuilder", () => {
 
     it("explains a missing permission instead of showing an error", async () => {
         appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
+        appService.getAppSessions.mockRejectedValue({ response: { status: 403 } });
 
         const w = await mountBuilder();
 
         expect(w.text()).toContain("You do not have access to this app.");
         expect(w.find("nav").exists()).toBe(false);
         expect(useAlertStore().show).toBeFalsy();
+        w.unmount();
+    });
+
+    it("shows only the submissions of an app the user may not open but whose rows they see", async () => {
+        appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
+        appService.getAppSessions.mockResolvedValue({
+            data: { sessions: [{ id: "x1", submitted_at: 1 }], total: 1 },
+        });
+
+        const w = await mountBuilder({ path: "/p/ws/app-builder/a1?tab=build" });
+
+        expect(w.text()).not.toContain("You do not have access to this app.");
+        expect(w.findAll("nav button").map((b) => b.text())).toEqual(["Submissions"]);
+        expect(w.text()).toContain("x1");
+        expect(button(w, "Save")).toBeUndefined();
         w.unmount();
     });
 
