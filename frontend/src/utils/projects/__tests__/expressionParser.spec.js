@@ -189,6 +189,12 @@ describe("evaluateExpression — date functions", () => {
         expect(evalOk('DATEDIF([start], [end], "Y")', fields)).toBe(0);
     });
 
+    it("DATEDIF counts the day summer time starts as a whole day", () => {
+        const fields = { start: "2026-03-01", end: "2026-04-01" };
+
+        expect(evalOk('DATEDIF([start], [end], "D")', fields)).toBe(31);
+    });
+
     it("WEEKDAY supports both numbering types", () => {
         const jsDay = new Date(2026, 2, 15).getDay(); // 0=Sun..6=Sat
 

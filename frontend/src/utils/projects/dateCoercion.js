@@ -56,7 +56,13 @@ export const datedif = (start, end, unit) => {
 
     const u = String(unit || "D").toUpperCase();
 
-    if (u === "D") return Math.floor((e - s) / 86400000);
+    // Whole days on the wall clock, so the day summer time starts is not an
+    // hour short of a day.
+    if (u === "D") {
+        const shift = (e.getTimezoneOffset() - s.getTimezoneOffset()) * 60000;
+
+        return Math.floor((e - s - shift) / 86400000);
+    }
 
     if (u === "M") {
         let months = (e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth());
