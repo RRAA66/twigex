@@ -47,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             expandedTasks.has(item.id),
                             item.itemSelected,
                             canEditRow,
+                            readOnlyFields,
                             editableField.item?.id === item.id && lastClickedElement !== 'checkbox'
                                 ? editableField.colIndex
                                 : -1,
@@ -74,8 +75,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 @click="startCellEdit(colIndex, item, {}, $event)"
                                 :class="[
                                     'clickable-area group/cell',
-                                    !canEditRow && 'cursor-not-allowed',
-                                    canEditRow &&
+                                    !canEditCell(header) && 'cursor-not-allowed',
+                                    canEditCell(header) &&
                                         colIndex > 1 &&
                                         !isEditing(colIndex, item) &&
                                         'rounded-lg outline outline-1 -outline-offset-4 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300',
@@ -104,7 +105,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <input
                                         type="checkbox"
                                         :checked="!!item[header.name]"
-                                        :disabled="!canEditRow"
+                                        :disabled="!canEditCell(header)"
                                         @click.stop="
                                             handleLockedCheckboxClick($event, item, colIndex)
                                         "
@@ -125,7 +126,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         :value="item[header.name] || ''"
                                         :label="statusTypeLabel(item[header.name])"
                                         :options="statusTypeOptions"
-                                        :disabled="!canEditRow"
+                                        :disabled="!canEditCell(header)"
                                         @select="updateStatusType(item, colIndex, $event)"
                                         @denied="
                                             useAlertStore().showError(
@@ -370,7 +371,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                     class="hidden items-center p-1 text-gray-700 bg-gray-200 rounded shadow hover:bg-gray-300 focus:flex focus:outline-none group-hover/url:flex [@media(hover:none)]:flex focus:ring-1 focus:ring-gray-400 focus:ring-offset-0"
                                                     @pointerdown.stop.prevent="
                                                         () => {
-                                                            if (canEditRow) {
+                                                            if (canEditCell(header)) {
                                                                 editableField.colIndex = colIndex;
                                                                 editableField.item = item;
                                                             }
@@ -595,7 +596,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name' &&
                                                                     !isDialog &&
-                                                                    canEditRow
+                                                                    canEditCell(header)
                                                                 "
                                                                 type="button"
                                                                 class="rounded p-0.5 text-gray-400 opacity-0 hover:bg-gray-100 hover:text-gray-600 focus:opacity-100 group-hover/cell:opacity-100 [@media(hover:none)]:opacity-100"
@@ -689,8 +690,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         id="hs-color-input"
                                         :value="item[header.name] || '#000000'"
                                         :title="t('projects.grid_view.choose_your_color')"
-                                        :disabled="!canEditRow"
-                                        @change="canEditRow && saveValue(colIndex, item, $event)"
+                                        :disabled="!canEditCell(header)"
+                                        @change="
+                                            canEditCell(header) && saveValue(colIndex, item, $event)
+                                        "
                                     />
                                 </div>
 
@@ -1176,6 +1179,7 @@ import {
     keepServedColumns,
     parseViewSort,
     pickView,
+    readOnlyFieldNames,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -1276,7 +1280,10 @@ const confirmDelete = async () => {
 };
 
 const triggerFileInput = (item, colIndex) =>
-    chooseFiles(`[data-file-id="fileInput-${item.id}-${colIndex}"]`, canEditRow.value);
+    chooseFiles(
+        `[data-file-id="fileInput-${item.id}-${colIndex}"]`,
+        canEditCell(tableHeaders.value[colIndex]),
+    );
 
 const handleFileUpload = async (event, item, colIndex) => {
     const files = Array.from(event.target.files);
@@ -1457,6 +1464,8 @@ const openDatePicker = (event, item, colIndex, header) => {
         return;
     }
 
+    if (!canEditCell(header)) return;
+
     guardLockedField(header, item, event, () => toggleDatePickerPopover(event, item, colIndex));
 };
 
@@ -1518,6 +1527,10 @@ const rolesStore = useWorkspaceRolesStore();
 const canEditRow = computed(() =>
     rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "update_task"),
 );
+// Fields the user's role may see but not change, as the page's rows name them.
+const readOnlyFields = ref(new Set());
+const canEditCell = (header) =>
+    canEditRow.value && !header?.read_only && !readOnlyFields.value.has(header?.name);
 const canCreateRow = computed(() =>
     rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "create_task"),
 );
@@ -2055,9 +2068,10 @@ const renameTask = (colIndex, item, event) => {
 onBeforeUnmount(() => clearTimeout(nameClickTimer));
 
 const startCellEdit = (colIndex, item, opts = {}, event = null) => {
-    if (!canEditRow.value || isEditing(colIndex, item)) return;
-
     const header = tableHeaders.value[colIndex];
+
+    if (!canEditCell(header) || isEditing(colIndex, item)) return;
+
     const open = cellEditorOpener(colIndex, item, opts);
 
     // An admin confirms before any editor opens, rather than having the save
@@ -2139,7 +2153,7 @@ const handleLockedCheckboxClick = (event, item, colIndex) => {
 };
 
 const toggleCheckbox = async (item, colIndex, event) => {
-    if (!canEditRow.value) {
+    if (!canEditCell(tableHeaders.value[colIndex])) {
         event.preventDefault();
 
         return;
@@ -2259,7 +2273,7 @@ const setTableID = computed({
 const isProcessingSave = ref(false);
 
 const saveValue = async (colIndex, item, event, opts = {}) => {
-    if (!canEditRow.value) return;
+    if (!canEditCell(tableHeaders.value[colIndex])) return;
 
     // Guard: if editableField is set but to a DIFFERENT item, this is a stale
     // re-mounted InlineEditInput. Close it without saving to avoid writing wrong data.
@@ -2474,6 +2488,8 @@ const masterLinkTask = ref(null);
 const assignFieldName = ref("");
 
 const openMasterLinkTableDialog = (item, colIndex) => {
+    if (!canEditCell(tableHeaders.value[colIndex])) return;
+
     const fieldName = tableHeaders.value[colIndex].name;
 
     field.value = fieldName;
@@ -2484,7 +2500,7 @@ const openMasterLinkTableDialog = (item, colIndex) => {
 };
 
 const openAssignDialog = (item, colIndex) => {
-    if (!canEditRow.value) {
+    if (!canEditCell(tableHeaders.value[colIndex])) {
         useAlertStore().showError(t.value("projects.grid_view.no_permission_edit_fields"));
 
         return;
@@ -2648,6 +2664,8 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
 
         if (!req.isCurrent()) return;
         const base = resp?.data?.data_base || [];
+
+        readOnlyFields.value = readOnlyFieldNames(resp?.data?.headers);
 
         if (!props.isDialog) {
             const kept = keepServedColumns(

@@ -3084,10 +3084,11 @@ func (a *App) GetItemForTableByID(ctx context.Context, workspaceID, tableID, ite
 	a.restrictLinkedItems(ctx, []map[string]interface{}{item}, headers, user, workspaceID)
 	a.hydrateFileAttachments(ctx, []map[string]interface{}{item}, headers, tableID)
 
-	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	restricted := a.restrictedFieldsFor(user, workspaceID, tableID)
+	hidden := hiddenOnly(restricted)
 	stripHiddenValues([]map[string]interface{}{item}, hidden)
 
-	return item, withoutHiddenHeaders(headers, hidden), nil
+	return item, markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), restricted), nil
 }
 
 // GetSubtasks returns the subtasks of a task that the user may see, shaped
@@ -3758,8 +3759,9 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		return nil, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
-	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
-	headers := withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden)
+	restricted := a.restrictedFieldsFor(user, workspaceID, tableID)
+	hidden := hiddenOnly(restricted)
+	headers := markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden), restricted)
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {
@@ -4911,6 +4913,21 @@ func withoutHiddenHeaders(headers []model.WorkspaceHeaders, hidden map[string]bo
 	}
 
 	return kept
+}
+
+func markReadOnlyHeaders(headers []model.WorkspaceHeaders, restricted map[string]string) []model.WorkspaceHeaders {
+	if len(restricted) == 0 {
+		return headers
+	}
+
+	marked := slices.Clone(headers)
+	for i := range marked {
+		if restricted[marked[i].Name] == model.FieldAccessReadOnly {
+			marked[i].ReadOnly = true
+		}
+	}
+
+	return marked
 }
 
 func stripHiddenValues(rows []map[string]interface{}, hidden map[string]bool) {
@@ -6312,13 +6329,14 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 					items = []map[string]any{}
 				}
 
-				hidden := hiddenOnly(va.RestrictedFields(table.ID))
+				restricted := va.RestrictedFields(table.ID)
+				hidden := hiddenOnly(restricted)
 				stripHiddenValues(items, hidden)
 
 				table.Total = totalCount
 				table.RootTotal = rootCount
 				table.DataBase = items
-				table.Headers = withoutHiddenHeaders(headers, hidden)
+				table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), restricted)
 			} else {
 				// An option table's rows, such as the statuses a task picks
 				// from, are assigned to no one, so assigned-only leaves them all.

@@ -6,6 +6,7 @@ import {
     keepServedColumns,
     parseViewSort,
     pickView,
+    readOnlyFieldNames,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -78,6 +79,22 @@ describe("keepServedColumns", () => {
 
         expect(kept.headers).toBe(table.headers);
         expect(kept.widths).toEqual([100, 200, 300]);
+    });
+});
+
+describe("readOnlyFieldNames", () => {
+    it("names the fields the server marks read-only", () => {
+        const names = readOnlyFieldNames([
+            { name: "name" },
+            { name: "cost", read_only: true },
+            { name: "notes", read_only: false },
+        ]);
+
+        expect([...names]).toEqual(["cost"]);
+    });
+
+    it("names none when the page names no headers", () => {
+        expect(readOnlyFieldNames(undefined).size).toBe(0);
     });
 });
 

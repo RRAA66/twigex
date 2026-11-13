@@ -87,6 +87,21 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("opens no editor on a field the role may only read", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text", read_only: true },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "kept" });
+        const cell = w.find("[data-id='r1'] [data-column-index='1'] .clickable-area");
+
+        await cell.trigger("click");
+
+        expect(w.find("[data-id='r1'] [data-column-index='1'] input").exists()).toBe(false);
+        expect(cell.classes()).toContain("cursor-not-allowed");
+        w.unmount();
+    });
+
     it("offers adding and deleting rows only to a role that may", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },

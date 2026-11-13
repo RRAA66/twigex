@@ -75,6 +75,12 @@ export function keepServedColumns(headers, widths, served) {
     };
 }
 
+// readOnlyFieldNames are the fields the server marks the user's role as
+// seeing but not changing.
+export function readOnlyFieldNames(served) {
+    return new Set((served || []).filter((h) => h.read_only).map((h) => h.name));
+}
+
 // tableDisplayNames maps each table's id to the name it is shown by.
 export function tableDisplayNames(tables) {
     const names = {};

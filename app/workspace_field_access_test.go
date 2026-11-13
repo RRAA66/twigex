@@ -326,3 +326,20 @@ func TestTaskWritesLeaveHiddenValuesOutOfTheAnswer(t *testing.T) {
 		t.Errorf("create answered %v, want the row without the hidden cost", *created)
 	}
 }
+
+func TestHeadersMarkTheFieldsTheRoleMayOnlyRead(t *testing.T) {
+	headers := []model.WorkspaceHeaders{{Name: "name"}, {Name: "priority"}, {Name: "cost"}}
+
+	marked := markReadOnlyHeaders(headers, map[string]string{"priority": model.FieldAccessReadOnly, "cost": model.FieldAccessHidden})
+
+	got := map[string]bool{}
+	for _, h := range marked {
+		got[h.Name] = h.ReadOnly
+	}
+	if !got["priority"] || got["name"] || got["cost"] {
+		t.Errorf("read-only marks %v, want only priority", got)
+	}
+	if headers[1].ReadOnly {
+		t.Error("the headers passed in were changed, want them left as they are")
+	}
+}
