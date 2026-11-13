@@ -1112,6 +1112,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :confirm-label="t('projects.grid_view.locked_field_confirm_button')"
             @confirm="confirmLockOverride"
             @close="cancelLockOverride"
+            @after-leave="lockConfirmClosed"
         />
     </div>
 </template>
@@ -2173,6 +2174,7 @@ const {
     askOverride: askLockOverride,
     confirm: confirmLockOverride,
     cancel: cancelLockOverride,
+    closed: lockConfirmClosed,
 } = useLockedFieldGuard({
     canOverride: canOverrideLockedFields,
     warn: (event) => {
