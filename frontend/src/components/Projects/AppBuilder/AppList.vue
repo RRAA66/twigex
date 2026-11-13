@@ -21,6 +21,13 @@
                 <BaseSpinner size="lg" class="text-indigo-600" :label="t('common.label.loading')" />
             </div>
 
+            <div v-else-if="forbidden" class="flex flex-col items-center gap-y-2 py-20 text-center">
+                <LockClosedIcon class="h-8 w-8 text-gray-400" aria-hidden="true" />
+                <p class="text-sm text-gray-500">
+                    {{ t("projects.app_builder.list_no_access") }}
+                </p>
+            </div>
+
             <ul
                 v-else-if="apps.length"
                 class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
@@ -94,7 +101,7 @@
 
 <script setup>
 import { computed, ref, toRef } from "vue";
-import { RectangleGroupIcon, XMarkIcon } from "@heroicons/vue/24/outline";
+import { LockClosedIcon, RectangleGroupIcon, XMarkIcon } from "@heroicons/vue/24/outline";
 import { PlusIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useAppList } from "@/composables/projects/useAppList";
@@ -112,7 +119,7 @@ const props = defineProps({
 });
 
 const rolesStore = useWorkspaceRolesStore();
-const { apps, loading, deleteApp } = useAppList(toRef(props, "workspaceId"));
+const { apps, loading, forbidden, deleteApp } = useAppList(toRef(props, "workspaceId"));
 const { createApp } = useCreateApp();
 
 const appToDelete = ref(null);

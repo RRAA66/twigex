@@ -11,6 +11,7 @@ export function useAppList(workspaceId) {
 
     const apps = ref([]);
     const loading = ref(false);
+    const forbidden = ref(false);
 
     let loadRequest = 0;
 
@@ -24,10 +25,12 @@ export function useAppList(workspaceId) {
             if (request !== loadRequest) return;
 
             apps.value = data || [];
+            forbidden.value = false;
         } catch (err) {
             if (request !== loadRequest) return;
 
-            alertStore.showError(extractErrorMessage(err));
+            forbidden.value = err?.response?.status === 403;
+            if (!forbidden.value) alertStore.showError(extractErrorMessage(err));
         } finally {
             if (request === loadRequest) loading.value = false;
         }
@@ -50,5 +53,5 @@ export function useAppList(workspaceId) {
         { immediate: true },
     );
 
-    return { apps, loading, deleteApp };
+    return { apps, loading, forbidden, deleteApp };
 }

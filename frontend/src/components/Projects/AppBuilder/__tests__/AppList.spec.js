@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import AppList from "@/components/Projects/AppBuilder/AppList.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import appService from "@/services/appService";
+import { useAlertStore } from "@/store/alerts";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 
 vi.mock("@/services/appService", () => ({
@@ -88,6 +89,19 @@ describe("AppList", () => {
 
         expect(appService.deleteWorkspaceApp).not.toHaveBeenCalled();
         expect(w.text()).toContain("Orders");
+        w.unmount();
+    });
+
+    it("says plainly when the member may not see the workspace's apps", async () => {
+        appService.getWorkspaceApps.mockRejectedValue({
+            response: { status: 403, data: { error: "You do not have permission" } },
+        });
+
+        const w = await mountList([]);
+
+        expect(w.text()).toContain("You do not have access to the apps of this workspace.");
+        expect(w.text()).not.toContain("No apps yet");
+        expect(useAlertStore().show).toBeFalsy();
         w.unmount();
     });
 });

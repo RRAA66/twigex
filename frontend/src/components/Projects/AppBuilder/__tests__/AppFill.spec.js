@@ -200,6 +200,20 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("tells a member there is nothing in the app for them", async () => {
+        appService.getPublicApp.mockResolvedValue({
+            data: {
+                ...app,
+                sections: [{ ...formSection, fields: [{ ...formSection.fields[3] }] }],
+            },
+        });
+        const w = await mountFill();
+
+        expect(w.text()).toContain("There is nothing in this app for you to fill in.");
+        expect(w.text()).not.toContain("Add a section");
+        w.unmount();
+    });
+
     it("checks a draft in the preview but sends nothing", async () => {
         const draft = {
             ...app,

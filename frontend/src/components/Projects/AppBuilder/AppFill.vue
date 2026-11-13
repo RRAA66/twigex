@@ -79,7 +79,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
 
                 <p v-if="!shownSections.length" class="py-8 text-center text-sm text-gray-400">
-                    {{ t("projects.app_builder.preview_empty") }}
+                    {{
+                        preview
+                            ? t("projects.app_builder.preview_empty")
+                            : t("projects.app_builder.public.nothing_to_fill")
+                    }}
                 </p>
 
                 <fieldset :disabled="!canSubmit" class="min-w-0 divide-y divide-gray-100">
