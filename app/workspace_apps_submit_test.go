@@ -45,6 +45,8 @@ type fakeAppSubmitStore struct {
 	linkedRowsAccess  []model.SQLFilter
 	linkTables        []model.FormLinkTable
 	autoNumber        int64
+	headerMeta        *model.TableHeaderMeta
+	options           []string
 }
 
 // Writes all of a submission or, for insertErrTable, none of it, as the
@@ -1794,5 +1796,100 @@ func TestSubmitPublicApp_TotalsNeverWriteAServerKeptColumn(t *testing.T) {
 
 	if v, ok := ws.rows[0]["deleted_at"]; ok {
 		t.Errorf("wrote deleted_at = %v", v)
+	}
+}
+
+func (f *fakeAppSubmitStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	if f.headerMeta != nil {
+		return f.headerMeta, nil
+	}
+	return &model.TableHeaderMeta{}, nil
+}
+
+func (f *fakeAppSubmitStore) GetSingleSelectOptions(_ context.Context, _ string, ids []string) (map[string]*model.TaskOrderField, error) {
+	found := map[string]*model.TaskOrderField{}
+	for _, id := range ids {
+		if slices.Contains(f.options, id) {
+			found[id] = &model.TaskOrderField{ID: id}
+		}
+	}
+	return found, nil
+}
+
+func (f *fakeAppSubmitStore) GetMemberUserIDs(_ context.Context, _ string, ids []string) ([]string, error) {
+	var members []string
+	for _, id := range ids {
+		if f.workspaceMembers == nil || f.workspaceMembers[id] {
+			members = append(members, id)
+		}
+	}
+	return members, nil
+}
+
+func typedFieldsApp() (*App, *fakeAppSubmitStore) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "site", Visible: true, FieldType: "url"},
+		model.WorkspaceAppSectionField{HeaderName: "assignee", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "stage", Visible: true, FieldType: "single select", LinkedID: "o-stage", SingleSelect: true},
+		model.WorkspaceAppSectionField{HeaderName: "source", Visible: true, FieldType: "master link"},
+	)
+	ws.headerMeta = &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"site":   {Name: "site", FieldType: "url"},
+			"stage":  {Name: "stage", FieldType: "single select"},
+			"source": {Name: "source", FieldType: "master link"},
+		},
+		Links:        map[string]string{"stage": "o-stage"},
+		LinkedTables: map[string]model.LinkedTableMeta{"o-stage": {SingleSelect: true}},
+	}
+	ws.options = []string{"opt-open"}
+	ws.workspaceMembers = map[string]bool{"u1": true, "u2": true}
+	ws.linkTables = []model.FormLinkTable{{ID: "t-clients"}}
+
+	return a, ws
+}
+
+func TestSubmitPublicApp_TakesValuesEachFieldAccepts(t *testing.T) {
+	a, ws := typedFieldsApp()
+
+	appErr := submitForm(a, map[string]interface{}{
+		"site": "https://example.com", "assignee": "u2", "stage": "opt-open", "source": "t-clients",
+	})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(ws.rows) != 1 || ws.rows[0]["site"] != "https://example.com" || ws.rows[0]["assignee"] != "u2" ||
+		ws.rows[0]["stage"] != "opt-open" || ws.rows[0]["source"] != "t-clients" {
+		t.Errorf("rows = %v, want every value written", ws.rows)
+	}
+}
+
+func TestSubmitPublicApp_RefusesValuesAFieldWouldNotTake(t *testing.T) {
+	cases := []struct {
+		name  string
+		field string
+		value interface{}
+	}{
+		{"script link", "site", "javascript:alert(1)"},
+		{"data link", "site", "data:text/html,hi"},
+		{"assignee outside the workspace", "assignee", "outsider"},
+		{"option the field lacks", "stage", "opt-gone"},
+		{"table a master link cannot name", "source", "t-secret"},
+		{"value that is not plain", "site", []interface{}{"https://example.com"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ws := typedFieldsApp()
+
+			appErr := submitForm(a, map[string]interface{}{tc.field: tc.value})
+			if appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("want 400, got %v", appErr)
+			}
+
+			if len(ws.rows) != 0 {
+				t.Errorf("wrote %v", ws.rows)
+			}
+		})
 	}
 }

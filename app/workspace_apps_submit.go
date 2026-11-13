@@ -262,6 +262,10 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			}
 		}
 
+		if appErr := a.checkAppRowValues(ctx, user, section, row.fields); appErr != nil {
+			return nil, appErr
+		}
+
 		if section.SectionType == "repeating" {
 			repeating[section.ID]++
 			if repeating[section.ID] > maxRepeatingRows {
@@ -288,6 +292,44 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 	}
 
 	return rows, nil
+}
+
+// checkAppRowValues refuses an answer its table's field would not take,
+// checked as a form's answer is.
+func (a *App) checkAppRowValues(ctx context.Context, user model.User, section *appSubmitSection, fields map[string]interface{}) *model.AppError {
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(section.TableID)
+	if err != nil {
+		tlog.Errorw("Failed to load the fields of an app section's table", "section_id", section.ID, "table_id", section.TableID, "error", err)
+		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	linkTables := map[string]bool{}
+	tables, appErr := a.appMasterLinkTables(ctx, user, []model.WorkspaceAppSection{section.WorkspaceAppSection})
+	if appErr != nil {
+		return appErr
+	}
+
+	for _, t := range tables {
+		linkTables[t.ID] = true
+	}
+
+	scratch := model.FormTask{Values: map[string]any{}, Links: map[string][]string{}, Selects: map[string]string{}}
+	for name, value := range fields {
+		if !section.allowed[name] || section.fileFieldIDs[name] != "" || section.fieldTypes[name] == "calculations" {
+			continue
+		}
+		// A field the table no longer has is refused by the insert itself.
+		field := model.WorkspaceFormField{HeaderName: name}
+		if !meta.DescribeFormField(section.TableID, &field) {
+			continue
+		}
+
+		if appErr := a.setFormValue(ctx, section.WorkspaceID, field, value, linkTables, &scratch); appErr != nil {
+			return appErr
+		}
+	}
+
+	return nil
 }
 
 // answers keeps what the submitter may answer and the app shows them. A
