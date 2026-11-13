@@ -545,10 +545,6 @@ func (a *App) numberAppRow(ctx context.Context, row *appSubmitRow) *model.AppErr
 		return nil
 	}
 
-	if _, limited := section.restricted[section.AutoNumberField]; limited {
-		return nil
-	}
-
 	n, err := a.Store.Workspace.NextAutoNumber(ctx, section.ID)
 	if err != nil {
 		tlog.Errorw("Failed to generate auto-number", "section_id", section.ID, "error", err)

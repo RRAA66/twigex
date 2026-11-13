@@ -1954,16 +1954,16 @@ func autoNumberApp(field string) (*App, *fakeAppSubmitStore) {
 	return newSubmitAppTestApp(ws, &fakeAuthCounter{}), ws
 }
 
-func TestSubmitPublicApp_DoesNotNumberAFieldTheRoleRestricts(t *testing.T) {
+func TestSubmitPublicApp_NumbersAFieldTheRoleRestricts(t *testing.T) {
 	a, ws := autoNumberApp("number")
 	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"number": model.FieldAccessReadOnly}}}
 
-	if appErr := submitForm(a, map[string]interface{}{"amount": "10"}); appErr != nil {
+	if appErr := submitForm(a, map[string]interface{}{"amount": "10", "number": "typed by hand"}); appErr != nil {
 		t.Fatalf("SubmitPublicApp: %v", appErr)
 	}
 
-	if v, ok := ws.rows[0]["number"]; ok {
-		t.Errorf("wrote number = %v into a field the role restricts", v)
+	if v := ws.rows[0]["number"]; v != "INV-0001" {
+		t.Errorf("number = %v, want the server's INV-0001", v)
 	}
 }
 
