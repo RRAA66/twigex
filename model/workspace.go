@@ -948,6 +948,16 @@ type WorkspaceAppSession struct {
 	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
 }
 
+// AppSessionScope is an app section whose rows a viewer sees: the rows of
+// TableName that Rows matches. A list section's rows are the records it
+// picked.
+type AppSessionScope struct {
+	SectionID string
+	TableName string
+	Rows      SQLFilter
+	Picked    bool
+}
+
 type WorkspaceAppSubmission struct {
 	ID            string          `json:"id"`
 	SessionID     string          `json:"session_id"`

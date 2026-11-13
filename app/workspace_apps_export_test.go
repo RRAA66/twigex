@@ -35,6 +35,8 @@ type fakeAppExportStore struct {
 	notMember             bool
 	// seen are the rows RowsMatching answers the viewer sees.
 	seen []string
+	// visible is what the sessions were last listed through.
+	visible []model.AppSessionScope
 }
 
 func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMember, error) {
@@ -121,11 +123,13 @@ func (f *fakeAppExportStore) GetApp(context.Context, string, string) (*model.Wor
 	return f.app, nil
 }
 
-func (f *fakeAppExportStore) GetAllAppSessions(context.Context, string) ([]model.WorkspaceAppSession, error) {
+func (f *fakeAppExportStore) GetAllAppSessions(_ context.Context, _ string, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error) {
+	f.visible = visible
 	return f.sessions, nil
 }
 
-func (f *fakeAppExportStore) GetAppSessions(_ context.Context, _ string, _, _ int, _, _ int64) ([]model.WorkspaceAppSession, int, error) {
+func (f *fakeAppExportStore) GetAppSessions(_ context.Context, _ string, _, _ int, _, _ int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error) {
+	f.visible = visible
 	return f.sessions, len(f.sessions), nil
 }
 
