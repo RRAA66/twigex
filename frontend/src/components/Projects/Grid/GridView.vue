@@ -2347,6 +2347,8 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
             // point for guardLockedField to ask before the fact.
             if (canOverrideLockedFields.value && !opts.override) {
                 askLockOverride(() => saveValue(colIndex, item, event, { override: true }));
+
+                return false;
             } else if (event?.target instanceof Element) {
                 lockWarningRef.value?.show(event.target, message);
             } else {
@@ -2355,6 +2357,10 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
         } else {
             useAlertStore().showError(message);
         }
+
+        // The editor has finished with its value, so leaving it open would
+        // show the refused value as if it were saved.
+        resetEditState();
 
         return false;
     }
