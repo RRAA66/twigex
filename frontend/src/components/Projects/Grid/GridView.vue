@@ -638,7 +638,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                 v-if="
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name' &&
-                                                                    !props.isSingleSelect
+                                                                    !props.isSingleSelect &&
+                                                                    canCreateRow
                                                                 "
                                                                 class="p-1 rounded-full hover:bg-gray-100 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-gray-300 flex-shrink-0"
                                                                 @click.stop="addSubtask(item)"
@@ -657,6 +658,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                         <button
                                                             v-if="
                                                                 isDialog &&
+                                                                canDeleteRow &&
                                                                 getHeaderType(colIndex)
                                                                     .header_name === 'name' &&
                                                                 !isProtectedStatus(colIndex, item)
@@ -925,7 +927,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </div>
                     </div>
 
-                    <div class="new-task-row-sticky">
+                    <div v-if="canCreateRow" class="new-task-row-sticky">
                         <div :class="!isAddingTask ? 'grid-row empty-row' : 'grid-row'">
                             <div
                                 class="grid-item-text"
@@ -1514,6 +1516,12 @@ const { loadTablePreset, storeTablePreset } = useTableFilters();
 const rolesStore = useWorkspaceRolesStore();
 const canEditRow = computed(() =>
     rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "update_task"),
+);
+const canCreateRow = computed(() =>
+    rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "create_task"),
+);
+const canDeleteRow = computed(() =>
+    rolesStore.canRowAction(props.isDialog ? dialogTableID.value : route.params.tid, "delete_task"),
 );
 const canEditFields = computed(() => {
     const permissions = rolesStore.userPermissions;
