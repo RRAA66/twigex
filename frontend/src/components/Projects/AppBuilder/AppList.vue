@@ -55,7 +55,7 @@
                         type="button"
                         class="relative rounded p-0.5 text-gray-400 hover:text-red-600"
                         :aria-label="t('projects.app_builder.delete_app', { name: app.name })"
-                        @click="deleteApp(app.id)"
+                        @click="appToDelete = app"
                     >
                         <XMarkIcon class="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -82,11 +82,20 @@
                 </BaseButton>
             </div>
         </div>
+
+        <ConfirmDialog
+            :open="!!appToDelete"
+            :title="t('projects.app_builder.delete_app_title')"
+            :message="t('projects.app_builder.delete_app_message', { name: appToDelete?.name })"
+            :confirm-label="t('common.button.delete')"
+            @confirm="confirmDelete"
+            @close="appToDelete = null"
+        />
     </div>
 </template>
 
 <script setup>
-import { computed, toRef } from "vue";
+import { computed, ref, toRef } from "vue";
 import { RectangleGroupIcon, XMarkIcon } from "@heroicons/vue/24/outline";
 import { PlusIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
@@ -95,6 +104,7 @@ import { useCreateApp } from "@/composables/projects/useCreateApp";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 
 const props = defineProps({
     workspaceId: {
@@ -107,7 +117,16 @@ const rolesStore = useWorkspaceRolesStore();
 const { apps, loading, deleteApp } = useAppList(toRef(props, "workspaceId"));
 const { creating, createApp } = useCreateApp();
 
+const appToDelete = ref(null);
+
 const canCreate = computed(() => rolesStore.hasPermission("create_app"));
 
 const canDelete = computed(() => rolesStore.hasPermission("delete_app"));
+
+function confirmDelete() {
+    const { id } = appToDelete.value;
+
+    appToDelete.value = null;
+    deleteApp(id);
+}
 </script>

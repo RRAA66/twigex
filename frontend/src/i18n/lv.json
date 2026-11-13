@@ -2750,6 +2750,8 @@
     "projects.app_builder.no_access": "Jums nav piekļuves šai lietotnei.",
     "projects.app_builder.back_to_list": "Atpakaļ uz lietotnēm",
     "projects.app_builder.delete_app": "Dzēst {name}",
+    "projects.app_builder.delete_app_title": "Dzēst lietotni?",
+    "projects.app_builder.delete_app_message": "Lietotne \"{name}\" un visi tās iesniegumi tiks dzēsti. To nevar atsaukt.",
     "projects.app_builder.share.title": "Lietotnes saite",
     "projects.app_builder.share.desc": "Cilvēki, kuri drīkst atvērt šo lietotni, var to aizpildīt, izmantojot šo saiti.",
     "projects.app_builder.share.copy": "Kopēt",

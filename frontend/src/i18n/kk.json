@@ -2750,6 +2750,8 @@
     "projects.app_builder.no_access": "Бұл қолданбаға қол жеткізу құқығыңыз жоқ.",
     "projects.app_builder.back_to_list": "Қолданбаларға оралу",
     "projects.app_builder.delete_app": "{name} жою",
+    "projects.app_builder.delete_app_title": "Қолданбаны жою керек пе?",
+    "projects.app_builder.delete_app_message": "\"{name}\" қолданбасы мен оның барлық жіберілімдері жойылады. Мұны қайтару мүмкін емес.",
     "projects.app_builder.share.title": "Қолданба сілтемесі",
     "projects.app_builder.share.desc": "Бұл қолданбаны аша алатын адамдар оны осы сілтеме арқылы толтыра алады.",
     "projects.app_builder.share.copy": "Көшіру",

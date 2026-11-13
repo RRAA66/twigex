@@ -2750,6 +2750,8 @@
     "projects.app_builder.no_access": "Nie masz dostępu do tej aplikacji.",
     "projects.app_builder.back_to_list": "Wróć do aplikacji",
     "projects.app_builder.delete_app": "Usuń {name}",
+    "projects.app_builder.delete_app_title": "Usunąć aplikację?",
+    "projects.app_builder.delete_app_message": "Aplikacja \"{name}\" i wszystkie jej zgłoszenia zostaną usunięte. Tej operacji nie można cofnąć.",
     "projects.app_builder.share.title": "Link do aplikacji",
     "projects.app_builder.share.desc": "Osoby, które mogą otworzyć tę aplikację, mogą ją wypełnić za pomocą tego linku.",
     "projects.app_builder.share.copy": "Kopiuj",

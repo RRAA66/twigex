@@ -2750,6 +2750,8 @@
     "projects.app_builder.no_access": "You do not have access to this app.",
     "projects.app_builder.back_to_list": "Back to apps",
     "projects.app_builder.delete_app": "Delete {name}",
+    "projects.app_builder.delete_app_title": "Delete app?",
+    "projects.app_builder.delete_app_message": "\"{name}\" and all its submissions will be deleted. This cannot be undone.",
     "projects.app_builder.share.title": "App link",
     "projects.app_builder.share.desc": "People who may open this app can fill it out with this link.",
     "projects.app_builder.share.copy": "Copy",
