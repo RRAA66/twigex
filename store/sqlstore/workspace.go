@@ -1124,7 +1124,7 @@ func (w *workspaceRepository) GetRoleByID(workspaceID, roleID string) (*model.Pr
 	var permissionsString string
 
 	err := w.Db.QueryRow(`
-		SELECT id, name, displayname, description, permissions, workspace_id, per_table_mode, created_at, updated_at
+		SELECT id, name, displayname, description, permissions, workspace_id, per_table_mode, apps_custom, created_at, updated_at
 		FROM workspace_roles
 		WHERE id = ? AND workspace_id = ?
 	`, roleID, workspaceID).Scan(
@@ -1135,6 +1135,7 @@ func (w *workspaceRepository) GetRoleByID(workspaceID, roleID string) (*model.Pr
 		&permissionsString,
 		&role.WorkspaceID,
 		&role.PerTableMode,
+		&role.AppsCustom,
 		&role.CreatedAt,
 		&role.UpdatedAt,
 	)
@@ -1244,9 +1245,9 @@ func (w *workspaceRepository) UpdateRole(workspaceID string, role *model.Project
 
 	_, err := w.Db.Exec(`
 		UPDATE workspace_roles
-		SET name = ?, displayname = ?, description = ?, permissions = ?, per_table_mode = ?, updated_at = UNIX_TIMESTAMP()
+		SET name = ?, displayname = ?, description = ?, permissions = ?, per_table_mode = ?, apps_custom = ?, updated_at = UNIX_TIMESTAMP()
 		WHERE id = ? AND workspace_id = ?
-	`, role.Name, role.DisplayName, role.Description, permissionsString, perTableMode, role.ID, workspaceID)
+	`, role.Name, role.DisplayName, role.Description, permissionsString, perTableMode, role.AppsCustom, role.ID, workspaceID)
 	if err != nil {
 		return err
 	}
@@ -6941,7 +6942,7 @@ func (w *workspaceRepository) GetRolesByName(roleNames []string, workspaceID str
 
 	args[len(roleNames)] = workspaceID
 
-	stmt := `SELECT id, name, displayname, description, permissions, per_table_mode, created_at, updated_at
+	stmt := `SELECT id, name, displayname, description, permissions, per_table_mode, apps_custom, created_at, updated_at
              FROM workspace_roles
              WHERE name IN (?` + strings.Repeat(",?", len(roleNames)-1) + `) AND workspace_id = ?`
 
@@ -6963,6 +6964,7 @@ func (w *workspaceRepository) GetRolesByName(roleNames []string, workspaceID str
 			&role.Description,
 			&permissions,
 			&role.PerTableMode,
+			&role.AppsCustom,
 			&role.CreatedAt,
 			&role.UpdatedAt,
 		)
@@ -7208,7 +7210,7 @@ func (w *workspaceRepository) ClearAssigneeByUserID(tableName, fieldName, userID
 
 func (w *workspaceRepository) GetRoles(workspaceID string) ([]model.ProjectWorkspaceRole, error) {
 	query := `
-		SELECT id, name, displayname, description, permissions, per_table_mode, created_at, updated_at
+		SELECT id, name, displayname, description, permissions, per_table_mode, apps_custom, created_at, updated_at
 		FROM workspace_roles
 		WHERE workspace_id = ?
 	`
@@ -7233,6 +7235,7 @@ func (w *workspaceRepository) GetRoles(workspaceID string) ([]model.ProjectWorks
 			&role.Description,
 			&permissionsStr,
 			&role.PerTableMode,
+			&role.AppsCustom,
 			&role.CreatedAt,
 			&role.UpdatedAt,
 		)
@@ -7267,9 +7270,9 @@ func (w *workspaceRepository) CreateRole(role model.ProjectWorkspaceRole) (*mode
 
 	_, err := w.Db.Exec(`
 		INSERT INTO workspace_roles
-		(id, name, displayname, description, permissions, workspace_id, per_table_mode, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())
-	`, role.ID, role.Name, role.DisplayName, role.Description, permissionsStr, role.WorkspaceID, perTableMode)
+		(id, name, displayname, description, permissions, workspace_id, per_table_mode, apps_custom, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())
+	`, role.ID, role.Name, role.DisplayName, role.Description, permissionsStr, role.WorkspaceID, perTableMode, role.AppsCustom)
 
 	if err != nil {
 		return nil, err
