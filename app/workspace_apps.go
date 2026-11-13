@@ -1553,6 +1553,20 @@ func csvCellText(v interface{}) string {
 	return fmt.Sprintf("%v", v)
 }
 
+// Numbers print with two decimals, as the submission shows them.
+func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
+	text := csvCellText(v)
+
+	switch f.FieldType {
+	case "number", "decimal", "calculations":
+		if n, err := strconv.ParseFloat(text, 64); err == nil {
+			return strconv.FormatFloat(n, 'f', 2, 64)
+		}
+	}
+
+	return text
+}
+
 func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID string, user model.User, dateFrom, dateTo int64, timezone, clock string) ([]byte, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -1618,7 +1632,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 				for _, task := range sec.Tasks {
 					for _, f := range sec.Headers {
 						if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
-							singleVals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvCellText(v)
+							singleVals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
 						}
 					}
 				}
@@ -1631,7 +1645,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 				vals := map[colDef]string{}
 				for _, f := range sec.Headers {
 					if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
-						vals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvCellText(v)
+						vals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
 					}
 				}
 

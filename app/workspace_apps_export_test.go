@@ -517,3 +517,20 @@ func TestExportAppSessionsCSV_PrintsFileNamesAndTheSubmissionTime(t *testing.T) 
 		}
 	}
 }
+
+func TestExportAppSessionsCSV_PrintsNumbersAsTheSubmissionShowsThem(t *testing.T) {
+	records := exportSingleOrder(t,
+		[]model.WorkspaceAppSectionField{
+			{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+			{HeaderName: "price", Label: "Price", Visible: true, FieldType: "decimal"},
+			{HeaderName: "total", Label: "Total", Visible: true, FieldType: "calculations"},
+			{HeaderName: "code", Label: "Code", Visible: true, FieldType: "text"},
+		},
+		map[string]interface{}{"id": "order-1", "qty": int64(2), "price": "10.00", "total": 4.5, "code": "007"},
+	)
+
+	want := []string{"2.00", "10.00", "4.50", "007"}
+	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("cells = %v, want %v", got, want)
+	}
+}
