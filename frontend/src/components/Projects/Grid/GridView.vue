@@ -515,11 +515,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                             class="flex items-center min-w-0 flex-1"
                                                         >
                                                             <span
-                                                                class="ml-1 truncate cursor-pointer min-w-0 flex-1"
+                                                                class="ml-1 truncate min-w-0 flex-1"
                                                                 :class="
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name'
-                                                                        ? 'text-sm font-medium text-gray-800'
+                                                                        ? 'text-sm font-medium text-gray-800 cursor-pointer'
                                                                         : 'text-[13px] font-normal text-gray-700'
                                                                 "
                                                                 :title="item[header.name]"
@@ -3448,6 +3448,10 @@ watch(
     cursor: pointer;
     display: flex;
     align-items: center;
+}
+
+.clickable-area.cursor-not-allowed {
+    cursor: not-allowed;
 }
 
 .task-row > .grid-item-text {
