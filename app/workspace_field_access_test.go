@@ -277,3 +277,52 @@ func TestATaskCreatedIntoALockingStatusIsLocked(t *testing.T) {
 		t.Error("the row was not locked, want it locked on arriving in a status whose move locks it")
 	}
 }
+
+type hiddenRowStore struct {
+	*fakeTaskWriteStore
+}
+
+func (h *hiddenRowStore) savedRow() *map[string]interface{} {
+	return &map[string]interface{}{"id": "task-1", "name": "Task", "cost": "900"}
+}
+
+func (h *hiddenRowStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool) (*map[string]interface{}, error) {
+	return h.savedRow(), nil
+}
+
+func (h *hiddenRowStore) CreateTask(_, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
+	return h.savedRow(), nil
+}
+
+func (h *hiddenRowStore) SyncTaskKanban(context.Context, string, string, string, map[string]string, map[string]interface{}) error {
+	return nil
+}
+
+func (h *hiddenRowStore) GetMainViewByTableID(string, string) (string, error) { return "view-1", nil }
+
+func (h *hiddenRowStore) GetMembers(string) ([]model.WorkspaceMember, error) { return nil, nil }
+
+func TestTaskWritesLeaveHiddenValuesOutOfTheAnswer(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.Store.Workspace = &hiddenRowStore{fakeTaskWriteStore: ws}
+	a.Store.Activity = &fakeFormActivityStore{}
+	a.Store.User = &fakeFormUserStore{}
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+	ctx := context.Background()
+
+	updated, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "name", "Renamed", workspaceAdmin, "", false)
+	if appErr != nil {
+		t.Fatalf("UpdateWorkspaceTask: %v", appErr)
+	}
+	if _, leaked := (*updated)["cost"]; leaked || (*updated)["name"] != "Task" {
+		t.Errorf("update answered %v, want the row without the hidden cost", *updated)
+	}
+
+	created, appErr := a.CreateWorkspaceTask(ctx, "ws", "t-a", "New task", "", "", model.NewTaskFields{}, workspaceAdmin, "")
+	if appErr != nil {
+		t.Fatalf("CreateWorkspaceTask: %v", appErr)
+	}
+	if _, leaked := (*created)["cost"]; leaked || (*created)["name"] != "Task" {
+		t.Errorf("create answered %v, want the row without the hidden cost", *created)
+	}
+}

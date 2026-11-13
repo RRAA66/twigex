@@ -2804,6 +2804,8 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
+	stripHiddenTaskValues(workspaceTask, a.hiddenFieldsFor(user, workspaceID, tableID))
+
 	return workspaceTask, nil
 }
 
@@ -4191,6 +4193,8 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, appErr
 	}
 
+	stripHiddenTaskValues(workspaceTask, a.hiddenFieldsFor(user, workspaceID, tableID))
+
 	return workspaceTask, nil
 }
 
@@ -4898,6 +4902,12 @@ func stripHiddenValues(rows []map[string]interface{}, hidden map[string]bool) {
 		for field := range hidden {
 			delete(row, field)
 		}
+	}
+}
+
+func stripHiddenTaskValues(task *map[string]interface{}, hidden map[string]bool) {
+	if task != nil {
+		stripHiddenValues([]map[string]interface{}{*task}, hidden)
 	}
 }
 
