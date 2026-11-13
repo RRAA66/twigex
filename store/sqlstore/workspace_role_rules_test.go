@@ -177,13 +177,13 @@ func TestCustomAppsRoleStaysCustomWhenItsAppsAreDeleted(t *testing.T) {
 		}
 	}
 
-	if err := w.DeleteApp(ctx, appIDs[0], "w1"); err != nil {
+	if _, err := w.DeleteApp(ctx, appIDs[0], "w1"); err != nil {
 		t.Fatalf("DeleteApp: %v", err)
 	}
 	assertCustom(9)
 
 	for _, id := range appIDs[1:] {
-		if err := w.DeleteApp(ctx, id, "w1"); err != nil {
+		if _, err := w.DeleteApp(ctx, id, "w1"); err != nil {
 			t.Fatalf("DeleteApp: %v", err)
 		}
 	}
