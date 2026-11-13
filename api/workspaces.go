@@ -3037,7 +3037,7 @@ func (a *API) exportAppSessionsCSV(w http.ResponseWriter, r *http.Request) {
 	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
 	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)
 
-	data, appErr := a.app.ExportAppSessionsCSV(r.Context(), params["appId"], params["id"], *user, dateFrom, dateTo)
+	data, appErr := a.app.ExportAppSessionsCSV(r.Context(), params["appId"], params["id"], *user, dateFrom, dateTo, r.URL.Query().Get("tz"), r.URL.Query().Get("clock"))
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

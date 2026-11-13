@@ -198,7 +198,7 @@ func TestExportAppSessionsCSV_ExpandsRepeatingRows(t *testing.T) {
 	}
 	a := exportAppTestApp(ws)
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -254,7 +254,7 @@ func TestExportAppSessionsCSV_SingleRowWhenNoRepeatingSections(t *testing.T) {
 	}
 	a := exportAppTestApp(ws)
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -285,7 +285,7 @@ func TestExportAppSessionsCSV_KeepsOnlySessionsInTheDateRange(t *testing.T) {
 	}
 	a := exportAppTestApp(ws)
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 150, 250)
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 150, 250, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -332,7 +332,7 @@ func TestExportAppSessionsCSV_RendersLinkedFieldDisplayName(t *testing.T) {
 	}
 	a := exportAppTestApp(ws)
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -403,7 +403,7 @@ func TestAppSessionAccess_CanViewSubmissionsIsAdditive(t *testing.T) {
 		}
 		a := exportAppTestApp(ws)
 
-		if _, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0); appErr != nil {
+		if _, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", ""); appErr != nil {
 			t.Fatalf("unexpected error: %+v", appErr)
 		}
 	})
@@ -430,7 +430,7 @@ func exportSingleOrder(t *testing.T, fields []model.WorkspaceAppSectionField, ro
 		rows:        map[string]map[string]interface{}{"order-1": row},
 	}
 
-	data, appErr := exportAppTestApp(ws).ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
+	data, appErr := exportAppTestApp(ws).ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -468,5 +468,48 @@ func TestExportAppSessionsCSV_FieldsWithTheSameLabelKeepTheirOwnColumns(t *testi
 
 	if got := records[1][3:]; len(got) != 2 || got[0] != "2026-01-01" || got[1] != "2026-02-01" {
 		t.Errorf("cells = %v, want each date in its own column", got)
+	}
+}
+
+func TestExportAppSessionsCSV_PrintsFileNamesAndTheSubmissionTime(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "contract", Label: "Contract", Visible: true}},
+		}},
+	}
+	ws := &fakeAppExportStore{
+		app:         app,
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1", SubmittedAt: 1794572822}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		rows: map[string]map[string]interface{}{
+			"order-1": {"id": "order-1", "contract": []map[string]interface{}{
+				{"id": "f1", "name": "contract.pdf", "size": 10},
+				{"id": "f2", "name": "scan.png", "size": 20},
+			}},
+		},
+	}
+
+	for _, tc := range []struct{ clock, want string }{
+		{"", "13.11.2026 14:27"},
+		{"12h", "11/13/2026 2:27 PM"},
+	} {
+		data, appErr := exportAppTestApp(ws).ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "Europe/Riga", tc.clock)
+		if appErr != nil {
+			t.Fatalf("ExportAppSessionsCSV: %v", appErr)
+		}
+
+		records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+		if err != nil {
+			t.Fatalf("failed to parse CSV output: %v", err)
+		}
+
+		if got := records[1][1]; got != tc.want {
+			t.Errorf("clock %q: submitted at %q, want %q", tc.clock, got, tc.want)
+		}
+		if got := records[1][3]; got != "contract.pdf, scan.png" {
+			t.Errorf("contract = %q, want the file names", got)
+		}
 	}
 }

@@ -1438,8 +1438,8 @@ func (a *App) sessionSectionRows(ctx context.Context, user model.User, sec model
 	return rows
 }
 
-// Linked fields arrive as linked items, {id, name} maps, or slices of them;
-// print the names rather than Go's formatting. A linked record the user may
+// Linked fields and files arrive as linked items, {id, name} maps, or slices
+// of them; print the names rather than Go's formatting. A linked record the user may
 // not see has no name to print.
 func csvCellText(v interface{}) string {
 	switch val := v.(type) {
@@ -1462,6 +1462,13 @@ func csvCellText(v interface{}) string {
 		if name, ok := val["name"].(string); ok {
 			return name
 		}
+	case []map[string]interface{}:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			names = append(names, csvCellText(item))
+		}
+
+		return strings.Join(names, ", ")
 	case []interface{}:
 		names := make([]string, 0, len(val))
 		for _, item := range val {
@@ -1474,7 +1481,7 @@ func csvCellText(v interface{}) string {
 	return fmt.Sprintf("%v", v)
 }
 
-func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID string, user model.User, dateFrom, dateTo int64) ([]byte, *model.AppError) {
+func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID string, user model.User, dateFrom, dateTo int64, timezone, clock string) ([]byte, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) && !a.appMemberCanViewSubmissions(ctx, appID, workspaceID, user) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -1505,6 +1512,8 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 	sessions = slices.DeleteFunc(sessions, func(s model.WorkspaceAppSession) bool {
 		return (dateFrom > 0 && s.SubmittedAt < dateFrom) || (dateTo > 0 && s.SubmittedAt > dateTo)
 	})
+
+	times := a.newTaskExport(user, timezone, clock)
 
 	type colDef struct{ section, field string }
 	var colDefs []colDef
@@ -1574,7 +1583,7 @@ func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID strin
 		}
 
 		for i := 0; i < rowCount; i++ {
-			row := []string{s.ID, fmt.Sprintf("%d", s.SubmittedAt), inertCell(submitter)}
+			row := []string{s.ID, times.formatTime(s.SubmittedAt), inertCell(submitter)}
 			for _, c := range colDefs {
 				val, ok := singleVals[c]
 				for _, perTaskVals := range multiRowVals {
