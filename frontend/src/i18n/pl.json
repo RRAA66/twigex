@@ -2746,6 +2746,7 @@
     "projects.app_builder.workspace_tables": "Tabele obszaru roboczego",
     "projects.app_builder.auto_number.placeholder": "Auto",
     "projects.app_builder.auto_number.generated_placeholder": "Generowane automatycznie",
+    "projects.app_builder.unsafe_link": "Wpisz adres internetowy zaczynający się od http:// lub https://.",
     "projects.app_builder.tabs": "Sekcje aplikacji",
     "projects.app_builder.no_access": "Nie masz dostępu do tej aplikacji.",
     "projects.app_builder.back_to_list": "Wróć do aplikacji",

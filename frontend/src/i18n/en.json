@@ -2746,6 +2746,7 @@
     "projects.app_builder.workspace_tables": "Workspace tables",
     "projects.app_builder.auto_number.placeholder": "Auto",
     "projects.app_builder.auto_number.generated_placeholder": "Auto-generated",
+    "projects.app_builder.unsafe_link": "Enter a web address starting with http:// or https://.",
     "projects.app_builder.tabs": "App sections",
     "projects.app_builder.no_access": "You do not have access to this app.",
     "projects.app_builder.back_to_list": "Back to apps",

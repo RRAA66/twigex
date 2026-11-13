@@ -2746,6 +2746,7 @@
     "projects.app_builder.workspace_tables": "Darbvietas tabulas",
     "projects.app_builder.auto_number.placeholder": "Auto",
     "projects.app_builder.auto_number.generated_placeholder": "Ģenerēts automātiski",
+    "projects.app_builder.unsafe_link": "Ievadiet tīmekļa adresi, kas sākas ar http:// vai https://.",
     "projects.app_builder.tabs": "Lietotnes sadaļas",
     "projects.app_builder.no_access": "Jums nav piekļuves šai lietotnei.",
     "projects.app_builder.back_to_list": "Atpakaļ uz lietotnēm",

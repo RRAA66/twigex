@@ -2746,6 +2746,7 @@
     "projects.app_builder.workspace_tables": "Жұмыс кеңістігінің кестелері",
     "projects.app_builder.auto_number.placeholder": "Авто",
     "projects.app_builder.auto_number.generated_placeholder": "Автоматты түрде жасалды",
+    "projects.app_builder.unsafe_link": "http:// немесе https:// арқылы басталатын веб-мекенжайды енгізіңіз.",
     "projects.app_builder.tabs": "Қолданба бөлімдері",
     "projects.app_builder.no_access": "Бұл қолданбаға қол жеткізу құқығыңыз жоқ.",
     "projects.app_builder.back_to_list": "Қолданбаларға оралу",
