@@ -49,6 +49,31 @@ export function formatAutoNumberPreview(prefix, padding) {
     return (prefix || "") + String(1).padStart(padding || 4, "0");
 }
 
+// withoutServerFilledLinks hides a repeating row's link to the row the
+// app's form section creates: the server links it to that new row whatever
+// is picked. Like the server, it does so only when there is one form, so the
+// parent is plain; a required link is left, as the server still asks for it.
+export function withoutServerFilledLinks(sections) {
+    const forms = sections.filter(
+        (s) => sectionType(s) === "form" && (s.fields || []).some((f) => f.visible),
+    );
+
+    if (forms.length !== 1) return sections;
+
+    const parentTable = forms[0].table_id || forms[0].tableId;
+    const filled = (f) =>
+        linkedIdOf(f) &&
+        !["status", "single select"].includes(fieldTypeOf(f)) &&
+        parentTableIdOf(f) === parentTable &&
+        !f.required;
+
+    return sections.map((s) =>
+        sectionType(s) === "repeating" && (s.fields || []).some(filled)
+            ? { ...s, fields: s.fields.map((f) => (filled(f) ? { ...f, visible: false } : f)) }
+            : s,
+    );
+}
+
 // Shared by the header, every row and the resize handler so they stay in
 // step.
 export function tableColumns(section) {
