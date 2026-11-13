@@ -2370,6 +2370,13 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A multi-record link changes by add and remove, a single-select field by
+	// linked_ids; the other shape would be ignored and answered as saved.
+	if (s.SingleSelect && len(s.Add)+len(s.Remove) > 0) || (!s.SingleSelect && len(s.LinkedIDs) > 0) {
+		respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
+		return
+	}
+
 	params := mux.Vars(r)
 	wsID := params["id"]
 	tableID := params["tid"]
