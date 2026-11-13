@@ -1170,6 +1170,7 @@ import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { isBlank, newFieldColumn, normalizeTaskRow, withoutTask } from "@/utils/projects/rows";
 import {
+    keepServedColumns,
     parseViewSort,
     pickView,
     tableDisplayNames,
@@ -1369,7 +1370,9 @@ function onHeaderDrop(evt) {
         .updateGridHeaderOrder({
             workspace_id: route.params.id,
             table_id: route.params.tid,
-            headers: tableHeaders.value.map((header) => ({
+            // The view's order is shared, so the columns this user's role
+            // withholds keep their place for everyone else.
+            headers: [...tableHeaders.value, ...withheldColumns].map((header) => ({
                 id: header.id,
                 name: header.name,
             })),
@@ -2595,6 +2598,10 @@ async function loadCount(request, { keepShown = false } = {}) {
 
 // Moving to another page keeps the total, since only a new view, filter or
 // reload can change it.
+// Columns the table list named but the rows did not carry: fields the role
+// hides.
+let withheldColumns = [];
+
 const fetchPage = async (page, { reuseCount = false } = {}) => {
     const req = pageLoad.start();
     const { signal } = req;
@@ -2631,6 +2638,20 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
 
         if (!req.isCurrent()) return;
         const base = resp?.data?.data_base || [];
+
+        if (!props.isDialog) {
+            const kept = keepServedColumns(
+                tableHeaders.value,
+                columnWidths.value,
+                resp?.data?.headers,
+            );
+
+            if (kept.headers !== tableHeaders.value) {
+                withheldColumns = tableHeaders.value.filter((h) => !kept.headers.includes(h));
+                updateTableHeaders(kept.headers);
+                columnWidths.value = kept.widths;
+            }
+        }
 
         currentPage.value = page;
         if (!props.isDialog) workspaceStore.gridPage = page;
@@ -3147,6 +3168,8 @@ const loadData = async () => {
         selectedView.value = selectedViewData;
 
         const { headers, widths } = viewHeaders(table, selectedViewData);
+
+        withheldColumns = [];
 
         if (headers) {
             updateTableHeaders(headers);
