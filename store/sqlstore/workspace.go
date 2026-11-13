@@ -8986,13 +8986,17 @@ func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID str
 	return true, canViewSubmissions, level, nil
 }
 
-func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, error) {
+func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error) {
 	limit = min(max(limit, 1), 200)
 	offset = max(offset, 0)
 
-	var args []interface{}
-	where := "app_id = ?"
-	args = append(args, appID)
+	seen, err := w.appSessionsSeen(ctx, visible)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	where := "app_id = ? AND " + seen.SQL
+	args := append([]interface{}{appID}, seen.Args...)
 	if dateFrom > 0 {
 		where += " AND submitted_at >= ?"
 		args = append(args, dateFrom)
@@ -9034,6 +9038,50 @@ func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, 
 	return sessions, total, rows.Err()
 }
 
+// appSessionsSeen matches the sessions holding a row of one of the visible
+// sections. The row filter is written against the row's table alone, so it
+// sits in a subquery reading only that table.
+func (w *workspaceRepository) appSessionsSeen(ctx context.Context, visible []model.AppSessionScope) (model.SQLFilter, error) {
+	if visible == nil {
+		return model.SQLFilter{SQL: "1 = 1"}, nil
+	}
+
+	parts := make([]string, 0, len(visible))
+	var args []any
+	for _, v := range visible {
+		table, err := quoteIdent(v.TableName)
+		if err != nil {
+			return model.SQLFilter{}, err
+		}
+
+		collation, err := w.rowIDCollation(ctx, v.TableName)
+		if err != nil {
+			return model.SQLFilter{}, err
+		}
+
+		source, column := "workspace_app_submissions", "task_id"
+		if v.Picked {
+			source, column = "workspace_app_submission_links", "record_id"
+		}
+
+		row := fmt.Sprintf("main.id = sub.%s COLLATE %s AND (main.deleted_at IS NULL OR main.deleted_at = 0)", column, collation)
+		if v.Rows.SQL != "" {
+			row += " AND " + v.Rows.SQL
+		}
+
+		parts = append(parts, fmt.Sprintf(
+			"EXISTS (SELECT 1 FROM %s AS sub WHERE sub.session_id = workspace_app_sessions.id AND sub.section_id = ? AND EXISTS (SELECT 1 FROM %s AS main WHERE %s))",
+			source, table, row))
+		args = append(append(args, v.SectionID), v.Rows.Args...)
+	}
+
+	if len(parts) == 0 {
+		return model.SQLFilter{SQL: "1 = 0"}, nil
+	}
+
+	return model.SQLFilter{SQL: "(" + strings.Join(parts, " OR ") + ")", Args: args}, nil
+}
+
 func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error) {
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
@@ -9070,10 +9118,16 @@ func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessio
 	return submitter, err
 }
 
-func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID string) ([]model.WorkspaceAppSession, error) {
+func (w *workspaceRepository) GetAllAppSessions(ctx context.Context, appID string, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error) {
+	seen, err := w.appSessionsSeen(ctx, visible)
+	if err != nil {
+		return nil, err
+	}
+
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
-		 FROM workspace_app_sessions WHERE app_id = ? ORDER BY submitted_at DESC`, appID)
+		 FROM workspace_app_sessions WHERE app_id = ? AND `+seen.SQL+` ORDER BY submitted_at DESC`,
+		append([]interface{}{appID}, seen.Args...)...)
 	if err != nil {
 		return nil, err
 	}

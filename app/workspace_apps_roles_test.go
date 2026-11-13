@@ -326,25 +326,28 @@ type fixedRoles struct{ access interfaces.WorkspaceAccess }
 
 func (f fixedRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f.access }
 
-// A workspace-level role already shows every row of the app's tables in Grid,
-// so it sees the app's submissions without a separate grant, unless the role
-// hides the app or shows the member only their own tasks.
-func TestAppSessionAccess_WorkspaceLevelRoles(t *testing.T) {
+// Whoever sees a table of the app in Grid sees its submissions, whatever the
+// role says of the app itself.
+func TestAppSessionAccess_GridShowsTheSubmissions(t *testing.T) {
 	cases := []struct {
-		name  string
-		roles interfaces.WorkspaceRoles
-		ok    bool
+		name   string
+		access interfaces.WorkspaceAccess
+		ok     bool
 	}{
-		{"app visible", nil, true},
-		{"app hidden by the role", fixedRoles{hideOneAppAccess{hiddenAppID: "app1"}}, false},
-		{"role shows only assigned tasks", fixedRoles{ownTasksOnlyAccess{}}, false},
+		{"a workspace-level role", nil, true},
+		{"the role hides the app", hideOneAppAccess{hiddenAppID: "app1"}, true},
+		{"the role shows only assigned tasks", ownTasksOnlyAccess{}, true},
+		{"a per-table role seeing one of the tables", stubAppAccess{hiddenTable: "t-items"}, true},
+		{"a per-table role seeing none of the tables", hiddenTablesAccess{hidden: map[string]bool{"t-order": true, "t-items": true}}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ws := &fakeAppExportStore{app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}, memberRole: "member"}
-			a := exportAppTestApp(ws)
-			if c.roles != nil {
-				a.WorkspaceRoles = c.roles
+			a, ws := exportHiddenItemsApp()
+			ws.memberRole = "member"
+			ws.perTableRole = c.access != nil
+			a.WorkspaceRoles = nil
+			if c.access != nil {
+				a.WorkspaceRoles = fixedRoles{c.access}
 			}
 
 			_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
@@ -355,6 +358,51 @@ func TestAppSessionAccess_WorkspaceLevelRoles(t *testing.T) {
 				t.Fatalf("got %+v, want 403", appErr)
 			}
 		})
+	}
+}
+
+type hiddenTablesAccess struct {
+	openAccess
+	hidden map[string]bool
+}
+
+func (h hiddenTablesAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	var visible []model.WorkspaceTable
+	for _, t := range tables {
+		if !h.hidden[t.ID] {
+			visible = append(visible, t)
+		}
+	}
+	return visible
+}
+
+// The sessions list holds only the sessions with a row the viewer sees, read
+// through the sections whose table they see.
+func TestAppSessions_ListOnlySessionsWithARowTheViewerSees(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", ownOnly: "t-order"}}
+	ws.memberRole = "member"
+	ws.perTableRole = true
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+		t.Fatalf("GetAppSessions: %v", appErr)
+	}
+
+	if len(ws.visible) != 1 || ws.visible[0].SectionID != "sec-form" || ws.visible[0].TableName != "t-order" || ws.visible[0].Rows.SQL == "" {
+		t.Errorf("listed through %+v, want only the order section, limited to the viewer's rows", ws.visible)
+	}
+}
+
+func TestAppSessions_ListEverySessionWhenTheViewerSeesEveryRow(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = nil
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+		t.Fatalf("GetAppSessions: %v", appErr)
+	}
+
+	if ws.visible != nil {
+		t.Errorf("listed through %+v, want every session", ws.visible)
 	}
 }
 
@@ -396,7 +444,7 @@ func exportHiddenItemsApp() (*App, *fakeAppExportStore) {
 func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
 	a, _ := exportHiddenItemsApp()
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -431,7 +479,7 @@ func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items", viewSubs: true}}
 	ws.seen = []string{"item-1"}
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0)
+	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}

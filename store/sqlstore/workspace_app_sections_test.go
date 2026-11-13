@@ -251,7 +251,7 @@ func TestGetAppSessionsClampsLimitAndOffset(t *testing.T) {
 		{10, -5, 3},
 		{500, 0, 3},
 	} {
-		sessions, total, err := w.GetAppSessions(context.Background(), "app-s", tc.limit, tc.offset, 0, 0)
+		sessions, total, err := w.GetAppSessions(context.Background(), "app-s", tc.limit, tc.offset, 0, 0, nil)
 		if err != nil {
 			t.Errorf("limit %d offset %d: %v", tc.limit, tc.offset, err)
 			continue
@@ -259,5 +259,56 @@ func TestGetAppSessionsClampsLimitAndOffset(t *testing.T) {
 		if len(sessions) != tc.want || total != 3 {
 			t.Errorf("limit %d offset %d: %d sessions (total %d), want %d", tc.limit, tc.offset, len(sessions), total, tc.want)
 		}
+	}
+}
+
+func TestGetAppSessionsKeepsTheSessionsWithARowTheViewerSees(t *testing.T) {
+	seedAppSectionTable(t)
+	cleanTables(t, "workspace_app_sessions", "workspace_app_submissions", "workspace_app_submission_links")
+	mustExec(t, `INSERT INTO zz_app_sec_tasks (id, name, assignee, created_at, deleted_at) VALUES
+		('r-mine', 'Mine', 'u1', 1, 0), ('r-other', 'Other', 'u2', 1, 0), ('r-gone', 'Gone', 'u1', 1, 5)`)
+	for i, id := range []string{"s-mine", "s-other", "s-gone", "s-picked", "s-empty"} {
+		mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at) VALUES (?, 'app-s', 'u9', ?)", id, i+1)
+	}
+	for _, sub := range [][2]string{{"s-mine", "r-mine"}, {"s-other", "r-other"}, {"s-gone", "r-gone"}} {
+		mustExec(t, "INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id) VALUES (?, ?, 'app-s', 'sec-form', ?)", "sub-"+sub[0], sub[0], sub[1])
+	}
+	mustExec(t, "INSERT INTO workspace_app_submission_links (id, session_id, app_id, section_id, record_id) VALUES ('l1', 's-picked', 'app-s', 'sec-list', 'r-mine')")
+
+	mine := model.SQLFilter{SQL: "`assignee` = ?", Args: []any{"u1"}}
+	w := &workspaceRepository{Db: testDB}
+	for _, tc := range []struct {
+		name    string
+		visible []model.AppSessionScope
+		want    []string
+	}{
+		{"every session", nil, []string{"s-empty", "s-picked", "s-gone", "s-other", "s-mine"}},
+		{"no section", []model.AppSessionScope{}, nil},
+		{"every live row of the form", []model.AppSessionScope{{SectionID: "sec-form", TableName: "zz_app_sec_tasks"}}, []string{"s-other", "s-mine"}},
+		{"only the viewer's rows", []model.AppSessionScope{{SectionID: "sec-form", TableName: "zz_app_sec_tasks", Rows: mine}}, []string{"s-mine"}},
+		{"a picked record", []model.AppSessionScope{{SectionID: "sec-list", TableName: "zz_app_sec_tasks", Rows: mine, Picked: true}}, []string{"s-picked"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sessions, total, err := w.GetAppSessions(context.Background(), "app-s", 50, 0, 0, 0, tc.visible)
+			if err != nil {
+				t.Fatalf("GetAppSessions: %v", err)
+			}
+
+			var got []string
+			for _, s := range sessions {
+				got = append(got, s.ID)
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") || total != len(tc.want) {
+				t.Errorf("got %v (total %d), want %v", got, total, tc.want)
+			}
+
+			all, err := w.GetAllAppSessions(context.Background(), "app-s", tc.visible)
+			if err != nil {
+				t.Fatalf("GetAllAppSessions: %v", err)
+			}
+			if len(all) != len(tc.want) {
+				t.Errorf("GetAllAppSessions gave %d sessions, want %d", len(all), len(tc.want))
+			}
+		})
 	}
 }
