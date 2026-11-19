@@ -92,6 +92,8 @@
                 :workspace-id="workspaceId"
                 :tables="availableTables"
                 :loading-tables="loadingTables"
+                :field-expand-request="fieldExpandRequest"
+                :name-fill-errors="nameFillErrors"
                 @add-section="addSection"
                 @reorder="reorderSections"
                 @update-section="updateSection"
@@ -99,6 +101,7 @@
                 @change-type="changeSectionType"
                 @move="moveSection"
                 @remove="removeSection"
+                @apply-view="applyView"
             />
             <AppBuilderSettings v-else :app="currentApp" @update="updateApp" />
         </fieldset>
@@ -168,6 +171,8 @@ const {
     status,
     savePending,
     isDirty,
+    fieldExpandRequest,
+    nameFillErrors,
     availableTables,
     loadingTables,
     typeChangeConfirm,
@@ -181,6 +186,7 @@ const {
     changeSectionType,
     confirmTypeChange,
     cancelTypeChange,
+    applyView,
     moveSection,
     reorderSections,
 } = useAppBuilder(workspaceId, appId);
