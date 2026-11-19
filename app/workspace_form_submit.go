@@ -346,6 +346,16 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		}
 	}
 
+	locksRow := false
+	if status := task.Selects["status"]; status != "" && status != "0" {
+		allowed, locks := a.statusMoveAllowed(*user, form.WorkspaceID, form.TableID, "", status)
+		if !allowed {
+			return "", model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+		}
+
+		locksRow = locks
+	}
+
 	for _, f := range fields {
 		if !f.Required || f.ReadOnly {
 			continue
@@ -411,6 +421,10 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		return "", model.NewAppError("workspace.form_submit_failed", http.StatusInternalServerError)
 	case row == nil:
 		return "", model.NewAppError("workspace.form_not_found", http.StatusNotFound)
+	}
+
+	if locksRow {
+		a.lockRowOnArrival(ctx, form.WorkspaceID, form.TableID, task.ID)
 	}
 
 	a.dropPendingFormFiles(ctx, form, task.Attachments)

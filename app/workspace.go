@@ -2755,10 +2755,29 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
+	locksRow := false
+	if field == "status" {
+		current := ""
+		if row, err := a.Store.Workspace.GetTableRowByID(tableName, taskID); err == nil && row != nil {
+			current, _ = row["status"].(string)
+		}
+
+		allowed, locks := a.statusMoveAllowed(user, workspaceID, tableID, current, value)
+		if !allowed {
+			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+		}
+
+		locksRow = locks
+	}
+
 	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors)
 	if err != nil {
 		tlog.Errorw("Failed to update task", "workspace_id", workspaceID, "table_id", tableID, "task_id", taskID, "error", err)
 		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	if locksRow {
+		a.lockRowOnArrival(ctx, workspaceID, tableID, taskID)
 	}
 
 	if field == "assignee" {
@@ -4145,6 +4164,21 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	initialStatus := fields.Status
+	if singleSelect != "" && section == "status" {
+		initialStatus = singleSelect
+	}
+
+	locksRow := false
+	if initialStatus != "" && initialStatus != "0" {
+		allowed, locks := a.statusMoveAllowed(user, workspaceID, tableID, "", initialStatus)
+		if !allowed {
+			return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+		}
+
+		locksRow = locks
+	}
+
 	if restricted := a.restrictedFieldsFor(user, workspaceID, tableID); len(restricted) > 0 {
 		starting := map[string]bool{
 			"status":      fields.Status != "",
@@ -4224,6 +4258,10 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 			"error", err,
 		)
 		return nil, model.NewAppError("workspace.task_create_failed", http.StatusInternalServerError)
+	}
+
+	if locksRow {
+		a.lockRowOnArrival(ctx, workspaceID, tableID, taskID)
 	}
 
 	if parentTaskID == "" {
@@ -5020,6 +5058,58 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 	return filters
 }
 
+// A new row has no status yet, so only a move listed from any status can
+// start it at one.
+func (a *App) statusMoveAllowed(user model.User, workspaceID, tableID, from, to string) (allowed, locks bool) {
+	if from == to {
+		return true, false
+	}
+
+	moves, limited := a.resolveAccess(a.buildAccessInput(user, workspaceID)).StatusMoves(tableID)
+	if !limited {
+		return true, false
+	}
+
+	return statusMovesAllow(moves, from, to)
+}
+
+func statusMovesAllow(moves []model.StatusMove, from, to string) (allowed, locks bool) {
+	for _, m := range moves {
+		if (m.FromStatus == "" || m.FromStatus == from) && m.ToStatus == to {
+			allowed = true
+			locks = locks || m.LocksRow
+		}
+	}
+
+	return allowed, locks
+}
+
+// The status stays editable so the row keeps moving through the workflow.
+func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID string) {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return
+	}
+
+	var fields []string
+	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
+		if h.Name == "status" || (unlimitableFields[h.Name] && h.Name != "name") {
+			continue
+		}
+
+		fields = append(fields, h.Name)
+	}
+
+	if err := a.Store.Workspace.LockRowFields(ctx, workspaceID, tableID, taskID, fields); err != nil {
+		tlog.Warnw("Failed to lock a row on its status move", "task_id", taskID, "error", err)
+	}
+}
+
 func (a *App) fieldNameByID(tableID, fieldID string) string {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -5665,6 +5755,117 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 	if err := a.Store.Workspace.UpdateFieldPermissionsForRole(ctx, roleID, workspaceID, perms); err != nil {
 		tlog.Errorw("Failed to set field permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.field_permissions_update_failed", http.StatusInternalServerError)
+	}
+
+	return nil
+}
+
+type RoleStatusOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (a *App) statusOptionsOf(ctx context.Context, tableID string) ([]RoleStatusOption, error) {
+	rows, err := a.Store.Workspace.GetStatusOptions(ctx, tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	options := make([]RoleStatusOption, 0, len(rows))
+	for _, r := range rows {
+		options = append(options, RoleStatusOption{ID: r["id"], Name: r["name"]})
+	}
+
+	return options, nil
+}
+
+func (a *App) GetTableStatusesForRoleEditor(ctx context.Context, user model.User, workspaceID, tableID string) ([]RoleStatusOption, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	options, err := a.statusOptionsOf(ctx, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to list statuses for role editor", "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.status_moves_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return options, nil
+}
+
+func (a *App) GetRoleStatusMoves(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.StatusMove, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	moves, err := a.Store.Workspace.GetStatusMovesForRole(ctx, roleID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get status moves for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return nil, model.NewAppError("workspace.status_moves_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return moves, nil
+}
+
+// An empty from means any status.
+func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, workspaceID, roleID string, moves []model.StatusMove) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	invalid := model.NewAppError("workspace.status_moves_invalid", http.StatusBadRequest)
+	if repeats(moves, func(m model.StatusMove) [3]string { return [3]string{m.TableID, m.FromStatus, m.ToStatus} }) {
+		return invalid
+	}
+	statusesByTable := make(map[string]map[string]bool)
+	for _, m := range moves {
+		statuses, ok := statusesByTable[m.TableID]
+		if !ok {
+			if a.CheckTableInWorkspace(ctx, workspaceID, m.TableID) != nil {
+				return invalid
+			}
+
+			options, err := a.statusOptionsOf(ctx, m.TableID)
+			if err != nil {
+				tlog.Errorw("Failed to list statuses for status moves", "table_id", m.TableID, "error", err)
+				return model.NewAppError("workspace.status_moves_update_failed", http.StatusInternalServerError)
+			}
+
+			statuses = make(map[string]bool, len(options))
+			for _, o := range options {
+				statuses[o.ID] = true
+			}
+
+			statusesByTable[m.TableID] = statuses
+		}
+
+		if !statuses[m.ToStatus] || (m.FromStatus != "" && !statuses[m.FromStatus]) || m.FromStatus == m.ToStatus {
+			return invalid
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateStatusMovesForRole(ctx, roleID, workspaceID, moves); err != nil {
+		tlog.Errorw("Failed to set status moves for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return model.NewAppError("workspace.status_moves_update_failed", http.StatusInternalServerError)
 	}
 
 	return nil
@@ -6377,6 +6578,10 @@ func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.A
 		return unread(err)
 	}
 
+	if in.StatusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs); err != nil {
+		return unread(err)
+	}
+
 	return in
 }
 
@@ -6451,6 +6656,7 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 	var tablePerms []model.TablePermission
 	var rowRules []model.RowRule
 	var fieldPerms []model.FieldPermission
+	var statusMoves []model.StatusMove
 	if len(perTableRoleIDs) > 0 {
 		roleIDs := slices.Collect(maps.Keys(perTableRoleIDs))
 		if tablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
@@ -6462,6 +6668,10 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 		}
 
 		if fieldPerms, err = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, roleIDs); err != nil {
+			return unread(err)
+		}
+
+		if statusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs); err != nil {
 			return unread(err)
 		}
 	}
@@ -6493,6 +6703,12 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 			for _, fp := range fieldPerms {
 				if roleIDs[fp.RoleID] {
 					in.FieldPerms = append(in.FieldPerms, fp)
+				}
+			}
+
+			for _, move := range statusMoves {
+				if roleIDs[move.RoleID] {
+					in.StatusMoves = append(in.StatusMoves, move)
 				}
 			}
 		}
@@ -6566,8 +6782,9 @@ func (b basicAccess) RowScopes(tableID string) []model.RowScope {
 	return nil
 }
 
-func (basicAccess) RecordLimits() map[string][]string           { return nil }
-func (basicAccess) RestrictedFields(_ string) map[string]string { return nil }
+func (basicAccess) RecordLimits() map[string][]string               { return nil }
+func (basicAccess) RestrictedFields(_ string) map[string]string     { return nil }
+func (basicAccess) StatusMoves(_ string) ([]model.StatusMove, bool) { return nil, false }
 
 func (b basicAccess) CanPerformRowAction(_, workspacePerm, _ string) bool {
 	if b.perTableMode {
@@ -6588,6 +6805,7 @@ func (closedAccess) AssignedOnlyAll() bool                                      
 func (closedAccess) RowScopes(_ string) []model.RowScope                           { return nil }
 func (closedAccess) RecordLimits() map[string][]string                             { return nil }
 func (closedAccess) RestrictedFields(_ string) map[string]string                   { return nil }
+func (closedAccess) StatusMoves(_ string) ([]model.StatusMove, bool)               { return nil, true }
 func (closedAccess) CanPerformRowAction(_, _, _ string) bool                       { return false }
 func (closedAccess) TableHasPermission(_, _ string) bool                           { return false }
 
@@ -7124,6 +7342,17 @@ func (a *App) workspaceAccessInputs(ctx context.Context, user model.User, worksp
 		in := inputs[fp.WorkspaceID]
 		in.FieldPerms = append(in.FieldPerms, fp)
 		inputs[fp.WorkspaceID] = in
+	}
+
+	moves, err := a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, perTableRoleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, move := range moves {
+		in := inputs[move.WorkspaceID]
+		in.StatusMoves = append(in.StatusMoves, move)
+		inputs[move.WorkspaceID] = in
 	}
 
 	return inputs, nil

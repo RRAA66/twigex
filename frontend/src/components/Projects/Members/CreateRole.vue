@@ -351,6 +351,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :workspace-id="route.params.id"
                             :tables="workspaceTables"
                         />
+                        <RoleStatusMoves
+                            v-if="tableRestrictEnabled && roleRulesLoaded"
+                            v-model="statusMoves"
+                            :workspace-id="route.params.id"
+                            :tables="workspaceTables"
+                        />
                         <RoleRowRules
                             v-if="tableRestrictEnabled && roleRulesLoaded"
                             v-model="rowRules"
@@ -618,6 +624,7 @@ import { required } from "@vuelidate/validators";
 import ErrorDialog from "@/components/Collimato/Dialogs/ErrorDialog.vue";
 import RoleRowRules from "@/components/Projects/Members/RoleRowRules.vue";
 import RoleFieldAccess from "@/components/Projects/Members/RoleFieldAccess.vue";
+import RoleStatusMoves from "@/components/Projects/Members/RoleStatusMoves.vue";
 import { useAlertStore } from "@/store/alerts";
 import { useSettingsStore } from "@/store/settings";
 import workspaceService from "@/services/workspaceService";
@@ -770,11 +777,12 @@ const shownTableActions = computed(() =>
 // separate from the workspace-level permissions array.
 const tablePerms = ref([]);
 
-// Row rules and field access are read and saved only while the AppBuilder
-// flag is on, so turning it off leaves them as stored.
+// Row rules, field access and status moves are read and saved only while
+// the AppBuilder flag is on, so turning it off leaves them as stored.
 const roleRulesLoaded = ref(false);
 const rowRules = ref([]);
 const fieldPerms = ref([]);
+const statusMoves = ref([]);
 
 function hasTablePerm(tableId, action) {
     return tablePerms.value.some((p) => p.table_id === tableId && p.action === action);
@@ -1027,6 +1035,20 @@ async function createWorkspaceRole() {
         }
     }
 
+    if (createdRoleId.value && statusMoves.value.length > 0) {
+        try {
+            await workspaceService.updateRoleStatusMoves(
+                route.params.id,
+                createdRoleId.value,
+                statusMoves.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.status_moves.not_saved"));
+
+            return;
+        }
+    }
+
     if (createdRoleId.value && rowRules.value.length > 0) {
         try {
             await workspaceService.updateRoleRowRules(
@@ -1069,6 +1091,11 @@ async function updateRole(roleId) {
                 roleId,
                 fieldPerms.value,
             );
+            await workspaceService.updateRoleStatusMoves(
+                route.params.id,
+                roleId,
+                statusMoves.value,
+            );
             await workspaceService.updateRoleRowRules(route.params.id, roleId, rowRules.value);
         }
 
@@ -1097,16 +1124,23 @@ onMounted(async () => {
 
     if (route.params.rid !== undefined) {
         try {
-            const [rolesRes, tablePermsRes, rowRulesRes, fieldPermsRes] = await Promise.all([
-                workspaceService.getWorkspaceRoles(route.params.id),
-                workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
-                rulesAsked
-                    ? workspaceService.getRoleRowRules(route.params.id, route.params.rid)
-                    : { data: [] },
-                rulesAsked
-                    ? workspaceService.getRoleFieldPermissions(route.params.id, route.params.rid)
-                    : { data: [] },
-            ]);
+            const [rolesRes, tablePermsRes, rowRulesRes, fieldPermsRes, statusMovesRes] =
+                await Promise.all([
+                    workspaceService.getWorkspaceRoles(route.params.id),
+                    workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
+                    rulesAsked
+                        ? workspaceService.getRoleRowRules(route.params.id, route.params.rid)
+                        : { data: [] },
+                    rulesAsked
+                        ? workspaceService.getRoleFieldPermissions(
+                              route.params.id,
+                              route.params.rid,
+                          )
+                        : { data: [] },
+                    rulesAsked
+                        ? workspaceService.getRoleStatusMoves(route.params.id, route.params.rid)
+                        : { data: [] },
+                ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
 
             if (roleData) {
@@ -1120,6 +1154,14 @@ onMounted(async () => {
                 roleRulesLoaded.value = rulesAsked;
                 fieldPerms.value = (fieldPermsRes.data || []).map(
                     ({ table_id, field_name, access }) => ({ table_id, field_name, access }),
+                );
+                statusMoves.value = (statusMovesRes.data || []).map(
+                    ({ table_id, from_status, to_status, locks_row }) => ({
+                        table_id,
+                        from_status,
+                        to_status,
+                        locks_row,
+                    }),
                 );
                 rowRules.value = (rowRulesRes.data || []).map(
                     ({ table_id, field_name, record_id }) => ({ table_id, field_name, record_id }),
