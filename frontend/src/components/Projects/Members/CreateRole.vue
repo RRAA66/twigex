@@ -669,7 +669,11 @@ const createdRoleId = ref(null);
 const rules = { name: { required } };
 const v$ = useVuelidate(rules, { name });
 
-const permissionGroups = computed(() => rolePermissionGroups(t.value, tableRestrictEnabled.value));
+const permissionGroups = computed(() =>
+    rolePermissionGroups(t.value, tableRestrictEnabled.value).filter(
+        (g) => g.key !== "apps" || appBuilderEnabled.value,
+    ),
+);
 
 const viewTypeOptions = [
     {
