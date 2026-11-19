@@ -66,7 +66,7 @@ func (a *App) PrepareFormSubmissionsExport(ctx context.Context, workspaceID, tab
 	}
 
 	filter.TableName = tableName
-	filter.Access = a.assignedOnlyFilter(user, workspaceID, tableID)
+	filter.Access = a.rowScope(user, workspaceID, tableID)
 
 	export := &FormSubmissionsExport{
 		TaskExport: a.newTaskExport(user, timezone, clock),

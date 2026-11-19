@@ -313,6 +313,18 @@ func TestCreatingATaskChecksItsParentAndSection(t *testing.T) {
 	}
 }
 
+// A role may add to a table it cannot see, but only through an app, so Grid
+// refuses to create a task there even with create_task.
+func TestCreatingATaskNeedsTheTableToBeVisible(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-a"}}
+
+	_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "New task", "", "", model.NewTaskFields{}, workspaceAdmin, "")
+	if appErr == nil || appErr.Status != http.StatusForbidden || ws.writes != 0 {
+		t.Fatalf("error = %v after %d writes, want 403 and no write", appErr, ws.writes)
+	}
+}
+
 func TestCreatingATaskWithFieldsChecksEachOne(t *testing.T) {
 	admin := workspaceAdmin
 	all := model.NewTaskFields{Status: "todo", Assignee: "member", StartDate: "2026-10-27", DueDate: "2026-10-28", Description: "Notes"}

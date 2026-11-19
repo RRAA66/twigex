@@ -2218,5 +2218,9 @@
   {
     "id": "workspace.field_update_failed",
     "translation": "Nie udało się zaktualizować pola. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.record_not_allowed",
+    "translation": "Nie możesz powiązać z tym rekordem."
   }
 ]

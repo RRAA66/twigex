@@ -309,6 +309,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 :checked="hasTablePerm(table.id, action.value)"
                                                 :disabled="
                                                     action.value !== 'view' &&
+                                                    action.value !== 'create_task' &&
                                                     !hasTablePerm(table.id, 'view')
                                                 "
                                                 @change="
@@ -335,6 +336,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </tbody>
                             </table>
                         </div>
+                        <p v-if="tableRestrictEnabled" class="text-xs text-gray-500 mt-2">
+                            {{ t("projects.create_role.per_table.create_without_view_hint") }}
+                        </p>
                     </div>
                     <!-- Section D: Table Visibility -->
                     <div class="mt-8 mb-6">
@@ -712,7 +716,15 @@ const tableActions = [
         value: "show_assigned_tasks_only",
         label: t.value("projects.create_role.per_table.action.assigned_only"),
     },
+    {
+        value: "show_created_tasks_only",
+        label: t.value("projects.create_role.per_table.action.created_only"),
+    },
 ];
+
+// A table shows a role either the tasks assigned to them or the ones they
+// created, never both at once.
+const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
 
 // tablePerms holds per-table permissions as {table_id, action} objects.
 // These are saved/loaded via the dedicated table-permissions endpoint,
@@ -736,7 +748,12 @@ function someTablesHavePerm(action) {
 
 function toggleAllTablesPerm(action, checked) {
     for (const table of workspaceTables.value) {
-        if (checked && action !== "view" && !hasTablePerm(table.id, "view")) {
+        if (
+            checked &&
+            action !== "view" &&
+            action !== "create_task" &&
+            !hasTablePerm(table.id, "view")
+        ) {
             toggleTablePerm(table.id, "view", true);
         }
 
@@ -745,7 +762,9 @@ function toggleAllTablesPerm(action, checked) {
 }
 
 function allActionsForTable(tableId) {
-    return tableActions.every((a) => hasTablePerm(tableId, a.value));
+    return tableActions
+        .filter((a) => !rowScopeActions.includes(a.value))
+        .every((a) => hasTablePerm(tableId, a.value));
 }
 
 function someActionsForTable(tableId) {
@@ -755,7 +774,7 @@ function someActionsForTable(tableId) {
 function toggleAllActionsForTable(tableId, checked) {
     if (checked) {
         for (const action of tableActions) {
-            if (action.value === "show_assigned_tasks_only") continue;
+            if (rowScopeActions.includes(action.value)) continue;
             toggleTablePerm(tableId, action.value, true);
         }
     } else {
@@ -765,6 +784,17 @@ function toggleAllActionsForTable(tableId, checked) {
 
 function toggleTablePerm(tableId, action, checked) {
     if (checked) {
+        if (rowScopeActions.includes(action)) {
+            tablePerms.value = tablePerms.value.filter(
+                (p) =>
+                    !(
+                        p.table_id === tableId &&
+                        p.action !== action &&
+                        rowScopeActions.includes(p.action)
+                    ),
+            );
+        }
+
         if (!tablePerms.value.some((p) => p.table_id === tableId && p.action === action)) {
             tablePerms.value.push({ table_id: tableId, action });
         }

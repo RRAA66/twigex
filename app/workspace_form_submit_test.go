@@ -1103,6 +1103,20 @@ func TestPublicFormNamesTheGridItOpens(t *testing.T) {
 	}
 }
 
+func TestSubmitFormRefusesLinksOutsideARecordLimit(t *testing.T) {
+	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "customers", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true})
+	a.WorkspaceRoles = recordLimitAccess{limits: map[string][]string{tbl2: {"row-1"}}}
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "customers", Value: "row-1, row-2"})
+	if appErr == nil || appErr.ID != "workspace.record_not_allowed" || len(ws.created) != 0 {
+		t.Errorf("got %v with %d rows, want record_not_allowed and no row", appErr, len(ws.created))
+	}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "customers", Value: "row-1"}); appErr != nil {
+		t.Errorf("an allowed record: %v, want accepted", appErr)
+	}
+}
+
 func TestSubmitFormKeepsASingleLinkFieldToOneRecord(t *testing.T) {
 	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "customer", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true})
 	ws.meta = &model.TableHeaderMeta{

@@ -2218,5 +2218,9 @@
   {
     "id": "workspace.field_update_failed",
     "translation": "Neizdevās atjaunināt lauku. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.record_not_allowed",
+    "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
   }
 ]

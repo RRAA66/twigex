@@ -2278,5 +2278,9 @@
   {
     "id": "workspace.field_update_failed",
     "translation": "Failed to update field. Please try again."
+  },
+  {
+    "id": "workspace.record_not_allowed",
+    "translation": "You cannot link to that record."
   }
 ]
