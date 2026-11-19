@@ -61,6 +61,42 @@ func TestBackfillAdminEditLockedFieldsCoversEveryAdminRole(t *testing.T) {
 	}
 }
 
+func TestBackfillAdminAppPermissionsCoversEveryAdminRole(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_roles")
+
+	for _, r := range []struct {
+		id, name    string
+		permissions sql.NullString
+	}{
+		{"r-spaced", "admin", sql.NullString{String: "views_grid update_task", Valid: true}},
+		{"r-null", "admin", sql.NullString{}},
+		{"r-empty", "admin", sql.NullString{String: "", Valid: true}},
+		{"r-some", "admin", sql.NullString{String: "update_app views_grid", Valid: true}},
+		{"r-user", "user", sql.NullString{String: "views_grid", Valid: true}},
+	} {
+		mustExec(t, `INSERT INTO workspace_roles (id, workspace_id, name, permissions) VALUES (?, 'w1', ?, ?)`, r.id, r.name, r.permissions)
+	}
+
+	runMigrationFile(t, "136_add_app_permissions_to_admin.up.sql")
+
+	for id, want := range map[string]string{
+		"r-spaced": "views_grid update_task create_app update_app delete_app",
+		"r-null":   "create_app update_app delete_app",
+		"r-empty":  "create_app update_app delete_app",
+		"r-some":   "update_app views_grid create_app delete_app",
+		"r-user":   "views_grid",
+	} {
+		var got sql.NullString
+		if err := testDB.QueryRow("SELECT permissions FROM workspace_roles WHERE id = ?", id).Scan(&got); err != nil {
+			t.Fatalf("read %s: %v", id, err)
+		}
+		if got.String != want {
+			t.Errorf("%s permissions = %q, want %q", id, got.String, want)
+		}
+	}
+}
+
 func TestAppPermissionsMigrationMarksRolesWithAppEntriesCustom(t *testing.T) {
 	requireDB(t)
 	cleanTables(t, "workspace_app_permissions", "workspace_roles", "workspace_apps")
