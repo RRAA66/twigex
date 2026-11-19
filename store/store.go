@@ -764,6 +764,18 @@ type WorkspaceStore interface {
 	CreateFormTask(ctx context.Context, workspaceID, tableID string, task model.FormTask, submission model.WorkspaceFormSubmission) (map[string]any, error)
 	GetFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter, limit, offset int) ([]model.WorkspaceFormSubmission, error)
 	CountFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter) (int, error)
+
+	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
+	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
+	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
+	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
+	GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error)
+	UpdateApp(ctx context.Context, app *model.WorkspaceApp) error
+	DeleteApp(ctx context.Context, appID, workspaceID string) (bool, error)
+	GetDataTableID(ctx context.Context, workspaceID, tableID string) (string, error)
+	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
+	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
+	IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error)
 }
 
 type UploadSessionStore interface {

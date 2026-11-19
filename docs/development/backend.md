@@ -735,16 +735,17 @@ them with `settingsStore.isFeatureEnabled("<Name>")`.
 
 ### Flags
 
-| Flag             | Environment variable             | Keeps off                                                                             |
-| ---------------- | -------------------------------- | ------------------------------------------------------------------------------------- |
-| `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                                                   |
-| `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                                                       |
-| `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | the role editor's role rules (row rules, field access, locked fields, status changes) |
+| Flag             | Environment variable             | Keeps off                                                                                                 |
+| ---------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                                                                       |
+| `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                                                                           |
+| `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | the App Builder and the role editor's role rules (row rules, field access, locked fields, status changes) |
 
-Role rules are also Enterprise only. With the flag on, their endpoints still
-answer 402 without a licence for workspace roles and 501 without the
-enterprise module (`App.RequireWorkspaceRoles`). The frontend shows them only
-when the licence's `workspace_roles` feature is on as well.
+App Builder is also Enterprise only. With its flag on, its endpoints and the
+role rule endpoints it added still answer 402 without a licence for workspace
+roles and 501 without the enterprise module (`App.RequireWorkspaceRoles`). The
+frontend shows it only when the licence's `workspace_roles` feature is on as
+well.
 
 ### Adding a flag
 
