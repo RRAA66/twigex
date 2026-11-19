@@ -26,8 +26,10 @@ vi.mock("@/services/workspaceService", () => {
                 Promise.resolve({ data: [{ table_id: "t1", action: "view" }] }),
             ),
             getRoleRowRules: vi.fn(ok),
+            getRoleFieldPermissions: vi.fn(ok),
             updateWorkspaceRole: vi.fn(ok),
             updateRoleTablePermissions: vi.fn(ok),
+            updateRoleFieldPermissions: vi.fn(ok),
             updateRoleRowRules: vi.fn(ok),
         },
     };
@@ -71,7 +73,12 @@ async function save(wrapper) {
     await flushPromises();
 }
 
-const ruleCalls = () => [workspaceService.getRoleRowRules, workspaceService.updateRoleRowRules];
+const ruleCalls = () => [
+    workspaceService.getRoleRowRules,
+    workspaceService.getRoleFieldPermissions,
+    workspaceService.updateRoleRowRules,
+    workspaceService.updateRoleFieldPermissions,
+];
 
 describe("CreateRole role rules and the AppBuilder flag", () => {
     beforeEach(() => vi.clearAllMocks());
@@ -81,6 +88,7 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
         const text = wrapper.text();
 
         expect(text).not.toContain("Row rules");
+        expect(text).not.toContain("Field access");
 
         await save(wrapper);
 
@@ -97,6 +105,7 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
         const text = wrapper.text();
 
         expect(text).toContain("Row rules");
+        expect(text).toContain("Field access");
 
         await save(wrapper);
 

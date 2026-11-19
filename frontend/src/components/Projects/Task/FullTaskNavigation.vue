@@ -67,7 +67,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <button
                         v-else
                         type="button"
-                        :disabled="!canEditRow"
+                        :disabled="!canEditField('name')"
                         class="-mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left text-lg font-semibold text-gray-900 outline outline-1 -outline-offset-1 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300 disabled:cursor-default disabled:hover:outline-transparent"
                         @click="enableEditing(nameIndex)"
                     >
@@ -139,7 +139,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <input
                                     type="checkbox"
                                     :checked="isChecked(fieldValues[header.name])"
-                                    :disabled="!canEditRow"
+                                    :disabled="!canEditField(header.name)"
                                     @change="toggleCheckbox(header.name, $event)"
                                     class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
                                 />
@@ -190,6 +190,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 >
                                     <textarea
                                         v-model="fieldValues[header.name]"
+                                        :readonly="!canEditField(header.name)"
                                         rows="4"
                                         @focus="rememberValue(index)"
                                         :placeholder="
@@ -451,7 +452,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     </a>
 
                                     <button
-                                        v-if="canEditRow"
+                                        v-if="canEditField(header.name)"
                                         type="button"
                                         class="flex-none rounded p-0.5 text-gray-400 opacity-0 hover:bg-gray-100 hover:text-gray-600 focus:opacity-100 group-hover/url:opacity-100 [@media(hover:none)]:opacity-100"
                                         :title="t('projects.full_task_navigation.edit_url')"
@@ -465,7 +466,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <button
                                     v-else-if="!isEditing[index]"
                                     type="button"
-                                    :disabled="!canEditRow"
+                                    :disabled="!canEditField(header.name)"
                                     class="-mx-2 block w-[calc(100%+1rem)] truncate rounded-md px-2 py-1 text-left outline outline-1 -outline-offset-1 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300 disabled:cursor-default disabled:hover:outline-transparent text-gray-400"
                                     @click="enableEditing(index)"
                                 >
@@ -545,7 +546,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <button
                                     v-if="!isEditing[index]"
                                     type="button"
-                                    :disabled="!canEditRow"
+                                    :disabled="!canEditField(header.name)"
                                     :class="[
                                         '-mx-2 block w-[calc(100%+1rem)] truncate rounded-md px-2 py-1 text-left outline outline-1 -outline-offset-1 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300 disabled:cursor-default disabled:hover:outline-transparent',
                                         isBlank(fieldValues[header.name]) && 'text-gray-400',
@@ -787,6 +788,10 @@ const rolesStore = useWorkspaceRolesStore();
 const canEditRow = computed(() =>
     rolesStore.canRowAction(setTableID.value || route.params.tid, "update_task"),
 );
+// A field the user's role may see but not change opens no editor.
+const canEditField = (name) =>
+    canEditRow.value && !setFullViewHeaders.value?.find((h) => h.name === name)?.read_only;
+const canEditAt = (index) => canEditField(setFullViewHeaders.value?.[index]?.name);
 const userStore = useUserStore();
 const linkedTableDialog = ref(false);
 const linkedTitle = ref("");
@@ -819,7 +824,7 @@ const { getFileExtension, getFileName, openFile, downloadFile, chooseFiles, uplo
     useTaskFiles();
 
 const triggerFileInput = (item, colIndex) =>
-    chooseFiles(`[data-file-id="fileInput-fullView-${item.id}-${colIndex}"]`, canEditRow.value);
+    chooseFiles(`[data-file-id="fileInput-fullView-${item.id}-${colIndex}"]`, canEditAt(colIndex));
 
 // showTaskFiles puts a file field's new list in the panel, the open task and
 // the grid's row.
@@ -957,6 +962,8 @@ const isValidTimestamp = (value) => {
 const selectedField = ref("");
 
 const openMasterLinkTableDialog = (item, fieldName) => {
+    if (!canEditField(fieldName)) return;
+
     masterLinkTask.value = getSelectedItem.value;
     selectedField.value = fieldName;
     masterLinkDialog.value = true;
@@ -1013,7 +1020,7 @@ const {
     item: activeDatePickerPopoverItem,
     colIndex: activeDatePickerColIndex,
     toggle: toggleDatePickerPopover,
-} = useDatePickerPopover({ canOpen: () => canEditRow.value });
+} = useDatePickerPopover({ canOpen: (_, index) => canEditAt(index) });
 
 const activeDateValue = computed(() => {
     const header = setFullViewHeaders.value?.[activeDatePickerColIndex.value];
@@ -1135,7 +1142,7 @@ const taskLists = computed({
 });
 
 const saveValue = (fieldName, item, value) => {
-    if (!canEditRow.value) return;
+    if (!canEditField(fieldName)) return;
     if (route.params.fid) {
         for (let i = 0; i < taskLists.value.length; i++) {
             const column = taskLists.value[i];
@@ -1247,7 +1254,7 @@ const setTableID = computed({
 const isChecked = (value) => value === true || value === 1 || value === "1" || value === "true";
 
 const toggleCheckbox = (fieldName, event) => {
-    if (!canEditRow.value) {
+    if (!canEditField(fieldName)) {
         event.preventDefault();
 
         return;
@@ -1278,7 +1285,7 @@ const limitToOne = ref(false);
 let editItemLink = ref({});
 
 function openLinkedTableDialog(passed, headerName, linked_id) {
-    if (!canEditRow.value) {
+    if (!canEditField(headerName)) {
         useAlertStore().showError(t.value("projects.grid_view.no_permission_edit_fields"));
 
         return;
@@ -1407,7 +1414,7 @@ const rememberValue = (index) => {
 };
 
 const enableEditing = (index) => {
-    if (!canEditRow.value) return;
+    if (!canEditAt(index)) return;
     rememberValue(index);
     isEditing[index] = true;
     nextTick(() => document.getElementById(`task-field-${index}`)?.focus());
@@ -1422,7 +1429,7 @@ const cancelFieldEdit = (index) => {
 };
 
 const saveEdit = (index) => {
-    if (!canEditRow.value) return;
+    if (!canEditAt(index)) return;
 
     // An input closed by Enter or Esc still blurs as it goes.
     if (isEditing[index] === false) return;
@@ -1486,7 +1493,7 @@ const workspaceDetails = computed({
 });
 
 const openAssignDialog = (item, colIndex) => {
-    if (!canEditRow.value) return;
+    if (!canEditAt(colIndex)) return;
     try {
         const workspace = workspaceDetails.value;
 

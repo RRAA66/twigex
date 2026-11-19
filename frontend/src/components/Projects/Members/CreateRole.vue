@@ -339,6 +339,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <p v-if="tableRestrictEnabled" class="text-xs text-gray-500 mt-2">
                             {{ t("projects.create_role.per_table.create_without_view_hint") }}
                         </p>
+                        <RoleFieldAccess
+                            v-if="tableRestrictEnabled && roleRulesLoaded"
+                            v-model="fieldPerms"
+                            :workspace-id="route.params.id"
+                            :tables="workspaceTables"
+                        />
                         <RoleRowRules
                             v-if="tableRestrictEnabled && roleRulesLoaded"
                             v-model="rowRules"
@@ -605,6 +611,7 @@ import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
 import ErrorDialog from "@/components/Collimato/Dialogs/ErrorDialog.vue";
 import RoleRowRules from "@/components/Projects/Members/RoleRowRules.vue";
+import RoleFieldAccess from "@/components/Projects/Members/RoleFieldAccess.vue";
 import { useAlertStore } from "@/store/alerts";
 import { useSettingsStore } from "@/store/settings";
 import workspaceService from "@/services/workspaceService";
@@ -739,10 +746,11 @@ const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
 // separate from the workspace-level permissions array.
 const tablePerms = ref([]);
 
-// Row rules are read and saved only while the AppBuilder flag is on, so
-// turning it off leaves them as stored.
+// Row rules and field access are read and saved only while the AppBuilder
+// flag is on, so turning it off leaves them as stored.
 const roleRulesLoaded = ref(false);
 const rowRules = ref([]);
+const fieldPerms = ref([]);
 
 function hasTablePerm(tableId, action) {
     return tablePerms.value.some((p) => p.table_id === tableId && p.action === action);
@@ -971,6 +979,20 @@ async function createWorkspaceRole() {
         }
     }
 
+    if (createdRoleId.value && fieldPerms.value.length > 0) {
+        try {
+            await workspaceService.updateRoleFieldPermissions(
+                route.params.id,
+                createdRoleId.value,
+                fieldPerms.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.field_access.not_saved"));
+
+            return;
+        }
+    }
+
     if (createdRoleId.value && rowRules.value.length > 0) {
         try {
             await workspaceService.updateRoleRowRules(
@@ -1008,6 +1030,11 @@ async function updateRole(roleId) {
             tablePerms.value,
         );
         if (roleRulesLoaded.value) {
+            await workspaceService.updateRoleFieldPermissions(
+                route.params.id,
+                roleId,
+                fieldPerms.value,
+            );
             await workspaceService.updateRoleRowRules(route.params.id, roleId, rowRules.value);
         }
 
@@ -1036,11 +1063,14 @@ onMounted(async () => {
 
     if (route.params.rid !== undefined) {
         try {
-            const [rolesRes, tablePermsRes, rowRulesRes] = await Promise.all([
+            const [rolesRes, tablePermsRes, rowRulesRes, fieldPermsRes] = await Promise.all([
                 workspaceService.getWorkspaceRoles(route.params.id),
                 workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
                 rulesAsked
                     ? workspaceService.getRoleRowRules(route.params.id, route.params.rid)
+                    : { data: [] },
+                rulesAsked
+                    ? workspaceService.getRoleFieldPermissions(route.params.id, route.params.rid)
                     : { data: [] },
             ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
@@ -1054,6 +1084,9 @@ onMounted(async () => {
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
                 roleRulesLoaded.value = rulesAsked;
+                fieldPerms.value = (fieldPermsRes.data || []).map(
+                    ({ table_id, field_name, access }) => ({ table_id, field_name, access }),
+                );
                 rowRules.value = (rowRulesRes.data || []).map(
                     ({ table_id, field_name, record_id }) => ({ table_id, field_name, record_id }),
                 );

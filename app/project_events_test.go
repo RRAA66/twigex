@@ -56,6 +56,7 @@ type changeRoles struct {
 	hidden       map[string]bool
 	assignedOnly map[string]bool
 	limits       map[string]map[string][]string
+	restricted   map[string]map[string]string
 }
 
 func (r changeRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
@@ -81,6 +82,8 @@ func (a changeAccess) VisibleTables(tables []model.WorkspaceTable) []model.Works
 	}
 	return tables
 }
+
+func (a changeAccess) RestrictedFields(string) map[string]string { return a.roles.restricted[a.name()] }
 
 func (a changeAccess) RowScopes(string) []model.RowScope {
 	if a.roles.assignedOnly[a.name()] {
@@ -656,6 +659,21 @@ func TestUpdateTableIconAsksWhatRenamingTheTableAsks(t *testing.T) {
 				t.Errorf("rename %v, icon %v; want the same answer", renameErr, iconErr)
 			}
 		})
+	}
+}
+
+func TestACardMoveSkipsThoseWhoMayNotSeeTheGroupingField(t *testing.T) {
+	roles := changeRoles{restricted: map[string]map[string]string{"hidden": {"status": "hidden"}}}
+	a, clients := changeApp([]string{"member", "hidden"}, roles)
+
+	a.publishProjectChange(context.Background(), projectChange{kind: "KANBAN_CARD_MOVED", workspaceID: "ws-a", tableID: "t-a",
+		task: map[string]any{"id": "t1"}, revealsField: "status", data: map[string]any{"column": "done"}})
+
+	if received(clients["member"]) == nil {
+		t.Error("member received nothing")
+	}
+	if leaked := received(clients["hidden"]); leaked != nil {
+		t.Errorf("a user kept from the grouping field was sent %v", leaked)
 	}
 }
 

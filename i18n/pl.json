@@ -2232,6 +2232,22 @@
     "translation": "Reguła wierszy wskazuje tabelę, pole lub rekord, które nie są tu prawidłowe."
   },
   {
+    "id": "workspace.field_permissions_retrieval_failed",
+    "translation": "Nie udało się pobrać dostępu do pól. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.field_permissions_update_failed",
+    "translation": "Nie udało się zaktualizować dostępu do pól. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.field_permissions_invalid",
+    "translation": "Dostęp do pól wskazuje tabelę, pole lub ustawienie, które nie są tu prawidłowe."
+  },
+  {
+    "id": "workspace.field_not_editable",
+    "translation": "Nie możesz zmienić tego pola."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Nie możesz powiązać z tym rekordem."
   }
