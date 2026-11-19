@@ -4459,7 +4459,6 @@ func (w *workspaceRepository) GetStatusTypeMap(tableID string) (map[string]strin
 	return w.getStatusTypeMap(tableID), nil
 }
 
-// GetStatusOptions returns all status options (id, name, status_type) for the given table.
 func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID string) ([]map[string]string, error) {
 	var statusTableID string
 	err := w.Db.QueryRowContext(ctx, `
@@ -4481,7 +4480,7 @@ func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID stri
 		return nil, err
 	}
 
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`SELECT id, name, COALESCE(status_type,'') FROM %s`, statusTable))
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`SELECT id, name, COALESCE(status_type,''), COALESCE(color,'') FROM %s`, statusTable))
 	if err != nil {
 		return nil, err
 	}
@@ -4489,9 +4488,9 @@ func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID stri
 	defer rows.Close()
 	var result []map[string]string
 	for rows.Next() {
-		var id, name, st string
-		if err := rows.Scan(&id, &name, &st); err == nil {
-			result = append(result, map[string]string{"id": id, "name": name, "status_type": st})
+		var id, name, st, color string
+		if err := rows.Scan(&id, &name, &st, &color); err == nil {
+			result = append(result, map[string]string{"id": id, "name": name, "status_type": st, "color": color})
 		}
 	}
 
@@ -8044,6 +8043,81 @@ func (w *workspaceRepository) GetFieldPermissionsForRoleIDs(ctx context.Context,
 	}
 
 	return scanFieldPermissions(rows)
+}
+
+func scanStatusMoves(rows *sql.Rows) ([]model.StatusMove, error) {
+	defer rows.Close()
+
+	moves := make([]model.StatusMove, 0)
+	for rows.Next() {
+		var m model.StatusMove
+		if err := rows.Scan(&m.ID, &m.RoleID, &m.WorkspaceID, &m.TableID, &m.FromStatus, &m.ToStatus, &m.LocksRow, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		moves = append(moves, m)
+	}
+
+	return moves, rows.Err()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRole(ctx context.Context, roleID, workspaceID string) ([]model.StatusMove, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
+}
+
+func (w *workspaceRepository) UpdateStatusMovesForRole(ctx context.Context, roleID, workspaceID string, moves []model.StatusMove) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_role_status_moves WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, m := range moves {
+		if _, err = tx.ExecContext(ctx, `
+			INSERT INTO workspace_role_status_moves (id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, m.ID, roleID, workspaceID, m.TableID, m.FromStatus, m.ToStatus, m.LocksRow, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.StatusMove, error) {
+	if len(roleIDs) == 0 {
+		return []model.StatusMove{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
 }
 
 // filter is written against the table aliased as main.

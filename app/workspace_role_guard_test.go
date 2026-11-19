@@ -274,6 +274,9 @@ func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
 		"field access": a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "editor", []model.FieldPermission{
 			{TableID: "t-here", FieldName: "cost", Access: "hidden"}, {TableID: "t-here", FieldName: "cost", Access: "read_only"},
 		}),
+		"status moves": a.UpdateRoleStatusMoves(ctx, projectManager, "w1", "editor", []model.StatusMove{
+			{TableID: "t-here", FromStatus: "a", ToStatus: "b"}, {TableID: "t-here", FromStatus: "a", ToStatus: "b", LocksRow: true},
+		}),
 		"row rules": a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{
 			{TableID: "t-here", FieldName: "client", RecordID: "acme"}, {TableID: "t-here", FieldName: "client", RecordID: "acme"},
 		}),
@@ -309,6 +312,11 @@ func (f *fakeRoleModeStore) UpdateRowRulesForRole(context.Context, string, strin
 
 func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(context.Context, string, string, []model.FieldPermission) error {
 	f.changed = append(f.changed, "fields")
+	return nil
+}
+
+func (f *fakeRoleModeStore) UpdateStatusMovesForRole(context.Context, string, string, []model.StatusMove) error {
+	f.changed = append(f.changed, "status moves")
 	return nil
 }
 

@@ -27,9 +27,11 @@ vi.mock("@/services/workspaceService", () => {
             ),
             getRoleRowRules: vi.fn(ok),
             getRoleFieldPermissions: vi.fn(ok),
+            getRoleStatusMoves: vi.fn(ok),
             updateWorkspaceRole: vi.fn(ok),
             updateRoleTablePermissions: vi.fn(ok),
             updateRoleFieldPermissions: vi.fn(ok),
+            updateRoleStatusMoves: vi.fn(ok),
             updateRoleRowRules: vi.fn(ok),
         },
     };
@@ -76,8 +78,10 @@ async function save(wrapper) {
 const ruleCalls = () => [
     workspaceService.getRoleRowRules,
     workspaceService.getRoleFieldPermissions,
+    workspaceService.getRoleStatusMoves,
     workspaceService.updateRoleRowRules,
     workspaceService.updateRoleFieldPermissions,
+    workspaceService.updateRoleStatusMoves,
 ];
 
 describe("CreateRole role rules and the AppBuilder flag", () => {
@@ -89,6 +93,7 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
 
         expect(text).not.toContain("Row rules");
         expect(text).not.toContain("Field access");
+        expect(text).not.toContain("Status changes");
         expect(text).not.toContain("Edit Locked Fields");
 
         await save(wrapper);
@@ -107,6 +112,7 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
 
         expect(text).toContain("Row rules");
         expect(text).toContain("Field access");
+        expect(text).toContain("Status changes");
         expect(text).toContain("Edit Locked Fields");
 
         await save(wrapper);

@@ -2252,7 +2252,23 @@
     "translation": "Jūs nevarat mainīt šo lauku."
   },
   {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Jūsu loma nevar pārvietot šo rindu uz šo statusu."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Neizdevās iegūt statusa maiņas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Neizdevās atjaunināt statusa maiņas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "Statusa maiņa norāda tabulu vai statusu, kas šeit nav derīgs."
   }
 ]

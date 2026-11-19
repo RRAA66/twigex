@@ -17,6 +17,7 @@ func seedRoleRuleTargets(t *testing.T) *workspaceRepository {
 	cleanTables(t,
 		"workspace_role_row_rules",
 		"workspace_field_permissions",
+		"workspace_role_status_moves",
 		"workspace_roles",
 		"workspace_tables",
 	)
@@ -100,5 +101,47 @@ func TestUpdateFieldPermissionsForRoleReplacesOnlyThatRolesRows(t *testing.T) {
 	}
 	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_field_permissions WHERE role_id = 'role-a'"); n != 1 {
 		t.Errorf("a refused update left role-a with %d field permissions, want the 1 it had", n)
+	}
+}
+
+func TestUpdateStatusMovesForRoleReplacesOnlyThatRolesRows(t *testing.T) {
+	w := seedRoleRuleTargets(t)
+	ctx := context.Background()
+
+	for _, role := range []string{"role-a", "role-b"} {
+		if err := w.UpdateStatusMovesForRole(ctx, role, "w1", []model.StatusMove{{ID: "old-" + role, TableID: "t1", FromStatus: "s1", ToStatus: "s2"}}); err != nil {
+			t.Fatalf("seed %s: %v", role, err)
+		}
+	}
+
+	next := []model.StatusMove{
+		{ID: "m1", TableID: "t1", FromStatus: "", ToStatus: "s1"},
+		{ID: "m2", TableID: "t1", FromStatus: "s1", ToStatus: "s3", LocksRow: true},
+	}
+	if err := w.UpdateStatusMovesForRole(ctx, "role-a", "w1", next); err != nil {
+		t.Fatalf("UpdateStatusMovesForRole: %v", err)
+	}
+
+	got, err := w.GetStatusMovesForRole(ctx, "role-a", "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	locks := map[string]bool{}
+	for _, m := range got {
+		locks[m.ID] = m.LocksRow
+	}
+	if len(got) != 2 || locks["m1"] || !locks["m2"] {
+		t.Errorf("role-a moves = %+v, want m1 and a locking m2", got)
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_role_status_moves WHERE role_id = 'role-b'"); n != 1 {
+		t.Errorf("role-b holds %d moves, want its 1", n)
+	}
+
+	dup := slices.Concat(next, []model.StatusMove{{ID: "m3", TableID: "t1", FromStatus: "s1", ToStatus: "s3"}})
+	if err := w.UpdateStatusMovesForRole(ctx, "role-a", "w1", dup); err == nil {
+		t.Error("the same move was stored twice")
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_role_status_moves WHERE role_id = 'role-a'"); n != 2 {
+		t.Errorf("a refused update left role-a with %d moves, want the 2 it had", n)
 	}
 }
