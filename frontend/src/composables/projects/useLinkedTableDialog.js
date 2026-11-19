@@ -30,6 +30,7 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
     const parentTableID = ref(null);
     const title = ref("");
     const singleSelect = ref(false);
+    const limitToOne = ref(false);
     const linkedID = ref(null);
     const editItemLink = ref({});
     const linkedItemsForCheckbox = ref([]);
@@ -99,6 +100,8 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         const value = item[header.name];
 
         if (!value) return [];
+        // Only the single select type stores a bare {id, name}; a link field's
+        // value is always an array, single_link or not.
         if (header.single_select) return value.id ? [value.id] : [];
 
         return Array.isArray(value) ? value.filter((v) => v?.id).map((v) => v.id) : [];
@@ -150,7 +153,10 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         if (stack.value.length >= 2) propsLinkedUpdate.value = true;
 
         editItemLink.value = item;
+        // singleSelect means the target is an options table and picks the save
+        // endpoint; limitToOne is only replace-on-pick, which single_link needs.
         singleSelect.value = header.single_select;
+        limitToOne.value = header.single_select || header.single_link;
         field.value = header.name;
         parentTableID.value = header.single_select ? header.linked_id : header.parent_table_id;
         linkedID.value = header.linked_id;
@@ -199,6 +205,7 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         parentTableID,
         title,
         singleSelect,
+        limitToOne,
         linkedID,
         editItemLink,
         linkedItemsForCheckbox,

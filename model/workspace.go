@@ -303,12 +303,15 @@ type WorkspaceFolder struct {
 }
 
 type WorkspaceHeaders struct {
-	ID                 string          `json:"id,omitempty"`
-	Name               string          `json:"name"`
-	HeaderType         string          `json:"header_type"`
-	LinkedID           string          `json:"linked_id"`
-	Value              interface{}     `json:"value,omitempty"`
-	SingleSelect       bool            `json:"single_select"`
+	ID           string      `json:"id,omitempty"`
+	Name         string      `json:"name"`
+	HeaderType   string      `json:"header_type"`
+	LinkedID     string      `json:"linked_id"`
+	Value        interface{} `json:"value,omitempty"`
+	SingleSelect bool        `json:"single_select"`
+	// SingleLink limits a link field to one record; unlike SingleSelect, its
+	// target keeps its own schema.
+	SingleLink         bool            `json:"single_link,omitempty"`
 	ParentTableID      string          `json:"parent_table_id,omitempty"`
 	ParentLinkTableID  string          `json:"parent_link_table_id,omitempty"`
 	HeaderUsage        string          `json:"header_usage,omitempty"`
@@ -365,6 +368,13 @@ type WorkspaceFieldData struct {
 	DeletedAt     int64        `json:"deleted_at"`
 }
 
+// NeedsConfirmation is set when rows hold more than one link and force was
+// not passed; AffectedRows is how many would lose links.
+type SingleLinkUpdateResult struct {
+	NeedsConfirmation bool `json:"needs_confirmation,omitempty"`
+	AffectedRows      int  `json:"affected_rows,omitempty"`
+}
+
 // LinkedTableMeta is what a table's headers need to know about a table one
 // of its columns links to.
 type LinkedTableMeta struct {
@@ -382,6 +392,7 @@ type TableHeaderMeta struct {
 	// LinkedFieldNames maps a table id and a parent field id, joined by "/",
 	// to the name of the field in that table that links back to it.
 	LinkedFieldNames map[string]string
+	SingleLinkFields map[string]bool
 }
 
 // systemFields maps built-in column names to their field type and display name.

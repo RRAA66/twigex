@@ -1620,6 +1620,10 @@
     "translation": "Failed to retrieve filtered table data. Please try again."
   },
   {
+    "id": "workspace.task_link_single",
+    "translation": "This field links to one record only."
+  },
+  {
     "id": "workspace.task_link_update_failed",
     "translation": "Failed to update task link. Please try again."
   },
@@ -2266,5 +2270,9 @@
   {
     "id": "workspace.form_image_type_not_allowed",
     "translation": "Use a JPEG, PNG, GIF or WebP image."
+  },
+  {
+    "id": "workspace.field_update_failed",
+    "translation": "Failed to update field. Please try again."
   }
 ]
