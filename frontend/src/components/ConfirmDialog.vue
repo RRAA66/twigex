@@ -4,8 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-    <TransitionRoot as="template" :show="open">
-        <Dialog as="div" class="relative z-50" @close="emit('close')">
+    <TransitionRoot as="template" :show="open" @after-leave="emit('afterLeave')">
+        <Dialog as="div" class="relative z-[10000]" @close="emit('close')">
             <TransitionChild
                 as="template"
                 enter="ease-out duration-300"
@@ -94,5 +94,5 @@ defineProps({
     confirmLabel: { type: String, default: "" },
 });
 
-const emit = defineEmits(["confirm", "close"]);
+const emit = defineEmits(["confirm", "close", "afterLeave"]);
 </script>

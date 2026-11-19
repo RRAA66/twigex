@@ -92,6 +92,7 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
 
         expect(text).not.toContain("Row rules");
         expect(text).not.toContain("Field access");
+        expect(text).not.toContain("Edit Locked Fields");
 
         await save(wrapper);
 
@@ -109,6 +110,7 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
 
         expect(text).toContain("Row rules");
         expect(text).toContain("Field access");
+        expect(text).toContain("Edit Locked Fields");
 
         await save(wrapper);
 
