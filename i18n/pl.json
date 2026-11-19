@@ -2272,8 +2272,16 @@
     "translation": "Zmiana statusu wskazuje tabelę lub status, które nie są tu prawidłowe."
   },
   {
+    "id": "server.error",
+    "translation": "Błąd serwera. Spróbuj ponownie."
+  },
+  {
     "id": "workspace.app_create_failed",
     "translation": "Nie udało się utworzyć aplikacji"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Nie udało się załadować aplikacji"
   },
   {
     "id": "workspace.app_not_found",
@@ -2294,6 +2302,18 @@
   {
     "id": "workspace.app_retrieval_failed",
     "translation": "Nie udało się pobrać aplikacji"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Nie udało się wysłać aplikacji"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Nie udało się załadować powiązanych elementów"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Nie znaleziono powiązanej tabeli"
   },
   {
     "id": "workspace.app_section_locked",

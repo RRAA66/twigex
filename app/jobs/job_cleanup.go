@@ -17,19 +17,15 @@ const (
 	cleanupInterval = time.Hour
 )
 
-type PendingFileSweeper interface {
-	SweepPendingFormFiles(ctx context.Context) error
-}
-
 type CleanupJob struct {
-	store   store.JobsStore
-	sweeper PendingFileSweeper
+	store  store.JobsStore
+	sweeps []func(context.Context) error
 }
 
-// NewCleanupJob gives a job that deletes old jobs and, when sweeper is not
-// nil, old pending form uploads.
-func NewCleanupJob(store store.JobsStore, sweeper PendingFileSweeper) CleanupJob {
-	return CleanupJob{store: store, sweeper: sweeper}
+// NewCleanupJob gives a job that deletes old jobs and runs each sweep of old
+// pending uploads.
+func NewCleanupJob(store store.JobsStore, sweeps ...func(context.Context) error) CleanupJob {
+	return CleanupJob{store: store, sweeps: sweeps}
 }
 
 func (j CleanupJob) Type() string {
@@ -41,10 +37,10 @@ func (j CleanupJob) Schedule() (time.Duration, bool) {
 }
 
 func (j CleanupJob) Run(ctx context.Context, job *model.Job) error {
-	jobsErr := j.store.DeleteOld(time.Now().Add(-jobRetention).Unix())
-	if j.sweeper == nil {
-		return jobsErr
+	errs := []error{j.store.DeleteOld(time.Now().Add(-jobRetention).Unix())}
+	for _, sweep := range j.sweeps {
+		errs = append(errs, sweep(ctx))
 	}
 
-	return errors.Join(jobsErr, j.sweeper.SweepPendingFormFiles(ctx))
+	return errors.Join(errs...)
 }

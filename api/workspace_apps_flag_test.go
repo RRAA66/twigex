@@ -24,11 +24,12 @@ func appRoutes(t *testing.T, appBuilderOn bool) []string {
 
 	a := &API{
 		app:        &app.App{ConfigStore: appBuilderConfig(appBuilderOn)},
-		BaseRoutes: &Routes{Workspaces: mux.NewRouter()},
+		BaseRoutes: &Routes{Workspaces: mux.NewRouter(), Apps: mux.NewRouter()},
 	}
 	a.initWorkspaces()
+	a.initApps()
 
-	var routes []string
+	routes := routesUnder(t, a.BaseRoutes.Apps, "/")
 	for _, part := range appBuilderRoutePaths {
 		routes = append(routes, routesUnder(t, a.BaseRoutes.Workspaces, part)...)
 	}
@@ -61,6 +62,10 @@ func TestAppRoutesAreRegisteredWithAppBuilderOn(t *testing.T) {
 		"GET /{id}/apps/{appId}",
 		"PUT /{id}/apps/{appId}",
 		"DELETE /{id}/apps/{appId}",
+		"GET /public/{token}",
+		"GET /public/{token}/linked/{tableId}",
+		"GET /public/{token}/list/{sectionId}",
+		"POST /public/{token}/files",
 	}
 
 	slices.Sort(want)

@@ -218,11 +218,159 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 	return visible, nil
 }
 
+// The table need not be visible: create_task on a hidden table is how a
+// role adds rows only through apps, never in Grid.
+func (a *App) canCreateInAppSection(ctx context.Context, user model.User, workspaceID, tableID string) bool {
+	return a.CheckTableInWorkspace(ctx, workspaceID, tableID) == nil &&
+		a.canUseAppWorkspace(user, workspaceID) &&
+		a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask)
+}
+
 // A section may sit in another workspace than its app's; it opens only to who
 // may use that workspace's grid.
 func (a *App) canUseAppWorkspace(user model.User, workspaceID string) bool {
 	return a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) &&
 		a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid)
+}
+
+// A section that adds rows needs create_task on its table, even a hidden
+// one; any other needs the table visible. The app is incomplete when a kept
+// section depends on a dropped one.
+func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) ([]model.WorkspaceAppSection, bool) {
+	if user == nil {
+		return sections, false
+	}
+
+	withWorkspace := sectionsWithWorkspace(app, sections)
+
+	visible := make(map[string]bool)
+	for _, s := range a.filterAppSectionsByTableVisibility(*user, withWorkspace) {
+		visible[s.ID] = true
+	}
+
+	kept := make([]model.WorkspaceAppSection, 0, len(withWorkspace))
+	dropped := make(map[string]bool)
+	for _, s := range withWorkspace {
+		usable := visible[s.ID]
+		addsRows := s.SectionType != "list" && s.AllowCreate
+		if addsRows {
+			usable = a.canCreateInAppSection(ctx, *user, s.WorkspaceID, s.TableID)
+		}
+
+		if usable {
+			s.Fields = usableSectionFields(s.Fields, a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID), addsRows)
+			unseen := a.unseenLinkFields(ctx, *user, s)
+			s.Fields = slices.DeleteFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return unseen[f.HeaderName] })
+			kept = append(kept, s)
+		} else {
+			dropped[s.ID] = true
+		}
+	}
+
+	for _, s := range kept {
+		for _, dep := range sectionDependencies(s, withWorkspace) {
+			if dropped[dep] {
+				return kept, true
+			}
+		}
+	}
+
+	return kept, false
+}
+
+func addsRowsWithStatus(s model.WorkspaceAppSection) bool {
+	if s.SectionType == "list" || !s.AllowCreate {
+		return false
+	}
+
+	return slices.ContainsFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool {
+		return f.HeaderName == "status" && f.Visible
+	})
+}
+
+// A read-only field is dropped where the section adds rows, since the user
+// may not set it there.
+func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map[string]string, addsRows bool) []model.WorkspaceAppSectionField {
+	if len(restricted) == 0 {
+		return fields
+	}
+
+	kept := make([]model.WorkspaceAppSectionField, 0, len(fields))
+	for _, f := range fields {
+		access, limited := restricted[f.HeaderName]
+		if limited && (access == model.FieldAccessHidden || addsRows) {
+			continue
+		}
+
+		kept = append(kept, f)
+	}
+
+	return kept
+}
+
+// unseenLinkFields are the section's link fields to a table the user does
+// not see in Grid: the app neither shows them nor takes them from the user.
+func (a *App) unseenLinkFields(ctx context.Context, user model.User, s model.WorkspaceAppSection) map[string]bool {
+	unseen := map[string]bool{}
+	for _, f := range s.Fields {
+		if !isAppLinkField(f) || f.ParentTableID == "" {
+			continue
+		}
+
+		if !a.canReadTable(ctx, user, s.WorkspaceID, f.ParentTableID) {
+			unseen[f.HeaderName] = true
+		}
+	}
+
+	return unseen
+}
+
+// A link field writes through its junction table; status and single-select
+// fields are plain columns.
+func isAppLinkField(f model.WorkspaceAppSectionField) bool {
+	return f.LinkedID != "" && f.FieldType != "status" && f.FieldType != "single select"
+}
+
+func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSection) []string {
+	var deps []string
+	for _, rule := range s.AggregationRules {
+		deps = append(deps, rule.SourceSectionID)
+	}
+
+	if s.NameFillSectionID != "" {
+		deps = append(deps, s.NameFillSectionID)
+	}
+
+	if s.SectionType != "repeating" {
+		return deps
+	}
+
+	for _, f := range s.Fields {
+		if f.ParentTableID == "" {
+			continue
+		}
+
+		for _, other := range all {
+			if other.SectionType == "form" && other.TableID == f.ParentTableID {
+				deps = append(deps, other.ID)
+			}
+		}
+	}
+
+	return deps
+}
+
+func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+	withWorkspace := make([]model.WorkspaceAppSection, len(sections))
+	for i, s := range sections {
+		if s.WorkspaceID == "" {
+			s.WorkspaceID = app.WorkspaceID
+		}
+
+		withWorkspace[i] = s
+	}
+
+	return withWorkspace
 }
 
 func (a *App) filterAppSectionsByTableVisibility(user model.User, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
@@ -375,6 +523,8 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		return model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 
+	a.removePendingAppFiles(ctx, appID)
+
 	return nil
 }
 
@@ -489,6 +639,74 @@ func onlyWorkspaceLevelRoles(roles []model.ProjectWorkspaceRole) bool {
 	return true
 }
 
+func (a *App) resolveUserFields(ctx context.Context, items []map[string]interface{}, headers []model.WorkspaceHeaders) {
+	var userFields []string
+	for _, h := range headers {
+		if h.HeaderUsage == "assignee" || h.HeaderUsage == "default_assignee" || h.HeaderUsage == "user" {
+			userFields = append(userFields, h.Name)
+		}
+	}
+
+	if len(userFields) == 0 || len(items) == 0 {
+		return
+	}
+
+	idSet := make(map[string]struct{})
+	for _, item := range items {
+		for _, f := range userFields {
+			if v, ok := item[f]; ok {
+				switch s := v.(type) {
+				case string:
+					if s != "" {
+						idSet[s] = struct{}{}
+					}
+				case []byte:
+					if len(s) > 0 {
+						idSet[string(s)] = struct{}{}
+					}
+				}
+			}
+		}
+	}
+
+	if len(idSet) == 0 {
+		return
+	}
+
+	ids := make([]string, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+
+	users, err := a.Store.User.GetByIDs(ids)
+	if err != nil {
+		return
+	}
+
+	userMap := make(map[string]map[string]interface{}, len(users))
+	for _, u := range users {
+		userMap[u.ID] = map[string]interface{}{
+			"id": u.ID, "name": u.Name, "lastname": u.LastName, "photo": u.Photo,
+		}
+	}
+
+	for i, item := range items {
+		for _, f := range userFields {
+			var raw string
+			switch v := item[f].(type) {
+			case string:
+				raw = v
+			case []byte:
+				raw = string(v)
+			}
+
+			if info, ok := userMap[raw]; ok {
+				items[i][f] = info
+			}
+		}
+	}
+}
+
 func generateAppToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -496,6 +714,132 @@ func generateAppToken() (string, error) {
 	}
 
 	return hex.EncodeToString(b), nil
+}
+
+func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
+	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve public app", "error", err)
+		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if app == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+	// Anonymous access is disabled for all apps for now, until public
+	// submission gets its own hardening pass.
+	if user == nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
+	}
+
+	return app, nil
+}
+
+func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	userLevel, appErr2 := a.enforceAppAccessAndLevel(ctx, app, user)
+	if appErr2 != nil {
+		return nil, appErr2
+	}
+
+	visible := app.Sections[:0]
+	for _, s := range app.Sections {
+		if s.PermLevel <= userLevel {
+			visible = append(visible, s)
+		}
+	}
+
+	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, user, app, visible)
+	for i, s := range app.Sections {
+		if addsRowsWithStatus(s) {
+			app.Sections[i].NewRowStatuses = a.newRowStatuses(*user, s.WorkspaceID, s.TableID)
+		}
+	}
+
+	if user != nil {
+		if isMember, _ := a.Store.Workspace.IsMember(app.WorkspaceID, user.ID); isMember {
+			members, err := a.Store.Workspace.GetMembers(app.WorkspaceID)
+			if err != nil {
+				tlog.Warnw("Failed to retrieve workspace members for public app", "workspace_id", app.WorkspaceID, "error", err)
+			} else {
+				for i := range members {
+					members[i].UserInfo.Email = ""
+				}
+
+				app.Members = members
+			}
+		}
+	}
+
+	tables, appErr := a.appMasterLinkTables(ctx, *user, app.Sections)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	app.LinkTables = tables
+
+	return app, nil
+}
+
+// appMasterLinkTables are the tables a master link field may name: those of
+// its section's workspace the user sees.
+func (a *App) appMasterLinkTables(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) ([]model.FormLinkTable, *model.AppError) {
+	var tables []model.FormLinkTable
+	seen := map[string]bool{}
+	for _, s := range sections {
+		if seen[s.WorkspaceID] || !slices.ContainsFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return f.FieldType == "master link" }) {
+			continue
+		}
+
+		seen[s.WorkspaceID] = true
+		linkable, err := a.Store.Workspace.GetAppLinkTables(ctx, s.WorkspaceID)
+		if err != nil {
+			tlog.Errorw("Failed to retrieve link tables for public app", "workspace_id", s.WorkspaceID, "error", err)
+			return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		candidates := make([]model.WorkspaceTable, 0, len(linkable))
+		for _, t := range linkable {
+			candidates = append(candidates, model.WorkspaceTable{ID: t.ID})
+		}
+
+		visible := map[string]bool{}
+		for _, t := range a.resolveAccess(a.buildAccessInput(user, s.WorkspaceID)).VisibleTables(candidates) {
+			visible[t.ID] = true
+		}
+
+		for _, t := range linkable {
+			if visible[t.ID] {
+				tables = append(tables, t)
+			}
+		}
+	}
+
+	return tables, nil
+}
+
+func (a *App) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve app by token", "error", err)
+		return nil, model.NewAppError("workspace.app_get_failed", http.StatusInternalServerError)
+	}
+
+	if app == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	return app, nil
 }
 
 func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string, user model.User) ([]model.TableFieldInfo, *model.AppError) {
@@ -529,4 +873,199 @@ func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID str
 	hidden := a.hiddenFieldsFor(user, workspaceID, dataTableID)
 
 	return slices.DeleteFunc(fields, func(f model.TableFieldInfo) bool { return hidden[f.Name] }), nil
+}
+
+type AppListSectionResponse struct {
+	Columns []AppListColumn          `json:"columns"`
+	Rows    []map[string]interface{} `json:"rows"`
+	Total   int                      `json:"total"`
+	Page    int                      `json:"page"`
+	Limit   int                      `json:"limit"`
+}
+
+type AppListColumn struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID string, user *model.User, page, limit int, search string) (*AppListSectionResponse, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	userLevel, appErr2 := a.enforceAppAccessAndLevel(ctx, app, user)
+	if appErr2 != nil {
+		return nil, appErr2
+	}
+
+	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
+	var section *model.WorkspaceAppSection
+	for i := range sections {
+		if sections[i].ID == sectionID && sections[i].SectionType == "list" && sections[i].PermLevel <= userLevel {
+			section = &sections[i]
+			break
+		}
+	}
+
+	if section == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(section.TableID)
+	if err != nil || tableName == "" {
+		tlog.Errorw("Failed to get table name for list section", "section_id", sectionID, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	var columns []AppListColumn
+	var fieldNames []string
+	for _, f := range section.Fields {
+		if f.Visible {
+			columns = append(columns, AppListColumn{Key: f.HeaderName, Label: f.Label})
+			fieldNames = append(fieldNames, f.HeaderName)
+		}
+	}
+
+	scope := a.rowScope(*user, section.WorkspaceID, section.TableID)
+	rows, total, err := a.Store.Workspace.GetAppListSectionRows(ctx, tableName, fieldNames, page, limit, search, scope)
+	if err != nil {
+		tlog.Errorw("Failed to fetch list section rows", "table", tableName, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	if rows == nil {
+		rows = []map[string]interface{}{}
+	}
+
+	if len(rows) > 0 {
+		if colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName); err == nil {
+			headers := a.buildTableHeaders(section.TableID, colTypes, true, true)
+			a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
+			a.restrictLinkedItems(ctx, rows, headers, *user, section.WorkspaceID)
+			a.resolveUserFields(ctx, rows, headers)
+		}
+	}
+
+	return &AppListSectionResponse{Columns: columns, Rows: rows, Total: total, Page: page, Limit: limit}, nil
+}
+
+func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID string, user *model.User, search string, page, limit int) (*LinkedItemsResponse, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	userLevel, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+	// linkedTableID must be referenced by a field in a section the user can
+	// access, and only that section's fetch-from columns are added to the items.
+	workspaceID := ""
+	var extraCols []string
+	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
+	for _, s := range sections {
+		if s.PermLevel > userLevel {
+			continue
+		}
+
+		for _, f := range s.Fields {
+			if f.Visible && (f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID) {
+				workspaceID = s.WorkspaceID
+				hidden := a.hiddenFieldsFor(*user, s.WorkspaceID, linkedTableID)
+				extraCols = append(extraCols, fetchFromColsForLinkedField(s, f.HeaderName, hidden)...)
+			}
+		}
+	}
+
+	if workspaceID == "" {
+		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
+	}
+
+	tableName, singleSelect, err := a.Store.Workspace.GetAppLinkedTableInfo(ctx, linkedTableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve linked table info for app", "linked_table_id", linkedTableID, "error", err)
+		return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
+	}
+
+	if tableName == "" {
+		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
+	}
+
+	// A single-select's options belong to the section's own table; a link's
+	// rows are another table's.
+	if !singleSelect && !a.canReadTable(ctx, *user, workspaceID, linkedTableID) {
+		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
+	}
+
+	extraCols = a.validTableColumns(tableName, extraCols)
+	var scope model.SQLFilter
+	if !singleSelect {
+		scope = a.rowScope(*user, workspaceID, linkedTableID)
+	}
+
+	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols, scope)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve linked table rows for app", "table", tableName, "error", err)
+		return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
+	}
+
+	if items == nil {
+		items = []map[string]interface{}{}
+	}
+
+	return &LinkedItemsResponse{Items: items, Total: total, Page: page, Limit: limit}, nil
+}
+
+// Fetch-from is scoped to the linked picker's own section, never across
+// sections, and to the linked table's columns the user's role does not hide.
+func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldHeaderName string, hidden map[string]bool) []string {
+	var cols []string
+	for _, f := range section.Fields {
+		if f.FetchFromField == linkedFieldHeaderName && f.FetchFromCol != "" && !hidden[f.FetchFromCol] {
+			cols = append(cols, f.FetchFromCol)
+		}
+	}
+
+	return cols
+}
+
+// A fetch-from column renamed or removed since it was configured stops being
+// fetched instead of breaking the query.
+func (a *App) validTableColumns(tableName string, cols []string) []string {
+	if len(cols) == 0 {
+		return nil
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return nil
+	}
+
+	exists := make(map[string]bool, len(colTypes))
+	for _, ct := range colTypes {
+		exists[ct.Name()] = true
+	}
+
+	return filterKnownColumns(cols, exists)
+}
+
+func filterKnownColumns(cols []string, exists map[string]bool) []string {
+	seen := make(map[string]bool, len(cols))
+	var valid []string
+	for _, c := range cols {
+		if exists[c] && !seen[c] {
+			seen[c] = true
+			valid = append(valid, c)
+		}
+	}
+
+	return valid
 }

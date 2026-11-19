@@ -17,7 +17,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/twigex/twigex/app/jobs"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
@@ -266,14 +265,20 @@ func (a *App) dropPendingFormFiles(ctx context.Context, form *model.WorkspaceFor
 	}
 }
 
-// pendingFileSweeper gives the cleanup job its sweep of pending form uploads,
-// which runs only with the Forms flag on.
-func (a *App) pendingFileSweeper() jobs.PendingFileSweeper {
-	if !*a.ConfigStore.Config.FeatureFlags.Forms {
-		return nil
+// pendingFileSweeps gives the cleanup job its sweeps of pending form and app
+// uploads, each only with its feature flag on; the app sweep also needs the
+// licence and the enterprise module.
+func (a *App) pendingFileSweeps() []func(context.Context) error {
+	var sweeps []func(context.Context) error
+	if *a.ConfigStore.Config.FeatureFlags.Forms {
+		sweeps = append(sweeps, a.SweepPendingFormFiles)
 	}
 
-	return a
+	if *a.ConfigStore.Config.FeatureFlags.AppBuilder {
+		sweeps = append(sweeps, a.sweepLicensedPendingAppFiles)
+	}
+
+	return sweeps
 }
 
 func (a *App) SweepPendingFormFiles(ctx context.Context) error {

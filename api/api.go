@@ -38,6 +38,7 @@ type Routes struct {
 	PublicSharedFiles *mux.Router // 'api/public'
 	License           *mux.Router // 'api/license'
 	Workspaces        *mux.Router // 'api/workspaces'
+	Apps              *mux.Router // 'api/apps'
 	Jobs              *mux.Router // 'api/jobs'
 	OIDC              *mux.Router // 'api/oidc'
 	Guest             *mux.Router // 'api/guest'
@@ -74,6 +75,7 @@ func InitAPI(a *app.App) {
 	api.BaseRoutes.PublicSharedFiles = api.BaseRoutes.APIRoot.PathPrefix("/public").Subrouter()
 	api.BaseRoutes.License = api.BaseRoutes.APIRoot.PathPrefix("/license").Subrouter()
 	api.BaseRoutes.Workspaces = api.BaseRoutes.APIRoot.PathPrefix("/workspaces").Subrouter()
+	api.BaseRoutes.Apps = api.BaseRoutes.APIRoot.PathPrefix("/apps").Subrouter()
 	api.BaseRoutes.Jobs = api.BaseRoutes.APIRoot.PathPrefix("/jobs").Subrouter()
 	api.BaseRoutes.Guest = api.BaseRoutes.APIRoot.PathPrefix("/guest").Subrouter()
 	api.BaseRoutes.Groups = api.BaseRoutes.APIRoot.PathPrefix("/groups").Subrouter()
@@ -101,6 +103,7 @@ func InitAPI(a *app.App) {
 	api.initConfig()
 	api.initProjectAdmin()
 	api.initWorkspaces()
+	api.initApps()
 	api.initJobs()
 	api.initGroups()
 	api.initGraph()

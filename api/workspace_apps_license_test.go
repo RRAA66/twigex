@@ -41,23 +41,26 @@ var appBuilderRoutePaths = []string{
 func appBuilderHandlers(t *testing.T, a *app.App) map[string]http.Handler {
 	t.Helper()
 
-	api := &API{app: a, BaseRoutes: &Routes{Workspaces: mux.NewRouter()}}
+	api := &API{app: a, BaseRoutes: &Routes{Workspaces: mux.NewRouter(), Apps: mux.NewRouter()}}
 	api.initWorkspaces()
+	api.initApps()
 
 	handlers := map[string]http.Handler{}
-	err := api.BaseRoutes.Workspaces.Walk(func(route *mux.Route, _ *mux.Router, _ []*mux.Route) error {
-		path, _ := route.GetPathTemplate()
-		methods, _ := route.GetMethods()
-		if len(methods) == 0 || !isAppBuilderPath(path) {
+	for _, router := range []*mux.Router{api.BaseRoutes.Workspaces, api.BaseRoutes.Apps} {
+		err := router.Walk(func(route *mux.Route, _ *mux.Router, _ []*mux.Route) error {
+			path, _ := route.GetPathTemplate()
+			methods, _ := route.GetMethods()
+			if len(methods) == 0 || (router == api.BaseRoutes.Workspaces && !isAppBuilderPath(path)) {
+				return nil
+			}
+
+			handlers[strings.Join(methods, ",")+" "+path] = route.GetHandler()
+
 			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk routes: %v", err)
 		}
-
-		handlers[strings.Join(methods, ",")+" "+path] = route.GetHandler()
-
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk routes: %v", err)
 	}
 
 	return handlers
@@ -94,8 +97,8 @@ func TestAppBuilderEndpointsNeedTheLicenceAndTheEnterpriseModule(t *testing.T) {
 			a.Server.License = tc.license
 
 			handlers := appBuilderHandlers(t, a)
-			if len(handlers) != 16 {
-				t.Fatalf("want 16 App Builder routes, got %d", len(handlers))
+			if len(handlers) != 20 {
+				t.Fatalf("want 20 App Builder routes, got %d", len(handlers))
 			}
 
 			for route, h := range handlers {

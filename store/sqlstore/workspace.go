@@ -8213,6 +8213,30 @@ func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableNam
 	return rows, total, nil
 }
 
+func (w *workspaceRepository) queryLinkTables(ctx context.Context, whereClause string, args ...interface{}) ([]model.FormLinkTable, error) {
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`
+		SELECT id, name, COALESCE(display_name, '')
+		FROM workspace_tables
+		WHERE %s
+		ORDER BY name ASC`, whereClause), args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	tables := make([]model.FormLinkTable, 0)
+	for rows.Next() {
+		var t model.FormLinkTable
+		if err := rows.Scan(&t.ID, &t.Name, &t.DisplayName); err != nil {
+			return nil, err
+		}
+
+		tables = append(tables, t)
+	}
+
+	return tables, rows.Err()
+}
+
 // A link table resolves through parent_table_id to the real data table.
 func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error) {
 	rows, err := w.Db.QueryContext(ctx, `
@@ -8488,6 +8512,12 @@ func (w *workspaceRepository) GetApp(ctx context.Context, appID, workspaceID str
 		 FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
 }
 
+func (w *workspaceRepository) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error) {
+	return w.scanApp(ctx,
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, success_message, created_by, created_at, updated_at
+		 FROM workspace_apps WHERE public_token = ? AND active = 1`, token)
+}
+
 func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string) ([]model.WorkspaceAppSection, error) {
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT s.id, s.app_id, COALESCE(s.workspace_id,''), s.table_id,
@@ -8718,6 +8748,95 @@ func missingTableFields(sectionID string, existing, tableFields []model.Workspac
 	return missing
 }
 
+func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+	if len(columns) == 0 {
+		return []map[string]interface{}{}, 0, nil
+	}
+
+	if limit <= 0 {
+		limit = 50
+	}
+
+	if page <= 0 {
+		page = 1
+	}
+
+	offset := (page - 1) * limit
+
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	cols := make([]string, 0, len(columns)+1)
+	cols = append(cols, "`id`")
+	for _, c := range columns {
+		quoted, err := quoteIdent(c)
+		if err != nil {
+			return nil, 0, err
+		}
+
+		cols = append(cols, quoted)
+	}
+
+	baseWhere := "(deleted_at = 0 OR deleted_at IS NULL)"
+	var args []interface{}
+	if search != "" {
+		baseWhere += " AND `name` LIKE ?"
+		args = append(args, "%"+escapeLike(search)+"%")
+	}
+
+	if access.SQL != "" {
+		baseWhere += " AND (" + access.SQL + ")"
+		args = append(args, access.Args...)
+	}
+
+	var total int
+	countQ := fmt.Sprintf("SELECT COUNT(*) FROM %s AS main WHERE %s", table, baseWhere)
+	if err := w.Db.QueryRowContext(ctx, countQ, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	colStr := strings.Join(cols, ", ")
+	q := fmt.Sprintf("SELECT %s FROM %s AS main WHERE %s ORDER BY created_at DESC LIMIT ? OFFSET ?", colStr, table, baseWhere)
+	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	defer rows.Close()
+	colNames, err := rows.Columns()
+	if err != nil {
+		return nil, 0, err
+	}
+
+	result := make([]map[string]interface{}, 0)
+	for rows.Next() {
+		vals := make([]interface{}, len(colNames))
+		ptrs := make([]interface{}, len(colNames))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+
+		if err := rows.Scan(ptrs...); err != nil {
+			return nil, 0, err
+		}
+
+		row := make(map[string]interface{}, len(colNames))
+		for i, name := range colNames {
+			if b, ok := vals[i].([]byte); ok {
+				row[name] = string(b)
+			} else {
+				row[name] = vals[i]
+			}
+		}
+
+		result = append(result, row)
+	}
+
+	return result, total, rows.Err()
+}
+
 func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
 	cols := []string{"id", "name"}
 	if singleSelect {
@@ -8758,6 +8877,22 @@ func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableNa
 	return items, total, nil
 }
 
+func (w *workspaceRepository) GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error) {
+	var tableName string
+	var singleSelect bool
+	err := w.Db.QueryRowContext(ctx, `
+		SELECT wt.name, wt.single_select
+		FROM workspace_tables wt
+		WHERE wt.id = ?
+		LIMIT 1`, linkedTableID,
+	).Scan(&tableName, &singleSelect)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+
+	return tableName, singleSelect, err
+}
+
 func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
 	_, err := w.Db.ExecContext(ctx, `
 		INSERT INTO workspace_app_members (id, app_id, user_id, max_perm_level, created_at)
@@ -8781,6 +8916,12 @@ func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID str
 	}
 
 	return true, level, nil
+}
+
+func (w *workspaceRepository) GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error) {
+	return w.queryLinkTables(ctx,
+		"workspace_id = ? AND deleted_at = 0 AND single_select = 0 AND linked = 0 AND (parent_table_id IS NULL OR parent_table_id = '')",
+		workspaceID)
 }
 
 func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error) {

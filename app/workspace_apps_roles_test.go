@@ -4,6 +4,10 @@
 package app
 
 import (
+	"context"
+	"net/http"
+	"testing"
+
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
@@ -44,6 +48,143 @@ type stubAppRoles struct{ access stubAppAccess }
 
 func (s stubAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return s.access }
 
+func twoSectionApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form"},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating"},
+		},
+	}
+}
+
+func sectionIDs(app *model.WorkspaceApp) []string {
+	var ids []string
+	for _, s := range app.Sections {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
+func TestGetPublicApp_HidesSectionsInTablesTheMemberCannotSee(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: twoSectionApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form, since the member's role hides t-items", got)
+	}
+}
+
+func TestGetPublicApp_OutsiderIsRefused(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: twoSectionApp(), workspaceMembers: map[string]bool{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	_, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for someone outside the workspace", appErr)
+	}
+}
+
+func addOnlyApp() *model.WorkspaceApp {
+	app := twoSectionApp()
+	for i := range app.Sections {
+		app.Sections[i].AllowCreate = true
+	}
+	return app
+}
+
+// create_task on a table the role hides lets the member add to it only
+// through an app: the section stays on the app page and accepts rows.
+func TestPublicApp_AddOnlyThroughAppOnHiddenTable(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 2 {
+		t.Errorf("sections = %v, want both: the member may add to t-items through the app", got)
+	}
+}
+
+func TestPublicApp_HiddenTableWithoutCreateStaysHidden(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", noCreateIn: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form", got)
+	}
+}
+
 type fixedRoles struct{ access interfaces.WorkspaceAccess }
 
 func (f fixedRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f.access }
+
+func TestPublicApp_VisibleTableWithoutCreateIsHidden(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: "t-items"}}
+
+	app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if got := sectionIDs(app); len(got) != 1 || got[0] != "sec-form" {
+		t.Errorf("sections = %v, want only sec-form: the member cannot add to t-items", got)
+	}
+	if app.AccessIncomplete {
+		t.Error("nothing kept depends on the hidden section, so the app is complete")
+	}
+}
+
+func linkedInvoiceApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "total", SourceSectionID: "sec-rep", SourceField: "amount", Op: "SUM"}},
+			},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "order", Visible: true, LinkedID: "l1", ParentTableID: "t-order"}},
+			},
+		},
+	}
+}
+
+// Parts of an app that depend on each other must not be split by roles: the
+// page warns and the server refuses the whole submission before writing.
+func TestPublicApp_IncompleteWhenADependencyIsDropped(t *testing.T) {
+	cases := []struct{ name, noCreateIn string }{
+		{"lines kept, their invoice form dropped", "t-order"},
+		{"invoice kept, the lines its total sums dropped", "t-items"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fake := &fakeAppSubmitStore{app: linkedInvoiceApp(), workspaceMembers: map[string]bool{"u1": true}}
+			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+			a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: c.noCreateIn}}
+
+			app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
+			if appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !app.AccessIncomplete {
+				t.Errorf("sections %v: want the app marked incomplete", sectionIDs(app))
+			}
+		})
+	}
+}

@@ -5103,6 +5103,25 @@ func statusMovesAllow(moves []model.StatusMove, from, to string) (allowed, locks
 	return allowed, locks
 }
 
+// newRowStatuses are the statuses a new row may start in, as
+// statusMoveAllowed judges a move from no status; nil when the user's roles
+// do not limit status moves on the table.
+func (a *App) newRowStatuses(user model.User, workspaceID, tableID string) *[]string {
+	moves, limited := a.resolveAccess(a.buildAccessInput(user, workspaceID)).StatusMoves(tableID)
+	if !limited {
+		return nil
+	}
+
+	statuses := []string{}
+	for _, m := range moves {
+		if allowed, _ := statusMovesAllow(moves, "", m.ToStatus); allowed && !slices.Contains(statuses, m.ToStatus) {
+			statuses = append(statuses, m.ToStatus)
+		}
+	}
+
+	return &statuses
+}
+
 // The status stays editable so the row keeps moving through the workflow.
 func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID string) {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
@@ -7749,4 +7768,11 @@ func collectLinkedTableIDs(headers []model.WorkspaceHeaders) []string {
 	}
 
 	return ids
+}
+
+type LinkedItemsResponse struct {
+	Items []map[string]interface{} `json:"items"`
+	Total int                      `json:"total"`
+	Page  int                      `json:"page"`
+	Limit int                      `json:"limit"`
 }
