@@ -421,17 +421,6 @@ func (a *App) removeProjectWorkspaceMember(workspaceID, memberID string) (bool, 
 	return true, nil
 }
 
-func filterByAssignee(items []map[string]interface{}, userID string) []map[string]interface{} {
-	out := items[:0]
-	for _, item := range items {
-		if assignee, ok := item["assignee"].(string); ok && assignee == userID {
-			out = append(out, item)
-		}
-	}
-
-	return out
-}
-
 func parseInt64(val interface{}) int64 {
 	switch v := val.(type) {
 	case int64:
@@ -531,11 +520,23 @@ func normalizeStatusFilters(filters model.FilterPayload) model.FilterPayload {
 	return filters
 }
 
-// assignedOnlyFilter limits rows to the user's own tasks when their roles make
-// them assigned-only for the table. The column is unqualified because some
-// callers query the table without the "main" alias.
-func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) model.SQLFilter {
-	if !a.resolveAccess(a.buildAccessInput(user, workspaceID)).AssignedOnly(tableID) {
+// rowScope limits rows to those the user's roles show them in the table:
+// their own where a role shows only those, rows meeting a row rule, and rows
+// within record limits. Roles that cannot be read show no row.
+func (a *App) rowScope(user model.User, workspaceID, tableID string) model.SQLFilter {
+	return a.rowScopeFilter(a.resolveAccess(a.buildAccessInput(user, workspaceID)), user.ID, tableID)
+}
+
+// Written against the table aliased as main, with the owner column left
+// unqualified for the queries that read a single table.
+func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
+	noMatch := model.SQLFilter{SQL: "1 = 0"}
+	if _, closed := access.(closedAccess); closed {
+		return noMatch
+	}
+
+	scopes := access.RowScopes(tableID)
+	if len(scopes) == 0 {
 		return model.SQLFilter{}
 	}
 	// A workspace-wide rule names every table, but an option table, such as
@@ -544,7 +545,212 @@ func (a *App) assignedOnlyFilter(user model.User, workspaceID, tableID string) m
 		return model.SQLFilter{}
 	}
 
-	return model.SQLFilter{SQL: "`assignee` = ?", Args: []any{user.ID}}
+	var filters []model.SQLFilter
+	for _, scope := range scopes {
+		filter := a.oneScopeFilter(scope, userID, tableID)
+		if filter.SQL == "" {
+			return model.SQLFilter{}
+		}
+
+		filters = append(filters, filter)
+	}
+
+	if len(filters) == 1 {
+		return filters[0]
+	}
+
+	var parts []string
+	var args []any
+	for _, f := range filters {
+		parts = append(parts, "("+f.SQL+")")
+		args = append(args, f.Args...)
+	}
+
+	return model.SQLFilter{SQL: "(" + strings.Join(parts, " OR ") + ")", Args: args}
+}
+
+func (a *App) oneScopeFilter(scope model.RowScope, userID, tableID string) model.SQLFilter {
+	var filter model.SQLFilter
+	if scope.OwnerColumn == "assignee" || scope.OwnerColumn == "created_by" {
+		filter = model.SQLFilter{SQL: "`" + scope.OwnerColumn + "` = ?", Args: []any{userID}}
+	}
+
+	if len(scope.Conditions) > 0 {
+		filter = filter.And(a.rowRuleFilter(tableID, scope.Conditions))
+	}
+
+	limits := scope.RecordLimits
+	if ids := limits[tableID]; len(ids) > 0 {
+		filter = filter.And(model.SQLFilter{SQL: "main.id IN (" + placeholders(len(ids)) + ")", Args: stringArgs(ids)})
+	}
+
+	if len(limits) > 0 {
+		filter = filter.And(a.recordLimitFilter(tableID, limits))
+	}
+
+	return filter
+}
+
+// A row with no such link stays: a record rule limits what a row links to,
+// not that it links at all.
+func (a *App) recordLimitFilter(tableID string, limits map[string][]string) model.SQLFilter {
+	noMatch := model.SQLFilter{SQL: "1 = 0"}
+
+	fields, err := a.limitedLinkFields(tableID, limits)
+	if err != nil {
+		return noMatch
+	}
+
+	var filter model.SQLFilter
+	for _, h := range fields {
+		junction, err := a.Store.Workspace.GetTableName(h.LinkedID)
+		if err != nil || !safeTableName.MatchString(junction) {
+			return noMatch
+		}
+
+		allowed := limits[h.ParentTableID]
+		in := placeholders(len(allowed))
+		outside := fmt.Sprintf("link.table_item_id = main.id AND link.parent_table_item_id NOT IN (%s)", in)
+		args := stringArgs(allowed)
+		if h.LinkBothDirections {
+			outside = fmt.Sprintf("(%s) OR (link.parent_table_item_id = main.id AND link.table_item_id NOT IN (%s))", outside, in)
+			args = append(args, stringArgs(allowed)...)
+		}
+
+		filter = filter.And(model.SQLFilter{
+			SQL:  fmt.Sprintf("NOT EXISTS (SELECT 1 FROM `%s` AS link WHERE %s)", junction, outside),
+			Args: args,
+		})
+	}
+
+	return filter
+}
+
+func (a *App) limitedLinkFields(tableID string, limits map[string][]string) ([]model.WorkspaceHeaders, error) {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	var fields []model.WorkspaceHeaders
+	for _, h := range a.buildTableHeaders(tableID, colTypes, false, true) {
+		if h.LinkedID != "" && !h.SingleSelect && h.ParentTableID != "" && len(limits[h.ParentTableID]) > 0 {
+			fields = append(fields, h)
+		}
+	}
+
+	return fields, nil
+}
+
+func (a *App) requireAllowedRecords(user model.User, workspaceID, tableID, field string, ids []string) *model.AppError {
+	in := a.buildAccessInput(user, workspaceID)
+	if in.Unread {
+		return model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	limits := a.resolveAccess(in).RecordLimits()
+	if len(limits) == 0 || len(ids) == 0 {
+		return nil
+	}
+
+	fields, err := a.limitedLinkFields(tableID, limits)
+	if err != nil {
+		tlog.Errorw("Failed to read the table's link fields", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		return model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	for _, h := range fields {
+		if h.Name != field {
+			continue
+		}
+
+		for _, id := range ids {
+			if !slices.Contains(limits[h.ParentTableID], id) {
+				return model.NewAppError("workspace.record_not_allowed", http.StatusForbidden)
+			}
+		}
+	}
+
+	return nil
+}
+
+var safeTableName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+func stringArgs(values []string) []any {
+	args := make([]any, len(values))
+	for i, v := range values {
+		args[i] = v
+	}
+
+	return args
+}
+
+// A rule that no longer resolves, such as one on a deleted field, matches
+// nothing rather than everything.
+func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) model.SQLFilter {
+	noMatch := model.SQLFilter{SQL: "1 = 0"}
+
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return noMatch
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return noMatch
+	}
+
+	var filters []model.Filter
+	for _, c := range conditions {
+		for _, id := range c.RecordIDs {
+			filters = append(filters, model.Filter{Field: c.Field, Operator: "is", Value: id, OperatorBetween: "OR"})
+		}
+	}
+
+	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	filter := a.filterSQLForHeaders(tableID, headers, model.FilterPayload{FlatFilters: filters}, time.UTC)
+	if filter.SQL == "" {
+		return noMatch
+	}
+
+	return filter
+}
+
+func (a *App) keepVisibleRows(ctx context.Context, items []map[string]interface{}, tableName string, scope model.SQLFilter) []map[string]interface{} {
+	if scope.SQL == "" || len(items) == 0 {
+		return items
+	}
+
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		if id, ok := item["id"].(string); ok {
+			ids = append(ids, id)
+		}
+	}
+
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, ids, scope)
+	if err != nil {
+		tlog.Errorw("Failed to check which rows the user may see", "table", tableName, "error", err)
+		return items[:0]
+	}
+
+	out := items[:0]
+	for _, item := range items {
+		if id, _ := item["id"].(string); visible[id] {
+			out = append(out, item)
+		}
+	}
+
+	return out
 }
 
 // taskFilterSQL turns a filter payload from the filter builder into SQL for
@@ -1574,7 +1780,7 @@ func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID stri
 		return nil, model.NewAppError("workspace.date_range_failed", http.StatusInternalServerError)
 	}
 
-	filter = filter.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	filter = filter.And(a.rowScope(user, workspaceID, tableID))
 	items, total, err := a.Store.Workspace.GetTasksByDateRange(ctx, tableName, from, to, filter, GanttTaskLimit)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve tasks by date range",
@@ -1630,7 +1836,7 @@ func (a *App) GetTasksByCalendarRange(ctx context.Context, workspaceID, tableID 
 		return nil, model.NewAppError("workspace.calendar_range_failed", http.StatusInternalServerError)
 	}
 
-	filter = filter.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	filter = filter.And(a.rowScope(user, workspaceID, tableID))
 	items, err := a.Store.Workspace.GetTasksByCalendarRange(ctx, tableName, from, to, filter)
 	if err != nil {
 		if !clientLeft(ctx) {
@@ -1667,19 +1873,39 @@ func (a *App) GetLinkedRecordsLite(ctx context.Context, workspaceID, tableID, se
 
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
+	if !a.canReadRowsOf(ctx, user, workspaceID, tableID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
 		tlog.Errorw("GetLinkedRecordsLite: failed to get table name", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.linked_records_failed", http.StatusInternalServerError)
 	}
 
-	items, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, ids, limit, offset, a.assignedOnlyFilter(user, workspaceID, tableID))
+	items, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, ids, limit, offset, a.rowScope(user, workspaceID, tableID))
 	if err != nil {
 		tlog.Errorw("GetLinkedRecordsLite: failed to get records", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.linked_records_failed", http.StatusInternalServerError)
 	}
 
 	return items, nil
+}
+
+// canReadRowsOf answers for a table the user sees in Grid. The options of a
+// single-select field go with the table the field belongs to.
+func (a *App) canReadRowsOf(ctx context.Context, user model.User, workspaceID, tableID string) bool {
+	isOptions, err := a.Store.Workspace.IsTableSingleSelect(tableID)
+	if err != nil {
+		return false
+	}
+
+	if isOptions {
+		tableID = a.Store.Workspace.GetTableParentID(tableID)
+	}
+
+	return tableID != "" && a.canReadTable(ctx, user, workspaceID, tableID)
 }
 
 // kanbanSavedOrderLimit caps how many cards of a column's saved order decide
@@ -1761,7 +1987,7 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 		return failed("failed to build filter", err)
 	}
 
-	filter = filter.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	filter = filter.And(a.rowScope(user, workspaceID, tableID))
 	cards := filter.And(model.SQLFilter{SQL: kanbanCardsSQL})
 
 	allGroups := kanbanColumnFilters(order)
@@ -2460,9 +2686,9 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	syncColors := field == "color" && typedValue != nil
 
-	var previousAssignee string
+	var viewersBefore map[string]bool
 	if field == "assignee" {
-		previousAssignee, _ = a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
+		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
 	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors)
@@ -2472,7 +2698,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	if field == "assignee" {
-		a.publishTaskAssignment(ctx, workspaceID, tableID, taskID, previousAssignee)
+		a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
 	} else {
 		a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	}
@@ -2721,7 +2947,7 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 	}
 
 	sortSQL := gridSortSQL(filters.Sort, columnSet(colTypes))
-	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.assignedOnlyFilter(user, workspaceID, tableID), filter, sortSQL)
+	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
 	}
@@ -2849,7 +3075,7 @@ func (a *App) GetSubtasks(ctx context.Context, workspaceID, tableID, parentID st
 	filter := model.SQLFilter{
 		SQL:  "main.parent_task_id = ? AND main.id <> main.parent_task_id",
 		Args: []any{parentID},
-	}.And(a.assignedOnlyFilter(user, workspaceID, tableID))
+	}.And(a.rowScope(user, workspaceID, tableID))
 
 	subtasks, err := a.Store.Workspace.GetTableRowsFiltered(ctx, tableName, filter)
 	if err != nil {
@@ -2902,7 +3128,7 @@ func (a *App) GetTaskCompletion(ctx context.Context, workspaceID, tableID, taskI
 		return nil, failed
 	}
 
-	access := a.assignedOnlyFilter(user, workspaceID, tableID)
+	access := a.rowScope(user, workspaceID, tableID)
 
 	open, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, done, access)
 	if err != nil {
@@ -2978,7 +3204,7 @@ func (a *App) CompleteSubtasks(ctx context.Context, workspaceID, tableID, taskID
 		return 0, model.NewAppError("request.invalid", http.StatusBadRequest)
 	}
 
-	open, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, done, a.assignedOnlyFilter(user, workspaceID, tableID))
+	open, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, done, a.rowScope(user, workspaceID, tableID))
 	if err != nil {
 		tlog.Errorw("Failed to find open subtasks", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return 0, failed
@@ -3339,7 +3565,7 @@ func (a *App) TaskShownByFilter(ctx context.Context, workspaceID, tableID, taskI
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
-	shown, err := a.Store.Workspace.TaskOrParentMatches(ctx, tableName, taskID, filter.And(a.assignedOnlyFilter(user, workspaceID, tableID)))
+	shown, err := a.Store.Workspace.TaskOrParentMatches(ctx, tableName, taskID, filter.And(a.rowScope(user, workspaceID, tableID)))
 	if err != nil {
 		tlog.Errorw("Failed to check task against filter", "workspace_id", workspaceID, "table_id", tableID, "task_id", taskID, "error", err)
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
@@ -3399,9 +3625,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	// The page is already limited to the user's tasks, but the subtasks
 	// appended beneath them are not.
-	if q.access.SQL != "" {
-		items = filterByAssignee(items, user.ID)
-	}
+	items = a.keepVisibleRows(dbCtx, items, q.tableName, q.access)
 
 	a.hydrateLinkedAndSingleSelect(dbCtx, items, q.headers)
 	a.restrictLinkedItems(dbCtx, items, q.headers, user, workspaceID)
@@ -3502,7 +3726,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 	return &gridQuery{
 		tableName: tableName,
 		headers:   headers,
-		access:    a.assignedOnlyFilter(user, workspaceID, tableID),
+		access:    a.rowScope(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
 	}, nil
 }
@@ -3608,6 +3832,10 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, appErr
 	}
 
+	if appErr := a.requireAllowedRecords(user, workspaceID, tableID, field, add); appErr != nil {
+		return nil, appErr
+	}
+
 	invalid := model.NewAppError("workspace.task_link_invalid_id", http.StatusBadRequest)
 	if !validLinkID(taskID) || field == "" || len(add)+len(remove) > maxLinkChanges {
 		return nil, invalid
@@ -3656,6 +3884,12 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		}
 	}
 
+	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
+	var linkedViewersBefore map[string]map[string]bool
+	if header != nil && header.LinkBothDirections {
+		linkedViewersBefore = a.scopedViewers(ctx, workspaceID, header.ParentTableID, append(slices.Clone(add), remove...))
+	}
+
 	workspaceTask, err := a.Store.Workspace.ChangeTaskLinks(ctx, workspaceID, tableID, taskID, field, add, remove)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -3673,7 +3907,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
 	}
 
-	a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
+	a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
 	if workspaceTask != nil {
 		published := map[string]bool{}
 		for _, key := range []string{"secondLinkedItemsToAdd", "secondLinkedItemsToDelete"} {
@@ -3685,7 +3919,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 				}
 
 				published[otherTable+"/"+otherTask] = true
-				a.publishTaskRow(ctx, "task_updated", workspaceID, otherTable, otherTask)
+				a.publishTaskUpdate(ctx, workspaceID, otherTable, otherTask, linkedViewersBefore[otherTask])
 			}
 		}
 	}
@@ -3804,7 +4038,9 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	if !isOption && !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask) {
+	// create_task on a table the role hides lets it add only through apps.
+	if !isOption && (!a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask) ||
+		!a.canReadTable(ctx, user, workspaceID, tableID)) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
@@ -4280,9 +4516,9 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 		}
 	}
 
-	var previousAssignee string
+	var viewersBefore map[string]bool
 	if fieldName == "assignee" {
-		previousAssignee, _ = a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
+		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
 	if err := a.Store.Workspace.CreateMemberToTask(workspaceID, tableID, taskID, userID, fieldName); err != nil {
@@ -4296,7 +4532,7 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 	}
 
 	if fieldName == "assignee" {
-		a.publishTaskAssignment(ctx, workspaceID, tableID, taskID, previousAssignee)
+		a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
 	} else {
 		a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	}
@@ -4601,7 +4837,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 
 		// A user who sees only their own tasks may not delete, with theirs,
 		// subtasks assigned to others that they cannot see.
-		if access := a.assignedOnlyFilter(user, workspaceID, tableID); access.SQL != "" {
+		if access := a.rowScope(user, workspaceID, tableID); access.SQL != "" {
 			visible, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, taskID, nil, access)
 			if err != nil {
 				tlog.Errorw("Failed to find the subtasks of a deleted task", "workspace_id", workspaceID, "table_id", tableID, "error", err)
@@ -4735,9 +4971,8 @@ func (a *App) GetLinkingTables(ctx context.Context, workspaceID, tableID, folder
 	return tables, nil
 }
 
-// publishLinkedFieldsGone tells whoever has another table open that its link
-// columns to a deleted table went with it. The tab that deleted it is told
-// too, as nothing else takes those columns off its grid.
+// The deleting tab is told too, as nothing else takes those columns off its
+// grid.
 func (a *App) publishLinkedFieldsGone(ctx context.Context, workspaceID string, linkedFields []map[string]interface{}) {
 	ctx = WithOriginClient(ctx, "")
 	for _, group := range linkedFields {
@@ -5341,12 +5576,12 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 					return
 				}
 
-				if va.AssignedOnly(table.ID) {
-					items = filterByAssignee(items, userID)
-				}
+				items = a.keepVisibleRows(context.Background(), items, rawName, a.rowScopeFilter(va, userID, table.ID))
 
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
-				a.hideUnseenLinks(context.Background(), items, headers, userID, va.AssignedOnly)
+				a.hideUnseenLinks(context.Background(), items, headers, userID, func(tableID string) model.SQLFilter {
+					return a.rowScopeFilter(va, userID, tableID)
+				})
 				if items == nil {
 					items = []map[string]any{}
 				}
@@ -5426,14 +5661,23 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 // A "*" key means workspace-level assigned-only (applies to all tables).
 
 func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.AccessInput {
-	roleNames, ok := a.effectiveWorkspaceRoleNames(user.ID, workspaceID)
-	if !ok {
+	unread := func(err error) interfaces.AccessInput {
+		tlog.Errorw("Failed to load the user's workspace roles", "workspace_id", workspaceID, "user_id", user.ID, "error", err)
+		return interfaces.AccessInput{Unread: true}
+	}
+
+	roleNames, err := a.workspaceRoleNames(user.ID, workspaceID)
+	if err != nil {
+		return unread(err)
+	}
+
+	if len(roleNames) == 0 {
 		return interfaces.AccessInput{}
 	}
 
 	roles, err := a.Store.Workspace.GetRolesByName(roleNames, workspaceID)
 	if err != nil {
-		return interfaces.AccessInput{}
+		return unread(err)
 	}
 
 	var roleIDs []string
@@ -5445,12 +5689,21 @@ func (a *App) buildAccessInput(user model.User, workspaceID string) interfaces.A
 		}
 	}
 
-	var tablePerms []model.TablePermission
-	if anyPerTableMode {
-		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID)
+	in := interfaces.AccessInput{Roles: roles}
+	if !anyPerTableMode {
+		return in
 	}
 
-	return interfaces.AccessInput{Roles: roles, TablePerms: tablePerms}
+	ctx := context.Background()
+	if in.TablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
+		return unread(err)
+	}
+
+	if in.RowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
+		return unread(err)
+	}
+
+	return in
 }
 
 // buildAccessInputs builds what buildAccessInput builds for each of the
@@ -5468,10 +5721,18 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 		return inputs
 	}
 
+	unread := func(err error) map[string]interfaces.AccessInput {
+		tlog.Errorw("Failed to load workspace roles", "workspace_id", workspaceID, "error", err)
+		for id := range inputs {
+			inputs[id] = interfaces.AccessInput{Unread: true}
+		}
+
+		return inputs
+	}
+
 	roleNames, err := a.Store.Workspace.GetRoleNamesForUsers(ctx, workspaceID, ids)
 	if err != nil {
-		tlog.Errorw("Failed to load workspace roles", "workspace_id", workspaceID, "error", err)
-		return inputs
+		return unread(err)
 	}
 
 	seen := map[string]bool{}
@@ -5487,8 +5748,7 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 
 	roles, err := a.Store.Workspace.GetRolesByName(allNames, workspaceID)
 	if err != nil {
-		tlog.Errorw("Failed to load workspace roles", "workspace_id", workspaceID, "error", err)
-		return inputs
+		return unread(err)
 	}
 
 	userRoles := make(map[string][]model.ProjectWorkspaceRole, len(roleNames))
@@ -5515,8 +5775,16 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 	}
 
 	var tablePerms []model.TablePermission
+	var rowRules []model.RowRule
 	if len(perTableRoleIDs) > 0 {
-		tablePerms, _ = a.Store.Workspace.GetTablePermissionsForRoles(slices.Collect(maps.Keys(perTableRoleIDs)), workspaceID)
+		roleIDs := slices.Collect(maps.Keys(perTableRoleIDs))
+		if tablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
+			return unread(err)
+		}
+
+		if rowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
+			return unread(err)
+		}
 	}
 
 	for userID := range roleNames {
@@ -5534,6 +5802,12 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 			for _, p := range tablePerms {
 				if roleIDs[p.RoleID] {
 					in.TablePerms = append(in.TablePerms, p)
+				}
+			}
+
+			for _, rule := range rowRules {
+				if roleIDs[rule.RoleID] {
+					in.RowRules = append(in.RowRules, rule)
 				}
 			}
 		}
@@ -5599,9 +5873,15 @@ func (b basicAccess) VisibleTables(tables []model.WorkspaceTable) []model.Worksp
 
 func (b basicAccess) AssignedOnlyAll() bool { return b.assignedOnlyAll }
 
-func (b basicAccess) AssignedOnly(tableID string) bool {
-	return b.assignedOnlyAll || b.assignedOnlyTables[tableID]
+func (b basicAccess) RowScopes(tableID string) []model.RowScope {
+	if b.assignedOnlyAll || b.assignedOnlyTables[tableID] {
+		return []model.RowScope{{OwnerColumn: "assignee"}}
+	}
+
+	return nil
 }
+
+func (basicAccess) RecordLimits() map[string][]string { return nil }
 
 func (b basicAccess) CanPerformRowAction(_, workspacePerm, _ string) bool {
 	if b.perTableMode {
@@ -5613,7 +5893,22 @@ func (b basicAccess) CanPerformRowAction(_, workspacePerm, _ string) bool {
 
 func (b basicAccess) TableHasPermission(_, _ string) bool { return !b.perTableMode }
 
+// closedAccess stands for roles that could not be read: it grants nothing,
+// and rowScopeFilter matches no row under it.
+type closedAccess struct{}
+
+func (closedAccess) VisibleTables(_ []model.WorkspaceTable) []model.WorkspaceTable { return nil }
+func (closedAccess) AssignedOnlyAll() bool                                         { return true }
+func (closedAccess) RowScopes(_ string) []model.RowScope                           { return nil }
+func (closedAccess) RecordLimits() map[string][]string                             { return nil }
+func (closedAccess) CanPerformRowAction(_, _, _ string) bool                       { return false }
+func (closedAccess) TableHasPermission(_, _ string) bool                           { return false }
+
 func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	if in.Unread {
+		return closedAccess{}
+	}
+
 	if a.WorkspaceRoles != nil {
 		return a.WorkspaceRoles.Resolve(in)
 	}
@@ -6120,6 +6415,17 @@ func (a *App) workspaceAccessInputs(ctx context.Context, user model.User, worksp
 		in := inputs[p.WorkspaceID]
 		in.TablePerms = append(in.TablePerms, p)
 		inputs[p.WorkspaceID] = in
+	}
+
+	rules, err := a.Store.Workspace.GetRowRulesForRoleIDs(ctx, perTableRoleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, rule := range rules {
+		in := inputs[rule.WorkspaceID]
+		in.RowRules = append(in.RowRules, rule)
+		inputs[rule.WorkspaceID] = in
 	}
 
 	return inputs, nil

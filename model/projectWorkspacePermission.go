@@ -14,6 +14,35 @@ type TablePermission struct {
 	UpdatedAt   int64  `json:"updated_at"`
 }
 
+// RowRule is one row in workspace_role_row_rules: in TableID the role sees
+// only rows whose link field FieldName links to one of its rules' records.
+type RowRule struct {
+	ID          string `json:"id"`
+	RoleID      string `json:"role_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+	FieldName   string `json:"field_name"`
+	RecordID    string `json:"record_id"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+// RowCondition is a table's row rule as the roles resolve it: the rows whose
+// link field Field links to any of RecordIDs.
+type RowCondition struct {
+	Field     string
+	RecordIDs []string
+}
+
+// RowScope is the rows of a table one role shows: those whose OwnerColumn,
+// assignee or created_by, holds the user, that meet any of Conditions, and
+// whose links to a table in RecordLimits point only at the records listed
+// for it. An empty part limits nothing.
+type RowScope struct {
+	OwnerColumn  string
+	Conditions   []RowCondition
+	RecordLimits map[string][]string
+}
+
 const (
 	PermissionCreateTask              = "create_task"
 	PermissionUpdateTask              = "update_task"
@@ -34,6 +63,7 @@ const (
 	PermissionAddMemberToWorkspace    = "add_member_to_workspace"
 	PermissionCreateTable             = "create_table"
 	PermissionShowAssignedTasksOnly   = "show_assigned_tasks_only"
+	PermissionShowCreatedTasksOnly    = "show_created_tasks_only"
 	PermissionCreateFields            = "create_fields"
 	PermissionEditFields              = "edit_fields"
 

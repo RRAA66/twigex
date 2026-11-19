@@ -50,11 +50,12 @@ func (f *fakeChangeWorkspaceStore) GetMemberUserIDs(_ context.Context, _ string,
 	return out, nil
 }
 
-// changeRoles hides tables from, or makes them assigned-only for, the users
-// named in each map.
+// changeRoles hides tables from, makes them assigned-only for, or limits the
+// records of, the users named in each map.
 type changeRoles struct {
 	hidden       map[string]bool
 	assignedOnly map[string]bool
+	limits       map[string]map[string][]string
 }
 
 func (r changeRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
@@ -81,7 +82,15 @@ func (a changeAccess) VisibleTables(tables []model.WorkspaceTable) []model.Works
 	return tables
 }
 
-func (a changeAccess) AssignedOnly(string) bool { return a.roles.assignedOnly[a.name()] }
+func (a changeAccess) RowScopes(string) []model.RowScope {
+	if a.roles.assignedOnly[a.name()] {
+		return []model.RowScope{{OwnerColumn: "assignee"}}
+	}
+	if limits := a.roles.limits[a.name()]; limits != nil {
+		return []model.RowScope{{RecordLimits: limits}}
+	}
+	return nil
+}
 
 // perUserRoleStore gives each user a role whose display name is their id, so
 // changeAccess can tell them apart.
@@ -203,34 +212,113 @@ func TestPublishTaskRowSendsTasksAndOptionsToTheRightPeople(t *testing.T) {
 	}
 }
 
-func TestReassigningATaskMovesItBetweenAssignedOnlyUsers(t *testing.T) {
-	roles := changeRoles{assignedOnly: map[string]bool{"assigned": true, "hidden": true}}
-	a, clients := changeApp([]string{"member", "assigned", "hidden"}, roles)
-	a.Store.Workspace = fakeTaskRowStore{
-		perUserRoleStore: a.Store.Workspace.(perUserRoleStore),
-		rows:             map[string]map[string]interface{}{"row-1": {"id": "row-1", "assignee": "hidden"}},
-	}
+// fakeScopedTaskStore cannot run SQL, so RowsMatching answers from a fixed set
+// of the task ids every limited user sees.
+type fakeScopedTaskStore struct {
+	fakeTaskRowStore
+	visible map[string]bool
+}
 
-	a.publishTaskAssignment(context.Background(), "ws-a", "t-tasks", "row-1", "assigned")
+func (fakeScopedTaskStore) GetTableName(tableID string) (string, error) { return "tbl_" + tableID, nil }
 
-	kinds := func(c *Client) []any {
-		var out []any
-		for data := received(c); data != nil; data = received(c) {
-			out = append(out, data["type"])
-			if data["type"] == "task_unassigned" && data["task_id"] != "row-1" {
-				t.Errorf("task_unassigned = %v, want task_id row-1", data)
-			}
+func (fakeScopedTaskStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
+
+func (f fakeScopedTaskStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, id := range ids {
+		if f.visible[id] {
+			out[id] = true
 		}
-		return out
 	}
-	for user, want := range map[string][]any{
-		"member":   {"task_updated"},
-		"assigned": {"task_unassigned"},
-		"hidden":   {"task_updated", "task_created"},
+	return out, nil
+}
+
+func scopedChangeApp(connected []string, roles changeRoles, visible map[string]bool) (*App, map[string]*Client) {
+	a, clients := changeApp(connected, roles)
+	a.Store.Workspace = fakeScopedTaskStore{
+		fakeTaskRowStore: fakeTaskRowStore{
+			perUserRoleStore: a.Store.Workspace.(perUserRoleStore),
+			rows:             map[string]map[string]interface{}{"row-1": {"id": "row-1", "assignee": "hidden"}},
+		},
+		visible: visible,
+	}
+	return a, clients
+}
+
+func receivedKinds(t *testing.T, c *Client) []any {
+	t.Helper()
+	var out []any
+	for data := received(c); data != nil; data = received(c) {
+		out = append(out, data["type"])
+		if data["type"] == "task_unassigned" && data["task_id"] != "row-1" {
+			t.Errorf("task_unassigned = %v, want task_id row-1", data)
+		}
+	}
+	return out
+}
+
+// Each case has one limited user, as the fake store answers alike for all.
+func TestATaskMovingBetweenWhatLimitedUsersSeeIsDroppedOrSent(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		roles changeRoles
+	}{
+		{"assigned-only", changeRoles{assignedOnly: map[string]bool{"assigned": true}}},
+		{"record limit", changeRoles{limits: map[string]map[string][]string{"assigned": {"t-tasks": {"row-1"}}}}},
 	} {
-		if got := kinds(clients[user]); !slices.Equal(got, want) {
-			t.Errorf("%s received %v, want %v", user, got, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			a, clients := scopedChangeApp([]string{"member", "assigned"}, tc.roles, map[string]bool{})
+			a.publishTaskUpdate(context.Background(), "ws-a", "t-tasks", "row-1", map[string]bool{"assigned": true})
+			if got := receivedKinds(t, clients["assigned"]); !slices.Equal(got, []any{"task_unassigned"}) {
+				t.Errorf("leaving: limited user received %v, want only task_unassigned", got)
+			}
+			if got := receivedKinds(t, clients["member"]); !slices.Equal(got, []any{"task_updated"}) {
+				t.Errorf("leaving: member received %v, want task_updated", got)
+			}
+
+			a, clients = scopedChangeApp([]string{"assigned"}, tc.roles, map[string]bool{"row-1": true})
+			a.Store.Workspace.(fakeScopedTaskStore).rows["row-1"]["assignee"] = "assigned"
+			a.publishTaskUpdate(context.Background(), "ws-a", "t-tasks", "row-1", nil)
+			if got := receivedKinds(t, clients["assigned"]); !slices.Equal(got, []any{"task_updated", "task_created"}) {
+				t.Errorf("entering: limited user received %v, want task_updated and task_created", got)
+			}
+		})
+	}
+}
+
+func TestATaskChangeOutsideARecordLimitIsNotSent(t *testing.T) {
+	roles := changeRoles{limits: map[string]map[string][]string{"assigned": {"t-tasks": {"row-1"}}}}
+	a, clients := scopedChangeApp([]string{"member", "assigned"}, roles, map[string]bool{"row-1": true})
+
+	a.publishProjectChange(context.Background(), projectChange{kind: "task_updated", workspaceID: "ws-a", tableID: "t-tasks",
+		task: map[string]any{"id": "row-2", "assignee": "assigned"}})
+
+	if received(clients["assigned"]) != nil {
+		t.Error("a user limited to row-1 was sent a change to row-2")
+	}
+	if received(clients["member"]) == nil {
+		t.Error("member received nothing")
+	}
+}
+
+func TestATaskChangeHidesLinksToRecordsOutsideALimit(t *testing.T) {
+	roles := changeRoles{limits: map[string]map[string][]string{"assigned": {"t-linked": {"ok"}}}}
+	a, clients := scopedChangeApp([]string{"assigned"}, roles, map[string]bool{"ok": true})
+
+	a.publishProjectChange(context.Background(), projectChange{
+		kind: "task_updated", workspaceID: "ws-a", tableID: "t-tasks",
+		task:    map[string]any{"id": "task-1", "links": []model.LinkedItem{{ID: "ok", Name: "Allowed"}, {ID: "other", Name: "Not allowed"}}},
+		headers: []model.WorkspaceHeaders{{Name: "links", LinkedID: "j", ParentTableID: "t-linked"}},
+	})
+
+	task, _ := received(clients["assigned"])["task"].(map[string]any)
+	links, _ := task["links"].([]any)
+	var names []any
+	for _, link := range links {
+		names = append(names, link.(map[string]any)["name"])
+	}
+	if !slices.Equal(names, []any{"Allowed", ""}) {
+		t.Errorf("limited user saw links %v, want the record outside the limit unnamed", names)
 	}
 }
 
@@ -482,16 +570,13 @@ func (fakeLinkOwnersStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
 }
 
-func (fakeLinkOwnersStore) GetTaskAssignees(_ context.Context, _ string, ids []string) (map[string]string, error) {
-	owners := map[string]string{}
-	for _, id := range ids {
-		if id == "theirs" {
-			owners[id] = "assigned"
-		} else {
-			owners[id] = "member"
-		}
-	}
-	return owners, nil
+func (fakeLinkOwnersStore) IsTableSingleSelect(string) (bool, error) {
+	return false, nil
+}
+
+// RowsMatching answers for the assigned-only user, the one these tests limit.
+func (fakeLinkOwnersStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	return matchingIDs(ids, "theirs"), nil
 }
 
 func TestATaskChangeHidesLinksAUserMayNotSee(t *testing.T) {

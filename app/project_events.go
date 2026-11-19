@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"maps"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
@@ -106,38 +107,14 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 // projectChangeRecipients returns who may hear of a change and, for the
 // recipients who see only their own tasks in a table the changed task links
 // to, which tables those are, so their copy hides the links to others' tasks.
-func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) bool) {
-	ownTasksOnly := map[string]func(string) bool{}
-	connected := a.Server.NotificationHub.connectedUsers()
-	if len(connected) == 0 {
-		return nil, nil
-	}
-
-	users, err := a.Store.User.GetByIDs(connected)
-	if err != nil {
-		tlog.Errorw("Failed to load connected users for a project change", "workspace_id", change.workspaceID, "error", err)
-		return nil, nil
-	}
-
-	memberIDs, err := a.Store.Workspace.GetMemberUserIDs(ctx, change.workspaceID, connected)
-	if err != nil {
-		tlog.Errorw("Failed to load workspace members for a project change", "workspace_id", change.workspaceID, "error", err)
-		return nil, nil
-	}
-
-	members := make(map[string]bool, len(memberIDs))
-	for _, id := range memberIDs {
-		members[id] = true
-	}
+func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter) {
+	ownTasksOnly := map[string]func(string) model.SQLFilter{}
+	members := a.connectedMembers(ctx, change.workspaceID)
 
 	recipients := make(map[string]bool)
 	var candidates []model.User
-	for _, user := range users {
-		if change.onlyUsers != nil && !change.onlyUsers[user.ID] {
-			continue
-		}
-
-		if members[user.ID] {
+	for _, user := range members {
+		if change.onlyUsers == nil || change.onlyUsers[user.ID] {
 			candidates = append(candidates, user)
 		}
 	}
@@ -150,7 +127,6 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 		return recipients, ownTasksOnly
 	}
 
-	assignee, _ := change.task["assignee"].(string)
 	inputs := a.buildAccessInputs(ctx, candidates, change.workspaceID)
 	for _, user := range candidates {
 		access := a.resolveAccess(inputs[user.ID])
@@ -158,17 +134,88 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
-		if change.task != nil && access.AssignedOnly(change.tableID) && assignee != user.ID {
+		if change.task != nil && !a.taskInScope(ctx, change, access, user.ID) {
 			continue
 		}
 
 		recipients[user.ID] = true
-		if change.task != nil && linksToOwnTasksOnly(change.headers, access.AssignedOnly) {
-			ownTasksOnly[user.ID] = access.AssignedOnly
+		scoped := func(tableID string) bool { return len(access.RowScopes(tableID)) > 0 }
+		if change.task != nil && linksToOwnTasksOnly(change.headers, scoped) {
+			ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
 		}
 	}
 
 	return recipients, ownTasksOnly
+}
+
+// connectedMembers returns the connected users who are members of the
+// workspace, directly or through a group.
+func (a *App) connectedMembers(ctx context.Context, workspaceID string) []model.User {
+	connected := a.Server.NotificationHub.connectedUsers()
+	if len(connected) == 0 {
+		return nil
+	}
+
+	users, err := a.Store.User.GetByIDs(connected)
+	if err != nil {
+		tlog.Errorw("Failed to load connected users for a project change", "workspace_id", workspaceID, "error", err)
+		return nil
+	}
+
+	memberIDs, err := a.Store.Workspace.GetMemberUserIDs(ctx, workspaceID, connected)
+	if err != nil {
+		tlog.Errorw("Failed to load workspace members for a project change", "workspace_id", workspaceID, "error", err)
+		return nil
+	}
+
+	isMember := make(map[string]bool, len(memberIDs))
+	for _, id := range memberIDs {
+		isMember[id] = true
+	}
+
+	members := make([]model.User, 0, len(memberIDs))
+	for _, user := range users {
+		if isMember[user.ID] {
+			members = append(members, user)
+		}
+	}
+
+	return members
+}
+
+// The assignee travels with the change, so a user who sees only the tasks
+// assigned to them is decided from it; any other scope is checked against
+// the table.
+func (a *App) taskInScope(ctx context.Context, change projectChange, access interfaces.WorkspaceAccess, userID string) bool {
+	scopes := access.RowScopes(change.tableID)
+	if len(scopes) == 0 {
+		return true
+	}
+
+	if assignedOnly(scopes) {
+		assignee, _ := change.task["assignee"].(string)
+		return assignee == userID
+	}
+
+	scope := a.rowScopeFilter(access, userID, change.tableID)
+	if scope.SQL == "" {
+		return true
+	}
+
+	taskID, _ := change.task["id"].(string)
+	tableName, err := a.Store.Workspace.GetTableName(change.tableID)
+	if err != nil || taskID == "" {
+		return false
+	}
+
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+	return err == nil && visible[taskID]
+}
+
+// assignedOnly reports whether the user sees only the tasks assigned to them,
+// with no rule or record limit beside.
+func assignedOnly(scopes []model.RowScope) bool {
+	return len(scopes) == 1 && scopes[0].OwnerColumn == "assignee" && len(scopes[0].Conditions) == 0 && len(scopes[0].RecordLimits) == 0
 }
 
 // linksToOwnTasksOnly reports whether a link field among headers leads to a
@@ -305,11 +352,56 @@ func (a *App) publishTaskRow(ctx context.Context, kind, workspaceID, tableID, ta
 	a.publishProjectChange(ctx, change)
 }
 
-// publishTaskAssignment publishes an update to a task whose assignee may have
-// changed. Users who see only their own tasks never hear about a task that is
-// not theirs, so the previous assignee is told to drop it and the new one is
-// sent it as a task they have not seen.
-func (a *App) publishTaskAssignment(ctx context.Context, workspaceID, tableID, taskID, previousAssignee string) {
+// scopedViewers maps each task to the connected members who see it while
+// their roles limit which of the table's rows they see. Members who see every
+// row are left out, as they hear of every change to the table anyway.
+func (a *App) scopedViewers(ctx context.Context, workspaceID, tableID string, taskIDs []string) map[string]map[string]bool {
+	viewers := make(map[string]map[string]bool)
+	if a.Server.NotificationHub == nil || len(taskIDs) == 0 {
+		return viewers
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return viewers
+	}
+
+	members := a.connectedMembers(ctx, workspaceID)
+	inputs := a.buildAccessInputs(ctx, members, workspaceID)
+	for _, user := range members {
+		access := a.resolveAccess(inputs[user.ID])
+		if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 || len(access.RowScopes(tableID)) == 0 {
+			continue
+		}
+
+		scope := a.rowScopeFilter(access, user.ID, tableID)
+		if scope.SQL == "" {
+			continue
+		}
+
+		visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, taskIDs, scope)
+		if err != nil {
+			tlog.Warnw("Failed to check who sees a changed task", "table_id", tableID, "user_id", user.ID, "error", err)
+			continue
+		}
+
+		for id := range visible {
+			if viewers[id] == nil {
+				viewers[id] = make(map[string]bool)
+			}
+			viewers[id][user.ID] = true
+		}
+	}
+
+	return viewers
+}
+
+// publishTaskUpdate publishes an update to a task that may have moved into or
+// out of what some users see, such as a new assignee or new links. Users whose
+// roles limit the rows they see never hear about a task they cannot see, so
+// those who saw it before the change, before, are told to drop it, and those
+// who see it only now are sent it as a task they have not seen.
+func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskID string, before map[string]bool) {
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 
@@ -325,28 +417,28 @@ func (a *App) publishTaskAssignment(ctx context.Context, workspaceID, tableID, t
 
 	a.publishProjectChange(ctx, projectChange{kind: "task_updated", workspaceID: workspaceID, tableID: tableID, task: row, headers: headers})
 
-	assignee, _ := row["assignee"].(string)
-	if assignee == previousAssignee {
-		return
+	after := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
+	lost, gained := map[string]bool{}, map[string]bool{}
+	for id := range before {
+		if !after[id] {
+			lost[id] = true
+		}
 	}
 
-	if previousAssignee != "" && a.seesOnlyOwnTasks(previousAssignee, workspaceID, tableID) {
+	for id := range after {
+		if !before[id] {
+			gained[id] = true
+		}
+	}
+
+	if len(lost) > 0 {
 		a.publishProjectChange(ctx, projectChange{kind: "task_unassigned", workspaceID: workspaceID, tableID: tableID,
-			data: map[string]any{"task_id": taskID}, onlyUsers: map[string]bool{previousAssignee: true}})
+			data: map[string]any{"task_id": taskID}, onlyUsers: lost})
 	}
 
-	if assignee != "" && a.seesOnlyOwnTasks(assignee, workspaceID, tableID) {
-		a.publishProjectChange(ctx, projectChange{kind: "task_created", workspaceID: workspaceID, tableID: tableID, task: row, headers: headers, onlyUsers: map[string]bool{assignee: true}})
+	if len(gained) > 0 {
+		a.publishProjectChange(ctx, projectChange{kind: "task_created", workspaceID: workspaceID, tableID: tableID, task: row, headers: headers, onlyUsers: gained})
 	}
-}
-
-func (a *App) seesOnlyOwnTasks(userID, workspaceID, tableID string) bool {
-	users, err := a.Store.User.GetByIDs([]string{userID})
-	if err != nil || len(users) == 0 {
-		return false
-	}
-
-	return a.resolveAccess(a.buildAccessInput(users[0], workspaceID)).AssignedOnly(tableID)
 }
 
 func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[string]interface{}, []model.WorkspaceHeaders, bool, bool) {
