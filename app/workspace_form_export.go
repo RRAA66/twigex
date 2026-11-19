@@ -137,11 +137,6 @@ func (e *FormSubmissionsExport) WriteCSV(ctx context.Context, w io.Writer, flush
 		return err
 	}
 
-	timeLayout := e.dateLayout + " 15:04"
-	if e.dateLayout == "01/02/2006" {
-		timeLayout = e.dateLayout + " 3:04 PM"
-	}
-
 	record := make([]string, len(e.labels))
 	for offset := 0; ; offset += taskExportChunk {
 		submissions, err := e.a.Store.Workspace.GetFormSubmissions(ctx, e.form.ID, e.filter, taskExportChunk, offset)
@@ -168,7 +163,7 @@ func (e *FormSubmissionsExport) WriteCSV(ctx context.Context, w io.Writer, flush
 				record[0] = strings.TrimSpace(info.Name + " " + info.Lastname)
 			}
 
-			record[1] = time.Unix(s.SubmittedAt, 0).In(e.loc).Format(timeLayout)
+			record[1] = e.formatTime(s.SubmittedAt)
 
 			row := rows[s.TaskID]
 			for i, h := range e.fields {
