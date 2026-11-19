@@ -46,12 +46,8 @@ func TestCanEditLockedFields(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			role := workspaceRole("member")
-			if c.perTable {
-				role = perTableRole("member")
-			}
-
-			a := accessApp(&fakeAccessWorkspaceStore{memberRoleName: "member", roles: []model.ProjectWorkspaceRole{role}})
+			ws := &fakeAppExportStore{memberRole: "member", perTableRole: c.perTable}
+			a := exportAppTestApp(ws)
 			if c.resolver != nil {
 				a.WorkspaceRoles = c.resolver
 			}
