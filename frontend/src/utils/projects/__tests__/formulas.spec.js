@@ -281,6 +281,13 @@ describe("evaluateFormulaForRow — date functions", () => {
         expect(evaluateFormulaForRow(header("DATEDIF", args("Y")), row)).toBe(0);
     });
 
+    it("DATEDIF counts the day summer time starts as a whole day", () => {
+        const args = [fieldArg("start"), fieldArg("end"), constArg("D")];
+        const row = { start: "2026-03-01", end: "2026-04-01" };
+
+        expect(evaluateFormulaForRow(header("DATEDIF", args), row)).toBe(31);
+    });
+
     it("WEEKDAY supports both numbering types", () => {
         const jsDay = new Date(2026, 2, 15).getDay(); // 0=Sun..6=Sat
 
