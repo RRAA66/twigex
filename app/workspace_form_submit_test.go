@@ -1113,6 +1113,51 @@ func TestPublicFormNamesTheGridItOpens(t *testing.T) {
 	}
 }
 
+type lockingFormStore struct {
+	*fakeFormSubmitStore
+	locked []string
+}
+
+func (f *lockingFormStore) LockRowFields(_ context.Context, _, _, taskID string, _ []string) error {
+	f.locked = append(f.locked, taskID)
+	return nil
+}
+
+func statusForm() (*App, *lockingFormStore) {
+	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "status", FieldType: "status", LinkedID: "status-options", SingleSelect: true, Visible: true})
+	ws.options = []string{"open", "done"}
+	locking := &lockingFormStore{fakeFormSubmitStore: ws}
+	a.Store.Workspace = locking
+	return a, locking
+}
+
+func TestSubmitFormStartsOnlyInAStatusTheRoleMayReach(t *testing.T) {
+	a, ws := statusForm()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "open"}}}
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "status", Value: "done"})
+	if appErr == nil || appErr.ID != "workspace.status_move_not_allowed" || len(ws.created) != 0 {
+		t.Errorf("got %v with %d rows, want status_move_not_allowed and no row", appErr, len(ws.created))
+	}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "status", Value: "open"}); appErr != nil {
+		t.Errorf("a status the role may reach: %v, want accepted", appErr)
+	}
+}
+
+func TestSubmitFormLocksARowArrivingInALockingStatus(t *testing.T) {
+	a, ws := statusForm()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "open", LocksRow: true}}}
+
+	taskID, appErr := submit(a, submitter, model.FormValue{Name: "status", Value: "open"})
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v", appErr)
+	}
+	if !slices.Equal(ws.locked, []string{taskID}) {
+		t.Errorf("locked %v, want the new row %s", ws.locked, taskID)
+	}
+}
+
 func TestSubmitFormRefusesLinksOutsideARecordLimit(t *testing.T) {
 	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "customers", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true})
 	a.WorkspaceRoles = recordLimitAccess{limits: map[string][]string{tbl2: {"row-1"}}}
