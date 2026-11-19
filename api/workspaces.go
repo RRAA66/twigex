@@ -105,6 +105,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.getViewShares).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.setViewShares).Methods("POST")
 	a.initWorkspaceForms()
+	a.initWorkspaceApps()
 	a.BaseRoutes.Workspaces.Use(a.RequireSession)
 	a.BaseRoutes.Workspaces.Use(a.RequireCSRF)
 	a.BaseRoutes.Workspaces.Use(a.RequireTableInWorkspace)
@@ -2614,7 +2615,8 @@ func (a *API) initGridSingleLink() {
 }
 
 // requireWorkspaceRoles refuses a request unless the licence and the
-// enterprise module allow workspace roles: role rules are part of them.
+// enterprise module allow workspace roles: App Builder and role rules are part
+// of them.
 func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if appErr := a.app.RequireWorkspaceRoles(); appErr != nil {
@@ -2626,7 +2628,7 @@ func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// Role rules ship behind the AppBuilder flag, so merging them changes
+// Role rules ship behind the AppBuilder flag too, so merging them changes
 // nothing until it is turned on.
 func (a *API) initRoleRules() {
 	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
@@ -2642,4 +2644,115 @@ func (a *API) initRoleRules() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireWorkspaceRoles(a.getRoleFieldPermissions)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireWorkspaceRoles(a.updateRoleFieldPermissions)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireWorkspaceRoles(a.updateRoleRowRules)).Methods("PUT")
+}
+
+func (a *API) initWorkspaceApps() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.getWorkspaceApps)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.createWorkspaceApp)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.getWorkspaceApp)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.updateWorkspaceApp)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.deleteWorkspaceApp)).Methods("DELETE")
+}
+
+func (a *API) getWorkspaceApps(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	apps, appErr := a.app.GetWorkspaceApps(r.Context(), params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, apps)
+}
+
+func (a *API) createWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.WorkspaceApp
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.CreateWorkspaceApp(r.Context(), params["id"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusCreated, app)
+}
+
+func (a *API) getWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.GetWorkspaceApp(r.Context(), params["appId"], params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) updateWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.WorkspaceApp
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.UpdateWorkspaceApp(r.Context(), params["appId"], params["id"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) deleteWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	if appErr := a.app.DeleteWorkspaceApp(r.Context(), params["appId"], params["id"], *user); appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
 }

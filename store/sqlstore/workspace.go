@@ -8161,6 +8161,629 @@ func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string
 	return matching, nil
 }
 
+// A link table resolves through parent_table_id to the real data table.
+func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT wf.field_name, COALESCE(wf.field_display_name, wf.field_name), COALESCE(wf.field_type,'')
+		FROM workspace_fields wf
+		INNER JOIN workspace_tables wt ON wt.id = ? AND wt.workspace_id = ?
+		WHERE wf.table_id = COALESCE(NULLIF(wt.parent_table_id, ''), wt.id)
+		  AND wf.deleted_at = 0
+		ORDER BY wf.field_name`, tableID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	fields := make([]model.TableFieldInfo, 0)
+	for rows.Next() {
+		var f model.TableFieldInfo
+		if err := rows.Scan(&f.Name, &f.DisplayName, &f.FieldType); err != nil {
+			return nil, err
+		}
+
+		fields = append(fields, f)
+	}
+
+	return fields, rows.Err()
+}
+
+// GetDataTableID is the table whose fields tableID shows: a link table's
+// parent, or the table itself. It is empty for a table of another workspace.
+func (w *workspaceRepository) GetDataTableID(ctx context.Context, workspaceID, tableID string) (string, error) {
+	var id string
+	err := w.Db.QueryRowContext(ctx, `
+		SELECT COALESCE(NULLIF(parent_table_id, ''), id)
+		FROM workspace_tables
+		WHERE id = ? AND workspace_id = ?`, tableID, workspaceID,
+	).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	return id, err
+}
+
+// DataTableBelongsToWorkspace is false for a link or single-select options
+// table, and for a deleted one.
+func (w *workspaceRepository) DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error) {
+	var count int
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM workspace_tables
+		 WHERE id = ? AND workspace_id = ? AND linked = 0 AND single_select = 0 AND COALESCE(deleted_at, 0) = 0`,
+		tableID, workspaceID,
+	).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+
+	return count > 0, nil
+}
+
+func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.WorkspaceApp) error {
+	now := time.Now().Unix()
+	app.CreatedAt = now
+	app.UpdatedAt = now
+
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO workspace_apps (id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, success_message, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		app.ID, app.WorkspaceID, app.Name, app.Description, app.CoverImage, app.CoverPosition,
+		app.Logo, app.AccentColor, app.PublicToken, app.Active,
+		app.SuccessMessage,
+		app.CreatedBy, app.CreatedAt, app.UpdatedAt,
+	); err != nil {
+		return err
+	}
+
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// Runs in the caller's transaction, so a failure rolls back the app row too.
+func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID, workspaceID string, sections []model.WorkspaceAppSection) error {
+	kept := make(map[string]bool, len(sections))
+	for i := range sections {
+		if sections[i].ID != "" {
+			kept[sections[i].ID] = true
+		}
+	}
+
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM workspace_app_sections WHERE app_id = ?`, appID)
+	if err != nil {
+		return err
+	}
+
+	var removedIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+
+		if !kept[id] {
+			removedIDs = append(removedIDs, id)
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+
+	rows.Close()
+	// A section no longer in the saved list is gone for good; its auto-number
+	// sequence would otherwise sit here forever, orphaned.
+	if len(removedIDs) > 0 {
+		placeholders := make([]string, len(removedIDs))
+		args := make([]interface{}, len(removedIDs))
+		for i, id := range removedIDs {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+
+		query := fmt.Sprintf(`DELETE FROM workspace_app_sequences WHERE section_id IN (%s)`, strings.Join(placeholders, ","))
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_sections WHERE app_id = ?`, appID); err != nil {
+		return err
+	}
+
+	for i := range sections {
+		s := &sections[i]
+		if s.ID == "" {
+			s.ID = model.NewID()
+		}
+
+		s.AppID = appID
+		s.CreatedAt = time.Now().Unix()
+		aggJSON, _ := json.Marshal(s.AggregationRules)
+		padding := s.AutoNumberPadding
+		if padding == 0 {
+			padding = 4
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, perm_level, created_at, name_fill_section_id, name_fill_field, aggregation_rules, auto_number_enabled, auto_number_field, auto_number_prefix, auto_number_padding, display_mode)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			s.ID, s.AppID, s.WorkspaceID, s.TableID, s.Name, s.SectionType, s.SortOrder,
+			s.AllowCreate, s.AllowEdit, s.AllowDelete, s.Columns, s.PermLevel, s.CreatedAt,
+			s.NameFillSectionID, s.NameFillField, string(aggJSON),
+			s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, padding, s.DisplayMode,
+		); err != nil {
+			return err
+		}
+
+		columns, err := tableColumnsTx(ctx, tx, s.TableID)
+		if err != nil {
+			return err
+		}
+
+		for j := range s.Fields {
+			f := &s.Fields[j]
+			// Rows are later read and written through these names as columns.
+			if !columns[f.HeaderName] {
+				return fmt.Errorf("section field %q is not a column of table %s", f.HeaderName, s.TableID)
+			}
+
+			if f.ID == "" {
+				f.ID = model.NewID()
+			}
+
+			f.SectionID = s.ID
+			var visRuleJSON []byte
+			if f.VisibilityRule != nil {
+				visRuleJSON, _ = json.Marshal(f.VisibilityRule)
+			}
+
+			var columnWidth interface{}
+			if f.ColumnWidth > 0 {
+				columnWidth = f.ColumnWidth
+			}
+
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO workspace_app_section_fields (id, section_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, fetch_from_field, fetch_from_col, table_column, column_width, visibility_rule)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				f.ID, f.SectionID, f.HeaderName, f.Label, f.Placeholder, f.Description,
+				f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
+				f.FetchFromField, f.FetchFromCol, f.TableColumn, columnWidth, string(visRuleJSON),
+			); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func tableColumnsTx(ctx context.Context, tx *sql.Tx, tableID string) (map[string]bool, error) {
+	var tableName string
+	err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&tableName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return map[string]bool{}, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := tx.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`, tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	columns := make(map[string]bool)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+
+		columns[name] = true
+	}
+
+	return columns, rows.Err()
+}
+
+func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ...interface{}) (*model.WorkspaceApp, error) {
+	var app model.WorkspaceApp
+	err := w.Db.QueryRowContext(ctx, query, args...).Scan(
+		&app.ID, &app.WorkspaceID, &app.Name, &app.Description, &app.CoverImage, &app.CoverPosition,
+		&app.Logo, &app.AccentColor, &app.PublicToken, &app.Active,
+		&app.SuccessMessage, &app.CreatedBy, &app.CreatedAt, &app.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	sections, err := w.loadAppSections(ctx, app.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	app.Sections = sections
+	return &app, nil
+}
+
+func (w *workspaceRepository) GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error) {
+	return w.scanApp(ctx,
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, success_message, created_by, created_at, updated_at
+		 FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
+}
+
+func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string) ([]model.WorkspaceAppSection, error) {
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT s.id, s.app_id, COALESCE(s.workspace_id,''), s.table_id,
+		        COALESCE(wt.display_name,''),
+		        s.name, s.section_type, s.sort_order, s.allow_create, s.allow_edit, s.allow_delete, s.columns, COALESCE(s.perm_level,0), s.created_at,
+		        COALESCE(s.name_fill_section_id,''), COALESCE(s.name_fill_field,''),
+		        COALESCE(s.aggregation_rules,'[]'),
+		        COALESCE(s.auto_number_enabled,0), COALESCE(s.auto_number_field,''), COALESCE(s.auto_number_prefix,''), COALESCE(s.auto_number_padding,4),
+		        COALESCE(s.display_mode,'vertical'),
+		        EXISTS(
+		            SELECT 1 FROM workspace_app_submissions sub WHERE sub.section_id = s.id
+		            UNION ALL
+		            SELECT 1 FROM workspace_app_submission_links lnk WHERE lnk.section_id = s.id
+		        ) AS has_submissions
+		 FROM workspace_app_sections s
+		 LEFT JOIN workspace_tables wt ON wt.id = s.table_id
+		 WHERE s.app_id = ? ORDER BY s.sort_order`, appID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	sections := make([]model.WorkspaceAppSection, 0)
+	for rows.Next() {
+		var s model.WorkspaceAppSection
+		var aggJSON string
+		if err := rows.Scan(&s.ID, &s.AppID, &s.WorkspaceID, &s.TableID, &s.TableDisplayName, &s.Name, &s.SectionType, &s.SortOrder,
+			&s.AllowCreate, &s.AllowEdit, &s.AllowDelete, &s.Columns, &s.PermLevel, &s.CreatedAt,
+			&s.NameFillSectionID, &s.NameFillField, &aggJSON,
+			&s.AutoNumberEnabled, &s.AutoNumberField, &s.AutoNumberPrefix, &s.AutoNumberPadding, &s.DisplayMode,
+			&s.HasSubmissions); err != nil {
+			return nil, err
+		}
+
+		if aggJSON != "" && aggJSON != "[]" {
+			_ = json.Unmarshal([]byte(aggJSON), &s.AggregationRules)
+		}
+
+		sections = append(sections, s)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	fieldsBySection, err := w.loadSectionFields(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+
+	tableIDs := make([]string, 0, len(sections))
+	for _, sec := range sections {
+		tableIDs = append(tableIDs, sec.TableID)
+	}
+
+	// Best effort: picks up columns added to the table since the section was saved.
+	tableFields, tableFieldsErr := w.loadTableFieldsForSections(ctx, tableIDs)
+
+	for i := range sections {
+		fields := fieldsBySection[sections[i].ID]
+		if fields == nil {
+			fields = make([]model.WorkspaceAppSectionField, 0)
+		}
+
+		for j := range fields {
+			if fields[j].FieldType == "text" {
+				if sys := model.SystemFieldData(sections[i].TableID, fields[j].HeaderName); sys != nil {
+					fields[j].FieldType = sys.FieldType
+				}
+			}
+		}
+
+		if tableFieldsErr == nil {
+			fields = append(fields, missingTableFields(sections[i].ID, fields, tableFields[sections[i].TableID])...)
+		}
+
+		sections[i].Fields = fields
+	}
+
+	return sections, nil
+}
+
+func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID string) (map[string][]model.WorkspaceAppSectionField, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT f.id, f.section_id, f.header_name, f.label, f.placeholder, COALESCE(f.description,''),
+		       f.required, f.visible, f.sort_order, f.column_position,
+		       COALESCE(wf.field_type, 'text') AS field_type,
+		       COALESCE(wr.linked_table_id, '') AS linked_id,
+		       COALESCE(wt_l.parent_table_id, '') AS parent_table_id,
+		       (COALESCE(wt_l.single_select, 0) OR COALESCE(wr.single_link, 0)) AS single_select,
+		       COALESCE(wf.id, '') AS workspace_field_id,
+		       COALESCE(wf.formula, '') AS formula,
+		       COALESCE(f.fetch_from_field, '') AS fetch_from_field,
+		       COALESCE(f.fetch_from_col, '') AS fetch_from_col,
+		       COALESCE(f.table_column, 1) AS table_column,
+		       COALESCE(f.column_width, 0) AS column_width,
+		       COALESCE(f.visibility_rule, '') AS visibility_rule
+		FROM workspace_app_section_fields f
+		JOIN workspace_app_sections s ON s.id = f.section_id
+		LEFT JOIN workspace_fields wf ON wf.table_id = s.table_id AND wf.field_name = f.header_name AND wf.deleted_at = 0
+		LEFT JOIN workspace_relationships wr ON wr.table_id = s.table_id AND wr.table_name = f.header_name AND wr.deleted_at = 0
+			AND wr.created_at = (SELECT MAX(latest.created_at) FROM workspace_relationships latest
+				WHERE latest.table_id = wr.table_id AND latest.table_name = wr.table_name AND latest.deleted_at = 0)
+		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
+		WHERE s.app_id = ?
+		  AND f.header_name NOT IN ('created_by','created_at','updated_at','deleted_at','id')
+		ORDER BY f.sort_order`, appID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	fields := make(map[string][]model.WorkspaceAppSectionField)
+	for rows.Next() {
+		var f model.WorkspaceAppSectionField
+		var rawFormula, rawVisRule string
+		if err := rows.Scan(&f.ID, &f.SectionID, &f.HeaderName, &f.Label, &f.Placeholder,
+			&f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition,
+			&f.FieldType, &f.LinkedID, &f.ParentTableID, &f.SingleSelect, &f.WorkspaceFieldID,
+			&rawFormula, &f.FetchFromField, &f.FetchFromCol, &f.TableColumn, &f.ColumnWidth, &rawVisRule); err != nil {
+			return nil, err
+		}
+
+		if rawFormula != "" {
+			var parsed interface{}
+			if err := json.Unmarshal([]byte(rawFormula), &parsed); err == nil {
+				f.Formula = parsed
+			} else {
+				f.Formula = rawFormula
+			}
+		}
+
+		if rawVisRule != "" {
+			var rule model.AppVisibilityRule
+			if err := json.Unmarshal([]byte(rawVisRule), &rule); err == nil {
+				f.VisibilityRule = &rule
+			}
+		}
+
+		fields[f.SectionID] = append(fields[f.SectionID], f)
+	}
+
+	return fields, rows.Err()
+}
+
+// loadTableFieldsForSections returns each table's live fields by table id,
+// ordered by name.
+func (w *workspaceRepository) loadTableFieldsForSections(ctx context.Context, tableIDs []string) (map[string][]model.WorkspaceAppSectionField, error) {
+	fields := make(map[string][]model.WorkspaceAppSectionField)
+	if len(tableIDs) == 0 {
+		return fields, nil
+	}
+
+	args := make([]interface{}, len(tableIDs))
+	for i, id := range tableIDs {
+		args[i] = id
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT wf.table_id, wf.field_name, COALESCE(wf.field_display_name,''), COALESCE(wf.field_type,'text'),
+		       COALESCE(wr.linked_table_id,''), COALESCE(wt_l.parent_table_id,''),
+		       COALESCE(wf.formula,'')
+		FROM workspace_fields wf
+		LEFT JOIN workspace_relationships wr ON wr.table_id = wf.table_id AND wr.table_name = wf.field_name AND wr.deleted_at = 0
+			AND wr.created_at = (SELECT MAX(latest.created_at) FROM workspace_relationships latest
+				WHERE latest.table_id = wr.table_id AND latest.table_name = wr.table_name AND latest.deleted_at = 0)
+		LEFT JOIN workspace_tables wt_l ON wt_l.id = wr.linked_table_id
+		WHERE wf.table_id IN (`+sqlPlaceholders(len(tableIDs))+`)
+		  AND wf.deleted_at = 0
+		ORDER BY wf.field_name`, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	for rows.Next() {
+		var tableID, rawFormula string
+		var f model.WorkspaceAppSectionField
+		if err := rows.Scan(&tableID, &f.HeaderName, &f.Label, &f.FieldType, &f.LinkedID, &f.ParentTableID, &rawFormula); err != nil {
+			return nil, err
+		}
+
+		if rawFormula != "" {
+			var parsed interface{}
+			if err := json.Unmarshal([]byte(rawFormula), &parsed); err == nil {
+				f.Formula = parsed
+			}
+		}
+
+		fields[tableID] = append(fields[tableID], f)
+	}
+
+	return fields, rows.Err()
+}
+
+func missingTableFields(sectionID string, existing, tableFields []model.WorkspaceAppSectionField) []model.WorkspaceAppSectionField {
+	excluded := map[string]bool{"id": true, "created_by": true, "created_at": true, "updated_at": true, "deleted_at": true, "parent_task_id": true}
+	for _, f := range existing {
+		excluded[f.HeaderName] = true
+	}
+
+	// The default task columns are never stored in workspace_fields, so they
+	// are added here for the App Builder to configure.
+	defaults := []model.WorkspaceAppSectionField{
+		{HeaderName: "name", Label: "Name", FieldType: "text"},
+		{HeaderName: "status", Label: "Status", FieldType: "text"},
+		{HeaderName: "assignee", Label: "Assignee", FieldType: "assignee"},
+		{HeaderName: "start_date", Label: "Start Date", FieldType: "date"},
+		{HeaderName: "due_date", Label: "Due Date", FieldType: "date"},
+		{HeaderName: "description", Label: "Description", FieldType: "text"},
+	}
+
+	missing := make([]model.WorkspaceAppSectionField, 0)
+	sortOrder := len(existing)
+	for _, group := range [][]model.WorkspaceAppSectionField{defaults, tableFields} {
+		for _, f := range group {
+			if excluded[f.HeaderName] {
+				continue
+			}
+
+			f.SectionID = sectionID
+			f.SortOrder = sortOrder
+			sortOrder++
+			missing = append(missing, f)
+		}
+	}
+
+	return missing
+}
+
+func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
+	_, err := w.Db.ExecContext(ctx, `
+		INSERT INTO workspace_app_members (id, app_id, user_id, can_view_submissions, max_perm_level, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE can_view_submissions=VALUES(can_view_submissions), max_perm_level=VALUES(max_perm_level)`,
+		m.ID, m.AppID, m.UserID, m.CanViewSubmissions, m.MaxPermLevel, m.CreatedAt)
+	return err
+}
+
+func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error) {
+	var canViewSubmissions bool
+	var level int
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT can_view_submissions, max_perm_level FROM workspace_app_members WHERE app_id=? AND user_id=?`, appID, userID,
+	).Scan(&canViewSubmissions, &level)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, 0, nil
+	}
+
+	if err != nil {
+		return false, false, 0, err
+	}
+
+	return true, canViewSubmissions, level, nil
+}
+
+func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error) {
+	rows, err := w.Db.QueryContext(ctx,
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, created_by, created_at, updated_at
+		 FROM workspace_apps WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	apps := make([]model.WorkspaceApp, 0)
+	for rows.Next() {
+		var app model.WorkspaceApp
+		if err := rows.Scan(&app.ID, &app.WorkspaceID, &app.Name, &app.Description, &app.CoverImage, &app.CoverPosition,
+			&app.Logo, &app.AccentColor, &app.PublicToken, &app.Active,
+			&app.CreatedBy, &app.CreatedAt, &app.UpdatedAt); err != nil {
+			return nil, err
+		}
+
+		apps = append(apps, app)
+	}
+
+	return apps, rows.Err()
+}
+
+func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.WorkspaceApp) error {
+	app.UpdatedAt = time.Now().Unix()
+
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE workspace_apps SET name=?, description=?, cover_image=?, cover_position=?, logo=?, accent_color=?, active=?, success_message=?, updated_at=?
+		 WHERE id=? AND workspace_id=?`,
+		app.Name, app.Description, app.CoverImage, app.CoverPosition, app.Logo, app.AccentColor,
+		app.Active,
+		app.SuccessMessage,
+		app.UpdatedAt, app.ID, app.WorkspaceID,
+	); err != nil {
+		return err
+	}
+
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
+// DeleteApp reports whether the workspace had the app.
+func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID string) (bool, error) {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+
+	defer tx.Rollback()
+
+	sections := `SELECT s.id FROM workspace_app_sections s
+		INNER JOIN workspace_apps a ON a.id = s.app_id
+		WHERE a.id = ? AND a.workspace_id = ?`
+	app := `SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?`
+	for _, query := range []string{
+		`DELETE FROM workspace_app_submission_links WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_submissions WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_sessions WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_members WHERE app_id IN (` + app + `)`,
+		`DELETE FROM workspace_app_sequences WHERE section_id IN (` + sections + `)`,
+		`DELETE FROM workspace_app_section_fields WHERE section_id IN (` + sections + `)`,
+		`DELETE FROM workspace_app_sections WHERE app_id IN (SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?)`,
+	} {
+		if _, err := tx.ExecContext(ctx, query, appID, workspaceID); err != nil {
+			return false, err
+		}
+	}
+
+	res, err := tx.ExecContext(ctx, `DELETE FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
+	if err != nil {
+		return false, err
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+
+	return n > 0, tx.Commit()
+}
+
 // Written once at App Builder submission for the fields the section owns;
 // a later edit to one needs PermissionEditLockedFields.
 func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error {

@@ -830,3 +830,122 @@ type FormSubmissionsPage struct {
 	Fields      []WorkspaceFormField      `json:"fields"`
 	PublicToken string                    `json:"public_token"`
 }
+
+type WorkspaceApp struct {
+	ID             string                `json:"id"`
+	WorkspaceID    string                `json:"workspace_id"`
+	Name           string                `json:"name"`
+	Description    string                `json:"description"`
+	CoverImage     string                `json:"cover_image"`
+	CoverPosition  int                   `json:"cover_position"`
+	Logo           string                `json:"logo"`
+	AccentColor    string                `json:"accent_color"`
+	PublicToken    string                `json:"public_token"`
+	Active         bool                  `json:"active"`
+	SuccessMessage *string               `json:"success_message"`
+	CreatedBy      string                `json:"created_by"`
+	CreatedAt      int64                 `json:"created_at"`
+	UpdatedAt      int64                 `json:"updated_at"`
+	Sections       []WorkspaceAppSection `json:"sections,omitempty"`
+	Members        []WorkspaceMember     `json:"members,omitempty"`
+	LinkTables     []FormLinkTable       `json:"link_tables,omitempty"`
+	// AccessIncomplete marks an app the viewer cannot submit because a part
+	// they may use depends on a part their roles keep from them.
+	AccessIncomplete bool `json:"access_incomplete,omitempty"`
+}
+
+type WorkspaceAppMember struct {
+	ID                 string `json:"id"`
+	AppID              string `json:"app_id"`
+	UserID             string `json:"user_id"`
+	CanViewSubmissions bool   `json:"can_view_submissions"`
+	MaxPermLevel       int    `json:"max_perm_level"`
+	CreatedAt          int64  `json:"created_at"`
+	Name               string `json:"name,omitempty"`
+	LastName           string `json:"lastname,omitempty"`
+	Photo              string `json:"photo,omitempty"`
+}
+
+type TableFieldInfo struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+	FieldType   string `json:"field_type"`
+}
+
+type AggregationRule struct {
+	TargetField     string `json:"target_field"`
+	SourceSectionID string `json:"source_section_id"`
+	SourceField     string `json:"source_field"`
+	Op              string `json:"op"`
+}
+
+type WorkspaceAppSection struct {
+	ID                string                     `json:"id"`
+	AppID             string                     `json:"app_id"`
+	WorkspaceID       string                     `json:"workspace_id"`
+	TableID           string                     `json:"table_id"`
+	TableDisplayName  string                     `json:"table_display_name,omitempty"`
+	Name              string                     `json:"name"`
+	NameFillSectionID string                     `json:"name_fill_section_id,omitempty"`
+	NameFillField     string                     `json:"name_fill_field,omitempty"`
+	AggregationRules  []AggregationRule          `json:"aggregation_rules,omitempty"`
+	AutoNumberEnabled bool                       `json:"auto_number_enabled,omitempty"`
+	AutoNumberField   string                     `json:"auto_number_field,omitempty"`
+	AutoNumberPrefix  string                     `json:"auto_number_prefix,omitempty"`
+	AutoNumberPadding int                        `json:"auto_number_padding,omitempty"`
+	DisplayMode       string                     `json:"display_mode,omitempty"`
+	SectionType       string                     `json:"section_type"`
+	PermLevel         int                        `json:"perm_level"`
+	SortOrder         int                        `json:"sort_order"`
+	AllowCreate       bool                       `json:"allow_create"`
+	AllowEdit         bool                       `json:"allow_edit"`
+	AllowDelete       bool                       `json:"allow_delete"`
+	Columns           int                        `json:"columns"`
+	CreatedAt         int64                      `json:"created_at"`
+	HasSubmissions    bool                       `json:"has_submissions"`
+	Fields            []WorkspaceAppSectionField `json:"fields,omitempty"`
+	// NewRowStatuses are the statuses the viewer may give a row the section
+	// adds; nil when their role does not limit status moves.
+	NewRowStatuses *[]string `json:"new_row_statuses,omitempty"`
+}
+
+type WorkspaceAppSectionField struct {
+	ID               string             `json:"id"`
+	SectionID        string             `json:"section_id"`
+	HeaderName       string             `json:"header_name"`
+	Label            string             `json:"label"`
+	Placeholder      string             `json:"placeholder"`
+	Description      string             `json:"description"`
+	Required         bool               `json:"required"`
+	Visible          bool               `json:"visible"`
+	SortOrder        int                `json:"sort_order"`
+	ColumnPosition   int                `json:"column_position"`
+	FieldType        string             `json:"field_type"`
+	LinkedID         string             `json:"linked_id"`
+	ParentTableID    string             `json:"parent_table_id"`
+	SingleSelect     bool               `json:"single_select"`
+	WorkspaceFieldID string             `json:"workspace_field_id,omitempty"`
+	Formula          interface{}        `json:"formula,omitempty"`
+	FetchFromField   string             `json:"fetch_from_field,omitempty"`
+	FetchFromCol     string             `json:"fetch_from_col,omitempty"`
+	TableColumn      bool               `json:"table_column"`
+	ColumnWidth      int                `json:"column_width,omitempty"`
+	VisibilityRule   *AppVisibilityRule `json:"visibility_rule,omitempty"`
+}
+
+// AppVisibilityRule makes an app field's Required flag depend on other
+// fields: one condition, or several Conditions joined by Combinator ("and"
+// unless "or"), in which case the single condition is unused.
+type AppVisibilityRule struct {
+	TriggerField string                `json:"trigger_field,omitempty"`
+	Operator     string                `json:"operator,omitempty"`
+	Value        string                `json:"value,omitempty"`
+	Conditions   []VisibilityCondition `json:"conditions,omitempty"`
+	Combinator   string                `json:"combinator,omitempty"`
+}
+
+type VisibilityCondition struct {
+	TriggerField string `json:"trigger_field"`
+	Operator     string `json:"operator"`
+	Value        string `json:"value,omitempty"`
+}
