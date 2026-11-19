@@ -276,7 +276,11 @@ export function useAppBuilder(workspaceId, appId) {
             const code = err?.response?.status;
 
             if (code === 403) {
-                status.value = "forbidden";
+                const submissionsOnly = await canReadSubmissions();
+
+                if (request !== loadRequest) return;
+
+                status.value = submissionsOnly ? "submissions_only" : "forbidden";
 
                 return;
             }
@@ -289,6 +293,18 @@ export function useAppBuilder(workspaceId, appId) {
 
             status.value = "failed";
             alertStore.showError(extractErrorMessage(err));
+        }
+    }
+
+    // Whoever sees a section's table in Grid sees the submissions Grid would
+    // show them, even of an app their roles do not let them open.
+    async function canReadSubmissions() {
+        try {
+            await appService.getAppSessions(workspaceId.value, appId.value, { limit: 1 });
+
+            return true;
+        } catch {
+            return false;
         }
     }
 
