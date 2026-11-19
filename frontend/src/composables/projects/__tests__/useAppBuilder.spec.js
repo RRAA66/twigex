@@ -239,6 +239,7 @@ describe("useAppBuilder", () => {
                             formula: { name: "SUM", args: [] },
                         },
                     ],
+                    options: [{ id: "v1", name: "Kanban", order: "not json" }],
                 },
             ],
         });
@@ -250,6 +251,7 @@ describe("useAppBuilder", () => {
         const [table] = builder.availableTables.value;
 
         expect(table.headers.map((h) => h.name)).toEqual(["qty", "total"]);
+        expect(table.views[0].order).toEqual([]);
 
         builder.addSection(table);
 
