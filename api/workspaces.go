@@ -93,15 +93,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/tables/for-role-editor", a.getWorkspaceTablesForRoleEditor).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.getRoleTablePermissions).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.updateRoleTablePermissions).Methods("PUT")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/link-fields-for-role-editor", a.requireAppBuilder(a.getTableLinkFieldsForRoleEditor)).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireAppBuilder(a.getRoleRowRules)).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/fields-for-role-editor", a.requireAppBuilder(a.getTableFieldsForRoleEditor)).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/statuses-for-role-editor", a.requireAppBuilder(a.getTableStatusesForRoleEditor)).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.requireAppBuilder(a.getRoleStatusMoves)).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.requireAppBuilder(a.updateRoleStatusMoves)).Methods("PUT")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireAppBuilder(a.getRoleFieldPermissions)).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireAppBuilder(a.updateRoleFieldPermissions)).Methods("PUT")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireAppBuilder(a.updateRoleRowRules)).Methods("PUT")
+	a.initRoleRules()
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/users/me", a.getWorkspaceCurrentUser)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/files", a.uploadWorkspaceFile).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/file/{file_id}", a.getWorkspaceFile).Methods("GET")
@@ -2707,6 +2699,24 @@ func (a *API) requireAppBuilder(h http.HandlerFunc) http.HandlerFunc {
 
 		h(w, r)
 	}
+}
+
+// Role rules ship behind the AppBuilder flag too, so merging them changes
+// nothing until it is turned on.
+func (a *API) initRoleRules() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/link-fields-for-role-editor", a.requireAppBuilder(a.getTableLinkFieldsForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireAppBuilder(a.getRoleRowRules)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/fields-for-role-editor", a.requireAppBuilder(a.getTableFieldsForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/statuses-for-role-editor", a.requireAppBuilder(a.getTableStatusesForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.requireAppBuilder(a.getRoleStatusMoves)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.requireAppBuilder(a.updateRoleStatusMoves)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireAppBuilder(a.getRoleFieldPermissions)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireAppBuilder(a.updateRoleFieldPermissions)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireAppBuilder(a.updateRoleRowRules)).Methods("PUT")
 }
 
 func (a *API) initWorkspaceApps() {

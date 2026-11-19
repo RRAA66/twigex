@@ -735,11 +735,11 @@ them with `settingsStore.isFeatureEnabled("<Name>")`.
 
 ### Flags
 
-| Flag             | Environment variable             | Keeps off                                                   |
-| ---------------- | -------------------------------- | ----------------------------------------------------------- |
-| `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                         |
-| `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                             |
-| `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | the App Builder, app links and the role editor's app access |
+| Flag             | Environment variable             | Keeps off                                                                                                                            |
+| ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                                                                                                  |
+| `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                                                                                                      |
+| `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | the App Builder, app links, the role editor's app access and its role rules (row rules, field access, locked fields, status changes) |
 
 App Builder is also Enterprise only. With its flag on, its endpoints and the
 role rule endpoints it added still answer 402 without a licence for workspace

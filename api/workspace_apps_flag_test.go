@@ -29,20 +29,32 @@ func appRoutes(t *testing.T, appBuilderOn bool) []string {
 	a.initWorkspaces()
 	a.initApps()
 
-	routes := append(routesUnder(t, a.BaseRoutes.Workspaces, "/app"), routesUnder(t, a.BaseRoutes.Apps, "/")...)
+	routes := routesUnder(t, a.BaseRoutes.Apps, "/")
+	for _, part := range appBuilderRoutePaths {
+		routes = append(routes, routesUnder(t, a.BaseRoutes.Workspaces, part)...)
+	}
 	slices.Sort(routes)
 
-	return routes
+	return slices.Compact(routes)
 }
 
 func TestAppRoutesAreNotRegisteredWithAppBuilderOff(t *testing.T) {
 	if routes := appRoutes(t, false); len(routes) != 0 {
-		t.Fatalf("want no app routes, got %v", routes)
+		t.Fatalf("want no app or role rule routes, got %v", routes)
 	}
 }
 
 func TestAppRoutesAreRegisteredWithAppBuilderOn(t *testing.T) {
 	want := []string{
+		"GET /{id}/table/{tid}/link-fields-for-role-editor",
+		"GET /{id}/member/role/{rid}/row-rules",
+		"PUT /{id}/member/role/{rid}/row-rules",
+		"GET /{id}/table/{tid}/fields-for-role-editor",
+		"GET /{id}/table/{tid}/statuses-for-role-editor",
+		"GET /{id}/member/role/{rid}/status-moves",
+		"PUT /{id}/member/role/{rid}/status-moves",
+		"GET /{id}/member/role/{rid}/field-permissions",
+		"PUT /{id}/member/role/{rid}/field-permissions",
 		"GET /{id}/apps/for-role-editor",
 		"GET /{id}/member/role/{rid}/app-permissions",
 		"PUT /{id}/member/role/{rid}/app-permissions",

@@ -223,7 +223,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             {{ t("projects.create_role.per_table.table_header") }}
                                         </th>
                                         <th
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-2 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider"
                                         >
@@ -236,7 +236,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             {{ t("projects.create_role.per_table.select_all") }}
                                         </td>
                                         <td
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-1.5 text-center"
                                         >
@@ -300,7 +300,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             </div>
                                         </td>
                                         <td
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-2 text-center"
                                         >
@@ -327,7 +327,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <tbody v-if="workspaceTables.length === 0">
                                     <tr>
                                         <td
-                                            :colspan="tableActions.length + 1"
+                                            :colspan="shownTableActions.length + 1"
                                             class="py-4 text-center text-sm text-gray-400"
                                         >
                                             {{ t("projects.create_role.per_table.no_tables") }}
@@ -340,19 +340,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                             {{ t("projects.create_role.per_table.create_without_view_hint") }}
                         </p>
                         <RoleFieldAccess
-                            v-if="tableRestrictEnabled"
+                            v-if="tableRestrictEnabled && roleRulesLoaded"
                             v-model="fieldPerms"
                             :workspace-id="route.params.id"
                             :tables="workspaceTables"
                         />
                         <RoleStatusMoves
-                            v-if="tableRestrictEnabled"
+                            v-if="tableRestrictEnabled && roleRulesLoaded"
                             v-model="statusMoves"
                             :workspace-id="route.params.id"
                             :tables="workspaceTables"
                         />
                         <RoleRowRules
-                            v-if="tableRestrictEnabled"
+                            v-if="tableRestrictEnabled && roleRulesLoaded"
                             v-model="rowRules"
                             :workspace-id="route.params.id"
                             :tables="workspaceTables"
@@ -760,6 +760,11 @@ const tableActions = [
     },
 ];
 
+// Locked fields come with the other role rules, behind the AppBuilder flag.
+const shownTableActions = computed(() =>
+    tableActions.filter((a) => a.value !== "edit_locked_fields" || roleRulesLoaded.value),
+);
+
 // A table shows a role either the tasks assigned to them or the ones they
 // created, never both at once.
 const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
@@ -775,6 +780,9 @@ const appPerms = ref([]);
 // available after mount, and saving the empty list then would clear it.
 const appPermsLoaded = ref(false);
 const appsCustom = ref(false);
+// Row rules, field access and status moves are read and saved only while
+// the AppBuilder flag is on, so turning it off leaves them as stored.
+const roleRulesLoaded = ref(false);
 const rowRules = ref([]);
 const fieldPerms = ref([]);
 const statusMoves = ref([]);
@@ -810,18 +818,18 @@ function toggleAllTablesPerm(action, checked) {
 }
 
 function allActionsForTable(tableId) {
-    return tableActions
+    return shownTableActions.value
         .filter((a) => !rowScopeActions.includes(a.value))
         .every((a) => hasTablePerm(tableId, a.value));
 }
 
 function someActionsForTable(tableId) {
-    return tableActions.some((a) => hasTablePerm(tableId, a.value));
+    return shownTableActions.value.some((a) => hasTablePerm(tableId, a.value));
 }
 
 function toggleAllActionsForTable(tableId, checked) {
     if (checked) {
-        for (const action of tableActions) {
+        for (const action of shownTableActions.value) {
             if (rowScopeActions.includes(action.value)) continue;
             toggleTablePerm(tableId, action.value, true);
         }
@@ -1097,13 +1105,20 @@ async function updateRole(roleId) {
             );
         }
 
-        await workspaceService.updateRoleFieldPermissions(
-            route.params.id,
-            roleId,
-            fieldPerms.value,
-        );
-        await workspaceService.updateRoleStatusMoves(route.params.id, roleId, statusMoves.value);
-        await workspaceService.updateRoleRowRules(route.params.id, roleId, rowRules.value);
+        if (roleRulesLoaded.value) {
+            await workspaceService.updateRoleFieldPermissions(
+                route.params.id,
+                roleId,
+                fieldPerms.value,
+            );
+            await workspaceService.updateRoleStatusMoves(
+                route.params.id,
+                roleId,
+                statusMoves.value,
+            );
+            await workspaceService.updateRoleRowRules(route.params.id, roleId, rowRules.value);
+        }
+
         router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
     } catch (err) {
         showError(extractErrorMessage(err, t.value("projects.create_role.failed_to_create_role")));
@@ -1137,6 +1152,7 @@ onMounted(async () => {
     }
 
     const appPermsAsked = appBuilderEnabled.value;
+    const rulesAsked = appBuilderEnabled.value;
 
     if (route.params.rid !== undefined) {
         try {
@@ -1153,9 +1169,15 @@ onMounted(async () => {
                 appPermsAsked
                     ? workspaceService.getRoleAppPermissions(route.params.id, route.params.rid)
                     : { data: [] },
-                workspaceService.getRoleRowRules(route.params.id, route.params.rid),
-                workspaceService.getRoleFieldPermissions(route.params.id, route.params.rid),
-                workspaceService.getRoleStatusMoves(route.params.id, route.params.rid),
+                rulesAsked
+                    ? workspaceService.getRoleRowRules(route.params.id, route.params.rid)
+                    : { data: [] },
+                rulesAsked
+                    ? workspaceService.getRoleFieldPermissions(route.params.id, route.params.rid)
+                    : { data: [] },
+                rulesAsked
+                    ? workspaceService.getRoleStatusMoves(route.params.id, route.params.rid)
+                    : { data: [] },
             ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
 
@@ -1173,6 +1195,7 @@ onMounted(async () => {
                     level,
                 }));
                 appPermsLoaded.value = appPermsAsked;
+                roleRulesLoaded.value = rulesAsked;
                 fieldPerms.value = (fieldPermsRes.data || []).map(
                     ({ table_id, field_name, access }) => ({ table_id, field_name, access }),
                 );
@@ -1209,6 +1232,7 @@ onMounted(async () => {
         }
     } else {
         appPermsLoaded.value = appPermsAsked;
+        roleRulesLoaded.value = rulesAsked;
         permissions.value = [
             "views_grid",
             "views_kanban",
