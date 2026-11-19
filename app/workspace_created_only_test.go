@@ -88,7 +88,7 @@ func (createdOnlySubmissionsAccess) RowScopes(tableID string) []model.RowScope {
 
 func TestSubmissions_ShowOnlyRowsTheViewerCreatedWhereGridDoes(t *testing.T) {
 	a, ws := exportHiddenItemsApp()
-	a.WorkspaceRoles = fixedRoles{createdOnlySubmissionsAccess{stubAppAccess{}}}
+	a.WorkspaceRoles = fixedRoles{createdOnlySubmissionsAccess{stubAppAccess{viewSubs: true}}}
 	ws.seen = []string{"item-2"}
 
 	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")

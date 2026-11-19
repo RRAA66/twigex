@@ -520,6 +520,89 @@ func (a *API) updateRoleTablePermissions(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusOK)
 }
 
+func (a *API) getWorkspaceAppsForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	apps, appErr := a.app.GetWorkspaceAppsForRoleEditor(r.Context(), mux.Vars(r)["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, apps)
+}
+
+func (a *API) getRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	perms, appErr := a.app.GetRoleAppPermissions(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, perms)
+}
+
+func (a *API) updateRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		AppID  string `json:"app_id"`
+		Action string `json:"action"`
+		Level  int    `json:"level"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	// A null body decodes to nil items and must stay nil, so that it leaves
+	// the role's app access unchanged rather than clearing it.
+	var perms []model.AppPermission
+	if items != nil {
+		perms = make([]model.AppPermission, len(items))
+	}
+
+	for i, item := range items {
+		perms[i] = model.AppPermission{
+			ID:     model.NewID(),
+			AppID:  item.AppID,
+			Action: item.Action,
+			Level:  item.Level,
+		}
+	}
+
+	appErr = a.app.UpdateRoleAppPermissions(r.Context(), *user, params["id"], params["rid"], perms)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
 func (a *API) getTableLinkFieldsForRoleEditor(w http.ResponseWriter, r *http.Request) {
 	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
@@ -2652,6 +2735,9 @@ func (a *API) initWorkspaceApps() {
 		return
 	}
 
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/for-role-editor", a.requireWorkspaceRoles(a.getWorkspaceAppsForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.requireWorkspaceRoles(a.getRoleAppPermissions)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.requireWorkspaceRoles(a.updateRoleAppPermissions)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/all-tables", a.requireWorkspaceRoles(a.getAllTablesForUser)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/table-fields/{tableId}", a.requireWorkspaceRoles(a.getTableFieldsForApp)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.getWorkspaceApps)).Methods("GET")
