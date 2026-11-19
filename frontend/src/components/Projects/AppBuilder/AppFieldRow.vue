@@ -94,17 +94,60 @@
                     @update:model-value="emit('update', { tableColumn: $event })"
                 />
             </div>
+            <div v-if="isNameField && !field.visible" class="col-span-2">
+                <BaseSelect
+                    :model-value="nameFill"
+                    :label="t('projects.app_builder.field.name_fill_label')"
+                    :options="nameFillOptions"
+                    :error="nameFillError && !nameFill"
+                    @update:model-value="chooseNameFill"
+                />
+                <p class="mt-1 text-xs text-gray-500">
+                    {{ t("projects.app_builder.field.name_fill_hint") }}
+                </p>
+                <p v-if="nameFillError && !nameFill" class="mt-1 text-xs text-red-600" role="alert">
+                    {{ t("projects.app_builder.field.name_fill_error") }}
+                </p>
+            </div>
+            <AppFieldAggregation
+                v-if="section.sectionType === 'form' && isNumber"
+                class="col-span-2"
+                :field="field"
+                :rules="section.aggregationRules || []"
+                :options="aggOptions"
+                @update="emit('updateSection', { aggregationRules: $event })"
+            />
+            <AppFieldFetchFrom
+                v-if="!isNameField && !isCalculated && !isPicker(field)"
+                class="col-span-2"
+                :field="field"
+                :pickers="section.fields.filter(isPicker)"
+                :workspace-id="workspaceId"
+                @update="emit('update', $event)"
+            />
+            <AppFieldConditions
+                v-if="!isNameField"
+                class="col-span-2"
+                :field="field"
+                :fields="section.fields"
+                :workspace-id="section.workspace_id || section.workspaceId || workspaceId"
+                :table-id="section.tableId"
+                @update="emit('update', { visibilityRule: $event })"
+            />
         </div>
     </div>
 </template>
 
 <script setup>
-import { computed, ref, useId } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { Bars2Icon, ChevronRightIcon } from "@heroicons/vue/24/outline";
 import { t } from "@/i18n/index.js";
 import BaseCheckbox from "@/components/BaseCheckbox.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import ToggleSwitch from "@/components/ToggleSwitch.vue";
+import AppFieldAggregation from "@/components/Projects/AppBuilder/AppFieldAggregation.vue";
+import AppFieldConditions from "@/components/Projects/AppBuilder/AppFieldConditions.vue";
+import AppFieldFetchFrom from "@/components/Projects/AppBuilder/AppFieldFetchFrom.vue";
 
 const props = defineProps({
     field: {
@@ -115,9 +158,29 @@ const props = defineProps({
         type: Object,
         required: true,
     },
+    sections: {
+        type: Array,
+        default: () => [],
+    },
+    workspaceId: {
+        type: String,
+        required: true,
+    },
+    aggOptions: {
+        type: Array,
+        default: () => [],
+    },
+    expand: {
+        type: Boolean,
+        default: false,
+    },
+    nameFillError: {
+        type: Boolean,
+        default: false,
+    },
 });
 
-const emit = defineEmits(["update"]);
+const emit = defineEmits(["update", "updateSection"]);
 
 const id = useId();
 
@@ -128,6 +191,11 @@ const inputClass =
 const expanded = ref(false);
 
 const isNameField = computed(() => props.field.name === "name");
+
+// A total is a number, so only a number field can hold one.
+const isNumber = computed(() =>
+    ["number", "decimal"].includes((props.field.fieldType || "").toLowerCase()),
+);
 
 const isCalculated = computed(() => props.field.fieldType === "calculations");
 
@@ -142,5 +210,46 @@ const columnOptions = computed(() =>
         value,
         label: t.value(`projects.app_builder.field.col_${value}`),
     })),
+);
+
+const nameFillOptions = computed(() => {
+    const options = [{ value: "", label: t.value("projects.app_builder.none_option") }];
+
+    for (const sec of props.sections) {
+        for (const f of sec.fields || []) {
+            if (sec.id === props.section.id && f.name === "name") continue;
+
+            options.push({
+                value: `${sec.id}::${f.name}`,
+                label: `${sec.tableName || sec.name} → ${f.label || f.name}`,
+            });
+        }
+    }
+
+    return options;
+});
+
+const nameFill = computed(() => {
+    const { nameFillSectionId, nameFillField } = props.section;
+
+    return nameFillSectionId && nameFillField ? `${nameFillSectionId}::${nameFillField}` : "";
+});
+
+function isPicker(field) {
+    return field.fieldType === "linked" || Boolean(field.linkedId);
+}
+
+function chooseNameFill(value) {
+    const [nameFillSectionId = "", nameFillField = ""] = value ? value.split("::") : [];
+
+    emit("updateSection", { nameFillSectionId, nameFillField });
+}
+
+watch(
+    () => props.expand,
+    (expand) => {
+        if (expand) expanded.value = true;
+    },
+    { immediate: true },
 );
 </script>

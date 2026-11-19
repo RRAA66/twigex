@@ -13,10 +13,18 @@ const invoices = {
     tableId: "t1",
     tableName: "Invoices",
     sectionType: "form",
+    autoNumberEnabled: false,
     fields: [
         { headerId: "name", name: "name", label: "Name", visible: true },
         { headerId: "code", name: "code", label: "Code", visible: true, fieldType: "text" },
     ],
+};
+const lines = {
+    id: "s2",
+    tableId: "t2",
+    tableName: "Lines",
+    sectionType: "repeating",
+    fields: [],
 };
 
 function mountCard(props = {}) {
@@ -25,6 +33,7 @@ function mountCard(props = {}) {
     return mount(AppSectionCard, {
         props: {
             section: invoices,
+            sections: [invoices, lines],
             workspaceId: "ws",
             canMoveUp: true,
             canMoveDown: false,
@@ -76,13 +85,17 @@ describe("AppSectionCard", () => {
         expect(w.emitted("updateSection")).toBeUndefined();
     });
 
-    it("sends section settings as patches", () => {
+    it("sends section settings as patches", async () => {
         const section = { ...invoices };
         const w = mountCard({ section });
 
         w.findAllComponents(BaseSelect)[0].vm.$emit("update:modelValue", "2");
+        await w.find("input[type='checkbox']").setValue(true);
 
-        expect(w.emitted("updateSection")).toEqual([["s1", { permLevel: 2 }]]);
+        expect(w.emitted("updateSection")).toEqual([
+            ["s1", { permLevel: 2 }],
+            ["s1", { autoNumberEnabled: true }],
+        ]);
         expect(section.permLevel).toBeUndefined();
     });
 
@@ -92,5 +105,31 @@ describe("AppSectionCard", () => {
         w.findAllComponents(AppFieldRow)[1].vm.$emit("update", { label: "Ref" });
 
         expect(w.emitted("updateField")).toEqual([["s1", "code", { label: "Ref" }]]);
+    });
+
+    it("offers a repeating section's calculations to total up", async () => {
+        const w = mountCard({
+            calcFieldsByTable: {
+                t2: [
+                    { name: "line_total", display_name: "Line total", field_type: "calculations" },
+                ],
+            },
+        });
+
+        expect(w.findAllComponents(AppFieldRow)[1].props("aggOptions")).toContainEqual({
+            value: "s2::line_total",
+            label: "Lines → Line total",
+        });
+    });
+
+    it("opens the field a failed save points at", async () => {
+        const w = mountCard();
+
+        await w.setProps({ expandField: "name" });
+
+        const [nameRow, codeRow] = w.findAllComponents(AppFieldRow);
+
+        expect(nameRow.find("button[aria-expanded]").attributes("aria-expanded")).toBe("true");
+        expect(codeRow.find("button[aria-expanded]").attributes("aria-expanded")).toBe("false");
     });
 });
