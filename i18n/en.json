@@ -2280,6 +2280,18 @@
     "translation": "Failed to update field. Please try again."
   },
   {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Failed to retrieve row rules. Please try again."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Failed to update row rules. Please try again."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "A row rule names a table, field or record that is not valid here."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "You cannot link to that record."
   }

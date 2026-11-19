@@ -593,6 +593,18 @@ const workspaceService = {
         );
     },
 
+    getTableLinkFieldsForRoleEditor(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/link-fields-for-role-editor`);
+    },
+
+    getRoleRowRules(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/row-rules`);
+    },
+
+    updateRoleRowRules(workspaceId, roleId, rules) {
+        return axios.put(`/workspaces/${workspaceId}/member/role/${roleId}/row-rules`, rules);
+    },
+
     getItemForTableByID(data) {
         return axios.get(
             `/workspaces/${data.workspace_id}/table/${data.table_id}/item/${data.task_id}`,

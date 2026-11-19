@@ -7912,6 +7912,48 @@ func scanRowRules(rows *sql.Rows) ([]model.RowRule, error) {
 	return rules, rows.Err()
 }
 
+func (w *workspaceRepository) GetRowRulesForRole(ctx context.Context, roleID, workspaceID string) ([]model.RowRule, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
+		FROM workspace_role_row_rules
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanRowRules(rows)
+}
+
+func (w *workspaceRepository) UpdateRowRulesForRole(ctx context.Context, roleID, workspaceID string, rules []model.RowRule) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_role_row_rules WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, r := range rules {
+		if _, err = tx.ExecContext(ctx, `
+			INSERT INTO workspace_role_row_rules (id, role_id, workspace_id, table_id, field_name, record_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, r.ID, roleID, workspaceID, r.TableID, r.FieldName, r.RecordID, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
 func (w *workspaceRepository) GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error) {
 	if len(roleIDs) == 0 {
 		return []model.RowRule{}, nil

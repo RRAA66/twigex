@@ -1,0 +1,58 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package api
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/gorilla/mux"
+	"github.com/twigex/twigex/app"
+	"github.com/twigex/twigex/config"
+	"github.com/twigex/twigex/model"
+)
+
+func appBuilderConfig(on bool) config.ConfigStore {
+	return config.ConfigStore{Config: &model.ServerConfig{
+		FeatureFlags: model.FeatureFlags{Forms: model.NewBool(false), AppBuilder: model.NewBool(on)},
+	}}
+}
+
+func appRoutes(t *testing.T, appBuilderOn bool) []string {
+	t.Helper()
+
+	a := &API{
+		app:        &app.App{ConfigStore: appBuilderConfig(appBuilderOn)},
+		BaseRoutes: &Routes{Workspaces: mux.NewRouter()},
+	}
+	a.initWorkspaces()
+
+	var routes []string
+	for _, part := range appBuilderRoutePaths {
+		routes = append(routes, routesUnder(t, a.BaseRoutes.Workspaces, part)...)
+	}
+	slices.Sort(routes)
+
+	return slices.Compact(routes)
+}
+
+func TestAppRoutesAreNotRegisteredWithAppBuilderOff(t *testing.T) {
+	if routes := appRoutes(t, false); len(routes) != 0 {
+		t.Fatalf("want no app or role rule routes, got %v", routes)
+	}
+}
+
+func TestAppRoutesAreRegisteredWithAppBuilderOn(t *testing.T) {
+	want := []string{
+		"GET /{id}/table/{tid}/link-fields-for-role-editor",
+		"GET /{id}/member/role/{rid}/row-rules",
+		"PUT /{id}/member/role/{rid}/row-rules",
+	}
+
+	slices.Sort(want)
+
+	if routes := appRoutes(t, true); !slices.Equal(routes, want) {
+		t.Fatalf("want %v, got %v", want, routes)
+	}
+}

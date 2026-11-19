@@ -1,0 +1,100 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import RoleRowRules from "@/components/Projects/Members/RoleRowRules.vue";
+import workspaceService from "@/services/workspaceService";
+import { t } from "@/i18n/index.js";
+
+vi.mock("@/services/workspaceService", () => ({
+    default: {
+        getTableLinkFieldsForRoleEditor: vi.fn(),
+        getLinkedRecordsLite: vi.fn(),
+    },
+}));
+
+function deferred() {
+    let resolve;
+    const promise = new Promise((r) => (resolve = r));
+
+    return { promise, resolve };
+}
+
+describe("RoleRowRules", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.useFakeTimers();
+        setActivePinia(createPinia());
+        workspaceService.getTableLinkFieldsForRoleEditor.mockResolvedValue({ data: [] });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("shows the records of the latest search when an earlier one answers late", async () => {
+        const slow = deferred();
+
+        workspaceService.getLinkedRecordsLite.mockImplementation((_ws, _table, params) => {
+            if (params.q === "a") return slow.promise;
+
+            return Promise.resolve({ data: [{ id: params.q || "initial", name: params.q }] });
+        });
+
+        const w = mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Clients" }],
+                modelValue: [{ table_id: "t1", field_name: "", record_id: "r1" }],
+            },
+        });
+
+        await flushPromises();
+
+        const edit = w
+            .findAll("button")
+            .find((b) => b.text().includes(t.value("projects.create_role.row_rules.edit")));
+
+        await edit.trigger("click");
+        await vi.runAllTimersAsync();
+
+        const search = w.find("input[type='search']");
+
+        await search.setValue("a");
+        await vi.advanceTimersByTimeAsync(250);
+        await search.setValue("ab");
+        await vi.advanceTimersByTimeAsync(250);
+        await flushPromises();
+
+        slow.resolve({ data: [{ id: "a", name: "a" }] });
+        await flushPromises();
+
+        const shown = w.findAll("label span").map((s) => s.text());
+
+        expect(shown).toEqual(["ab"]);
+    });
+
+    it("names a rule's records in pages the server accepts", async () => {
+        const ids = Array.from({ length: 250 }, (_, i) => `r${i}`);
+
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: [] });
+
+        mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Clients" }],
+                modelValue: ids.map((id) => ({ table_id: "t1", field_name: "", record_id: id })),
+            },
+        });
+
+        await flushPromises();
+
+        const asked = workspaceService.getLinkedRecordsLite.mock.calls.map(
+            ([, , params]) => params.ids.split(",").length,
+        );
+
+        expect(asked).toEqual([200, 50]);
+    });
+});

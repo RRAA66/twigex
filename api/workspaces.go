@@ -92,6 +92,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/tables/for-role-editor", a.getWorkspaceTablesForRoleEditor).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.getRoleTablePermissions).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.updateRoleTablePermissions).Methods("PUT")
+	a.initRoleRules()
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/users/me", a.getWorkspaceCurrentUser)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/files", a.uploadWorkspaceFile).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/file/{file_id}", a.getWorkspaceFile).Methods("GET")
@@ -509,6 +510,85 @@ func (a *API) updateRoleTablePermissions(w http.ResponseWriter, r *http.Request)
 	}
 
 	appErr = a.app.UpdateRoleTablePermissions(*user, params["id"], params["rid"], perms)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getTableLinkFieldsForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableLinkFieldsForRoleEditor(r.Context(), *user, params["id"], params["tid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
+}
+
+func (a *API) getRoleRowRules(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	rules, appErr := a.app.GetRoleRowRules(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, rules)
+}
+
+func (a *API) updateRoleRowRules(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		TableID   string `json:"table_id"`
+		FieldName string `json:"field_name"`
+		RecordID  string `json:"record_id"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	rules := make([]model.RowRule, len(items))
+	for i, item := range items {
+		rules[i] = model.RowRule{
+			ID:        model.NewID(),
+			TableID:   item.TableID,
+			FieldName: item.FieldName,
+			RecordID:  item.RecordID,
+		}
+	}
+
+	appErr = a.app.UpdateRoleRowRules(r.Context(), *user, params["id"], params["rid"], rules)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2361,8 +2441,18 @@ func (a *API) getProjectWorkspaces(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, workspaces)
 }
 
+// One-record links ship behind the AppBuilder flag, so merging them changes
+// nothing until it is turned on.
+func (a *API) initGridSingleLink() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field/single-link", a.requireWorkspaceRoles(a.setFieldSingleLink)).Methods("POST")
+}
+
 // requireWorkspaceRoles refuses a request unless the licence and the
-// enterprise module allow workspace roles: App Builder is part of them.
+// enterprise module allow workspace roles: role rules are part of them.
 func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if appErr := a.app.RequireWorkspaceRoles(); appErr != nil {
@@ -2374,12 +2464,14 @@ func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// One-record links ship behind the AppBuilder flag, so merging them changes
+// Role rules ship behind the AppBuilder flag, so merging them changes
 // nothing until it is turned on.
-func (a *API) initGridSingleLink() {
+func (a *API) initRoleRules() {
 	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
 		return
 	}
 
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field/single-link", a.requireWorkspaceRoles(a.setFieldSingleLink)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/link-fields-for-role-editor", a.requireWorkspaceRoles(a.getTableLinkFieldsForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireWorkspaceRoles(a.getRoleRowRules)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireWorkspaceRoles(a.updateRoleRowRules)).Methods("PUT")
 }

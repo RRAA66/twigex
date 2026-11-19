@@ -345,6 +345,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                         >
                             {{ t("projects.create_role.per_table.create_without_view_hint") }}
                         </p>
+                        <RoleRowRules
+                            v-if="tableRestrictEnabled && roleRulesLoaded"
+                            v-model="rowRules"
+                            :workspace-id="route.params.id"
+                            :tables="workspaceTables"
+                        />
                     </div>
                     <!-- Section D: Table Visibility -->
                     <div class="mt-8 mb-6">
@@ -604,6 +610,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
 import ErrorDialog from "@/components/Collimato/Dialogs/ErrorDialog.vue";
+import RoleRowRules from "@/components/Projects/Members/RoleRowRules.vue";
 import { useAlertStore } from "@/store/alerts";
 import { useSettingsStore } from "@/store/settings";
 import workspaceService from "@/services/workspaceService";
@@ -669,6 +676,7 @@ const viewTypeOptions = [
 ];
 
 const settingsStore = useSettingsStore();
+const appBuilderEnabled = computed(() => settingsStore.isAppBuilderAvailable);
 const shownViewTypeOptions = computed(() =>
     viewTypeOptions.filter((vt) => vt.value !== "form" || settingsStore.isFeatureEnabled("Forms")),
 );
@@ -743,6 +751,11 @@ const shownTableActions = computed(() =>
 // These are saved/loaded via the dedicated table-permissions endpoint,
 // separate from the workspace-level permissions array.
 const tablePerms = ref([]);
+
+// Row rules are read and saved only while the AppBuilder flag is on, so
+// turning it off leaves them as stored.
+const roleRulesLoaded = ref(false);
+const rowRules = ref([]);
 
 function hasTablePerm(tableId, action) {
     return tablePerms.value.some((p) => p.table_id === tableId && p.action === action);
@@ -981,6 +994,20 @@ async function createWorkspaceRole() {
         }
     }
 
+    if (createdRoleId.value && rowRules.value.length > 0) {
+        try {
+            await workspaceService.updateRoleRowRules(
+                route.params.id,
+                createdRoleId.value,
+                rowRules.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.row_rules.not_saved"));
+
+            return;
+        }
+    }
+
     router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
 }
 
@@ -1003,6 +1030,10 @@ async function updateRole(roleId) {
             roleId,
             tablePerms.value,
         );
+        if (roleRulesLoaded.value) {
+            await workspaceService.updateRoleRowRules(route.params.id, roleId, rowRules.value);
+        }
+
         router.push({ name: "workspace-members", params: { workspaceId: route.params.id } });
     } catch (err) {
         showError(extractErrorMessage(err, t.value("projects.create_role.failed_to_create_role")));
@@ -1024,11 +1055,16 @@ onMounted(async () => {
         workspaceTables.value = [];
     }
 
+    const rulesAsked = appBuilderEnabled.value;
+
     if (route.params.rid !== undefined) {
         try {
-            const [rolesRes, tablePermsRes] = await Promise.all([
+            const [rolesRes, tablePermsRes, rowRulesRes] = await Promise.all([
                 workspaceService.getWorkspaceRoles(route.params.id),
                 workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
+                rulesAsked
+                    ? workspaceService.getRoleRowRules(route.params.id, route.params.rid)
+                    : { data: [] },
             ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
 
@@ -1040,6 +1076,10 @@ onMounted(async () => {
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
+                roleRulesLoaded.value = rulesAsked;
+                rowRules.value = (rowRulesRes.data || []).map(
+                    ({ table_id, field_name, record_id }) => ({ table_id, field_name, record_id }),
+                );
                 openingSavedRole = true;
                 tableRestrictEnabled.value = !!roleData.per_table_mode;
                 tableVisibilityCustom.value = tablePerms.value.some(
@@ -1061,6 +1101,7 @@ onMounted(async () => {
             return;
         }
     } else {
+        roleRulesLoaded.value = rulesAsked;
         permissions.value = [
             "views_grid",
             "views_kanban",

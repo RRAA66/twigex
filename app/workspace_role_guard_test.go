@@ -219,16 +219,40 @@ func (fakeRowRuleGuardStore) GetTableWorkspaceID(_ context.Context, tableID stri
 	return "w2", nil
 }
 
+func TestProjectRoleEditorsSaveOnlyValidRowRules(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleRowRules(ctx, projectManager, "w1", "manager", []model.RowRule{{TableID: "t-here", FieldName: "client", RecordID: "acme"}}))
+
+	for name, rule := range map[string]model.RowRule{
+		"a table of another workspace": {TableID: "t-elsewhere", FieldName: "client", RecordID: "acme"},
+		"no record":                    {TableID: "t-here", FieldName: "client"},
+	} {
+		appErr := a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{rule})
+		if appErr == nil || appErr.ID != "workspace.row_rules_invalid" {
+			t.Errorf("%s: got %v, want workspace.row_rules_invalid", name, appErr)
+		}
+	}
+}
+
 // The store keeps each entry once, so a repeated one is the request's fault,
 // not a failure to save.
 func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
 	a, guard := projectRoleGuardApp()
 	a.Store.Workspace = fakeRowRuleGuardStore{guard}
 	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
 
 	checks := map[string]*model.AppError{
 		"table permissions": a.UpdateRoleTablePermissions(projectManager, "w1", "editor", []model.TablePermission{
 			{TableID: "t-here", Action: "view"}, {TableID: "t-here", Action: "view"},
+		}),
+		"row rules": a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{
+			{TableID: "t-here", FieldName: "client", RecordID: "acme"}, {TableID: "t-here", FieldName: "client", RecordID: "acme"},
 		}),
 	}
 
@@ -252,6 +276,11 @@ func (f *fakeRoleModeStore) UpdateRole(string, *model.ProjectWorkspaceRole) erro
 
 func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(string, string, []model.TablePermission) error {
 	f.changed = append(f.changed, "tables")
+	return nil
+}
+
+func (f *fakeRoleModeStore) UpdateRowRulesForRole(context.Context, string, string, []model.RowRule) error {
+	f.changed = append(f.changed, "row rules")
 	return nil
 }
 

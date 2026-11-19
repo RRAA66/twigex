@@ -2220,6 +2220,18 @@
     "translation": "Neizdevās atjaunināt lauku. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Neizdevās iegūt rindu noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Neizdevās atjaunināt rindu noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "Rindu noteikums norāda tabulu, lauku vai ierakstu, kas šeit nav derīgs."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
   }
