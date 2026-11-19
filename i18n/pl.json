@@ -2217,7 +2217,7 @@
   },
   {
     "id": "workspace.field_locked",
-    "translation": "To pole zostało ustawione przez zgłoszenie aplikacji i nie można go edytować bezpośrednio."
+    "translation": "To pole jest zablokowane i nie można go edytować bezpośrednio."
   },
   {
     "id": "workspace.field_update_failed",

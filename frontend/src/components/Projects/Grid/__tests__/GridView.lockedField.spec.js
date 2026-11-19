@@ -64,10 +64,10 @@ describe("GridView", () => {
             notes: "x",
             locked_fields: ["notes"],
         });
-        const hint = w.find("[title='Set by an app submission']");
+        const hint = w.find("[title='This field is locked']");
 
         expect(hint.exists()).toBe(true);
-        expect(hint.find(".sr-only").text()).toBe("Set by an app submission");
+        expect(hint.find(".sr-only").text()).toBe("This field is locked");
         w.unmount();
     });
 });

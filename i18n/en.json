@@ -2277,7 +2277,7 @@
   },
   {
     "id": "workspace.field_locked",
-    "translation": "This field was set by an app submission and can't be edited directly."
+    "translation": "This field is locked and can't be edited directly."
   },
   {
     "id": "workspace.field_update_failed",

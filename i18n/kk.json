@@ -2217,7 +2217,7 @@
   },
   {
     "id": "workspace.field_locked",
-    "translation": "Бұл өрісті қолданба өтінімі орнатқан және оны тікелей өңдеуге болмайды."
+    "translation": "Бұл өріс құлыпталған, оны тікелей өңдеуге болмайды."
   },
   {
     "id": "workspace.field_update_failed",

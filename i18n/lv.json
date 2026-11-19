@@ -2217,7 +2217,7 @@
   },
   {
     "id": "workspace.field_locked",
-    "translation": "Šo lauku iestatīja lietotnes iesniegums, un to nevar rediģēt tieši."
+    "translation": "Šis lauks ir bloķēts, un to nevar rediģēt tieši."
   },
   {
     "id": "workspace.field_update_failed",

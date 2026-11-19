@@ -70,7 +70,7 @@ async function mountTask(permissions) {
 }
 
 const notesButton = (w) => w.findAll("button").find((b) => b.text() === "kept");
-const lockButton = (w) => w.find("button[title='Set by an app submission']");
+const lockButton = (w) => w.find("button[title='This field is locked']");
 
 describe("FullTaskNavigation locked fields", () => {
     it("shows the lock and opens no editor for a role that may not edit locked fields", async () => {
