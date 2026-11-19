@@ -186,7 +186,7 @@ func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, us
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 
-	if appErr := a.enforceAccessMode(ctx, app, &user); appErr != nil {
+	if appErr := a.enforceAppAccess(ctx, app, &user); appErr != nil {
 		return nil, appErr
 	}
 
@@ -637,8 +637,8 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 	return result, nil
 }
 
-func (a *App) enforceAccessModeAndLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
-	level, appErr := a.accessModeLevel(ctx, app, user)
+func (a *App) enforceAppAccessAndLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
+	level, appErr := a.appMemberLevel(ctx, app, user)
 	if appErr != nil || user == nil {
 		return level, appErr
 	}
@@ -677,9 +677,9 @@ func (a *App) appAccessFromInput(ctx context.Context, in interfaces.AccessInput,
 	return a.resolveAccess(in), nil
 }
 
-// Whatever access mode is stored, who may use an app is set on workspace
-// roles; an app_members row can only raise the section level.
-func (a *App) accessModeLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
+// Who may use an app is set on workspace roles; an app_members row can only
+// raise the section level.
+func (a *App) appMemberLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
 	if user == nil {
 		return 0, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
@@ -692,8 +692,8 @@ func (a *App) accessModeLevel(ctx context.Context, app *model.WorkspaceApp, user
 	return level, nil
 }
 
-func (a *App) enforceAccessMode(ctx context.Context, app *model.WorkspaceApp, user *model.User) *model.AppError {
-	_, appErr := a.enforceAccessModeAndLevel(ctx, app, user)
+func (a *App) enforceAppAccess(ctx context.Context, app *model.WorkspaceApp, user *model.User) *model.AppError {
+	_, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
 	return appErr
 }
 
@@ -886,8 +886,8 @@ func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User)
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
-	// Anonymous access is disabled for all apps for now, regardless of
-	// RequiresLogin, until public submission gets its own hardening pass.
+	// Anonymous access is disabled for all apps for now, until public
+	// submission gets its own hardening pass.
 	if user == nil {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
@@ -904,7 +904,7 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 		return nil, appErr
 	}
 
-	userLevel, appErr2 := a.enforceAccessModeAndLevel(ctx, app, user)
+	userLevel, appErr2 := a.enforceAppAccessAndLevel(ctx, app, user)
 	if appErr2 != nil {
 		return nil, appErr2
 	}
@@ -1057,7 +1057,7 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 		return nil, appErr
 	}
 
-	userLevel, appErr2 := a.enforceAccessModeAndLevel(ctx, app, user)
+	userLevel, appErr2 := a.enforceAppAccessAndLevel(ctx, app, user)
 	if appErr2 != nil {
 		return nil, appErr2
 	}
@@ -1122,7 +1122,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 		return nil, appErr
 	}
 
-	userLevel, appErr := a.enforceAccessModeAndLevel(ctx, app, user)
+	userLevel, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -1327,7 +1327,7 @@ func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model
 		return nil, appErr
 	}
 
-	if _, appErr := a.enforceAccessModeAndLevel(ctx, app, user); appErr != nil {
+	if _, appErr := a.enforceAppAccessAndLevel(ctx, app, user); appErr != nil {
 		return nil, appErr
 	}
 
@@ -1351,7 +1351,7 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 		return nil, appErr
 	}
 
-	if _, appErr := a.enforceAccessModeAndLevel(ctx, app, user); appErr != nil {
+	if _, appErr := a.enforceAppAccessAndLevel(ctx, app, user); appErr != nil {
 		return nil, appErr
 	}
 
@@ -1771,7 +1771,7 @@ func (a *App) GetWorkspaceAppsForRoleEditor(ctx context.Context, workspaceID str
 
 	result := make([]model.WorkspaceApp, 0, len(apps))
 	for _, app := range apps {
-		result = append(result, model.WorkspaceApp{ID: app.ID, WorkspaceID: app.WorkspaceID, Name: app.Name, AccessMode: app.AccessMode})
+		result = append(result, model.WorkspaceApp{ID: app.ID, WorkspaceID: app.WorkspaceID, Name: app.Name})
 	}
 
 	return result, nil

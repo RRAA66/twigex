@@ -70,7 +70,7 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		return "", appErr
 	}
 
-	level, appErr := a.enforceAccessModeAndLevel(ctx, app, user)
+	level, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
 	if appErr != nil {
 		return "", appErr
 	}

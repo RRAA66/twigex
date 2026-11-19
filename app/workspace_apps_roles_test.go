@@ -59,25 +59,25 @@ func (s stubAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess
 
 func roleTestApp() *model.WorkspaceApp {
 	return &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 		},
 	}
 }
 
-func TestEnforceAccessModeAndLevel_RoleHidesApp(t *testing.T) {
+func TestEnforceAppAccessAndLevel_RoleHidesApp(t *testing.T) {
 	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
 
-	_, appErr := a.enforceAccessModeAndLevel(context.Background(), fake.app, testAppUser)
+	_, appErr := a.enforceAppAccessAndLevel(context.Background(), fake.app, testAppUser)
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("got %+v, want 403 when the user's roles hide the app", appErr)
 	}
 }
 
-func TestEnforceAccessModeAndLevel_RoleRaisesLevel(t *testing.T) {
+func TestEnforceAppAccessAndLevel_RoleRaisesLevel(t *testing.T) {
 	fake := &fakeAppSubmitStore{
 		app:              roleTestApp(),
 		workspaceMembers: map[string]bool{"u1": true},
@@ -86,7 +86,7 @@ func TestEnforceAccessModeAndLevel_RoleRaisesLevel(t *testing.T) {
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{roleLevel: 3}}
 
-	level, appErr := a.enforceAccessModeAndLevel(context.Background(), fake.app, testAppUser)
+	level, appErr := a.enforceAppAccessAndLevel(context.Background(), fake.app, testAppUser)
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -116,7 +116,6 @@ func TestSubmitPublicApp_MemberWhoCannotAddToTableWritesNothing(t *testing.T) {
 
 func TestSubmitPublicApp_OutsiderIsRefused(t *testing.T) {
 	app := roleTestApp()
-	app.AccessMode = "public"
 	fake := &fakeAppSubmitStore{app: app, workspaceMembers: map[string]bool{}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
@@ -252,9 +251,9 @@ func TestUpdateRoleAppPermissions_CannotEditOwnRole(t *testing.T) {
 	}
 }
 
-func twoSectionApp(accessMode string) *model.WorkspaceApp {
+func twoSectionApp() *model.WorkspaceApp {
 	return &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1", AccessMode: accessMode,
+		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form"},
 			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating"},
@@ -271,7 +270,7 @@ func sectionIDs(app *model.WorkspaceApp) []string {
 }
 
 func TestGetPublicApp_HidesSectionsInTablesTheMemberCannotSee(t *testing.T) {
-	fake := &fakeAppSubmitStore{app: twoSectionApp("workspace"), workspaceMembers: map[string]bool{"u1": true}}
+	fake := &fakeAppSubmitStore{app: twoSectionApp(), workspaceMembers: map[string]bool{"u1": true}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
 
@@ -285,7 +284,7 @@ func TestGetPublicApp_HidesSectionsInTablesTheMemberCannotSee(t *testing.T) {
 }
 
 func TestGetPublicApp_OutsiderIsRefused(t *testing.T) {
-	fake := &fakeAppSubmitStore{app: twoSectionApp("public"), workspaceMembers: map[string]bool{}}
+	fake := &fakeAppSubmitStore{app: twoSectionApp(), workspaceMembers: map[string]bool{}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	_, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
@@ -295,7 +294,7 @@ func TestGetPublicApp_OutsiderIsRefused(t *testing.T) {
 }
 
 func addOnlyApp() *model.WorkspaceApp {
-	app := twoSectionApp("workspace")
+	app := twoSectionApp()
 	for i := range app.Sections {
 		app.Sections[i].AllowCreate = true
 	}
@@ -547,7 +546,7 @@ func TestPublicApp_VisibleTableWithoutCreateIsHidden(t *testing.T) {
 
 func linkedInvoiceApp() *model.WorkspaceApp {
 	return &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
 			{
 				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,

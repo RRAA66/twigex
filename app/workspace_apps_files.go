@@ -43,7 +43,7 @@ func (a *App) CheckAppUpload(ctx context.Context, token string, user *model.User
 		return nil, appErr
 	}
 
-	if appErr := a.enforceAccessMode(ctx, app, user); appErr != nil {
+	if appErr := a.enforceAppAccess(ctx, app, user); appErr != nil {
 		return nil, appErr
 	}
 

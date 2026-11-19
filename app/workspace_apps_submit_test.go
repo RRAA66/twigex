@@ -1151,11 +1151,10 @@ func TestSubmitPublicApp_RateLimited(t *testing.T) {
 	}
 }
 
-func TestEnforceAccessModeAndLevel(t *testing.T) {
+func TestEnforceAppAccessAndLevel(t *testing.T) {
 	user := &model.User{ID: "u1"}
 	cases := []struct {
 		name        string
-		accessMode  string
 		user        *model.User
 		isWSMember  bool
 		isAppMember bool
@@ -1164,18 +1163,10 @@ func TestEnforceAccessModeAndLevel(t *testing.T) {
 		wantErrID   string
 		wantStatus  int
 	}{
-		{name: "workspace mode, anonymous", accessMode: "workspace", wantErrID: "workspace.forbidden", wantStatus: http.StatusUnauthorized},
-		{name: "workspace mode, non-member", accessMode: "workspace", user: user, wantErrID: "workspace.forbidden", wantStatus: http.StatusForbidden},
-		{name: "workspace mode, member only", accessMode: "workspace", user: user, isWSMember: true, wantLevel: 0},
-		{name: "workspace mode, member with elevated app level", accessMode: "workspace", user: user, isWSMember: true, isAppMember: true, appLevel: 3, wantLevel: 3},
-		{name: "members_only, anonymous", accessMode: "members_only", wantErrID: "workspace.forbidden", wantStatus: http.StatusUnauthorized},
-		{name: "members_only, non-member", accessMode: "members_only", user: user, wantErrID: "workspace.forbidden", wantStatus: http.StatusForbidden},
-		{name: "members_only, workspace member not on the app list", accessMode: "members_only", user: user, isWSMember: true, wantLevel: 0},
-		{name: "members_only, workspace member with elevated app level", accessMode: "members_only", user: user, isWSMember: true, isAppMember: true, appLevel: 2, wantLevel: 2},
-		{name: "public, anonymous", accessMode: "public", wantErrID: "workspace.forbidden", wantStatus: http.StatusUnauthorized},
-		{name: "public, logged-in outsider", accessMode: "public", user: user, wantErrID: "workspace.forbidden", wantStatus: http.StatusForbidden},
-		{name: "public, workspace member", accessMode: "public", user: user, isWSMember: true, wantLevel: 0},
-		{name: "public, workspace member with elevated app level", accessMode: "public", user: user, isWSMember: true, isAppMember: true, appLevel: 5, wantLevel: 5},
+		{name: "anonymous", wantErrID: "workspace.forbidden", wantStatus: http.StatusUnauthorized},
+		{name: "logged-in outsider", user: user, wantErrID: "workspace.forbidden", wantStatus: http.StatusForbidden},
+		{name: "workspace member not on the app list", user: user, isWSMember: true, wantLevel: 0},
+		{name: "workspace member with elevated app level", user: user, isWSMember: true, isAppMember: true, appLevel: 5, wantLevel: 5},
 	}
 
 	for _, c := range cases {
@@ -1188,9 +1179,9 @@ func TestEnforceAccessModeAndLevel(t *testing.T) {
 				ws.appMembers[user.ID] = c.appLevel
 			}
 			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
-			app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", AccessMode: c.accessMode}
+			app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 
-			level, appErr := a.enforceAccessModeAndLevel(context.Background(), app, c.user)
+			level, appErr := a.enforceAppAccessAndLevel(context.Background(), app, c.user)
 			if c.wantErrID != "" {
 				if appErr == nil {
 					t.Fatalf("expected error %q, got none (level=%d)", c.wantErrID, level)
@@ -1886,7 +1877,7 @@ func (f *fakeAppSubmitStore) GetAppLinkedTableRows(_ context.Context, _ string, 
 
 func crossWorkspaceApp() *model.WorkspaceApp {
 	return &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 			{
@@ -1968,7 +1959,7 @@ func (f *fakeAppSubmitStore) IsTableSingleSelect(string) (bool, error) {
 
 func TestGetPublicApp_OffersTheVisibleTablesToAMasterLinkField(t *testing.T) {
 	app := &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{{
 			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
 			Fields: []model.WorkspaceAppSectionField{{HeaderName: "source", Visible: true, FieldType: "master link"}},
@@ -2011,7 +2002,6 @@ func TestGetPublicApp_OffersOnlyTheStatusesANewRowMayStartIn(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			a, ws := ruleApp(statusField)
-			ws.app.AccessMode = "workspace"
 			ws.workspaceMembers = map[string]bool{"u1": true}
 			a.WorkspaceRoles = c.roles
 
@@ -2047,7 +2037,7 @@ func (f *fakeListSectionStore) GetAppListSectionRows(_ context.Context, _ string
 
 func TestGetPublicAppListSection_ReadsOnlyRowsInTheUsersScope(t *testing.T) {
 	app := &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{{
 			ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list",
 			Fields: []model.WorkspaceAppSectionField{{HeaderName: "name", Visible: true}},
@@ -2191,7 +2181,7 @@ func TestSubmitPublicApp_RefusesValuesAFieldWouldNotTake(t *testing.T) {
 
 func pickerApp(visible bool) *model.WorkspaceApp {
 	return &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace",
+		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{{
 			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
 			Fields: []model.WorkspaceAppSectionField{{HeaderName: "client", Visible: visible, FieldType: "link", LinkedID: "l-client", ParentTableID: "t-clients"}},

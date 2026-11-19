@@ -96,8 +96,6 @@ function mapSectionFromApi(s) {
 function appFromApi(a) {
     return {
         ...a,
-        requireLogin: a.requires_login,
-        accessMode: a.access_mode || "workspace",
         sections: (a.sections || []).map(mapSectionFromApi),
     };
 }
@@ -158,8 +156,6 @@ function appPayload(app, workspaceId) {
     return {
         name: app.name,
         description: app.description || "",
-        requires_login: !!app.requireLogin,
-        access_mode: app.accessMode || "workspace",
         accent_color: app.accentColor || app.accent_color || "#4F46E5",
         active: true,
         success_message: app.success_message || null,
@@ -221,7 +217,6 @@ function blankApp() {
     return appFromApi({
         name: t.value("projects.app_builder.untitled"),
         description: "",
-        requires_login: false,
         accent_color: "#4F46E5",
         sections: [],
     });

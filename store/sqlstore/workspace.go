@@ -4102,8 +4102,8 @@ func (w *workspaceRepository) createWorkspaceTableWithTX(tx *sql.Tx, tableID str
 
 	query := `
 		INSERT INTO workspace_tables 
-		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at, created_at) 
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())
+		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at) 
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
 	_, err = tx.Exec(query,
@@ -4270,8 +4270,8 @@ func (w *workspaceRepository) CreateTable(tableID string, workspaceID string, na
 	_, err = tx.Exec(`
 		INSERT INTO workspace_tables
 		(id, workspace_id, name, display_name, linked, single_select, parent_table_id,
-		 both_direction_link, second_table_id, folder_id, deleted_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())
+		 both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, tableID, workspaceID, tableName, name, linked, single_select, parent_table_id, linkBothDirections, secondTableID, folder_id, 0)
 	if err != nil {
 		return nil, err
@@ -4368,8 +4368,8 @@ func (w *workspaceRepository) createSingleSelectTableTx(tx *sql.Tx, workspaceID,
 
 	_, err = tx.Exec(`
 		INSERT INTO workspace_tables
-		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())
+		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, tableID, workspaceID, tableName, "", linked, single_select, parent_table_id, false, "", "", 0)
 	return err
 }
@@ -8408,10 +8408,10 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO workspace_apps (id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, requires_login, active, success_message, created_by, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO workspace_apps (id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, success_message, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		app.ID, app.WorkspaceID, app.Name, app.Description, app.CoverImage, app.CoverPosition,
-		app.Logo, app.AccentColor, app.PublicToken, app.RequiresLogin, app.Active,
+		app.Logo, app.AccentColor, app.PublicToken, app.Active,
 		app.SuccessMessage,
 		app.CreatedBy, app.CreatedAt, app.UpdatedAt,
 	); err != nil {
@@ -8585,7 +8585,7 @@ func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ..
 	var app model.WorkspaceApp
 	err := w.Db.QueryRowContext(ctx, query, args...).Scan(
 		&app.ID, &app.WorkspaceID, &app.Name, &app.Description, &app.CoverImage, &app.CoverPosition,
-		&app.Logo, &app.AccentColor, &app.PublicToken, &app.AccessMode, &app.RequiresLogin, &app.Active,
+		&app.Logo, &app.AccentColor, &app.PublicToken, &app.Active,
 		&app.SuccessMessage, &app.CreatedBy, &app.CreatedAt, &app.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -8607,13 +8607,13 @@ func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ..
 
 func (w *workspaceRepository) GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error) {
 	return w.scanApp(ctx,
-		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, COALESCE(access_mode,'public'), requires_login, active, success_message, created_by, created_at, updated_at
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, success_message, created_by, created_at, updated_at
 		 FROM workspace_apps WHERE id = ? AND workspace_id = ?`, appID, workspaceID)
 }
 
 func (w *workspaceRepository) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error) {
 	return w.scanApp(ctx,
-		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, COALESCE(access_mode,'public'), requires_login, active, success_message, created_by, created_at, updated_at
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, success_message, created_by, created_at, updated_at
 		 FROM workspace_apps WHERE public_token = ? AND active = 1`, token)
 }
 
@@ -9230,7 +9230,7 @@ func (w *workspaceRepository) GetAppLinkTables(ctx context.Context, workspaceID 
 
 func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error) {
 	rows, err := w.Db.QueryContext(ctx,
-		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, COALESCE(access_mode,'public'), requires_login, active, created_by, created_at, updated_at
+		`SELECT id, workspace_id, name, description, cover_image, cover_position, logo, accent_color, public_token, active, created_by, created_at, updated_at
 		 FROM workspace_apps WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -9241,7 +9241,7 @@ func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceI
 	for rows.Next() {
 		var app model.WorkspaceApp
 		if err := rows.Scan(&app.ID, &app.WorkspaceID, &app.Name, &app.Description, &app.CoverImage, &app.CoverPosition,
-			&app.Logo, &app.AccentColor, &app.PublicToken, &app.AccessMode, &app.RequiresLogin, &app.Active,
+			&app.Logo, &app.AccentColor, &app.PublicToken, &app.Active,
 			&app.CreatedBy, &app.CreatedAt, &app.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -9263,10 +9263,10 @@ func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.Workspac
 	defer tx.Rollback()
 
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE workspace_apps SET name=?, description=?, cover_image=?, cover_position=?, logo=?, accent_color=?, access_mode=?, requires_login=?, active=?, success_message=?, updated_at=?
+		`UPDATE workspace_apps SET name=?, description=?, cover_image=?, cover_position=?, logo=?, accent_color=?, active=?, success_message=?, updated_at=?
 		 WHERE id=? AND workspace_id=?`,
 		app.Name, app.Description, app.CoverImage, app.CoverPosition, app.Logo, app.AccentColor,
-		app.AccessMode, app.RequiresLogin, app.Active,
+		app.Active,
 		app.SuccessMessage,
 		app.UpdatedAt, app.ID, app.WorkspaceID,
 	); err != nil {

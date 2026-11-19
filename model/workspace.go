@@ -178,7 +178,6 @@ type WorkspaceTable struct {
 	Filters           []SavedFilterWithPayload `json:"filters,omitempty"`
 	Total             int                      `json:"total,omitempty"`
 	RootTotal         int                      `json:"root_total,omitempty"`
-	CreatedAt         int64                    `json:"created_at,omitempty"`
 }
 
 // AllWorkspaceTasksPage is one page of the task report. Total and RootTotal
@@ -842,8 +841,6 @@ type WorkspaceApp struct {
 	Logo           string                `json:"logo"`
 	AccentColor    string                `json:"accent_color"`
 	PublicToken    string                `json:"public_token"`
-	AccessMode     string                `json:"access_mode"`
-	RequiresLogin  bool                  `json:"requires_login"`
 	Active         bool                  `json:"active"`
 	SuccessMessage *string               `json:"success_message"`
 	CreatedBy      string                `json:"created_by"`

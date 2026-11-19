@@ -22,7 +22,7 @@ type fakeAppVisibilityStore struct {
 		canView bool
 		level   int
 	}
-	// userID -> workspace membership, for the AccessMode == "workspace" path.
+	// userID -> workspace membership.
 	workspaceMembers map[string]bool
 }
 
@@ -71,7 +71,7 @@ func TestGetWorkspaceApp_HiddenFromNonWorkspaceMember(t *testing.T) {
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
 		membership:         noAppMembers(),
 	}
-	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", AccessMode: "members_only"}
+	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
 	a.Store.Workspace = ws
 
@@ -92,7 +92,7 @@ func TestGetWorkspaceApp_MembersOnlyAppVisibleToWorkspaceMember(t *testing.T) {
 		membership:         noAppMembers(),
 		workspaceMembers:   map[string]bool{"u1": true},
 	}
-	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", AccessMode: "members_only"}
+	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
 	a.Store.Workspace = ws
 
@@ -118,8 +118,8 @@ func TestGetWorkspaceApps_DropsAppsHiddenByRoles(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
 		apps: []model.WorkspaceApp{
-			{ID: "app-shown", WorkspaceID: "ws1", AccessMode: "members_only"},
-			{ID: "app-hidden", WorkspaceID: "ws1", AccessMode: "workspace"},
+			{ID: "app-shown", WorkspaceID: "ws1"},
+			{ID: "app-hidden", WorkspaceID: "ws1"},
 		},
 		membership:       noAppMembers(),
 		workspaceMembers: map[string]bool{"u1": true},
@@ -150,25 +150,25 @@ func TestGetWorkspaceApp_VisibleToWorkspaceMemberWithoutAppMembership(t *testing
 		}{},
 		workspaceMembers: map[string]bool{"u1": true},
 	}
-	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", AccessMode: "workspace"}
+	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
 	a.Store.Workspace = ws
 
 	app, appErr := a.GetWorkspaceApp(context.Background(), "app1", "ws1", model.User{ID: "u1"})
 	if appErr != nil {
-		t.Fatalf("expected a workspace member to see a workspace-mode app without being an app member, got error: %+v", appErr)
+		t.Fatalf("expected a workspace member to see an app without being an app member, got error: %+v", appErr)
 	}
 	if app == nil || app.ID != "app1" {
 		t.Errorf("got %+v, want app1", app)
 	}
 }
 
-func TestGetWorkspaceApps_IncludesEveryModeForNonAppMember(t *testing.T) {
+func TestGetWorkspaceApps_IncludesEveryAppForNonAppMember(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
 		apps: []model.WorkspaceApp{
-			{ID: "app-workspace", WorkspaceID: "ws1", AccessMode: "workspace"},
-			{ID: "app-members-only", WorkspaceID: "ws1", AccessMode: "members_only"},
+			{ID: "app-workspace", WorkspaceID: "ws1"},
+			{ID: "app-members-only", WorkspaceID: "ws1"},
 		},
 		membership: map[string]map[string]struct {
 			canView bool

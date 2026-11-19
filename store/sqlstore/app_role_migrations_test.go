@@ -176,19 +176,3 @@ func TestRowRulesKeepTheSameRecordUnderTwoFields(t *testing.T) {
 		t.Error("the same rule was stored twice")
 	}
 }
-
-func TestNewWorkspaceTablesRecordWhenTheyWereCreated(t *testing.T) {
-	w := seedLinkWorkspace(t)
-	tasks := createLinkTestTable(t, w, "tasks", "")
-	other := createLinkTestTable(t, w, "other", "")
-	createLinkTestField(t, w, tasks, "project", "link", other, true)
-	createLinkTestField(t, w, tasks, "stage", "single select", "", false)
-
-	var tables, undated int
-	if err := testDB.QueryRow("SELECT COUNT(*), COALESCE(SUM(created_at = 0), 0) FROM workspace_tables").Scan(&tables, &undated); err != nil {
-		t.Fatal(err)
-	}
-	if tables < 6 || undated != 0 {
-		t.Errorf("%d of %d new tables have no created_at", undated, tables)
-	}
-}
