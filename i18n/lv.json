@@ -2270,5 +2270,37 @@
   {
     "id": "workspace.status_moves_invalid",
     "translation": "Statusa maiņa norāda tabulu vai statusu, kas šeit nav derīgs."
+  },
+  {
+    "id": "workspace.app_create_failed",
+    "translation": "Neizdevās izveidot lietotni"
+  },
+  {
+    "id": "workspace.app_not_found",
+    "translation": "Lietotne nav atrasta"
+  },
+  {
+    "id": "workspace.app_list_failed",
+    "translation": "Neizdevās ielādēt lietotnes"
+  },
+  {
+    "id": "workspace.app_update_failed",
+    "translation": "Neizdevās atjaunināt lietotni"
+  },
+  {
+    "id": "workspace.app_delete_failed",
+    "translation": "Neizdevās dzēst lietotni"
+  },
+  {
+    "id": "workspace.app_retrieval_failed",
+    "translation": "Neizdevās iegūt lietotni"
+  },
+  {
+    "id": "workspace.app_section_locked",
+    "translation": "Šo sadaļu nevar mainīt, jo tai jau ir iesniegumi"
+  },
+  {
+    "id": "workspace.table_fields_failed",
+    "translation": "Neizdevās ielādēt tabulas laukus"
   }
 ]

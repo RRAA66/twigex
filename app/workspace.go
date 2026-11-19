@@ -418,6 +418,18 @@ func (a *App) removeProjectWorkspaceMember(workspaceID, memberID string) (bool, 
 		return false, model.NewAppError("workspace.member_not_found", http.StatusNotFound)
 	}
 
+	ctx, cancel := a.dbCtx(context.Background())
+	defer cancel()
+
+	if err := a.Store.Workspace.RemoveUserFromWorkspaceApps(ctx, workspaceID, memberID); err != nil {
+		tlog.Errorw("Failed to remove a former member from the workspace's apps",
+			"workspace_id", workspaceID,
+			"member_id", memberID,
+			"error", err,
+		)
+		return false, model.NewAppError("workspace.member_delete_failed", http.StatusInternalServerError)
+	}
+
 	return true, nil
 }
 
@@ -5187,20 +5199,6 @@ func (a *App) canEditLockedFields(user model.User, workspaceID, tableID string) 
 	}
 
 	return a.resolveAccess(in).CanPerformRowAction(tableID, model.PermissionEditLockedFields, model.PermissionEditLockedFields)
-}
-
-func onlyWorkspaceLevelRoles(roles []model.ProjectWorkspaceRole) bool {
-	if len(roles) == 0 {
-		return false
-	}
-
-	for _, r := range roles {
-		if r.PerTableMode {
-			return false
-		}
-	}
-
-	return true
 }
 
 // requireUnlockedField refuses a change to a field locked on the task, unless

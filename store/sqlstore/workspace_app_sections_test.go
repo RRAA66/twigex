@@ -1,0 +1,198 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package sqlstore
+
+import (
+	"context"
+	"testing"
+
+	"github.com/twigex/twigex/model"
+)
+
+func seedAppSectionTable(t *testing.T) {
+	t.Helper()
+	requireDB(t)
+	resetWorkspaceAppTables(t)
+	cleanTables(t, "workspace_tables", "workspace_fields", "workspace_relationships")
+	createDynamicTable(t, "zz_app_sec_tasks", createTaskTable)
+	mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES ('t-sec', 'w1', 'zz_app_sec_tasks', 'Tasks', 0, 0, '', 0, '', '', 0)`)
+}
+
+func appWithFields(headerNames ...string) *model.WorkspaceApp {
+	fields := make([]model.WorkspaceAppSectionField, len(headerNames))
+	for i, name := range headerNames {
+		fields[i] = model.WorkspaceAppSectionField{HeaderName: name, Label: name, Visible: true, SortOrder: i}
+	}
+
+	return &model.WorkspaceApp{
+		ID:          "app-sec",
+		WorkspaceID: "w1",
+		Name:        "App",
+		Sections: []model.WorkspaceAppSection{{
+			WorkspaceID: "w1",
+			TableID:     "t-sec",
+			Name:        "Section",
+			SectionType: "form",
+			Fields:      fields,
+		}},
+	}
+}
+
+func TestCreateAppRefusesAFieldThatIsNotAColumnOfItsTable(t *testing.T) {
+	for _, name := range []string{"no_such_column", "name`, (SELECT 1) AS `x"} {
+		seedAppSectionTable(t)
+
+		w := &workspaceRepository{Db: testDB}
+		if err := w.CreateApp(context.Background(), appWithFields("name", name)); err == nil {
+			t.Errorf("field %q was saved", name)
+		}
+
+		if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_apps"); n != 0 {
+			t.Errorf("field %q: the app row stayed after the refusal", name)
+		}
+	}
+}
+
+func TestUpdateAppRefusesAFieldThatIsNotAColumnOfItsTable(t *testing.T) {
+	seedAppSectionTable(t)
+
+	w := &workspaceRepository{Db: testDB}
+	if err := w.CreateApp(context.Background(), appWithFields("name")); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+
+	if err := w.UpdateApp(context.Background(), appWithFields("status", "no_such_column")); err == nil {
+		t.Fatal("UpdateApp saved a field that is not a column")
+	}
+
+	app, err := w.GetApp(context.Background(), "app-sec", "w1")
+	if err != nil || app == nil || len(app.Sections) != 1 {
+		t.Fatalf("GetApp: %v, %+v", err, app)
+	}
+
+	if f := app.Sections[0].Fields[0]; f.HeaderName != "name" {
+		t.Errorf("the refused update changed the saved fields: first is %q", f.HeaderName)
+	}
+}
+
+func seedReusedLinkField(t *testing.T, name string) {
+	t.Helper()
+	mustExec(t, "ALTER TABLE zz_app_sec_tasks ADD COLUMN `"+name+"` TEXT")
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 'link', 1, 0, 1)`, "f-old-"+name, name, name)
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 'link', 2, 0, 0)`, "f-new-"+name, name, name)
+	for _, tb := range []struct{ id, parent string }{{"t-old-" + name, "t-gone"}, {"t-new-" + name, "t-target"}} {
+		mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+			VALUES (?, 'w1', ?, '', 1, 0, ?, 0, '', '', 0)`, tb.id, "zz_"+tb.id, tb.parent)
+	}
+	mustExec(t, `INSERT INTO workspace_relationships (id, workspace_id, table_id, linked_table_id, table_name, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 1, 0, 0)`, "r-old-"+name, "t-old-"+name, name)
+	mustExec(t, `INSERT INTO workspace_relationships (id, workspace_id, table_id, linked_table_id, table_name, created_at, updated_at, deleted_at)
+		VALUES (?, 'w1', 't-sec', ?, ?, 2, 0, 0)`, "r-new-"+name, "t-new-"+name, name)
+}
+
+func TestGetAppReadsAReusedLinkFieldNameOnce(t *testing.T) {
+	seedAppSectionTable(t)
+	seedReusedLinkField(t, "project")
+	seedReusedLinkField(t, "client")
+
+	w := &workspaceRepository{Db: testDB}
+	if err := w.CreateApp(context.Background(), appWithFields("name", "project")); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+
+	app, err := w.GetApp(context.Background(), "app-sec", "w1")
+	if err != nil || app == nil {
+		t.Fatalf("GetApp: %v, %+v", err, app)
+	}
+
+	seen := map[string]int{}
+	for _, f := range app.Sections[0].Fields {
+		seen[f.HeaderName]++
+		if f.HeaderName == "project" || f.HeaderName == "client" {
+			if f.LinkedID != "t-new-"+f.HeaderName || f.ParentTableID != "t-target" {
+				t.Errorf("%s links to %s (parent %s), want the newer relationship", f.HeaderName, f.LinkedID, f.ParentTableID)
+			}
+		}
+	}
+
+	for name, n := range seen {
+		if n != 1 {
+			t.Errorf("field %s read %d times", name, n)
+		}
+	}
+
+	if seen["project"] != 1 || seen["client"] != 1 {
+		t.Errorf("want the saved and the newly added link field, got %v", seen)
+	}
+}
+
+func TestUpdateAppRoundTripsSectionsAndFields(t *testing.T) {
+	seedAppSectionTable(t)
+	createDynamicTable(t, "zz_app_sec_lines", createTaskTable)
+	mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES ('t-lines', 'w1', 'zz_app_sec_lines', 'Lines', 0, 0, '', 0, '', '', 0)`)
+
+	w := &workspaceRepository{Db: testDB}
+	ctx := context.Background()
+	app := appWithFields("name", "status")
+	app.Sections = append(app.Sections, model.WorkspaceAppSection{ID: "sec-gone", WorkspaceID: "w1", TableID: "t-lines", Name: "Gone", SectionType: "repeating", SortOrder: 1})
+	if err := w.CreateApp(ctx, app); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+	mustExec(t, "INSERT INTO workspace_app_sequences (section_id, current_val) VALUES ('sec-gone', 3)")
+
+	first := app.Sections[0]
+	first.Fields[0].Required = true
+	first.Fields[0].ColumnWidth = 120
+	first.Fields[1].VisibilityRule = &model.AppVisibilityRule{TriggerField: "name", Operator: "equals", Value: "x"}
+	first.AggregationRules = []model.AggregationRule{{TargetField: "name", SourceSectionID: "sec-lines", SourceField: "name", Op: "SUM"}}
+	lines := model.WorkspaceAppSection{ID: "sec-lines", WorkspaceID: "w1", TableID: "t-lines", Name: "Lines", SectionType: "repeating", SortOrder: 2,
+		Fields: []model.WorkspaceAppSectionField{{HeaderName: "due_date", Label: "Due", Visible: true}}}
+	app.Sections = []model.WorkspaceAppSection{first, lines}
+	if err := w.UpdateApp(ctx, app); err != nil {
+		t.Fatalf("UpdateApp: %v", err)
+	}
+
+	got, err := w.GetApp(ctx, "app-sec", "w1")
+	if err != nil || got == nil {
+		t.Fatalf("GetApp: %v, %+v", err, got)
+	}
+	if len(got.Sections) != 2 || got.Sections[0].ID != first.ID || got.Sections[1].ID != "sec-lines" {
+		t.Fatalf("sections = %+v, want the first kept and sec-lines added", got.Sections)
+	}
+
+	saved := got.Sections[0]
+	if len(saved.AggregationRules) != 1 || saved.AggregationRules[0].Op != "SUM" {
+		t.Errorf("aggregation rules = %+v", saved.AggregationRules)
+	}
+	if f := saved.Fields[0]; f.HeaderName != "name" || f.ID != first.Fields[0].ID || !f.Required || f.ColumnWidth != 120 {
+		t.Errorf("first field = %+v", f)
+	}
+	if f := saved.Fields[1]; f.HeaderName != "status" || f.VisibilityRule == nil || f.VisibilityRule.Value != "x" {
+		t.Errorf("second field = %+v", f)
+	}
+
+	wantMissing := []string{"assignee", "start_date", "due_date", "description"}
+	if len(saved.Fields) != 2+len(wantMissing) {
+		t.Fatalf("fields = %d, want the 2 saved and %d the table adds", len(saved.Fields), len(wantMissing))
+	}
+	for i, name := range wantMissing {
+		if f := saved.Fields[2+i]; f.HeaderName != name || f.ID != "" || f.SortOrder != 2+i || f.SectionID != first.ID {
+			t.Errorf("added field %d = %+v, want unsaved %s at %d", i, f, name, 2+i)
+		}
+	}
+
+	if f := got.Sections[1].Fields[0]; f.HeaderName != "due_date" || f.ID == "" {
+		t.Errorf("second section's first field = %+v", f)
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_sequences WHERE section_id = 'sec-gone'"); n != 0 {
+		t.Error("a removed section kept its auto-number sequence")
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_section_fields"); n != 3 {
+		t.Errorf("section field rows = %d, want 3 after the re-save", n)
+	}
+}

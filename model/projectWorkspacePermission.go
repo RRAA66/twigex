@@ -98,6 +98,9 @@ const (
 	PermissionShowCreatedTasksOnly    = "show_created_tasks_only"
 	PermissionCreateFields            = "create_fields"
 	PermissionEditFields              = "edit_fields"
+	PermissionCreateApp               = "create_app"
+	PermissionUpdateApp               = "update_app"
+	PermissionDeleteApp               = "delete_app"
 	PermissionEditLockedFields        = "edit_locked_fields"
 
 	// View-type permissions use the format "views_{type}".
