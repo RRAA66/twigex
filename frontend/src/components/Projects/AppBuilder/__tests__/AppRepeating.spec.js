@@ -1,0 +1,151 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { beforeEach, describe, expect, it } from "vitest";
+import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import AppRepeatingSection from "@/components/Projects/AppBuilder/AppRepeatingSection.vue";
+import AppRepeatingTable from "@/components/Projects/AppBuilder/AppRepeatingTable.vue";
+
+const section = {
+    id: "lines",
+    section_type: "repeating",
+    fields: [
+        {
+            header_name: "item",
+            label: "Item",
+            field_type: "text",
+            visible: true,
+            required: true,
+            column_width: 220,
+        },
+        { header_name: "qty", label: "Qty", field_type: "number", visible: true },
+        {
+            header_name: "note",
+            label: "Note",
+            field_type: "text",
+            visible: true,
+            table_column: false,
+        },
+        {
+            header_name: "total",
+            label: "Total",
+            field_type: "calculations",
+            visible: true,
+        },
+        { header_name: "hidden", label: "Hidden", field_type: "text", visible: false },
+    ],
+};
+
+const rows = [
+    { item: "Pen", qty: "2", note: "", total: "4", hidden: "" },
+    { item: "", qty: "1", note: "", total: "1.5", hidden: "" },
+];
+
+function mountTable(props = {}) {
+    return mount(AppRepeatingTable, {
+        props: { section, rows, accentColor: "#123456", ...props },
+        attachTo: document.body,
+    });
+}
+
+describe("AppRepeatingTable", () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it("draws the table columns with their widths and the other fields below each row", () => {
+        const w = mountTable();
+        const headers = w.findAll("thead th").map((th) => th.text().replace(/\s+/g, " "));
+
+        expect(headers).toEqual(["Item *", "Qty", "Total", "Row actions"]);
+        expect(w.find("th[data-column-name='item']").attributes("style")).toContain("width: 220px");
+        expect(w.findAll("td[data-column-name='item']")[1].attributes("style")).toContain(
+            "min-width: 220px",
+        );
+        expect(w.findAll("label").filter((l) => l.text() === "Note")).toHaveLength(2);
+        expect(w.text()).not.toContain("Hidden");
+        w.unmount();
+    });
+
+    it("shows a row's error on its own cell", () => {
+        const w = mountTable({ errors: { "lines.1.item": "This field is required" } });
+        const cells = w.findAll("td[data-column-name='item'] input");
+
+        expect(cells[0].attributes("aria-invalid")).toBeUndefined();
+        expect(cells[1].attributes("aria-invalid")).toBe("true");
+        w.unmount();
+    });
+
+    it("adds and removes rows, and sums the calculated column", async () => {
+        const w = mountTable();
+
+        await w.find("button[aria-label='Remove row 2']").trigger("click");
+        await w
+            .findAll("button")
+            .find((b) => b.text() === "Add row")
+            .trigger("click");
+
+        expect(w.emitted("remove")).toEqual([[1]]);
+        expect(w.emitted("add")).toHaveLength(1);
+        expect(w.find("dt").text()).toBe("Total");
+        expect(w.find("dd").text()).toBe("5.50");
+        w.unmount();
+    });
+
+    it("passes a typed value up with its row", async () => {
+        const w = mountTable();
+
+        await w.findAll("td[data-column-name='qty'] input")[1].setValue("7");
+
+        expect(w.emitted("update")[0][0]).toBe(1);
+        expect(w.emitted("update")[0][1].header_name).toBe("qty");
+        expect(w.emitted("update")[0][2]).toBe("7");
+        w.unmount();
+    });
+
+    it("lets the preview widen a column from the keyboard", async () => {
+        const w = mountTable({ resizable: true });
+        const handle = w.find("button[aria-label='Resize column Item']");
+
+        await handle.trigger("keydown", { key: "ArrowRight" });
+        await handle.trigger("keydown", { key: "ArrowLeft" });
+
+        expect(w.emitted("resize")).toEqual([
+            ["item", 230],
+            ["item", 210],
+        ]);
+        w.unmount();
+    });
+
+    it("has no resize handles on the public page", () => {
+        const w = mountTable();
+
+        expect(w.find("button[aria-label^='Resize column']").exists()).toBe(false);
+        w.unmount();
+    });
+});
+
+describe("AppRepeatingSection", () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it("draws every row's fields and removes any row but the first", async () => {
+        const w = mount(AppRepeatingSection, {
+            props: { section, rows, accentColor: "#123456" },
+            attachTo: document.body,
+        });
+
+        expect(w.findAll("label").filter((l) => l.text().startsWith("Item"))).toHaveLength(2);
+        expect(w.findAll("button[aria-label^='Remove row']")).toHaveLength(1);
+
+        await w.find("button[aria-label='Remove row 2']").trigger("click");
+        await w
+            .findAll("button")
+            .find((b) => b.text() === "Add row")
+            .trigger("click");
+
+        expect(w.emitted("remove")).toEqual([[1]]);
+        expect(w.emitted("add")).toHaveLength(1);
+        expect(w.find("dt").text()).toBe("Total");
+        expect(w.find("dd").text()).toBe("5.50");
+        w.unmount();
+    });
+});

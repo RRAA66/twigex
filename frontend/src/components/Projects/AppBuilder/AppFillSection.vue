@@ -16,8 +16,32 @@ SPDX-License-Identifier: AGPL-3.0-only
             </span>
         </div>
 
+        <AppListSection
+            v-if="section.section_type === 'list'"
+            :token="token"
+            :section-id="section.id"
+            :selected="selected"
+            :disabled="disabled"
+            @toggle="emit('toggleLink', $event)"
+        />
+        <AppRepeatingTable
+            v-else-if="section.section_type === 'repeating' && section.display_mode === 'table'"
+            v-bind="rowsProps"
+            :resizable="resizable"
+            @update="forwardUpdate"
+            @add="emit('addRow')"
+            @remove="emit('removeRow', $event)"
+            @resize="(name, width) => emit('resize', name, width)"
+        />
+        <AppRepeatingSection
+            v-else-if="section.section_type === 'repeating'"
+            v-bind="rowsProps"
+            @update="forwardUpdate"
+            @add="emit('addRow')"
+            @remove="emit('removeRow', $event)"
+        />
         <AppSectionFields
-            v-if="rows[0]"
+            v-else-if="rows[0]"
             :section="section"
             :row="rows[0]"
             :errors="errors"
@@ -29,8 +53,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { useId } from "vue";
+import { computed, useId } from "vue";
 import { t } from "@/i18n/index.js";
+import AppListSection from "@/components/Projects/AppBuilder/AppListSection.vue";
+import AppRepeatingSection from "@/components/Projects/AppBuilder/AppRepeatingSection.vue";
+import AppRepeatingTable from "@/components/Projects/AppBuilder/AppRepeatingTable.vue";
 import AppSectionFields from "@/components/Projects/AppBuilder/AppSectionFields.vue";
 
 const BADGE_CLASSES = {
@@ -39,17 +66,31 @@ const BADGE_CLASSES = {
     list: "bg-gray-100 text-gray-600",
 };
 
-defineProps({
+const props = defineProps({
     section: { type: Object, required: true },
     rows: { type: Array, default: () => [] },
+    token: { type: String, default: "" },
+    selected: { type: Set, default: null },
     errors: { type: Object, default: () => ({}) },
     inputProps: { type: Object, default: () => ({}) },
     autoNumber: { type: Object, default: null },
+    accentColor: { type: String, required: true },
+    disabled: { type: Boolean, default: false },
+    resizable: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update"]);
+const emit = defineEmits(["update", "addRow", "removeRow", "toggleLink", "resize"]);
 
 const headingId = useId();
+
+const rowsProps = computed(() => ({
+    section: props.section,
+    rows: props.rows,
+    errors: props.errors,
+    inputProps: props.inputProps,
+    autoNumber: props.autoNumber,
+    accentColor: props.accentColor,
+}));
 
 function forwardUpdate(rowIdx, field, value) {
     emit("update", rowIdx, field, value);
