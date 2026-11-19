@@ -153,7 +153,7 @@ const currentWorkspace = computed({
 
 const settingsStore = useSettingsStore();
 const canCreateApp = computed(
-    () => settingsStore.isFeatureEnabled("AppBuilder") && rolesStore.hasPermission("create_app"),
+    () => settingsStore.isAppBuilderAvailable && rolesStore.hasPermission("create_app"),
 );
 
 const workspaceTableName = ref("");

@@ -696,7 +696,7 @@ const viewTypeOptions = [
 ];
 
 const settingsStore = useSettingsStore();
-const appBuilderEnabled = computed(() => settingsStore.isFeatureEnabled("AppBuilder"));
+const appBuilderEnabled = computed(() => settingsStore.isAppBuilderAvailable);
 const shownViewTypeOptions = computed(() =>
     viewTypeOptions.filter((vt) => vt.value !== "form" || settingsStore.isFeatureEnabled("Forms")),
 );

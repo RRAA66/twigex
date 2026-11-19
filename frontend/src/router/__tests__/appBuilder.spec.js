@@ -11,9 +11,11 @@ vi.mock("@/utils/utils", async (importOriginal) => {
 });
 
 vi.mock("@/services/configService", () => ({ default: { config: vi.fn() } }));
+vi.mock("@/services/settingsService", () => ({ default: { getLicense: vi.fn() } }));
 
 import router from "@/router";
 import { useSettingsStore } from "@/store/settings";
+import settingsService from "@/services/settingsService";
 
 const appPages = [
     { name: "app-builder", params: { id: "w1" } },
@@ -24,12 +26,22 @@ const appPages = [
 describe("app pages", () => {
     beforeEach(async () => {
         setActivePinia(createPinia());
+        settingsService.getLicense.mockResolvedValue({ data: { workspace_roles: true } });
         await router.push("/profile");
     });
 
     for (const page of appPages) {
         it(`${page.name} ${JSON.stringify(page.params)} does not open with AppBuilder off`, async () => {
             useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: false } });
+
+            await router.push(page);
+
+            expect(router.currentRoute.value.name).not.toBe(page.name);
+        });
+
+        it(`${page.name} ${JSON.stringify(page.params)} does not open without workspace roles in the licence`, async () => {
+            useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: true } });
+            settingsService.getLicense.mockResolvedValue({ data: { workspace_roles: false } });
 
             await router.push(page);
 

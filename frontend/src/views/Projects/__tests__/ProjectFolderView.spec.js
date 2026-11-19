@@ -21,11 +21,12 @@ function deferred() {
     return { promise, resolve };
 }
 
-async function mountAt(path, appBuilderOn = true) {
+async function mountAt(path, appBuilderOn = true, workspaceRoles = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
     useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setLicense({ workspace_roles: workspaceRoles });
 
     const router = createRouter({
         history: createMemoryHistory(),
@@ -66,6 +67,22 @@ describe("ProjectFolderView", () => {
         const sub = await mountAt("/p/ws/project-folder/f1");
 
         expect(sub.w.text()).not.toContain("Invoices");
+    });
+
+    it("asks for no apps without workspace roles in the licence", async () => {
+        const { w } = await mountAt("/p/ws/project-folder", true, false);
+
+        expect(appService.getWorkspaceApps).not.toHaveBeenCalled();
+        expect(w.text()).not.toContain("Invoices");
+    });
+
+    it("lists the apps once the licence arrives after mounting", async () => {
+        const { w } = await mountAt("/p/ws/project-folder", true, false);
+
+        useSettingsStore().setLicense({ workspace_roles: true });
+        await flushPromises();
+
+        expect(w.text()).toContain("Invoices");
     });
 
     it("asks for no apps with the AppBuilder flag off", async () => {

@@ -18,11 +18,12 @@ vi.mock("@/services/workspaceService", () => ({
     },
 }));
 
-async function roleEditorText(appBuilderOn) {
+async function roleEditorText(appBuilderOn, workspaceRoles = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
     useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setLicense({ workspace_roles: workspaceRoles });
     workspaceService.getAppsForRoleEditor.mockClear();
 
     const router = createRouter({
@@ -47,6 +48,14 @@ async function roleEditorText(appBuilderOn) {
 describe("CreateRole with the AppBuilder flag", () => {
     it("hides the app permissions and asks for no apps when AppBuilder is off", async () => {
         const text = await roleEditorText(false);
+
+        expect(workspaceService.getAppsForRoleEditor).not.toHaveBeenCalled();
+        expect(text).not.toContain("Create App");
+        expect(text).not.toContain("App access");
+    });
+
+    it("hides the app permissions and asks for no apps without workspace roles in the licence", async () => {
+        const text = await roleEditorText(true, false);
 
         expect(workspaceService.getAppsForRoleEditor).not.toHaveBeenCalled();
         expect(text).not.toContain("Create App");

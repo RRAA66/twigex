@@ -187,7 +187,7 @@ async function loadWorkspaceApps() {
     const request = ++appsRequest;
 
     workspaceApps.value = [];
-    if (!route.params.id || !settingsStore.isFeatureEnabled("AppBuilder")) return;
+    if (!route.params.id || !settingsStore.isAppBuilderAvailable) return;
     try {
         const res = await appService.getWorkspaceApps(route.params.id);
 
@@ -198,7 +198,8 @@ async function loadWorkspaceApps() {
 }
 
 onMounted(loadWorkspaceApps);
-watch(() => route.params.id, loadWorkspaceApps);
+// The licence arrives after this page has mounted on a fresh load.
+watch([() => route.params.id, () => settingsStore.isAppBuilderAvailable], loadWorkspaceApps);
 
 async function changeTableIcon(item, icon) {
     const previous = item.icon || "";

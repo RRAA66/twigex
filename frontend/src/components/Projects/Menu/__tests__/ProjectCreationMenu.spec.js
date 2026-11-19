@@ -12,12 +12,13 @@ import { useSettingsStore } from "@/store/settings";
 vi.mock("@/services/appService", () => ({ default: { createWorkspaceApp: vi.fn() } }));
 vi.mock("@/services/workspaceService", () => ({ default: {} }));
 
-async function openMenu(permissions, appBuilderOn = true) {
+async function openMenu(permissions, appBuilderOn = true, workspaceRoles = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
     useWorkspaceRolesStore().setUser({ permissions });
     useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setLicense({ workspace_roles: workspaceRoles });
 
     const Stub = { template: "<div />" };
     const router = createRouter({
@@ -53,6 +54,13 @@ describe("ProjectCreationMenu", () => {
 
     it("offers no new app with the AppBuilder flag off", async () => {
         const w = await openMenu(["create_app"], false);
+
+        expect(w.text()).not.toContain("New app");
+        w.unmount();
+    });
+
+    it("offers no new app without workspace roles in the licence", async () => {
+        const w = await openMenu(["create_app"], true, false);
 
         expect(w.text()).not.toContain("New app");
         w.unmount();
