@@ -4836,8 +4836,16 @@ func (a *App) UpdateRoleTablePermissions(user model.User, workspaceID, roleID st
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
 	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if repeats(perms, func(p model.TablePermission) [2]string { return [2]string{p.TableID, p.Action} }) {
+		return model.NewAppError("workspace.table_permissions_invalid", http.StatusBadRequest)
 	}
 
 	if err := a.Store.Workspace.UpdateTablePermissionsForRole(roleID, workspaceID, perms); err != nil {
@@ -4846,6 +4854,21 @@ func (a *App) UpdateRoleTablePermissions(user model.User, workspaceID, roleID st
 	}
 
 	return nil
+}
+
+// repeats reports whether two of the items share a key.
+func repeats[T any, K comparable](items []T, key func(T) K) bool {
+	seen := make(map[K]bool, len(items))
+	for _, item := range items {
+		k := key(item)
+		if seen[k] {
+			return true
+		}
+
+		seen[k] = true
+	}
+
+	return false
 }
 
 // GetWorkspaceTablesForRoleEditor returns all non-linked, non-single-select tables and

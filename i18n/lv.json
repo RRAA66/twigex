@@ -1732,6 +1732,10 @@
     "translation": "Neizdevās atjaunināt tabulas atļaujas. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.table_permissions_invalid",
+    "translation": "Tabulas atļaujās kāds ieraksts norādīts vairāk nekā vienreiz."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Neizdevās ielādēt kanban datus. Lūdzu, mēģiniet vēlreiz."
   },
