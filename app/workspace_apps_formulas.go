@@ -104,21 +104,17 @@ func appExpression(source string, fields []model.WorkspaceAppSectionField, answe
 // exprResultText is the text the app shows for an expression's result.
 func exprResultText(v interface{}) string {
 	switch val := v.(type) {
-	case nil, exprNull:
-		return ""
 	case float64:
-		if !isFinite(val) {
-			return ""
-		}
+		return jsNumberString(val)
 	case time.Time:
-		if val.Hour() == 0 && val.Minute() == 0 && val.Second() == 0 && val.Nanosecond() == 0 {
-			return val.Format(time.DateOnly)
-		}
-
-		return val.Format("2006-01-02 15:04")
+		return exprDateText(val)
+	case exprError:
+		return string(val)
 	}
 
-	return exprString(v)
+	text, _ := exprToText(v)
+
+	return text
 }
 
 func aggregateFormula(name string, args []interface{}) (string, bool) {

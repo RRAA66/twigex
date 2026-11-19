@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { fieldLabel } from "./rows";
-import { evaluateExpression, mapFieldRefs } from "./expressionParser";
+import {
+    evaluateExpression,
+    isFormulaError,
+    mapFieldRefs,
+    readNumber,
+    validateExpression,
+} from "./expressionParser";
 import { coerceDate, datedif } from "./dateCoercion";
 
 export const headerKey = (h) => h?.header_name || h?.name || "";
@@ -146,17 +152,24 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
 
     if (spec.type === "expression") {
         if (!spec.source) return "";
+        const fieldOf = (refText) =>
+            (allHeaders || []).find((h) => headerKey(h) === refText.trim());
+
+        // A reference to no field shows nothing, as the server leaves it.
+        if (!validateExpression(spec.source, fieldOf).ok) return "";
         const result = evaluateExpression(spec.source, (refText) => {
-            const field = (allHeaders || []).find((h) => headerKey(h) === refText.trim());
+            const field = fieldOf(refText);
 
             return field ? row?.[headerKey(field)] : undefined;
         });
 
         if (!result.ok) return "";
+        const value = result.value;
 
-        return typeof result.value === "number" && !Number.isFinite(result.value)
-            ? ""
-            : result.value;
+        if (isFormulaError(value)) return value.code;
+        if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+
+        return value ?? "";
     }
 
     const rawArgs = Array.isArray(spec.args) ? spec.args.map((a) => resolveArg(a, row)) : [];
@@ -494,9 +507,11 @@ export const columnTotal = (header, rows, allHeaders = []) => {
 
     if (spec.type === "expression") {
         const nums = rows
-            .map((row) =>
-                toNumber(evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders)),
-            )
+            .map((row) => {
+                const v = evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+
+                return typeof v === "number" ? v : readNumber(v);
+            })
             .filter(Number.isFinite);
 
         return nums.length ? nums.reduce((a, b) => a + b, 0) : "";

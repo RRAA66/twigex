@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { evaluateExpression, validateExpression } from "../expressionParser";
+import { evaluateExpression, isFormulaError, validateExpression } from "../expressionParser";
 
 function evalOk(source, fields = {}) {
     const result = evaluateExpression(source, (name) => fields[name]);
@@ -85,8 +85,9 @@ describe("evaluateExpression — strings", () => {
         expect(evalOk("'hello'")).toBe("hello");
     });
 
-    it("concatenates non-numeric strings with +", () => {
-        expect(evalOk('"foo" + "bar"')).toBe("foobar");
+    it("joins text with &, not +", () => {
+        expect(evalOk('"foo" & "bar"')).toBe("foobar");
+        expect(evalOk('"foo" + "bar"').code).toBe("#VALUE!");
     });
 });
 
@@ -129,7 +130,7 @@ describe("evaluateExpression — built-in functions", () => {
         expect(evalOk("SUM(1, 2, 3)")).toBe(6);
         expect(evalOk("AVERAGE(10, 20)")).toBe(15);
         expect(evalOk("PRODUCT(2, 3, 4)")).toBe(24);
-        expect(evalOk("AVERAGE()")).toBe(0);
+        expect(evalOk("AVERAGE()").code).toBe("#DIV/0!");
     });
 
     it("AND, OR, NOT (function form, same as && || !)", () => {
@@ -212,9 +213,9 @@ describe("evaluateExpression — date functions", () => {
         expect(evalOk("NOW()")).toBeInstanceOf(Date);
     });
 
-    it("returns NaN instead of throwing on an unparseable date", () => {
-        expect(evalOk('YEAR("not-a-date")')).toBeNaN();
-        expect(evalOk('DATEDIF("not-a-date", "2026-01-01", "D")')).toBeNaN();
+    it("gives #VALUE! instead of throwing on an unparseable date", () => {
+        expect(isFormulaError(evalOk('YEAR("not-a-date")'))).toBe(true);
+        expect(evalOk('DATEDIF("not-a-date", "2026-01-01", "D")').code).toBe("#VALUE!");
     });
 });
 

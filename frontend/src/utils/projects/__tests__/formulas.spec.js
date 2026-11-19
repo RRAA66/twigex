@@ -281,6 +281,13 @@ describe("evaluateFormulaForRow — date functions", () => {
         expect(evaluateFormulaForRow(header("DATEDIF", args("Y")), row)).toBe(0);
     });
 
+    it("DATEDIF counts the day summer time starts as a whole day", () => {
+        const args = [fieldArg("start"), fieldArg("end"), constArg("D")];
+        const row = { start: "2026-03-01", end: "2026-04-01" };
+
+        expect(evaluateFormulaForRow(header("DATEDIF", args), row)).toBe(31);
+    });
+
     it("WEEKDAY supports both numbering types", () => {
         const jsDay = new Date(2026, 2, 15).getDay(); // 0=Sun..6=Sat
 
@@ -418,6 +425,25 @@ describe("evaluateFormulaForRow — Advanced (expression) formulas", () => {
         const header = { formula: { type: "expression", source: "[Nope] * 2" } };
 
         expect(evaluateFormulaForRow(header, {}, [])).toBe("");
+    });
+
+    it("shows an error value, TRUE/FALSE and a blank as a spreadsheet does", () => {
+        const show = (source, row) =>
+            evaluateFormulaForRow({ formula: { type: "expression", source } }, row, [qty]);
+
+        expect(show("[qty] / 0", { qty: 3 })).toBe("#DIV/0!");
+        expect(show("[qty] > 2", { qty: 3 })).toBe("TRUE");
+        expect(show("[qty]", { qty: "" })).toBe("");
+    });
+
+    it("columnTotal skips rows whose expression gives an error", () => {
+        const header = {
+            header_usage: "calculations",
+            formula: { type: "expression", source: "6 / [qty]" },
+        };
+        const rows = [{ qty: 1 }, { qty: 0 }, { qty: "2" }];
+
+        expect(columnTotal(header, rows, [qty])).toBe(9);
     });
 
     it("returns an empty string for an expression formula with no source", () => {
