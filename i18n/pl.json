@@ -2220,6 +2220,18 @@
     "translation": "Nie udało się zaktualizować pola. Spróbuj ponownie."
   },
   {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Nie udało się pobrać reguł wierszy. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Nie udało się zaktualizować reguł wierszy. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "Reguła wierszy wskazuje tabelę, pole lub rekord, które nie są tu prawidłowe."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Nie możesz powiązać z tym rekordem."
   }
