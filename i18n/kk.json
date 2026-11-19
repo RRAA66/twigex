@@ -2272,8 +2272,16 @@
     "translation": "Күй өзгерісінде мұнда жарамсыз кесте немесе күй көрсетілген."
   },
   {
+    "id": "server.error",
+    "translation": "Сервер қатесі. Қайталап көріңіз."
+  },
+  {
     "id": "workspace.app_create_failed",
     "translation": "Қолданбаны жасау сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Қолданбаны жүктеу сәтсіз аяқталды"
   },
   {
     "id": "workspace.app_not_found",
@@ -2294,6 +2302,18 @@
   {
     "id": "workspace.app_retrieval_failed",
     "translation": "Қолданбаны алу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Қолданбаны жіберу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Байланысты жазбаларды жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Байланысты кесте табылмады"
   },
   {
     "id": "workspace.app_section_locked",

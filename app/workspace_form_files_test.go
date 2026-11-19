@@ -420,15 +420,19 @@ func TestDeleteFormRemovesItsPendingFiles(t *testing.T) {
 	}
 }
 
-func TestTheCleanupJobSweepsPendingFormFilesOnlyWithTheFormsFlag(t *testing.T) {
-	for _, on := range []bool{false, true} {
+func TestTheCleanupJobSweepsPendingUploadsOnlyWithTheirFlags(t *testing.T) {
+	for _, tc := range []struct {
+		forms, apps bool
+		want        int
+	}{{false, false, 0}, {true, false, 1}, {false, true, 1}, {true, true, 2}} {
 		serverConfig := model.ServerConfig{}
 		serverConfig.SetDefaults()
-		serverConfig.FeatureFlags.Forms = model.NewBool(on)
+		serverConfig.FeatureFlags.Forms = model.NewBool(tc.forms)
+		serverConfig.FeatureFlags.AppBuilder = model.NewBool(tc.apps)
 		a := &App{ConfigStore: config.ConfigStore{Config: &serverConfig}}
 
-		if swept := a.pendingFileSweeper() != nil; swept != on {
-			t.Errorf("with the Forms flag %v the cleanup job sweeps: %v, want %v", on, swept, on)
+		if got := len(a.pendingFileSweeps()); got != tc.want {
+			t.Errorf("Forms %v, AppBuilder %v: %d sweeps, want %d", tc.forms, tc.apps, got, tc.want)
 		}
 	}
 }

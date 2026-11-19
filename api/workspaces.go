@@ -2660,6 +2660,18 @@ func (a *API) initWorkspaceApps() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.deleteWorkspaceApp)).Methods("DELETE")
 }
 
+func (a *API) initApps() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}", a.requireWorkspaceRoles(a.getPublicApp)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/linked/{tableId}", a.requireWorkspaceRoles(a.getPublicAppLinkedItems)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/list/{sectionId}", a.requireWorkspaceRoles(a.getPublicAppListSection)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/files", a.requireWorkspaceRoles(a.uploadPublicAppFiles)).Methods("POST")
+	a.BaseRoutes.Apps.Use(a.RequireCSRF)
+}
+
 func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {
 	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
@@ -2791,4 +2803,86 @@ func (a *API) deleteWorkspaceApp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getPublicApp(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.GetPublicApp(r.Context(), params["token"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) getPublicAppLinkedItems(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+	search := r.URL.Query().Get("search")
+	page := parse.Int(r.URL.Query().Get("page"), 1)
+	limit := parse.Int(r.URL.Query().Get("limit"), 50)
+	if limit > 50 {
+		limit = 50
+	}
+
+	items, appErr := a.app.GetPublicAppLinkedItems(r.Context(), params["token"], params["tableId"], user, search, page, limit)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, items)
+}
+
+func (a *API) getPublicAppListSection(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+	page := parse.Int(r.URL.Query().Get("page"), 1)
+	limit := parse.Int(r.URL.Query().Get("limit"), 25)
+	if limit > 25 {
+		limit = 25
+	}
+
+	search := r.URL.Query().Get("search")
+
+	rows, appErr := a.app.GetPublicAppListSection(r.Context(), params["token"], params["sectionId"], user, page, limit, search)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, rows)
+}
+
+func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	app, appErr := a.app.CheckAppUpload(r.Context(), mux.Vars(r)["token"], user, a.app.ClientIP(r))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	files, ok := parseUploadedFiles(w, r, maxFormUploadBytes, "files")
+	if !ok {
+		return
+	}
+
+	uploaded, appErr := a.app.UploadAppFiles(r.Context(), app, files, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, uploaded)
 }

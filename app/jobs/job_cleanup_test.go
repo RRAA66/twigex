@@ -21,31 +21,27 @@ func (f fakeOldJobs) DeleteOld(int64) error {
 	return f.err
 }
 
-type fakeSweeper struct{ swept int }
-
-func (f *fakeSweeper) SweepPendingFormFiles(context.Context) error {
-	f.swept++
-	return nil
-}
-
-func TestCleanupJobSweepsPendingFormFilesEvenWhenOldJobsFail(t *testing.T) {
-	sweeper := &fakeSweeper{}
+func TestCleanupJobRunsEverySweepEvenWhenOldJobsFail(t *testing.T) {
+	var forms, apps int
 	failure := errors.New("database gone")
 
-	err := NewCleanupJob(fakeOldJobs{err: failure}, sweeper).Run(context.Background(), &model.Job{})
+	err := NewCleanupJob(fakeOldJobs{err: failure},
+		func(context.Context) error { forms++; return nil },
+		func(context.Context) error { apps++; return nil },
+	).Run(context.Background(), &model.Job{})
 
 	if !errors.Is(err, failure) {
 		t.Errorf("Run answered %v, want the old jobs' error", err)
 	}
-	if sweeper.swept != 1 {
-		t.Errorf("swept %d times, want once", sweeper.swept)
+	if forms != 1 || apps != 1 {
+		t.Errorf("swept forms %d and apps %d times, want each once", forms, apps)
 	}
 }
 
-func TestCleanupJobWithoutASweeperDeletesOnlyOldJobs(t *testing.T) {
+func TestCleanupJobWithoutASweepDeletesOnlyOldJobs(t *testing.T) {
 	failure := errors.New("database gone")
 
-	err := NewCleanupJob(fakeOldJobs{err: failure}, nil).Run(context.Background(), &model.Job{})
+	err := NewCleanupJob(fakeOldJobs{err: failure}).Run(context.Background(), &model.Job{})
 
 	if !errors.Is(err, failure) {
 		t.Errorf("Run answered %v, want the old jobs' error", err)

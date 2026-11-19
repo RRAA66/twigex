@@ -40,6 +40,17 @@ func appWithFields(headerNames ...string) *model.WorkspaceApp {
 	}
 }
 
+func TestGetAppListSectionRowsRefusesAColumnThatIsNotAName(t *testing.T) {
+	seedAppSectionTable(t)
+	mustExec(t, "INSERT INTO zz_app_sec_tasks (id, name, created_at, deleted_at) VALUES ('r1', 'Row', 1, 0)")
+
+	w := &workspaceRepository{Db: testDB}
+	rows, _, err := w.GetAppListSectionRows(context.Background(), "zz_app_sec_tasks", []string{"name`, (SELECT 'leak') AS `x"}, 1, 10, "", model.SQLFilter{})
+	if err == nil {
+		t.Errorf("a crafted column ran: %v", rows)
+	}
+}
+
 func TestCreateAppRefusesAFieldThatIsNotAColumnOfItsTable(t *testing.T) {
 	for _, name := range []string{"no_such_column", "name`, (SELECT 1) AS `x"} {
 		seedAppSectionTable(t)
