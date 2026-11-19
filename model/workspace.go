@@ -324,6 +324,8 @@ type WorkspaceHeaders struct {
 	TableData          *WorkspaceTable `json:"table_data,omitempty"`
 	Formula            *FormulaSpec    `json:"formula,omitempty"`
 	StatusType         string          `json:"status_type,omitempty"`
+	// ReadOnly marks a field the user's role lets them see but not change.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 type WorkspaceView struct {

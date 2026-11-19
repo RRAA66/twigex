@@ -46,6 +46,9 @@ type projectChange struct {
 	onlyUsers   map[string]bool
 	// headers are the task's table's, read for the tasks its link cells name.
 	headers []model.WorkspaceHeaders
+	// revealsField names a field the change gives away the value of, such as
+	// the grouping field of a Kanban column, so users kept from it are left out.
+	revealsField string
 }
 
 // publishProjectChange pushes a change to the connected users who may see it:
@@ -60,7 +63,7 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 
-	recipients, ownTasksOnly := a.projectChangeRecipients(ctx, change)
+	recipients, ownTasksOnly, hiddenFields := a.projectChangeRecipients(ctx, change)
 	if len(recipients) == 0 {
 		return
 	}
@@ -85,13 +88,27 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		return
 	}
 
-	hub.send(message, func(c *Client) bool { return recipients[c.user] && ownTasksOnly[c.user] == nil })
+	personal := make(map[string]bool, len(ownTasksOnly)+len(hiddenFields))
+	for userID := range ownTasksOnly {
+		personal[userID] = true
+	}
+
+	for userID := range hiddenFields {
+		personal[userID] = true
+	}
+
+	hub.send(message, func(c *Client) bool { return recipients[c.user] && !personal[c.user] })
 
 	// A user who sees only their own tasks in a linked table gets a copy
-	// whose links to others' tasks have no names.
-	for userID, seesOwnOnly := range ownTasksOnly {
+	// whose links to others' tasks have no names, and one kept from some of
+	// the table's fields gets a copy without them.
+	for userID := range personal {
 		task := maps.Clone(change.task)
-		a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
+		if seesOwnOnly := ownTasksOnly[userID]; seesOwnOnly != nil {
+			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
+		}
+
+		stripHiddenValues([]map[string]interface{}{task}, hiddenFields[userID])
 		data["task"] = task
 
 		message, err := json.Marshal(model.WebsocketEvent{Event: model.NOTIFICATION_PROJECT_CHANGE, App: model.AppProjects, Data: data})
@@ -107,8 +124,9 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 // projectChangeRecipients returns who may hear of a change and, for the
 // recipients who see only their own tasks in a table the changed task links
 // to, which tables those are, so their copy hides the links to others' tasks.
-func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter) {
+func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter, map[string]map[string]bool) {
 	ownTasksOnly := map[string]func(string) model.SQLFilter{}
+	hiddenFields := map[string]map[string]bool{}
 	members := a.connectedMembers(ctx, change.workspaceID)
 
 	recipients := make(map[string]bool)
@@ -124,7 +142,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			recipients[user.ID] = true
 		}
 
-		return recipients, ownTasksOnly
+		return recipients, ownTasksOnly, hiddenFields
 	}
 
 	inputs := a.buildAccessInputs(ctx, candidates, change.workspaceID)
@@ -138,14 +156,23 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
+		hidden := hiddenOnly(access.RestrictedFields(change.tableID))
+		if hidden[change.revealsField] {
+			continue
+		}
+
 		recipients[user.ID] = true
+		if change.task != nil && len(hidden) > 0 {
+			hiddenFields[user.ID] = hidden
+		}
+
 		scoped := func(tableID string) bool { return len(access.RowScopes(tableID)) > 0 }
 		if change.task != nil && linksToOwnTasksOnly(change.headers, scoped) {
 			ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
 		}
 	}
 
-	return recipients, ownTasksOnly
+	return recipients, ownTasksOnly, hiddenFields
 }
 
 // connectedMembers returns the connected users who are members of the

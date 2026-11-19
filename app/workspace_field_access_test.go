@@ -1,0 +1,255 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
+)
+
+type fieldAccessRoles struct {
+	openAccess
+	restricted map[string]string
+}
+
+func (f fieldAccessRoles) RestrictedFields(string) map[string]string                 { return f.restricted }
+func (f fieldAccessRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f }
+
+func TestGridRefusesChangesToLimitedFields(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"priority": "read_only", "status": "hidden"}}
+	ctx := context.Background()
+
+	_, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "priority", "high", workspaceAdmin, "")
+	if appErr == nil || appErr.ID != "workspace.field_not_editable" || ws.writes != 0 {
+		t.Errorf("editing a read-only field: %v after %d writes, want field_not_editable and no write", appErr, ws.writes)
+	}
+
+	_, appErr = a.CreateWorkspaceTask(ctx, "ws", "t-a", "New task", "", "", model.NewTaskFields{Status: "todo"}, workspaceAdmin, "")
+	if appErr == nil || appErr.ID != "workspace.field_not_editable" || ws.writes != 0 {
+		t.Errorf("a new task setting a hidden field: %v after %d writes, want field_not_editable and no write", appErr, ws.writes)
+	}
+}
+
+func TestRequireEditableField(t *testing.T) {
+	a, _ := taskWriteApp()
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+
+	if appErr := a.requireEditableField(workspaceAdmin, "ws", "t-a", "cost"); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("hidden field: %v, want 403", appErr)
+	}
+	if appErr := a.requireEditableField(workspaceAdmin, "ws", "t-a", "name"); appErr != nil {
+		t.Errorf("unlimited field: %v, want allowed", appErr)
+	}
+}
+
+func TestWithoutHiddenFiltersDropsConditionsAndSorts(t *testing.T) {
+	hidden := map[string]bool{"cost": true}
+	got := withoutHiddenFilters(model.FilterPayload{
+		FlatFilters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}, {Field: "name", Operator: "is", Value: "x"}},
+		Groups:      []model.FilterGroup{{Filters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}}}},
+		Sort:        []model.SortParam{{Field: "cost"}, {Field: "name"}},
+	}, hidden)
+
+	if len(got.FlatFilters) != 1 || got.FlatFilters[0].Field != "name" {
+		t.Errorf("flat filters = %+v, want only name", got.FlatFilters)
+	}
+	if len(got.Groups) != 1 || len(got.Groups[0].Filters) != 0 {
+		t.Errorf("groups = %+v, want the cost condition gone", got.Groups)
+	}
+	if len(got.Sort) != 1 || got.Sort[0].Field != "name" {
+		t.Errorf("sort = %+v, want only name", got.Sort)
+	}
+}
+
+func TestHiddenValuesAndHeadersAreLeftOut(t *testing.T) {
+	hidden := map[string]bool{"cost": true}
+	rows := []map[string]interface{}{{"id": "1", "name": "A", "cost": 5}}
+	headers := []model.WorkspaceHeaders{{Name: "name"}, {Name: "cost"}}
+
+	stripHiddenValues(rows, hidden)
+	if _, still := rows[0]["cost"]; still || rows[0]["name"] != "A" {
+		t.Errorf("row = %v, want cost removed and name kept", rows[0])
+	}
+	if got := withoutHiddenHeaders(headers, hidden); len(got) != 1 || got[0].Name != "name" {
+		t.Errorf("headers = %+v, want only name", got)
+	}
+}
+
+func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	ws.viewTable = "t-mine"
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"status": "hidden"}}
+
+	_, appErr := a.GetKanbanData(context.Background(), "ws-a", "t-mine", "v-kanban", "", "", 50, model.FilterPayload{}, anna)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("got %v, want 403 for a board grouped by a hidden field", appErr)
+	}
+}
+
+type filterProbeStore struct {
+	*fakeAssignedOnlyStore
+	filtered []string
+	sortSQL  string
+}
+
+func (f *filterProbeStore) BuildFilterSQLInline(filters model.FilterPayload, _ []model.WorkspaceHeaders, _ *time.Location, _ map[string]string) model.SQLFilter {
+	for _, c := range filters.FlatFilters {
+		f.filtered = append(f.filtered, c.Field)
+	}
+	return model.SQLFilter{SQL: "1 = 1"}
+}
+
+func (f *filterProbeStore) TaskOrParentMatches(context.Context, string, string, model.SQLFilter) (bool, error) {
+	return true, nil
+}
+
+func (f *filterProbeStore) GetBranchPosition(_ context.Context, _, _ string, _, _ model.SQLFilter, sortSQL string) (int, error) {
+	f.sortSQL = sortSQL
+	return 1, nil
+}
+
+// Whether a task is shown, or where it falls, under a filter or sort on a
+// field the user may not see would tell them the field's value.
+func TestTaskLookupsIgnoreHiddenFields(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	probe := &filterProbeStore{fakeAssignedOnlyStore: ws}
+	a.Store.Workspace = probe
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+	filters := model.FilterPayload{
+		Timezone:    "UTC",
+		FlatFilters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}},
+		Sort:        []model.SortParam{{Field: "cost"}},
+	}
+
+	if _, appErr := a.TaskShownByFilter(context.Background(), "ws-a", "t-mine", "own", filters, anna); appErr != nil {
+		t.Fatalf("TaskShownByFilter: %v", appErr)
+	}
+	if _, appErr := a.GetTaskPageNumber(context.Background(), "ws-a", "t-mine", "own", 50, filters, anna); appErr != nil {
+		t.Fatalf("GetTaskPageNumber: %v", appErr)
+	}
+	if len(probe.filtered) != 0 {
+		t.Errorf("filtered on %v, want the hidden field left out", probe.filtered)
+	}
+	if strings.Contains(probe.sortSQL, "cost") {
+		t.Errorf("sorted by %q, want the hidden field left out", probe.sortSQL)
+	}
+}
+
+type hiddenRowStore struct {
+	*fakeTaskWriteStore
+}
+
+func (h *hiddenRowStore) savedRow() *map[string]interface{} {
+	return &map[string]interface{}{"id": "task-1", "name": "Task", "cost": "900"}
+}
+
+func (h *hiddenRowStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool) (*map[string]interface{}, error) {
+	return h.savedRow(), nil
+}
+
+func (h *hiddenRowStore) CreateTask(_, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
+	return h.savedRow(), nil
+}
+
+func (h *hiddenRowStore) SyncTaskKanban(context.Context, string, string, string, map[string]string, map[string]interface{}) error {
+	return nil
+}
+
+func (h *hiddenRowStore) GetMainViewByTableID(string, string) (string, error) { return "view-1", nil }
+
+func (h *hiddenRowStore) GetMembers(string) ([]model.WorkspaceMember, error) { return nil, nil }
+
+func TestTaskWritesLeaveHiddenValuesOutOfTheAnswer(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.Store.Workspace = &hiddenRowStore{fakeTaskWriteStore: ws}
+	a.Store.Activity = &fakeFormActivityStore{}
+	a.Store.User = &fakeFormUserStore{}
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+	ctx := context.Background()
+
+	updated, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "name", "Renamed", workspaceAdmin, "")
+	if appErr != nil {
+		t.Fatalf("UpdateWorkspaceTask: %v", appErr)
+	}
+	if _, leaked := (*updated)["cost"]; leaked || (*updated)["name"] != "Task" {
+		t.Errorf("update answered %v, want the row without the hidden cost", *updated)
+	}
+
+	created, appErr := a.CreateWorkspaceTask(ctx, "ws", "t-a", "New task", "", "", model.NewTaskFields{}, workspaceAdmin, "")
+	if appErr != nil {
+		t.Fatalf("CreateWorkspaceTask: %v", appErr)
+	}
+	if _, leaked := (*created)["cost"]; leaked || (*created)["name"] != "Task" {
+		t.Errorf("create answered %v, want the row without the hidden cost", *created)
+	}
+}
+
+func TestHeadersMarkTheFieldsTheRoleMayOnlyRead(t *testing.T) {
+	headers := []model.WorkspaceHeaders{{Name: "name"}, {Name: "priority"}, {Name: "cost"}}
+
+	marked := markReadOnlyHeaders(headers, map[string]string{"priority": model.FieldAccessReadOnly, "cost": model.FieldAccessHidden})
+
+	got := map[string]bool{}
+	for _, h := range marked {
+		got[h.Name] = h.ReadOnly
+	}
+	if !got["priority"] || got["name"] || got["cost"] {
+		t.Errorf("read-only marks %v, want only priority", got)
+	}
+	if headers[1].ReadOnly {
+		t.Error("the headers passed in were changed, want them left as they are")
+	}
+}
+
+type navTablesStore struct {
+	store.WorkspaceStore
+	columns []*sql.ColumnType
+}
+
+func (n navTablesStore) GetTableList(context.Context, string, string) ([]model.WorkspaceTable, error) {
+	return []model.WorkspaceTable{{ID: "t1", Name: "ws_tasks"}}, nil
+}
+
+func (n navTablesStore) GetTableViewMetadata(string, string, []string) (map[string]*model.WorkspaceTableViewMetadata, error) {
+	return map[string]*model.WorkspaceTableViewMetadata{"t1": {}}, nil
+}
+
+func (n navTablesStore) GetSharedViewIDsForUser(string, string) ([]string, error) { return nil, nil }
+
+func (n navTablesStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
+	return n.columns, nil
+}
+
+func (n navTablesStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"priority": {Name: "priority"}}}, nil
+}
+
+func TestTheTableListMarksTheFieldsTheRoleMayOnlyRead(t *testing.T) {
+	a := &App{Store: store.Store{Workspace: navTablesStore{columns: columnTypes(t, "name", "priority")}}}
+	va := fieldAccessRoles{restricted: map[string]string{"priority": model.FieldAccessReadOnly}}
+
+	tables, err := a.hydrateWorkspaceTables(context.Background(), "ws", "u1", nil, va, true, 0, 0)
+	if err != nil {
+		t.Fatalf("hydrate: %v", err)
+	}
+
+	got := map[string]bool{}
+	for _, h := range tables[0].Headers {
+		got[h.Name] = h.ReadOnly
+	}
+	if !got["priority"] || got["name"] {
+		t.Errorf("read-only marks %v, want only priority", got)
+	}
+}

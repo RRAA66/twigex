@@ -239,6 +239,26 @@ func TestProjectRoleEditorsSaveOnlyValidRowRules(t *testing.T) {
 	}
 }
 
+func TestProjectRoleEditorsSaveOnlyValidFieldAccess(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "manager", []model.FieldPermission{{TableID: "t-here", FieldName: "cost", Access: "hidden"}}))
+
+	for name, perm := range map[string]model.FieldPermission{
+		"a table of another workspace": {TableID: "t-elsewhere", FieldName: "cost", Access: "hidden"},
+		"an unknown setting":           {TableID: "t-here", FieldName: "cost", Access: "editable"},
+	} {
+		appErr := a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "editor", []model.FieldPermission{perm})
+		if appErr == nil || appErr.ID != "workspace.field_permissions_invalid" {
+			t.Errorf("%s: got %v, want workspace.field_permissions_invalid", name, appErr)
+		}
+	}
+}
+
 // The store keeps each entry once, so a repeated one is the request's fault,
 // not a failure to save.
 func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
@@ -250,6 +270,9 @@ func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
 	checks := map[string]*model.AppError{
 		"table permissions": a.UpdateRoleTablePermissions(projectManager, "w1", "editor", []model.TablePermission{
 			{TableID: "t-here", Action: "view"}, {TableID: "t-here", Action: "view"},
+		}),
+		"field access": a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "editor", []model.FieldPermission{
+			{TableID: "t-here", FieldName: "cost", Access: "hidden"}, {TableID: "t-here", FieldName: "cost", Access: "read_only"},
 		}),
 		"row rules": a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{
 			{TableID: "t-here", FieldName: "client", RecordID: "acme"}, {TableID: "t-here", FieldName: "client", RecordID: "acme"},
@@ -281,6 +304,11 @@ func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(string, string, []mode
 
 func (f *fakeRoleModeStore) UpdateRowRulesForRole(context.Context, string, string, []model.RowRule) error {
 	f.changed = append(f.changed, "row rules")
+	return nil
+}
+
+func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(context.Context, string, string, []model.FieldPermission) error {
+	f.changed = append(f.changed, "fields")
 	return nil
 }
 

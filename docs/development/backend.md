@@ -735,11 +735,11 @@ them with `settingsStore.isFeatureEnabled("<Name>")`.
 
 ### Flags
 
-| Flag             | Environment variable             | Keeps off                                                                                 |
-| ---------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
-| `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                                                       |
-| `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                                                           |
-| `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | grid Advanced calculations and one-record links, the role editor's role rules (row rules) |
+| Flag             | Environment variable             | Keeps off                                                                                               |
+| ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                                                                     |
+| `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                                                                         |
+| `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | grid Advanced calculations and one-record links, the role editor's role rules (row rules, field access) |
 
 Role rules are also Enterprise only. With the flag on, their endpoints still
 answer 402 without a licence for workspace roles and 501 without the

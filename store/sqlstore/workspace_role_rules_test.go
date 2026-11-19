@@ -16,6 +16,7 @@ func seedRoleRuleTargets(t *testing.T) *workspaceRepository {
 	requireDB(t)
 	cleanTables(t,
 		"workspace_role_row_rules",
+		"workspace_field_permissions",
 		"workspace_roles",
 		"workspace_tables",
 	)
@@ -64,5 +65,40 @@ func TestUpdateRowRulesForRoleReplacesOnlyThatRolesRowsInItsWorkspace(t *testing
 	}
 	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_role_row_rules WHERE role_id = 'role-a' AND workspace_id = 'w1'"); n != 2 {
 		t.Errorf("a refused update left role-a with %d rules, want the 2 it had", n)
+	}
+}
+
+func TestUpdateFieldPermissionsForRoleReplacesOnlyThatRolesRows(t *testing.T) {
+	w := seedRoleRuleTargets(t)
+	ctx := context.Background()
+
+	for _, role := range []string{"role-a", "role-b"} {
+		if err := w.UpdateFieldPermissionsForRole(ctx, role, "w1", []model.FieldPermission{{ID: "old-" + role, TableID: "t1", FieldName: "price", Access: model.FieldAccessHidden}}); err != nil {
+			t.Fatalf("seed %s: %v", role, err)
+		}
+	}
+
+	next := []model.FieldPermission{{ID: "f1", TableID: "t1", FieldName: "cost", Access: model.FieldAccessReadOnly}}
+	if err := w.UpdateFieldPermissionsForRole(ctx, "role-a", "w1", next); err != nil {
+		t.Fatalf("UpdateFieldPermissionsForRole: %v", err)
+	}
+
+	got, err := w.GetFieldPermissionsForRole(ctx, "role-a", "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "f1" || got[0].Access != model.FieldAccessReadOnly {
+		t.Errorf("role-a field permissions = %+v, want only f1", got)
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_field_permissions WHERE role_id = 'role-b'"); n != 1 {
+		t.Errorf("role-b holds %d field permissions, want its 1", n)
+	}
+
+	dup := slices.Concat(next, []model.FieldPermission{{ID: "f2", TableID: "t1", FieldName: "cost", Access: model.FieldAccessHidden}})
+	if err := w.UpdateFieldPermissionsForRole(ctx, "role-a", "w1", dup); err == nil {
+		t.Error("one field got two permissions")
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_field_permissions WHERE role_id = 'role-a'"); n != 1 {
+		t.Errorf("a refused update left role-a with %d field permissions, want the 1 it had", n)
 	}
 }
