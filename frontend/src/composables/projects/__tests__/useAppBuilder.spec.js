@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
-import { NEW_APP_ID, useAppBuilder } from "@/composables/projects/useAppBuilder";
+import { NEW_APP_ID, appDraft, useAppBuilder } from "@/composables/projects/useAppBuilder";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 
@@ -16,6 +16,9 @@ vi.mock("@/services/appService", () => ({
         updateWorkspaceApp: vi.fn(),
         createWorkspaceApp: vi.fn(),
     },
+}));
+vi.mock("@/services/workspaceService", () => ({
+    default: { searchWorkspaceMembers: vi.fn().mockResolvedValue({ data: [] }) },
 }));
 
 function deferred() {
@@ -263,7 +266,7 @@ describe("useAppBuilder", () => {
         });
     });
 
-    it("drops the tables of a workspace it has left", async () => {
+    it("drops the tables and members of a workspace it has left", async () => {
         const tables = deferred();
 
         appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
@@ -279,5 +282,85 @@ describe("useAppBuilder", () => {
         await flushPromises();
 
         expect(builder.availableTables.value).toEqual([]);
+    });
+});
+
+describe("appDraft", () => {
+    it("gives the preview the app as the public page loads it", () => {
+        const builderApp = {
+            name: "Invoice",
+            accentColor: "#ff0000",
+            sections: [
+                {
+                    id: "s1",
+                    tableName: "Lines",
+                    sectionType: "repeating",
+                    tableId: "t1",
+                    displayMode: "table",
+                    autoNumberEnabled: false,
+                    autoNumberField: "number",
+                    fields: [
+                        {
+                            name: "qty",
+                            label: "Qty",
+                            visible: true,
+                            columnWidth: "right",
+                            fieldType: "number",
+                            tableColumn: false,
+                            columnWidthPx: 120,
+                            visibilityRule: { triggerField: "item", operator: "is_not_empty" },
+                        },
+                    ],
+                },
+            ],
+        };
+
+        const draft = appDraft(
+            builderApp,
+            "w1",
+            [{ id: "u1" }],
+            [{ id: "t2", name: "tasks_t2", displayName: "Products" }],
+        );
+
+        expect(draft).toMatchObject({
+            name: "Invoice",
+            accent_color: "#ff0000",
+            workspace_id: "w1",
+            members: [{ user_info: { id: "u1" } }],
+            link_tables: [{ id: "t2", name: "tasks_t2", display_name: "Products" }],
+        });
+        expect(draft.sections[0]).toMatchObject({
+            unsaved: true,
+            name: "Lines",
+            section_type: "repeating",
+            display_mode: "table",
+            auto_number_field: "",
+        });
+        expect(draft.sections[0].fields[0]).toMatchObject({
+            header_name: "qty",
+            column_position: 2,
+            field_type: "number",
+            table_column: false,
+            column_width: 120,
+            visibility_rule: { trigger_field: "item", operator: "is_not_empty", value: "" },
+        });
+    });
+
+    it("marks only the sections the server has as saved", () => {
+        const draft = appDraft(
+            {
+                name: "A",
+                sections: [
+                    { id: "s1", fields: [] },
+                    { id: "s2", fields: [] },
+                ],
+            },
+            "w1",
+            [],
+            [],
+            ["s1"],
+        );
+
+        expect(draft.sections.map((s) => s.unsaved)).toEqual([false, true]);
     });
 });

@@ -890,6 +890,14 @@ const routes = [
         },
     },
     {
+        path: "/app/:token",
+        name: "public-app",
+        component: () => import("@/views/Public/PublicAppView.vue"),
+        // The app's endpoints need a session, as does reading the flag.
+        meta: { requireAuth: true },
+        beforeEnter: requireAppBuilder,
+    },
+    {
         path: "/:catchAll(.*)",
         redirect: { name: "main" },
     },

@@ -4,6 +4,7 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
+import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 
@@ -99,6 +100,58 @@ function appFromApi(a) {
     };
 }
 
+// The app being built in the shape the public app page loads, so the preview
+// draws exactly what the page will. A section not saved yet has nothing for
+// the public endpoints to answer with.
+export function appDraft(app, workspaceId, members, tables, savedSectionIds = []) {
+    return {
+        name: app.name,
+        description: app.description || "",
+        accent_color: app.accentColor || app.accent_color,
+        success_message: app.success_message || "",
+        workspace_id: workspaceId,
+        members: members.map((user) => ({ user_info: user })),
+        link_tables: tables.map((table) => ({
+            id: table.id,
+            name: table.name,
+            display_name: table.displayName,
+        })),
+        sections: app.sections.map((s) => ({
+            id: s.id,
+            unsaved: !savedSectionIds.includes(s.id),
+            name: s.tableName,
+            section_type: s.sectionType,
+            table_id: s.tableId,
+            workspace_id: s.workspaceId || s.workspace_id || "",
+            display_mode: s.displayMode || "vertical",
+            aggregation_rules: s.aggregationRules || [],
+            name_fill_section_id: s.nameFillSectionId || "",
+            name_fill_field: s.nameFillField || "",
+            auto_number_field: s.autoNumberEnabled ? s.autoNumberField : "",
+            auto_number_prefix: s.autoNumberPrefix || "",
+            auto_number_padding: s.autoNumberPadding || 4,
+            fields: s.fields.map((f) => ({
+                header_name: f.name,
+                label: f.label,
+                placeholder: f.placeholder || "",
+                required: !!f.required,
+                visible: !!f.visible,
+                column_position: { full: 0, left: 1, right: 2 }[f.columnWidth] ?? 0,
+                field_type: f.fieldType,
+                linked_id: f.linkedId || "",
+                parent_table_id: f.parentTableId || "",
+                single_select: Boolean(f.singleSelect),
+                formula: f.formula || null,
+                fetch_from_field: f.fetchFromField || "",
+                fetch_from_col: f.fetchFromCol || "",
+                table_column: f.tableColumn !== false,
+                column_width: f.columnWidthPx || 0,
+                visibility_rule: visibilityRuleToApi(f.visibilityRule),
+            })),
+        })),
+    };
+}
+
 function appPayload(app, workspaceId) {
     return {
         name: app.name,
@@ -179,12 +232,15 @@ export function useAppBuilder(workspaceId, appId) {
     const nameFillErrors = reactive({});
     const availableTables = ref([]);
     const loadingTables = ref(false);
+    const previewMembers = ref([]);
     const typeChangeConfirm = reactive({ show: false, sectionId: "", newType: "" });
 
     const savedPayload = ref("");
+    const savedSectionIds = ref([]);
 
     let loadRequest = 0;
     let tablesRequest = 0;
+    let membersRequest = 0;
 
     const payloadOf = (app) => JSON.stringify(appPayload(app, workspaceId.value));
 
@@ -198,6 +254,7 @@ export function useAppBuilder(workspaceId, appId) {
         if (appId.value === NEW_APP_ID) {
             currentApp.value = blankApp();
             savedPayload.value = payloadOf(currentApp.value);
+            savedSectionIds.value = [];
             status.value = "ready";
 
             return;
@@ -211,6 +268,7 @@ export function useAppBuilder(workspaceId, appId) {
 
             currentApp.value = appFromApi(data);
             savedPayload.value = payloadOf(currentApp.value);
+            savedSectionIds.value = (data.sections || []).map((s) => s.id);
             status.value = "ready";
         } catch (err) {
             if (request !== loadRequest) return;
@@ -280,6 +338,8 @@ export function useAppBuilder(workspaceId, appId) {
             }
 
             const res = await appService.updateWorkspaceApp(workspaceId.value, app.id, payload);
+
+            savedSectionIds.value = (res.data?.sections || []).map((s) => s.id);
 
             if (currentApp.value === app) {
                 if (payloadOf(app) === sent) {
@@ -468,7 +528,35 @@ export function useAppBuilder(workspaceId, appId) {
         currentApp.value.sections = sections;
     }
 
-    watch(workspaceId, () => loadTables(), { immediate: true });
+    async function loadPreviewMembers() {
+        const request = ++membersRequest;
+
+        previewMembers.value = [];
+        if (!workspaceId.value) return;
+        try {
+            const res = await workspaceService.searchWorkspaceMembers(
+                workspaceId.value,
+                "",
+                100,
+                0,
+            );
+
+            if (request !== membersRequest) return;
+
+            previewMembers.value = (res?.data || []).filter((m) => m?.id);
+        } catch (err) {
+            if (request === membersRequest) alertStore.showError(extractErrorMessage(err));
+        }
+    }
+
+    watch(
+        workspaceId,
+        () => {
+            loadTables();
+            loadPreviewMembers();
+        },
+        { immediate: true },
+    );
 
     watch(
         appId,
@@ -483,10 +571,12 @@ export function useAppBuilder(workspaceId, appId) {
         status,
         savePending,
         isDirty,
+        savedSectionIds,
         fieldExpandRequest,
         nameFillErrors,
         availableTables,
         loadingTables,
+        previewMembers,
         typeChangeConfirm,
         load,
         updateApp,

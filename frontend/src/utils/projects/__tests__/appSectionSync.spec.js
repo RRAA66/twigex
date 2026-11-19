@@ -2,7 +2,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { appFieldType, formatAutoNumberPreview } from "../appSectionSync";
+import { linkedTableId } from "../forms";
+import {
+    appFieldType,
+    appFormField,
+    applyLinkedFieldChange,
+    formatAutoNumberPreview,
+    isFieldVisible,
+    recomputeSectionCalcFields,
+    reduceAggregateValues,
+    syncCrossSectionAggregation,
+    syncNameFill,
+    withNewRowStatuses,
+    withoutServerFilledLinks,
+} from "../appSectionSync";
 
 describe("formatAutoNumberPreview", () => {
     it("pads the preview number to the configured width", () => {
@@ -15,18 +28,77 @@ describe("formatAutoNumberPreview", () => {
     });
 });
 
+describe("reduceAggregateValues", () => {
+    it("SUM adds all values", () => {
+        expect(reduceAggregateValues("SUM", [10, 5])).toBe(15);
+    });
+    it("AVERAGE divides the sum by the count", () => {
+        expect(reduceAggregateValues("AVERAGE", [10, 5])).toBe(7.5);
+    });
+    it("MIN returns the smallest value", () => {
+        expect(reduceAggregateValues("MIN", [10, 5, 20])).toBe(5);
+    });
+    it("MAX returns the largest value", () => {
+        expect(reduceAggregateValues("MAX", [10, 5, 20])).toBe(20);
+    });
+    it("falls back to SUM for an unknown or empty op", () => {
+        expect(reduceAggregateValues("", [10, 5])).toBe(15);
+    });
+    it("returns 0 for an empty list regardless of op", () => {
+        expect(reduceAggregateValues("MAX", [])).toBe(0);
+    });
+});
+
 // Each test runs against the builder's camelCase shape and the public API's
 // snake_case shape.
 const shapes = {
     camelCase: {
+        sectionType: (t) => ({ sectionType: t }),
+        aggRules: (r) => ({ aggregationRules: r }),
+        nameFill: (id, field) => ({ nameFillSectionId: id, nameFillField: field }),
+        field: (name, extra = {}) => ({ name, ...extra }),
         fieldType: (t) => ({ fieldType: t }),
         linkedId: (id) => ({ linkedId: id }),
+        parentTableId: (id) => ({ parentTableId: id }),
         singleSelect: (v) => ({ singleSelect: v }),
+        fetchFrom: (field, col) => ({ fetchFromField: field, fetchFromCol: col }),
+        visRule: (triggerField, operator, value) => ({
+            visibilityRule: { triggerField, operator, value },
+        }),
+        visRuleMulti: (combinator, conditions) => ({
+            visibilityRule: {
+                combinator,
+                conditions: conditions.map(([triggerField, operator, value]) => ({
+                    triggerField,
+                    operator,
+                    value,
+                })),
+            },
+        }),
     },
     snake_case: {
+        sectionType: (t) => ({ section_type: t }),
+        aggRules: (r) => ({ aggregation_rules: r }),
+        nameFill: (id, field) => ({ name_fill_section_id: id, name_fill_field: field }),
+        field: (name, extra = {}) => ({ header_name: name, ...extra }),
         fieldType: (t) => ({ field_type: t }),
         linkedId: (id) => ({ linked_id: id }),
+        parentTableId: (id) => ({ parent_table_id: id }),
         singleSelect: (v) => ({ single_select: v }),
+        fetchFrom: (field, col) => ({ fetch_from_field: field, fetch_from_col: col }),
+        visRule: (triggerField, operator, value) => ({
+            visibility_rule: { trigger_field: triggerField, operator, value },
+        }),
+        visRuleMulti: (combinator, conditions) => ({
+            visibility_rule: {
+                combinator,
+                conditions: conditions.map(([triggerField, operator, value]) => ({
+                    trigger_field: triggerField,
+                    operator,
+                    value,
+                })),
+            },
+        }),
     },
 };
 
@@ -55,5 +127,416 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             ).toBe("single-select");
             expect(appFieldType({})).toBe("text");
         });
+
+        it("lists a link kept to one row from its table, an option field from its options", () => {
+            const tableOf = (field) => linkedTableId(appFormField(field));
+
+            expect(
+                tableOf({
+                    ...s.fieldType("link"),
+                    ...s.linkedId("rel1"),
+                    ...s.parentTableId("table1"),
+                    ...s.singleSelect(true),
+                }),
+            ).toBe("table1");
+            expect(
+                tableOf({
+                    ...s.fieldType("link"),
+                    ...s.linkedId("rel1"),
+                    ...s.parentTableId("table1"),
+                }),
+            ).toBe("table1");
+            expect(tableOf({ ...s.fieldType("link"), ...s.linkedId("rel1") })).toBe("rel1");
+            expect(
+                tableOf({
+                    ...s.fieldType("status"),
+                    ...s.linkedId("opts1"),
+                    ...s.parentTableId("unrelated"),
+                    ...s.singleSelect(true),
+                }),
+            ).toBe("opts1");
+            expect(
+                tableOf({
+                    ...s.fieldType(""),
+                    ...s.linkedId("rel1"),
+                    ...s.parentTableId("table1"),
+                }),
+            ).toBe("table1");
+        });
+
+        it("recomputeSectionCalcFields writes computed values back onto each row", () => {
+            const section = {
+                fields: [
+                    s.field("a", { visible: true }),
+                    s.field("total", {
+                        ...s.fieldType("calculations"),
+                        formula: { name: "SUM", args: [{ type: "field", value: "a" }] },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ a: 2 }, { a: 5 }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].total).toBe("2");
+            expect(store.sec1[1].total).toBe("5");
+        });
+
+        it("recomputeSectionCalcFields reads advanced formulas' fields by id", () => {
+            const section = {
+                fields: [
+                    s.field("qty", { label: "Renamed", visible: true }),
+                    s.field("price", { label: "Price", visible: true }),
+                    s.field("price_usd", { label: "Price", visible: true }),
+                    s.field("total", {
+                        ...s.fieldType("calculations"),
+                        formula: { type: "expression", source: "[qty] * [price_usd]" },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ qty: "3", price: "100", price_usd: "2" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].total).toBe("6");
+        });
+
+        it("recomputeSectionCalcFields leaves hidden answers out of the sum", () => {
+            const section = {
+                fields: [
+                    s.field("a", { visible: true }),
+                    s.field("b", { visible: false }),
+                    s.field("c", { visible: true, ...s.visRule("a", "equals", "x") }),
+                    s.field("total", {
+                        ...s.fieldType("calculations"),
+                        formula: {
+                            name: "SUM",
+                            args: ["a", "b", "c"].map((value) => ({ type: "field", value })),
+                        },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ a: "2", b: "5", c: "7" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].total).toBe("2");
+        });
+
+        it("syncCrossSectionAggregation sums a repeating section into the form section's field", () => {
+            const formSection = {
+                id: "form1",
+                ...s.sectionType("form"),
+                ...s.aggRules([
+                    {
+                        target_field: "grand_total",
+                        source_section_id: "rep1",
+                        source_field: "line_total",
+                    },
+                ]),
+            };
+            const store = {
+                form1: [{ grand_total: "" }],
+                rep1: [{ line_total: "10" }, { line_total: "5.5" }],
+            };
+
+            syncCrossSectionAggregation(store, [formSection]);
+            expect(store.form1[0].grand_total).toBe("15.5");
+        });
+
+        it("syncCrossSectionAggregation honors a non-SUM op", () => {
+            const formSection = {
+                id: "form1",
+                ...s.sectionType("form"),
+                ...s.aggRules([
+                    {
+                        target_field: "max_line",
+                        source_section_id: "rep1",
+                        source_field: "line_total",
+                        op: "MAX",
+                    },
+                ]),
+            };
+            const store = {
+                form1: [{ max_line: "" }],
+                rep1: [{ line_total: "10" }, { line_total: "5.5" }],
+            };
+
+            syncCrossSectionAggregation(store, [formSection]);
+            expect(store.form1[0].max_line).toBe("10");
+        });
+
+        it("syncCrossSectionAggregation skips a repeating section with no aggregation rules", () => {
+            const repSection = { id: "rep1", ...s.sectionType("repeating") };
+            const store = { rep1: [{ x: "1" }] };
+
+            syncCrossSectionAggregation(store, [repSection]);
+            expect(store.rep1[0].x).toBe("1"); // untouched
+        });
+
+        it("syncNameFill copies a cross-section source value into a hidden name field", () => {
+            const section = {
+                id: "rep1",
+                ...s.nameFill("form1", "title"),
+                fields: [{ ...s.field("name"), visible: false }],
+            };
+            const store = { form1: [{ title: "Acme Order" }], rep1: [{ name: "" }, { name: "" }] };
+
+            syncNameFill(store, [section]);
+            expect(store.rep1[0].name).toBe("Acme Order");
+            expect(store.rep1[1].name).toBe("Acme Order");
+        });
+
+        it("syncNameFill reads a linked field's display name instead of stringifying the object", () => {
+            const section = {
+                id: "rep1",
+                ...s.nameFill("form1", "company"),
+                fields: [{ ...s.field("name"), visible: false }],
+            };
+            const store = {
+                form1: [{ company: { id: "c1", name: "Acme" } }],
+                rep1: [{ name: "" }],
+            };
+
+            syncNameFill(store, [section]);
+            expect(store.rep1[0].name).toBe("Acme");
+        });
+
+        it("syncNameFill does nothing when the name field is visible", () => {
+            const section = {
+                id: "rep1",
+                ...s.nameFill("form1", "title"),
+                fields: [{ ...s.field("name"), visible: true }],
+            };
+            const store = { form1: [{ title: "Acme Order" }], rep1: [{ name: "" }] };
+
+            syncNameFill(store, [section]);
+            expect(store.rep1[0].name).toBe("");
+        });
+
+        it("applyLinkedFieldChange keeps the full array for a multi-select field, matching Grid view", () => {
+            const section = { id: "sec1", fields: [s.field("company")] };
+            const store = { sec1: [{ company: "" }] };
+            const picked = [
+                { id: "c1", name: "Acme" },
+                { id: "c2", name: "Globex" },
+                { id: "c3", name: "Initech" },
+            ];
+
+            applyLinkedFieldChange(store, section, 0, s.field("company"), picked);
+            expect(store.sec1[0].company).toEqual(picked);
+        });
+
+        it("applyLinkedFieldChange stores a single-select field's object directly", () => {
+            const section = { id: "sec1", fields: [s.field("company")] };
+            const store = { sec1: [{ company: "" }] };
+            const picked = { id: "c1", name: "Acme" };
+
+            applyLinkedFieldChange(store, section, 0, s.field("company"), picked);
+            expect(store.sec1[0].company).toEqual(picked);
+        });
+
+        it("applyLinkedFieldChange fills a fetch-from sibling field from the picked item (last one, for multi-select)", () => {
+            const companyField = s.field("company");
+            const cityField = s.field("city", s.fetchFrom("company", "city"));
+            const section = { id: "sec1", fields: [companyField, cityField] };
+            const store = { sec1: [{ company: "", city: "" }] };
+            const picked = [
+                { id: "c1", name: "Acme", city: "Riga" },
+                { id: "c2", name: "Globex", city: "Berlin" },
+            ];
+
+            applyLinkedFieldChange(store, section, 0, companyField, picked);
+            expect(store.sec1[0].city).toBe("Berlin");
+        });
+
+        it("applyLinkedFieldChange also clears a fetch-from sibling field when the picker is cleared", () => {
+            const companyField = s.field("company");
+            const cityField = s.field("city", s.fetchFrom("company", "city"));
+            const section = { id: "sec1", fields: [companyField, cityField] };
+            const store = { sec1: [{ company: "old", city: "old-city" }] };
+
+            applyLinkedFieldChange(store, section, 0, companyField, []);
+            expect(store.sec1[0].company).toEqual([]);
+            expect(store.sec1[0].city).toBe("");
+        });
+
+        it("isFieldVisible is always true for a field with no rule", () => {
+            expect(isFieldVisible(s.field("notes"), {})).toBe(true);
+        });
+
+        it("isFieldVisible evaluates equals/not_equals/contains/is_empty/is_not_empty", () => {
+            const equalsField = s.field("reason", s.visRule("status", "equals", "rejected"));
+
+            expect(isFieldVisible(equalsField, { status: "rejected" })).toBe(true);
+            expect(isFieldVisible(equalsField, { status: "approved" })).toBe(false);
+
+            const notEqualsField = s.field("reason", s.visRule("status", "not_equals", "rejected"));
+
+            expect(isFieldVisible(notEqualsField, { status: "approved" })).toBe(true);
+
+            const containsField = s.field("flag", s.visRule("notes", "contains", "urgent"));
+
+            expect(isFieldVisible(containsField, { notes: "this is urgent" })).toBe(true);
+            expect(isFieldVisible(containsField, { notes: "routine" })).toBe(false);
+
+            const isEmptyField = s.field("flag", s.visRule("notes", "is_empty"));
+
+            expect(isFieldVisible(isEmptyField, {})).toBe(true);
+            expect(isFieldVisible(isEmptyField, { notes: "x" })).toBe(false);
+
+            const isNotEmptyField = s.field("flag", s.visRule("notes", "is_not_empty"));
+
+            expect(isFieldVisible(isNotEmptyField, { notes: "x" })).toBe(true);
+            expect(isFieldVisible(isNotEmptyField, {})).toBe(false);
+        });
+
+        it("isFieldVisible unwraps a linked field's {id, name} row value before comparing", () => {
+            const field = s.field("notes", s.visRule("client", "equals", "client-1"));
+
+            expect(
+                isFieldVisible(field, { client: { id: "client-1", name: "Nordic Retail" } }),
+            ).toBe(true);
+            expect(isFieldVisible(field, { client: { id: "client-2", name: "Acme Corp" } })).toBe(
+                false,
+            );
+            expect(
+                isFieldVisible(field, {
+                    client: [
+                        { id: "client-9", name: "Other" },
+                        { id: "client-1", name: "Nordic Retail" },
+                    ],
+                }),
+            ).toBe(false); // equals on a multi-select joins ids with "," — not a single-id match
+
+            const containsField = s.field("notes", s.visRule("client", "contains", "client-1"));
+
+            expect(
+                isFieldVisible(containsField, {
+                    client: [
+                        { id: "client-9", name: "Other" },
+                        { id: "client-1", name: "Nordic Retail" },
+                    ],
+                }),
+            ).toBe(true);
+        });
+
+        it("isFieldVisible combines multiple conditions with AND", () => {
+            const field = s.field(
+                "reason",
+                s.visRuleMulti("and", [
+                    ["status", "equals", "approved"],
+                    ["amount", "is_not_empty"],
+                ]),
+            );
+
+            expect(isFieldVisible(field, { status: "approved", amount: "100" })).toBe(true);
+            expect(isFieldVisible(field, { status: "approved", amount: "" })).toBe(false);
+        });
+
+        it("isFieldVisible combines multiple conditions with OR", () => {
+            const field = s.field(
+                "reason",
+                s.visRuleMulti("or", [
+                    ["status", "equals", "approved"],
+                    ["status", "equals", "rejected"],
+                ]),
+            );
+
+            expect(isFieldVisible(field, { status: "rejected" })).toBe(true);
+            expect(isFieldVisible(field, { status: "pending" })).toBe(false);
+        });
+
+        it("isFieldVisible defaults a multi-condition rule with no combinator to AND", () => {
+            const field = s.field(
+                "reason",
+                s.visRuleMulti("", [
+                    ["status", "equals", "approved"],
+                    ["amount", "is_not_empty"],
+                ]),
+            );
+
+            expect(isFieldVisible(field, { status: "approved", amount: "" })).toBe(false);
+        });
     });
 }
+
+describe("withoutServerFilledLinks", () => {
+    const order = {
+        id: "f",
+        section_type: "form",
+        table_id: "orders",
+        fields: [{ header_name: "name", visible: true }],
+    };
+    const lines = {
+        id: "r",
+        section_type: "repeating",
+        table_id: "lines",
+        fields: [
+            {
+                header_name: "order",
+                field_type: "link",
+                linked_id: "j1",
+                parent_table_id: "orders",
+                visible: true,
+            },
+            {
+                header_name: "product",
+                field_type: "link",
+                linked_id: "j2",
+                parent_table_id: "products",
+                visible: true,
+            },
+        ],
+    };
+
+    const shown = (sections) =>
+        sections
+            .find((s) => s.id === "r")
+            .fields.filter((f) => f.visible)
+            .map((f) => f.header_name);
+
+    it("hides a repeating row's link to the form's row, which the server fills in", () => {
+        expect(shown(withoutServerFilledLinks([order, lines]))).toEqual(["product"]);
+    });
+
+    it("leaves the link when there is more than one form, as the server does", () => {
+        const other = { ...order, id: "f2" };
+
+        expect(shown(withoutServerFilledLinks([order, other, lines]))).toEqual([
+            "order",
+            "product",
+        ]);
+    });
+
+    it("hides the link even when required, as the server does not ask for it", () => {
+        const required = {
+            ...lines,
+            fields: lines.fields.map((f) => ({ ...f, required: true })),
+        };
+
+        expect(shown(withoutServerFilledLinks([order, required]))).toEqual(["product"]);
+    });
+});
+
+describe("withNewRowStatuses", () => {
+    const section = (extra) => ({
+        id: "s",
+        fields: [
+            { header_name: "status", field_type: "status", linked_id: "t-status" },
+            { header_name: "name" },
+        ],
+        ...extra,
+    });
+
+    it("gives the status field the statuses the server allows a new row", () => {
+        const [s] = withNewRowStatuses([section({ new_row_statuses: ["draft"] })]);
+
+        expect(s.fields[0].allowed_options).toEqual(["draft"]);
+        expect(s.fields[1].allowed_options).toBeUndefined();
+    });
+
+    it("leaves every status when the server sends no list", () => {
+        const sections = [section()];
+
+        expect(withNewRowStatuses(sections)).toBe(sections);
+        expect(sections[0].fields[0].allowed_options).toBeUndefined();
+    });
+});

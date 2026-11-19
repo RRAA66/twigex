@@ -1,0 +1,156 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import AppSectionFieldInput from "@/components/Projects/AppBuilder/AppSectionFieldInput.vue";
+import appService from "@/services/appService";
+
+vi.mock("@/services/appService", () => ({
+    default: { getPublicLinkedItems: vi.fn(), uploadPublicAppFiles: vi.fn() },
+}));
+
+const client = {
+    name: "client",
+    label: "Client",
+    fieldType: "link",
+    linkedId: "rel-client",
+    parentTableId: "t-clients",
+    singleSelect: true,
+};
+
+let w;
+
+function mountInput(props) {
+    w = mount(AppSectionFieldInput, { props: { token: "tok", ...props }, attachTo: document.body });
+
+    return w;
+}
+
+describe("AppSectionFieldInput", () => {
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        vi.clearAllMocks();
+    });
+
+    afterEach(() => w?.unmount());
+
+    it("lists a link kept to one row from its table through the app link", async () => {
+        appService.getPublicLinkedItems.mockResolvedValue({
+            data: { items: [{ id: "c1", name: "Nordic Retail" }], total: 1 },
+        });
+        mountInput({ field: client });
+
+        await w.find("input[role='combobox']").trigger("click");
+        await flushPromises();
+
+        expect(appService.getPublicLinkedItems).toHaveBeenCalledWith(
+            "tok",
+            "t-clients",
+            undefined,
+            1,
+            50,
+        );
+        expect(document.body.textContent).toContain("Nordic Retail");
+        expect(w.find("input[role='combobox']").attributes("aria-multiselectable")).toBeUndefined();
+    });
+
+    it("offers only the statuses the role lets a new row start in", async () => {
+        appService.getPublicLinkedItems.mockResolvedValue({
+            data: {
+                items: [
+                    { id: "st-draft", name: "Draft" },
+                    { id: "st-done", name: "Done" },
+                ],
+                total: 2,
+            },
+        });
+        mountInput({
+            field: {
+                header_name: "status",
+                label: "Status",
+                field_type: "status",
+                linked_id: "t-status",
+                single_select: true,
+                allowed_options: ["st-draft"],
+            },
+        });
+
+        await w.find("input[role='combobox']").trigger("click");
+        await flushPromises();
+
+        expect(document.body.textContent).toContain("Draft");
+        expect(document.body.textContent).not.toContain("Done");
+    });
+
+    it("labels a block field with its own label", () => {
+        mountInput({ field: { header_name: "notes", label: "Notes", field_type: "text" } });
+
+        const input = w.find("input");
+
+        expect(document.querySelector(`label[for='${input.element.id}']`).textContent).toContain(
+            "Notes",
+        );
+    });
+
+    it("shows an auto-number in a cell as read-only text", () => {
+        mountInput({
+            field: { header_name: "number", label: "No.", field_type: "text" },
+            autoNumberText: "INV-0001",
+            cell: true,
+        });
+
+        expect(w.find("[aria-readonly='true']").text()).toBe("INV-0001");
+        expect(w.find("input").exists()).toBe(false);
+    });
+
+    it("shows a calculation's value worked out by the app", () => {
+        mountInput({
+            field: { header_name: "total", label: "Total", field_type: "calculations" },
+            modelValue: "42.5",
+        });
+
+        expect(w.find("[aria-readonly='true']").text()).toBe("42.5");
+    });
+
+    it("names a cell's input by the field and ties its error to it", async () => {
+        mountInput({
+            field: { header_name: "qty", label: "Qty", field_type: "number", required: true },
+            cell: true,
+            error: "Required",
+        });
+
+        const input = w.find("input[type='number']");
+
+        expect(input.attributes("aria-label")).toBe("Qty");
+        expect(input.attributes("aria-invalid")).toBe("true");
+        expect(document.getElementById(input.attributes("aria-describedby")).textContent).toBe(
+            "Required",
+        );
+
+        await input.setValue("3");
+
+        expect(w.emitted("update:modelValue")).toEqual([["3"]]);
+    });
+
+    it("uploads a file field's files through the app link when picked", async () => {
+        const uploaded = { id: "f1", name: "a.pdf" };
+
+        appService.uploadPublicAppFiles.mockResolvedValue({ data: [uploaded] });
+        mountInput({
+            field: { header_name: "docs", label: "Docs", field_type: "file" },
+            uploads: true,
+        });
+
+        const input = w.find("input[type='file']");
+        const file = new File(["x"], "a.pdf");
+
+        Object.defineProperty(input.element, "files", { value: [file] });
+        await input.trigger("change");
+        await flushPromises();
+
+        expect(appService.uploadPublicAppFiles).toHaveBeenCalledWith("tok", [file]);
+        expect(w.emitted("update:modelValue")).toEqual([[[uploaded]]]);
+    });
+});
