@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -376,6 +378,78 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	return nil
 }
 
+func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model.WorkspaceTable, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	workspaces, err := a.Store.Workspace.GetAllForUser(user.ID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve workspaces for user", "user_id", user.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if len(workspaces) == 0 {
+		return []model.WorkspaceTable{}, nil
+	}
+
+	var filtered []model.WorkspaceTable
+	for _, ws := range workspaces {
+		tables, err := a.Store.Workspace.GetAllTablesBasic(ws.ID)
+		if err != nil {
+			tlog.Errorw("Failed to retrieve tables for workspace", "workspace_id", ws.ID, "error", err)
+			return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		in := a.buildAccessInput(user, ws.ID)
+		filtered = append(filtered, a.filterTablesByPerTableModeFromInput(in, tables)...)
+	}
+
+	if len(filtered) == 0 {
+		return []model.WorkspaceTable{}, nil
+	}
+
+	result := make([]model.WorkspaceTable, len(filtered))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 5)
+
+	for i, rt := range filtered {
+		wg.Add(1)
+		go func(i int, rt model.WorkspaceTable) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			table := rt
+			if rt.SingleSelect {
+				items, _, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, rt.Name, true, "", 1, 200, nil, model.SQLFilter{})
+				if err != nil {
+					table.DataBase = []map[string]any{}
+				} else {
+					table.DataBase = items
+				}
+
+				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rt.Name); err == nil {
+					table.Headers = a.buildTableHeaders(rt.ID, colTypes, true, true)
+				} else {
+					table.Headers = []model.WorkspaceHeaders{}
+				}
+			} else {
+				table.DataBase = []map[string]any{}
+				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rt.Name); err == nil {
+					table.Headers = a.buildTableHeaders(rt.ID, colTypes, true, true)
+				} else {
+					tlog.Warnw("Failed to get column types for table", "table_id", rt.ID, "error", err)
+					table.Headers = []model.WorkspaceHeaders{}
+				}
+			}
+
+			result[i] = table
+		}(i, rt)
+	}
+
+	wg.Wait()
+	return result, nil
+}
+
 func (a *App) enforceAppAccessAndLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
 	return a.appMemberLevel(ctx, app, user)
 }
@@ -421,4 +495,37 @@ func generateAppToken() (string, error) {
 	}
 
 	return hex.EncodeToString(b), nil
+}
+
+func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string, user model.User) ([]model.TableFieldInfo, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	dataTableID, err := a.Store.Workspace.GetDataTableID(ctx, workspaceID, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to resolve the table an app reads fields from", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
+	}
+
+	if dataTableID == "" || !a.canReadTable(ctx, user, workspaceID, dataTableID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	fields, err := a.Store.Workspace.GetTableFieldsForApp(ctx, workspaceID, dataTableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve table fields for app", "workspace_id", workspaceID, "table_id", dataTableID, "error", err)
+		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
+	}
+
+	hidden := a.hiddenFieldsFor(user, workspaceID, dataTableID)
+
+	return slices.DeleteFunc(fields, func(f model.TableFieldInfo) bool { return hidden[f.Name] }), nil
 }

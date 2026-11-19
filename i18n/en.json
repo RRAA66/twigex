@@ -2362,5 +2362,9 @@
   {
     "id": "workspace.table_fields_failed",
     "translation": "Failed to load table fields"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Failed to load tables"
   }
 ]
