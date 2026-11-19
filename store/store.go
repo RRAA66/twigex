@@ -767,6 +767,8 @@ type WorkspaceStore interface {
 
 	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
+	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
+	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
 	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
 	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
 	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
@@ -779,6 +781,7 @@ type WorkspaceStore interface {
 	// public caller is only token-scoped.
 	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error)
+	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
 	IsAppMember(ctx context.Context, appID, userID string) (bool, int, error)

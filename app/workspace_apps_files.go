@@ -7,9 +7,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -114,6 +117,144 @@ func (a *App) savePendingAppFile(ctx context.Context, storageID, appID, userID s
 	}
 
 	return model.ProjectFileMetadata{ID: id, Name: fh.Filename, Size: fh.Size, Type: mimeType}, nil
+}
+
+// appRowFiles reads the files a row's file fields name. One upload can be
+// sent once in a submission, as the first row would take it from the rest.
+func (a *App) appRowFiles(ctx context.Context, storageID, appID, userID string, fields map[string]interface{}, fileFieldIDs map[string]string, sent map[string]bool) ([]model.WorkspaceAttachment, *model.AppError) {
+	var files []model.WorkspaceAttachment
+	for _, name := range slices.Sorted(maps.Keys(fileFieldIDs)) {
+		ids, ok := formFileIDs(fields[name])
+		if !ok {
+			return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+		}
+
+		for _, id := range ids {
+			if sent[id] {
+				return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+
+			sent[id] = true
+		}
+
+		attachments, err := a.pendingAppAttachments(ctx, storageID, appID, userID, ids)
+		if errors.Is(err, errPendingFileMissing) {
+			return nil, model.NewAppError("workspace.form_file_missing", http.StatusBadRequest)
+		}
+
+		if err != nil {
+			tlog.Errorw("Failed to read an app's uploaded files",
+				"app_id", appID,
+				"storage_id", storageID,
+				"error", err,
+			)
+			return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+		}
+
+		for i := range attachments {
+			attachments[i].FieldID = fileFieldIDs[name]
+		}
+
+		files = append(files, attachments...)
+	}
+
+	return files, nil
+}
+
+// A file uploaded by someone else or to another app counts as missing. The
+// ids were checked with validLinkID, so none can step out of the app's
+// directory.
+func (a *App) pendingAppAttachments(ctx context.Context, storageID, appID, userID string, ids []string) ([]model.WorkspaceAttachment, error) {
+	attachments := make([]model.WorkspaceAttachment, 0, len(ids))
+	for _, id := range ids {
+		pending, err := a.readPendingAppFile(ctx, storageID, appID, id)
+		if err != nil {
+			return nil, err
+		}
+
+		if pending.AppID != appID || pending.UserID != userID {
+			return nil, errPendingFileMissing
+		}
+
+		attachments = append(attachments, model.WorkspaceAttachment{
+			ID:        id,
+			UserID:    userID,
+			Name:      pending.Name,
+			Size:      pending.Size,
+			MimeType:  pending.MimeType,
+			StorageID: storageID,
+		})
+	}
+
+	return attachments, nil
+}
+
+func (a *App) readPendingAppFile(ctx context.Context, storageID, appID, id string) (*pendingAppFile, error) {
+	backend, metaPath, err := a.projectFile(storageID, pendingAppPath(appID, id, ".json"))
+	if err != nil {
+		return nil, err
+	}
+
+	exists, err := backend.FileExists(ctx, metaPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if !exists {
+		return nil, errPendingFileMissing
+	}
+
+	r, err := backend.ReadFile(ctx, metaPath)
+	if err != nil {
+		return nil, err
+	}
+
+	defer r.Close()
+
+	var pending pendingAppFile
+	if err := json.NewDecoder(r).Decode(&pending); err != nil {
+		return nil, err
+	}
+
+	return &pending, nil
+}
+
+// promoteAppFiles moves a submission's files from the pending area to their
+// rows. When one cannot be moved, those already moved go back, so the
+// submission can be sent again.
+func (a *App) promoteAppFiles(ctx context.Context, appID string, files []model.WorkspaceAttachment) error {
+	for i, f := range files {
+		if err := a.moveProjectFile(ctx, f.StorageID, pendingAppPath(appID, f.ID, filepath.Ext(f.Name)), attachmentPath(f)); err != nil {
+			a.demoteAppFiles(ctx, appID, files[:i])
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (a *App) demoteAppFiles(ctx context.Context, appID string, files []model.WorkspaceAttachment) {
+	for _, f := range files {
+		if err := a.moveProjectFile(ctx, f.StorageID, attachmentPath(f), pendingAppPath(appID, f.ID, filepath.Ext(f.Name))); err != nil {
+			tlog.Warnw("Failed to return an app file to its pending area",
+				"app_id", appID,
+				"file_id", f.ID,
+				"error", err,
+			)
+		}
+	}
+}
+
+func (a *App) dropPendingAppFiles(ctx context.Context, appID string, files []model.WorkspaceAttachment) {
+	for _, f := range files {
+		if err := a.removeProjectFile(ctx, f.StorageID, pendingAppPath(appID, f.ID, ".json")); err != nil {
+			tlog.Warnw("Failed to remove a submitted app file's pending record",
+				"app_id", appID,
+				"file_id", f.ID,
+				"error", err,
+			)
+		}
+	}
 }
 
 // SweepPendingAppFiles removes the files uploaded to apps and not submitted

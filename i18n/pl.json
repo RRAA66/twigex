@@ -2272,6 +2272,10 @@
     "translation": "Zmiana statusu wskazuje tabelę lub status, które nie są tu prawidłowe."
   },
   {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "Nie możesz wysłać tej aplikacji: wymaga części, do których Twoja rola nie ma dostępu. Poproś administratora obszaru roboczego."
+  },
+  {
     "id": "server.error",
     "translation": "Błąd serwera. Spróbuj ponownie."
   },
@@ -2306,6 +2310,22 @@
   {
     "id": "workspace.app_submit_failed",
     "translation": "Nie udało się wysłać aplikacji"
+  },
+  {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Nieprawidłowe zgłoszenie"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "To pole jest wymagane"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "Sekcja powtarzalna może zawierać maksymalnie 50 wierszy w jednym zgłoszeniu"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "Ta sekcja nie przyjmuje nowych zgłoszeń"
   },
   {
     "id": "workspace.app_linked_failed",
