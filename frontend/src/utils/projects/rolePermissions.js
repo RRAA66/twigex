@@ -16,6 +16,7 @@ const SECTIONS = [
     { key: "members", permissions: ["add_member_to_workspace", "delete_workspace_member"] },
     { key: "roles", permissions: ["create_roles", "update_roles", "delete_roles"] },
     { key: "workspace", permissions: ["update_workspace"] },
+    { key: "apps", permissions: ["create_app", "update_app", "delete_app"] },
     { key: "other", permissions: ["show_assigned_tasks_only"] },
 ];
 
