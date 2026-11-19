@@ -52,6 +52,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     />
                                 </div>
                             </DialogTitle>
+                            <p
+                                v-if="props.limitToOne && !props.singleSelect"
+                                class="mt-1 text-xs text-gray-500"
+                            >
+                                {{ t("projects.dialogs.grid_view_dialog.single_link_hint") }}
+                            </p>
                         </div>
 
                         <!-- Grid, no flex-1 so the dialog shrinks to fit content -->
@@ -68,6 +74,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 @update:assigneeDialog="onAssigneeChanged($event)"
                                 @selected="onItemSelected"
                                 :isSingleSelect="props.singleSelect"
+                                :limitToOne="props.limitToOne"
                                 :newCurrent="newCurrentTableID"
                                 :totalCount="dialogTotal"
                                 :dialogWorkspaceId="props.workspaceId || route.params.id"
@@ -130,6 +137,9 @@ const props = defineProps({
     tableId: String,
     currentLinkedIDs: Array,
     singleSelect: Boolean,
+    // Only onItemSelected's replace-on-pick reads this. singleSelect elsewhere
+    // means the target is an options table, which a single_link field is not.
+    limitToOne: Boolean,
     field: String,
     editItemLink: Object,
     linkedID: String,
@@ -153,7 +163,7 @@ const onItemSelected = (value, item) => {
     if (item?.id) {
         const id = String(item.id);
 
-        if (props.singleSelect) {
+        if (props.singleSelect || props.limitToOne) {
             selectedIds.value = item.itemSelected ? [id] : [];
         } else if (item.itemSelected) {
             if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id];

@@ -511,6 +511,21 @@ export function fieldChanges(ctx) {
         }
     }
 
+    function onFieldSingleLinkUpdated(fromSocket) {
+        if (
+            route.params.tid !== fromSocket.table_id ||
+            fromSocket.client_id === workspaceStore.getConnectionID
+        ) {
+            return;
+        }
+
+        tableHeaders.value = tableHeaders.value.map((header) =>
+            header.name === fromSocket.field
+                ? { ...header, single_link: fromSocket.single_link }
+                : header,
+        );
+    }
+
     return {
         newFieldHeader,
         removeField,
@@ -521,5 +536,6 @@ export function fieldChanges(ctx) {
         onDeleteSingleField,
         onDeleteField,
         onGridHeaderUpdate,
+        onFieldSingleLinkUpdated,
     };
 }

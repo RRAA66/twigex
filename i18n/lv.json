@@ -1560,6 +1560,10 @@
     "translation": "Neizdevās iegūt filtrētos tabulas datus. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.task_link_single",
+    "translation": "Šim laukam var piesaistīt tikai vienu ierakstu."
+  },
+  {
     "id": "workspace.task_link_update_failed",
     "translation": "Neizdevās atjaunināt uzdevuma saiti. Lūdzu, mēģiniet vēlreiz."
   },
@@ -2206,5 +2210,9 @@
   {
     "id": "workspace.form_image_type_not_allowed",
     "translation": "Izmantojiet JPEG, PNG, GIF vai WebP attēlu."
+  },
+  {
+    "id": "workspace.field_update_failed",
+    "translation": "Neizdevās atjaunināt lauku. Lūdzu, mēģiniet vēlreiz."
   }
 ]
