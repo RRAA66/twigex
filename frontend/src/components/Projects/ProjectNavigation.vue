@@ -284,13 +284,7 @@ const realoadUI = computed({
 const route = useRoute();
 const router = useRouter();
 
-// route.params.id cannot tell a superseded call apart, since this call is
-// what sets it.
-let selectWorkspaceToken = 0;
-
 const selectWorkspace = async (workspace) => {
-    const requestToken = ++selectWorkspaceToken;
-
     workspaceStore.setSavedFlatFilters([
         { field: "", operator: "is", value: "", operatorBetween: "AND" },
     ]);
@@ -306,8 +300,6 @@ const selectWorkspace = async (workspace) => {
             workspaceService.me(workspace.id).catch(() => null),
         ]);
         const fullWorkspace = res.data;
-
-        if (requestToken !== selectWorkspaceToken) return;
 
         if (meRes?.data) {
             rolesStore.setUser(meRes.data);

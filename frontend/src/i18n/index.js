@@ -106,9 +106,6 @@ export function tHtml(key, vars = {}) {
  * - Works in dev AND production
  */
 export async function setLocale(locale) {
-    // A user who never chose a language keeps the server's default.
-    if (!locale) return;
-
     if (!messages[locale]) {
         const loader = localeModules[`./${locale}.json`];
 
