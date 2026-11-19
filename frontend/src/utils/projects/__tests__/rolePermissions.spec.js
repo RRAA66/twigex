@@ -32,6 +32,14 @@ describe("rolePermissionGroups", () => {
         expect(fields(false).map((p) => p.value)).toEqual(["create_fields", "edit_fields"]);
         expect(fields(true)).toEqual([]);
     });
+
+    it("offers no form permissions, as forms follow the view permissions", () => {
+        const values = rolePermissionGroups((key) => key, false).flatMap((g) =>
+            g.items.map((p) => p.value),
+        );
+
+        expect(values.filter((v) => v.endsWith("_form"))).toEqual([]);
+    });
 });
 
 describe("shownRolePermissions", () => {

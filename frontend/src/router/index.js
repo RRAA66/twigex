@@ -81,11 +81,12 @@ import CreateRole from "@/components/Projects/Members/CreateRole.vue";
 import GanttView from "@/components/Projects/GanttView.vue";
 import CalendarView from "@/components/Projects/CalendarView.vue";
 import FormView from "@/components/Projects/Form/FormView.vue";
+import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
 
-// Form pages call endpoints that exist only with the Forms flag on; without
-// them a request falls through to index.html with a 200. Signing in does not
-// reload the config, so one without flags is fetched again.
-async function requireForms() {
+// Form and app pages call endpoints that exist only with their flag on;
+// without them a request falls through to index.html with a 200. Signing in
+// does not reload the config, so one without flags is fetched again.
+async function requireFeature(name) {
     const settingsStore = useSettingsStore();
 
     if (!settingsStore.config?.FeatureFlags) {
@@ -98,7 +99,7 @@ async function requireForms() {
         }
     }
 
-    return settingsStore.isFeatureEnabled("Forms") || { name: "main" };
+    return settingsStore.isFeatureEnabled(name) || { name: "main" };
 }
 
 // MainLayout loads the licence only after the page under it has mounted, too
@@ -118,6 +119,18 @@ async function loadLicense() {
 
     return true;
 }
+
+async function requireAppBuilder() {
+    const allowed = await requireFeature("AppBuilder");
+
+    if (allowed !== true) return allowed;
+
+    await loadLicense();
+
+    return useSettingsStore().isAppBuilderAvailable || { name: "main" };
+}
+
+const requireForms = () => requireFeature("Forms");
 
 const routes = [
     {
@@ -800,6 +813,15 @@ const routes = [
                         },
                         beforeEnter: requireForms,
                         component: FormView,
+                    },
+                    {
+                        path: ":id/app-builder/:appId?",
+                        name: "app-builder",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        beforeEnter: requireAppBuilder,
+                        component: AppBuilderView,
                     },
                     {
                         path: "assigned-to-me",
