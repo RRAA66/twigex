@@ -211,6 +211,17 @@ describe("linkedTableId", () => {
             }),
         ).toBe("t-status");
     });
+
+    it("lists the linked table of a link kept to one row", () => {
+        expect(
+            linkedTableId({
+                field_type: "link",
+                linked_id: "t-rel",
+                single_select: true,
+                parent_table_id: "t-clients",
+            }),
+        ).toBe("t-clients");
+    });
 });
 
 describe("fillableFormFields", () => {
@@ -526,6 +537,37 @@ describe("calculations on a form", () => {
             qty: "",
             price: "",
         });
+    });
+
+    it("works out an advanced formula that names the form's fields by id", () => {
+        const fields = [
+            { header_name: "qty", label: "Quantity" },
+            { header_name: "price", label: "Price" },
+        ];
+        const advanced = {
+            header_name: "total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: "3", price: "2" }, fields)).toBe("6");
+    });
+
+    it("works an advanced formula out after a field is renamed or shares a label", () => {
+        const fields = [
+            { header_name: "qty", label: "Renamed" },
+            { header_name: "price", label: "Price" },
+            { header_name: "price_usd", label: "Price" },
+        ];
+        const advanced = {
+            header_name: "total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price_usd]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: "3", price: "100", price_usd: "2" }, fields)).toBe(
+            "6",
+        );
     });
 
     it("sends no calculation and asks none to be filled in", () => {

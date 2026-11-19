@@ -12,6 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :tableId="props.parentTableID"
             :currentLinkedIDs="selectedItems"
             :singleSelect="props.singleSelect"
+            :limitToOne="props.limitToOne"
             :field="props.field"
             :editItemLink="props.editItemLink"
             :linkedID="props.linkedID"
@@ -19,6 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :linkedItemsForCheckbox="props.linkedItemsForCheckbox"
             :isAtFirstLinkedLevel="props.isAtFirstLinkedLevel"
             :title="props.title"
+            :lock-override="props.lockOverride"
             @saved="emit('saved', $event)"
         />
     </div>
@@ -47,6 +49,10 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    limitToOne: {
+        type: Boolean,
+        default: false,
+    },
     field: {
         type: String,
         default: "",
@@ -72,6 +78,7 @@ const props = defineProps({
         default: false,
     },
     title: { type: String, default: "" },
+    lockOverride: { type: Boolean, default: false },
 });
 
 const route = useRoute();

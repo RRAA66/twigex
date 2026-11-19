@@ -1560,6 +1560,10 @@
     "translation": "Neizdevās iegūt filtrētos tabulas datus. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.task_link_single",
+    "translation": "Šim laukam var piesaistīt tikai vienu ierakstu."
+  },
+  {
     "id": "workspace.task_link_update_failed",
     "translation": "Neizdevās atjaunināt uzdevuma saiti. Lūdzu, mēģiniet vēlreiz."
   },
@@ -1728,6 +1732,10 @@
     "translation": "Neizdevās atjaunināt tabulas atļaujas. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.table_permissions_invalid",
+    "translation": "Tabulas atļaujās kāds ieraksts norādīts vairāk nekā vienreiz."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Neizdevās ielādēt kanban datus. Lūdzu, mēģiniet vēlreiz."
   },
@@ -1750,6 +1758,10 @@
   {
     "id": "workspace.field_formula_update_failed",
     "translation": "Neizdevās atjaunināt lauka formulu. Lūdzu, mēdziniet vēlreiz."
+  },
+  {
+    "id": "workspace.field_formula_invalid",
+    "translation": "Formula ir nepilnīga vai nederīga."
   },
   {
     "id": "workspace.task_page_retrieval_failed",
@@ -2202,5 +2214,153 @@
   {
     "id": "workspace.form_image_type_not_allowed",
     "translation": "Izmantojiet JPEG, PNG, GIF vai WebP attēlu."
+  },
+  {
+    "id": "workspace.field_locked",
+    "translation": "Šo lauku iestatīja lietotnes iesniegums, un to nevar rediģēt tieši."
+  },
+  {
+    "id": "workspace.field_update_failed",
+    "translation": "Neizdevās atjaunināt lauku. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Neizdevās iegūt lietotnes atļaujas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Neizdevās atjaunināt lietotnes atļaujas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "Lietotnes atļaujās ir nezināma lietotne, darbība vai līmenis."
+  },
+  {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Neizdevās iegūt rindu noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Neizdevās atjaunināt rindu noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "Rindu noteikums norāda tabulu, lauku vai ierakstu, kas šeit nav derīgs."
+  },
+  {
+    "id": "workspace.field_permissions_retrieval_failed",
+    "translation": "Neizdevās iegūt lauku piekļuvi. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.field_permissions_update_failed",
+    "translation": "Neizdevās atjaunināt lauku piekļuvi. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.field_permissions_invalid",
+    "translation": "Lauku piekļuve norāda tabulu, lauku vai iestatījumu, kas šeit nav derīgs."
+  },
+  {
+    "id": "workspace.field_not_editable",
+    "translation": "Jūs nevarat mainīt šo lauku."
+  },
+  {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Jūsu loma nevar pārvietot šo rindu uz šo statusu."
+  },
+  {
+    "id": "workspace.record_not_allowed",
+    "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Neizdevās iegūt statusa maiņas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Neizdevās atjaunināt statusa maiņas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "Statusa maiņa norāda tabulu vai statusu, kas šeit nav derīgs."
+  },
+  {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "Jūs nevarat iesniegt šo lietotni: tai vajadzīgas daļas, kurām jūsu lomai nav piekļuves. Vērsieties pie darbvietas administratora."
+  },
+  {
+    "id": "server.error",
+    "translation": "Servera kļūda. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_create_failed",
+    "translation": "Neizdevās izveidot lietotni"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Neizdevās ielādēt lietotni"
+  },
+  {
+    "id": "workspace.app_not_found",
+    "translation": "Lietotne nav atrasta"
+  },
+  {
+    "id": "workspace.app_list_failed",
+    "translation": "Neizdevās ielādēt lietotnes"
+  },
+  {
+    "id": "workspace.app_update_failed",
+    "translation": "Neizdevās atjaunināt lietotni"
+  },
+  {
+    "id": "workspace.app_delete_failed",
+    "translation": "Neizdevās dzēst lietotni"
+  },
+  {
+    "id": "workspace.app_retrieval_failed",
+    "translation": "Neizdevās iegūt lietotni"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Neizdevās iesniegt lietotni"
+  },
+  {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Nederīgs iesniegums"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "Šis lauks ir obligāts"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "Atkārtojošā sadaļā var būt ne vairāk kā 50 rindu vienā iesniegumā"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "Šī sadaļa nepieņem jaunus iesniegumus"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Neizdevās ielādēt saistītos ierakstus"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Saistītā tabula nav atrasta"
+  },
+  {
+    "id": "workspace.app_access_failed",
+    "translation": "Neizdevās pārbaudīt piekļuvi"
+  },
+  {
+    "id": "workspace.app_section_locked",
+    "translation": "Šo sadaļu nevar mainīt, jo tai jau ir iesniegumi"
+  },
+  {
+    "id": "workspace.table_fields_failed",
+    "translation": "Neizdevās ielādēt tabulas laukus"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Neizdevās ielādēt tabulas"
   }
 ]

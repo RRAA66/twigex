@@ -80,6 +80,7 @@ import CreateRole from "@/components/Projects/Members/CreateRole.vue";
 import GanttView from "@/components/Projects/GanttView.vue";
 import CalendarView from "@/components/Projects/CalendarView.vue";
 import FormView from "@/components/Projects/Form/FormView.vue";
+import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
 
 // Form pages call endpoints that exist only with the Forms flag on; without
 // them a request falls through to index.html with a 200. Signing in does not
@@ -781,6 +782,14 @@ const routes = [
                         component: FormView,
                     },
                     {
+                        path: ":id/app-builder/:appId?",
+                        name: "app-builder",
+                        meta: {
+                            requireAuth: true,
+                        },
+                        component: AppBuilderView,
+                    },
+                    {
                         path: "assigned-to-me",
                         name: "assigned-to-me",
                         meta: {
@@ -845,6 +854,12 @@ const routes = [
         meta: {
             requireAuth: false,
         },
+    },
+    {
+        path: "/app/:token",
+        name: "public-app",
+        component: () => import("@/views/Public/PublicAppView.vue"),
+        meta: { requireAuth: false },
     },
     {
         path: "/:catchAll(.*)",

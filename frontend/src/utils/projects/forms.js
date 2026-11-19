@@ -136,8 +136,10 @@ export function formLinkTables(tables, tableId) {
 }
 
 // The table whose rows a link field's picker lists, as the server checks it.
+// An app also marks a link kept to one row single-select; its rows are
+// still those of the linked table.
 export function linkedTableId(field) {
-    if (field.single_select) return field.linked_id || "";
+    if (field.single_select && field.field_type !== "link") return field.linked_id || "";
 
     return field.parent_table_id || field.linked_id || "";
 }
@@ -268,8 +270,9 @@ export function calculationAnswers(fields, values) {
 }
 
 // A calculation's result from the form's answers, worked out as the grid
-// does from a row: a picked row or option counts by its name.
-export function calculatedAnswer(field, values) {
+// does from a row: a picked row or option counts by its name. fields are the
+// form's, for an advanced formula's [references].
+export function calculatedAnswer(field, values, fields = []) {
     const row = Object.fromEntries(
         Object.entries(values || {}).map(([name, value]) => {
             if (Array.isArray(value)) return [name, value.map((item) => item.name).join(", ")];
@@ -281,6 +284,7 @@ export function calculatedAnswer(field, values) {
     const result = calculateRowValueForRow(
         { header_usage: "calculations", formula: field.formula },
         row,
+        fields,
     );
 
     return result === "" ? "" : formatCellValue(result).trim();

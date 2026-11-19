@@ -52,6 +52,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     />
                                 </div>
                             </DialogTitle>
+                            <p
+                                v-if="props.limitToOne && !props.singleSelect"
+                                class="mt-1 text-xs text-gray-500"
+                            >
+                                {{ t("projects.dialogs.grid_view_dialog.single_link_hint") }}
+                            </p>
                         </div>
 
                         <!-- Grid, no flex-1 so the dialog shrinks to fit content -->
@@ -68,6 +74,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 @update:assigneeDialog="onAssigneeChanged($event)"
                                 @selected="onItemSelected"
                                 :isSingleSelect="props.singleSelect"
+                                :limitToOne="props.limitToOne"
                                 :newCurrent="newCurrentTableID"
                                 :totalCount="dialogTotal"
                                 :dialogWorkspaceId="props.workspaceId || route.params.id"
@@ -93,6 +100,15 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </Dialog>
     </TransitionRoot>
+
+    <ConfirmDialog
+        :open="lockConfirmOpen"
+        :title="t('projects.grid_view.locked_field_confirm_title')"
+        :message="t('projects.grid_view.locked_field_confirm_message')"
+        :confirm-label="t('projects.grid_view.locked_field_confirm_button')"
+        @confirm="confirmLinkOverride"
+        @close="cancelLinkOverride"
+    />
 </template>
 
 <script setup>
@@ -107,7 +123,9 @@ import { useShownFilter } from "@/composables/projects/useShownFilter";
 import { useTaskCompletion } from "@/composables/projects/useTaskCompletion";
 import { useGoToTable } from "@/composables/projects/useGoToTable";
 import { useAlertStore } from "@/store/alerts";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { extractErrorMessage } from "@/utils/errors";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from "@headlessui/vue";
 import { ArrowTopRightOnSquareIcon } from "@heroicons/vue/24/outline";
 import { useRoute } from "vue-router";
@@ -130,6 +148,9 @@ const props = defineProps({
     tableId: String,
     currentLinkedIDs: Array,
     singleSelect: Boolean,
+    // Only onItemSelected's replace-on-pick reads this. singleSelect elsewhere
+    // means the target is an options table, which a single_link field is not.
+    limitToOne: Boolean,
     field: String,
     editItemLink: Object,
     linkedID: String,
@@ -137,6 +158,8 @@ const props = defineProps({
     linkedItemsForCheckbox: Array,
     isAtFirstLinkedLevel: Boolean,
     title: { type: String, default: "" },
+    // The locked field's override was confirmed before the dialog opened.
+    lockOverride: { type: Boolean, default: false },
 });
 
 const getSelectedItem = computed({
@@ -153,7 +176,7 @@ const onItemSelected = (value, item) => {
     if (item?.id) {
         const id = String(item.id);
 
-        if (props.singleSelect) {
+        if (props.singleSelect || props.limitToOne) {
             selectedIds.value = item.itemSelected ? [id] : [];
         } else if (item.itemSelected) {
             if (!selectedIds.value.includes(id)) selectedIds.value = [...selectedIds.value, id];
@@ -197,6 +220,10 @@ const { matchesShownFilter } = useShownFilter();
 const taskCompletion = useTaskCompletion();
 const checkIfTaskShouldBeVisible = (taskId) =>
     matchesShownFilter(route.params.id, route.params.tid, taskId);
+
+const rolesStore = useWorkspaceRolesStore();
+const lockConfirmOpen = ref(false);
+const pendingLinkOverride = ref(null);
 
 // A task the filter hid is no longer among the rows, so when it matches again
 // the page is read anew, which puts it where it sorts.
@@ -619,54 +646,81 @@ const linkSelectedItems = async () => {
 
     if (completion === null) return;
 
-    workspaceService
-        .updateTableLink({
-            workspace_id: props.workspaceId,
-            table_id: tableID,
-            task_id: props.editItemLink.id,
-            parent_table_id: props.linkedID,
-            single_select: props.singleSelect,
-            field: fieldName,
-            ...change,
-        })
-        .then((response) => {
-            // Sent before either branch below: a dialog opened from a dialog
-            // keeps rows of its own, which a task created there is not in.
-            const linked = response.data?.newLinkedItems;
-            const saved = props.singleSelect
-                ? {
-                      taskId: props.editItemLink.id,
-                      field: fieldName,
-                      value: response.data?.cleared ? null : response.data,
-                  }
-                : linked?.item_field_name
-                  ? {
-                        taskId: props.editItemLink.id,
-                        field: linked.item_field_name,
-                        value: Array.isArray(linked.item_names) ? linked.item_names : [],
-                    }
-                  : null;
+    const attemptLink = (override) => {
+        workspaceService
+            .updateTableLink({
+                workspace_id: props.workspaceId,
+                table_id: tableID,
+                task_id: props.editItemLink.id,
+                parent_table_id: props.linkedID,
+                single_select: props.singleSelect,
+                field: fieldName,
+                override,
+                ...change,
+            })
+            .then((response) => {
+                // Sent before either branch below: a dialog opened from a dialog
+                // keeps rows of its own, which a task created there is not in.
+                const linked = response.data?.newLinkedItems;
+                const saved = props.singleSelect
+                    ? {
+                          taskId: props.editItemLink.id,
+                          field: fieldName,
+                          value: response.data?.cleared ? null : response.data,
+                      }
+                    : linked?.item_field_name
+                      ? {
+                            taskId: props.editItemLink.id,
+                            field: linked.item_field_name,
+                            value: Array.isArray(linked.item_names) ? linked.item_names : [],
+                        }
+                      : null;
 
-            if (saved) emit("saved", saved);
-            completion?.afterSave();
+                if (saved) emit("saved", saved);
+                completion?.afterSave();
 
-            initialIds.value = [...selected];
-            if (!saved) return;
+                initialIds.value = [...selected];
+                if (!saved) return;
 
-            if (propsLinkedUpdate.value) {
-                if (!showInNestedDialog(saved)) return;
-                showOnBoard(saved, false);
-            } else {
-                showInGrid(saved);
-                showOnBoard(saved, props.singleSelect);
-            }
-        })
-        .catch((error) => {
-            useAlertStore().showError(extractErrorMessage(error));
-        });
+                if (propsLinkedUpdate.value) {
+                    if (!showInNestedDialog(saved)) return;
+                    showOnBoard(saved, false);
+                } else {
+                    showInGrid(saved);
+                    showOnBoard(saved, props.singleSelect);
+                }
+            })
+            .catch((error) => {
+                if (
+                    error?.response?.data?.id === "workspace.field_locked" &&
+                    rolesStore.canEditLockedFields(tableID) &&
+                    !override
+                ) {
+                    pendingLinkOverride.value = () => attemptLink(true);
+                    lockConfirmOpen.value = true;
+                } else {
+                    useAlertStore().showError(extractErrorMessage(error));
+                }
+            });
+    };
+
+    attemptLink(props.lockOverride);
 
     closeDialog();
     isTouchedCheckbox.value = false;
+};
+
+const confirmLinkOverride = () => {
+    const retry = pendingLinkOverride.value;
+
+    lockConfirmOpen.value = false;
+    pendingLinkOverride.value = null;
+    retry?.();
+};
+
+const cancelLinkOverride = () => {
+    lockConfirmOpen.value = false;
+    pendingLinkOverride.value = null;
 };
 
 const taskLists = computed({

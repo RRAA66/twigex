@@ -81,6 +81,35 @@ describe("FormPersonPicker", () => {
         expect(w.find("input").element.value).toBe("Ann Lee");
     });
 
+    it("lists the given members in place of the workspace's, matching the search", async () => {
+        w = mount(FormPersonPicker, {
+            props: { workspaceId: "w1", members: [ann, ben] },
+            attachTo: document.body,
+        });
+
+        await open(w);
+        await w.find("input").setValue("lee");
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await flushPromises();
+
+        const options = [...document.querySelectorAll("[role=option]")].map((o) =>
+            o.textContent.trim(),
+        );
+
+        expect(workspaceService.searchWorkspaceMembers).not.toHaveBeenCalled();
+        expect(options).toEqual(["Ann Lee"]);
+    });
+
+    it("names a picked member from the given members", async () => {
+        w = mount(FormPersonPicker, {
+            props: { workspaceId: "w1", members: [ann], modelValue: "u1" },
+            attachTo: document.body,
+        });
+        await flushPromises();
+
+        expect(w.find("input").element.value).toBe("Ann Lee");
+    });
+
     it("answers no one when cleared", async () => {
         useUserStore().addUsers([ann]);
         w = mountPicker("u1");

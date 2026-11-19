@@ -6,8 +6,10 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
+	"github.com/twigex/twigex/config"
 	"github.com/twigex/twigex/model"
 )
 
@@ -193,5 +195,151 @@ func TestTheLastAdminCannotGiveUpTheAdminRole(t *testing.T) {
 	_, appErr := a.UpdateWorkspaceMemberRole("w1", "boss", model.ProjectWorkspaceUserRoleID, projectBoss)
 	if appErr == nil || appErr.ID != "workspace.last_admin" {
 		t.Errorf("want workspace.last_admin, got %v", appErr)
+	}
+}
+
+func TestProjectRoleEditorsCannotWidenTablesOfRolesTheyHold(t *testing.T) {
+	a, _ := projectRoleGuardApp()
+	perms := []model.TablePermission{{ID: "p1", TableID: "t1", Action: model.PermissionDeleteTask}}
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleTablePermissions(projectManager, "w1", "manager", perms))
+
+	wantForbidden(t, "admin role", "workspace.admin_role_required",
+		a.UpdateRoleTablePermissions(projectManager, "w1", model.ProjectWorkspaceAdminRoleID, perms))
+}
+
+type fakeRowRuleGuardStore struct {
+	*fakeProjectRoleGuardStore
+}
+
+func (fakeRowRuleGuardStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	if tableID == "t-here" {
+		return "w1", nil
+	}
+	return "w2", nil
+}
+
+func TestProjectRoleEditorsSaveOnlyValidRowRules(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleRowRules(ctx, projectManager, "w1", "manager", []model.RowRule{{TableID: "t-here", FieldName: "client", RecordID: "acme"}}))
+
+	for name, rule := range map[string]model.RowRule{
+		"a table of another workspace": {TableID: "t-elsewhere", FieldName: "client", RecordID: "acme"},
+		"no record":                    {TableID: "t-here", FieldName: "client"},
+	} {
+		appErr := a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{rule})
+		if appErr == nil || appErr.ID != "workspace.row_rules_invalid" {
+			t.Errorf("%s: got %v, want workspace.row_rules_invalid", name, appErr)
+		}
+	}
+}
+
+func TestProjectRoleEditorsSaveOnlyValidFieldAccess(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "manager", []model.FieldPermission{{TableID: "t-here", FieldName: "cost", Access: "hidden"}}))
+
+	for name, perm := range map[string]model.FieldPermission{
+		"a table of another workspace": {TableID: "t-elsewhere", FieldName: "cost", Access: "hidden"},
+		"an unknown setting":           {TableID: "t-here", FieldName: "cost", Access: "editable"},
+	} {
+		appErr := a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "editor", []model.FieldPermission{perm})
+		if appErr == nil || appErr.ID != "workspace.field_permissions_invalid" {
+			t.Errorf("%s: got %v, want workspace.field_permissions_invalid", name, appErr)
+		}
+	}
+}
+
+// The store keeps each entry once, so a repeated one is the request's fault,
+// not a failure to save.
+func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+	ctx := context.Background()
+
+	checks := map[string]*model.AppError{
+		"table permissions": a.UpdateRoleTablePermissions(projectManager, "w1", "editor", []model.TablePermission{
+			{TableID: "t-here", Action: "view"}, {TableID: "t-here", Action: "view"},
+		}),
+		"field access": a.UpdateRoleFieldPermissions(ctx, projectManager, "w1", "editor", []model.FieldPermission{
+			{TableID: "t-here", FieldName: "cost", Access: "hidden"}, {TableID: "t-here", FieldName: "cost", Access: "read_only"},
+		}),
+		"status moves": a.UpdateRoleStatusMoves(ctx, projectManager, "w1", "editor", []model.StatusMove{
+			{TableID: "t-here", FromStatus: "a", ToStatus: "b"}, {TableID: "t-here", FromStatus: "a", ToStatus: "b", LocksRow: true},
+		}),
+		"row rules": a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{
+			{TableID: "t-here", FieldName: "client", RecordID: "acme"}, {TableID: "t-here", FieldName: "client", RecordID: "acme"},
+		}),
+		"app permissions": a.UpdateRoleAppPermissions(ctx, projectManager, "w1", "editor", []model.AppPermission{
+			{AppID: "app1", Action: "view"}, {AppID: "app1", Action: "view", Level: 2},
+		}),
+	}
+
+	for name, appErr := range checks {
+		if appErr == nil || appErr.Status != http.StatusBadRequest {
+			t.Errorf("%s: got %v, want 400", name, appErr)
+		}
+	}
+}
+
+type fakeRoleModeStore struct {
+	*fakeProjectRoleGuardStore
+	cleared []string
+}
+
+func (f *fakeRoleModeStore) GetRoleByID(_, roleID string) (*model.ProjectWorkspaceRole, error) {
+	return &model.ProjectWorkspaceRole{ID: roleID, Name: roleID, PerTableMode: true}, nil
+}
+
+func (f *fakeRoleModeStore) UpdateRole(string, *model.ProjectWorkspaceRole) error { return nil }
+
+func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(_, _ string, perms []model.TablePermission) error {
+	return f.clear("tables", len(perms))
+}
+
+func (f *fakeRoleModeStore) UpdateRowRulesForRole(_ context.Context, _, _ string, rules []model.RowRule) error {
+	return f.clear("row rules", len(rules))
+}
+
+func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(_ context.Context, _, _ string, perms []model.FieldPermission) error {
+	return f.clear("fields", len(perms))
+}
+
+func (f *fakeRoleModeStore) UpdateStatusMovesForRole(_ context.Context, _, _ string, moves []model.StatusMove) error {
+	return f.clear("status moves", len(moves))
+}
+
+func (f *fakeRoleModeStore) clear(what string, kept int) error {
+	if kept == 0 {
+		f.cleared = append(f.cleared, what)
+	}
+	return nil
+}
+
+func TestARoleLeavingPerTableModeDropsItsTableRules(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	ws := &fakeRoleModeStore{fakeProjectRoleGuardStore: guard}
+	a.Store.Workspace = ws
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+
+	off := false
+	if _, appErr := a.UpdateProjectWorkspaceRole(projectBoss, "w1", "editor", model.ProjectWorkspaceRolePatch{PerTableMode: &off}); appErr != nil {
+		t.Fatalf("UpdateProjectWorkspaceRole: %v", appErr)
+	}
+
+	slices.Sort(ws.cleared)
+	if want := []string{"fields", "row rules", "status moves", "tables"}; !slices.Equal(ws.cleared, want) {
+		t.Errorf("cleared %v, want %v", ws.cleared, want)
 	}
 }

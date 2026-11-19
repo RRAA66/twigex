@@ -47,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             expandedTasks.has(item.id),
                             item.itemSelected,
                             canEditRow,
+                            readOnlyFields,
                             editableField.item?.id === item.id && lastClickedElement !== 'checkbox'
                                 ? editableField.colIndex
                                 : -1,
@@ -71,16 +72,32 @@ SPDX-License-Identifier: AGPL-3.0-only
                         >
                             <div
                                 v-if="header.visible"
-                                @click="startCellEdit(colIndex, item)"
+                                @click="startCellEdit(colIndex, item, {}, $event)"
                                 :class="[
                                     'clickable-area group/cell',
-                                    !canEditRow && 'cursor-not-allowed',
-                                    canEditRow &&
+                                    !canEditCell(header) && 'cursor-not-allowed',
+                                    canEditCell(header) &&
                                         colIndex > 1 &&
                                         !isEditing(colIndex, item) &&
                                         'rounded-lg outline outline-1 -outline-offset-4 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300',
                                 ]"
                             >
+                                <span
+                                    v-if="
+                                        item.locked_fields?.includes(header.name) &&
+                                        !isEditing(colIndex, item)
+                                    "
+                                    class="flex-shrink-0 mr-1"
+                                    :title="t('projects.grid_view.locked_field_hint')"
+                                >
+                                    <LockClosedIcon
+                                        class="w-3 h-3 text-red-400"
+                                        aria-hidden="true"
+                                    />
+                                    <span class="sr-only">
+                                        {{ t("projects.grid_view.locked_field_hint") }}
+                                    </span>
+                                </span>
                                 <div
                                     v-if="getHeaderType(colIndex).header_type === 'TINYINT'"
                                     class="text-left alignLeft flex items-center"
@@ -88,7 +105,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <input
                                         type="checkbox"
                                         :checked="!!item[header.name]"
-                                        :disabled="!canEditRow"
+                                        :disabled="!canEditCell(header)"
+                                        @click.stop="
+                                            handleLockedCheckboxClick($event, item, colIndex)
+                                        "
                                         @change="toggleCheckbox(item, colIndex, $event)"
                                         class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
                                     />
@@ -106,7 +126,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         :value="item[header.name] || ''"
                                         :label="statusTypeLabel(item[header.name])"
                                         :options="statusTypeOptions"
-                                        :disabled="!canEditRow"
+                                        :disabled="!canEditCell(header)"
                                         @select="updateStatusType(item, colIndex, $event)"
                                         @denied="
                                             useAlertStore().showError(
@@ -351,7 +371,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                     class="hidden items-center p-1 text-gray-700 bg-gray-200 rounded shadow hover:bg-gray-300 focus:flex focus:outline-none group-hover/url:flex [@media(hover:none)]:flex focus:ring-1 focus:ring-gray-400 focus:ring-offset-0"
                                                     @pointerdown.stop.prevent="
                                                         () => {
-                                                            if (canEditRow) {
+                                                            if (canEditCell(header)) {
                                                                 editableField.colIndex = colIndex;
                                                                 editableField.item = item;
                                                             }
@@ -495,11 +515,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                             class="flex items-center min-w-0 flex-1"
                                                         >
                                                             <span
-                                                                class="ml-1 truncate cursor-pointer min-w-0 flex-1"
+                                                                class="ml-1 truncate min-w-0 flex-1"
                                                                 :class="
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name'
-                                                                        ? 'text-sm font-medium text-gray-800'
+                                                                        ? 'text-sm font-medium text-gray-800 cursor-pointer'
                                                                         : 'text-[13px] font-normal text-gray-700'
                                                                 "
                                                                 :title="item[header.name]"
@@ -513,7 +533,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name' &&
                                                                     !isDialog &&
-                                                                    renameTask(colIndex, item)
+                                                                    renameTask(
+                                                                        colIndex,
+                                                                        item,
+                                                                        $event,
+                                                                    )
                                                                 "
                                                             >
                                                                 <div
@@ -572,7 +596,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name' &&
                                                                     !isDialog &&
-                                                                    canEditRow
+                                                                    canEditCell(header)
                                                                 "
                                                                 type="button"
                                                                 class="rounded p-0.5 text-gray-400 opacity-0 hover:bg-gray-100 hover:text-gray-600 focus:opacity-100 group-hover/cell:opacity-100 [@media(hover:none)]:opacity-100"
@@ -581,9 +605,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                     t('common.button.rename')
                                                                 "
                                                                 @click.stop="
-                                                                    startCellEdit(colIndex, item, {
-                                                                        name: true,
-                                                                    })
+                                                                    startCellEdit(
+                                                                        colIndex,
+                                                                        item,
+                                                                        { name: true },
+                                                                        $event,
+                                                                    )
                                                                 "
                                                             >
                                                                 <PencilIcon
@@ -612,7 +639,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                 v-if="
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name' &&
-                                                                    !props.isSingleSelect
+                                                                    !props.isSingleSelect &&
+                                                                    canCreateRow
                                                                 "
                                                                 class="p-1 rounded-full hover:bg-gray-100 focus:outline-none focus:ring-1 focus:ring-inset focus:ring-gray-300 flex-shrink-0"
                                                                 @click.stop="addSubtask(item)"
@@ -631,7 +659,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                         <button
                                                             v-if="
                                                                 isDialog &&
-                                                                canEditRow &&
+                                                                canDeleteRow &&
                                                                 getHeaderType(colIndex)
                                                                     .header_name === 'name' &&
                                                                 !isProtectedStatus(colIndex, item)
@@ -662,8 +690,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         id="hs-color-input"
                                         :value="item[header.name] || '#000000'"
                                         :title="t('projects.grid_view.choose_your_color')"
-                                        :disabled="!canEditRow"
-                                        @change="canEditRow && saveValue(colIndex, item, $event)"
+                                        :disabled="!canEditCell(header)"
+                                        @change="
+                                            canEditCell(header) && saveValue(colIndex, item, $event)
+                                        "
                                     />
                                 </div>
 
@@ -678,9 +708,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         type="button"
                                         class="flex w-full min-w-0 items-center gap-x-1.5 text-left text-[13px] text-gray-700"
                                         :title="t('projects.grid_view.pick_a_date')"
-                                        @click.stop="
-                                            toggleDatePickerPopover($event, item, colIndex)
-                                        "
+                                        @click.stop="openDatePicker($event, item, colIndex, header)"
                                     >
                                         <CalendarIcon
                                             class="h-4 w-4 flex-none text-gray-400"
@@ -743,7 +771,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             class="flex w-full min-w-0 items-center gap-x-1.5 text-left text-[13px] text-gray-700"
                                             :title="t('projects.grid_view.pick_a_date')"
                                             @click.stop="
-                                                toggleDatePickerPopover($event, item, colIndex)
+                                                openDatePicker($event, item, colIndex, header)
                                             "
                                         >
                                             <CalendarIcon
@@ -902,7 +930,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </div>
                     </div>
 
-                    <div v-if="canAddRow" class="new-task-row-sticky">
+                    <div v-if="canCreateRow" class="new-task-row-sticky">
                         <div :class="!isAddingTask ? 'grid-row empty-row' : 'grid-row'">
                             <div
                                 class="grid-item-text"
@@ -949,7 +977,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         class="text-xs text-gray-600 truncate"
                                         style="padding-left: 6px"
                                     >
-                                        {{ columnTotal(getHeaderType(colIndex), tableData) }}
+                                        {{
+                                            columnTotal(
+                                                getHeaderType(colIndex),
+                                                tableData,
+                                                tableHeaders,
+                                            )
+                                        }}
                                     </span>
                                 </template>
                             </div>
@@ -1009,6 +1043,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :linkedID="linkedID"
                 :editItemLink="editItemLink"
                 :singleSelect="singleSelect"
+                :limitToOne="limitToOne"
                 :field="field"
                 :selectedItemsForLinked="selectedItems"
                 :parentTableID="parentTableID"
@@ -1016,6 +1051,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :linkedItemsForCheckbox="linkedItemsForCheckbox"
                 :isAtFirstLinkedLevel="isAtFirstLinkedLevel"
                 :title="linkedTitle"
+                :lock-override="linkLockOverride"
                 @saved="applyLinkedSave"
             />
         </div>
@@ -1069,6 +1105,18 @@ SPDX-License-Identifier: AGPL-3.0-only
             :field="field"
             :masterLinkTask="masterLinkTask"
         />
+
+        <InlineWarningPopover ref="lockWarningRef" />
+
+        <ConfirmDialog
+            :open="lockConfirmOpen"
+            :title="t('projects.grid_view.locked_field_confirm_title')"
+            :message="t('projects.grid_view.locked_field_confirm_message')"
+            :confirm-label="t('projects.grid_view.locked_field_confirm_button')"
+            @confirm="confirmLockOverride"
+            @close="cancelLockOverride"
+            @after-leave="lockConfirmClosed"
+        />
     </div>
 </template>
 
@@ -1085,7 +1133,13 @@ import {
     watch,
     watchEffect,
 } from "vue";
-import { PlusIcon, PaperClipIcon, UserPlusIcon, CalendarIcon } from "@heroicons/vue/24/outline";
+import {
+    PlusIcon,
+    PaperClipIcon,
+    UserPlusIcon,
+    CalendarIcon,
+    LockClosedIcon,
+} from "@heroicons/vue/24/outline";
 import LinkedTableDialog from "@/components/Projects/Dialogs/LinkedTableDialog.vue";
 import ShareWorkspaceDialog from "@/components/Projects/Members/ShareWorkspaceDialog.vue";
 import { useRouter, useRoute } from "vue-router";
@@ -1093,12 +1147,14 @@ import UserAvatarWithText from "@/components/UserAvatarWithText.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import BaseButton from "@/components/BaseButton.vue";
 import BasePagination from "@/components/BasePagination.vue";
+import InlineWarningPopover from "@/components/InlineWarningPopover.vue";
 import { useUserStore } from "@/store/user";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import workspaceService from "@/services/workspaceService";
 import { useShownFilter } from "@/composables/projects/useShownFilter";
 import { useGoToTable } from "@/composables/projects/useGoToTable";
 import { useLinkedTableDialog } from "@/composables/projects/useLinkedTableDialog";
+import { useLockedFieldGuard } from "@/composables/projects/useLockedFieldGuard";
 import { useDatePickerPopover } from "@/composables/projects/useDatePickerPopover";
 import { useItemMenu } from "@/composables/projects/useItemMenu";
 import { onReconnect } from "@/js/websocket";
@@ -1120,11 +1176,14 @@ import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { isBlank, newFieldColumn, normalizeTaskRow, withoutTask } from "@/utils/projects/rows";
 import {
+    keepServedColumns,
     parseViewSort,
     pickView,
+    readOnlyFieldNames,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
+    withReadOnly,
 } from "@/utils/projects/gridView";
 import { safeHref } from "@/utils/links";
 import { withoutFilterOptions } from "@/utils/projects/filterCombine";
@@ -1222,7 +1281,10 @@ const confirmDelete = async () => {
 };
 
 const triggerFileInput = (item, colIndex) =>
-    chooseFiles(`[data-file-id="fileInput-${item.id}-${colIndex}"]`, canEditRow.value);
+    chooseFiles(
+        `[data-file-id="fileInput-${item.id}-${colIndex}"]`,
+        canEditCell(tableHeaders.value[colIndex]),
+    );
 
 const handleFileUpload = async (event, item, colIndex) => {
     const files = Array.from(event.target.files);
@@ -1319,7 +1381,9 @@ function onHeaderDrop(evt) {
         .updateGridHeaderOrder({
             workspace_id: route.params.id,
             table_id: route.params.tid,
-            headers: tableHeaders.value.map((header) => ({
+            // The view's order is shared, so the columns this user's role
+            // withholds keep their place for everyone else.
+            headers: [...tableHeaders.value, ...withheldColumns].map((header) => ({
                 id: header.id,
                 name: header.name,
             })),
@@ -1348,6 +1412,9 @@ const props = defineProps({
     tableHeaders: Array,
     tableData: Array,
     isSingleSelect: Boolean,
+    // Replace-on-pick for a single_link field, without implying an options
+    // table as isSingleSelect does.
+    limitToOne: Boolean,
     columnWidths: Array,
     totalCount: Number, // total rows from backend (dialog mode)
     dialogWorkspaceId: String, // workspace id for fetchPage in dialog mode
@@ -1383,6 +1450,26 @@ const {
     canOpen: () => canEditRow.value,
     onOpen: (item) => bumpRowEdit(item.id),
 });
+
+// Closing an already-open popover (clicking its own field again) doesn't
+// need the lock check repeated; only opening it does.
+const openDatePicker = (event, item, colIndex, header) => {
+    const alreadyOpenForThis =
+        datePickerPopoverVisible.value &&
+        activeDatePickerPopoverItem.value === item &&
+        activeDatePickerColIndex.value === colIndex;
+
+    if (alreadyOpenForThis) {
+        toggleDatePickerPopover(event, item, colIndex);
+
+        return;
+    }
+
+    if (!canEditCell(header)) return;
+
+    guardLockedField(header, item, event, () => toggleDatePickerPopover(event, item, colIndex));
+};
+
 const selectedUserID = ref(null);
 
 const dialogTableID = computed({
@@ -1439,7 +1526,6 @@ const workspaceStore = useWorkspaceStore();
 const { loadTablePreset, storeTablePreset } = useTableFilters();
 const rolesStore = useWorkspaceRolesStore();
 const canManageOptions = computed(() => rolesStore.canManageOptions(route.params.tid));
-const canAddRow = computed(() => !props.isSingleSelect || canManageOptions.value);
 const canEditRow = computed(() => {
     if (props.isDialog && props.isSingleSelect) {
         return canManageOptions.value;
@@ -1448,6 +1534,28 @@ const canEditRow = computed(() => {
     return rolesStore.canRowAction(
         props.isDialog ? dialogTableID.value : route.params.tid,
         "update_task",
+    );
+});
+// Fields the user's role may see but not change, as the page's rows name them.
+const readOnlyFields = ref(new Set());
+const canEditCell = (header) =>
+    canEditRow.value && !header?.read_only && !readOnlyFields.value.has(header?.name);
+const canCreateRow = computed(() => {
+    if (props.isSingleSelect) return canManageOptions.value;
+
+    return rolesStore.canRowAction(
+        props.isDialog ? dialogTableID.value : route.params.tid,
+        "create_task",
+    );
+});
+const canDeleteRow = computed(() => {
+    if (props.isDialog && props.isSingleSelect) {
+        return canManageOptions.value;
+    }
+
+    return rolesStore.canRowAction(
+        props.isDialog ? dialogTableID.value : route.params.tid,
+        "delete_task",
     );
 });
 const canEditFields = computed(() => {
@@ -1478,6 +1586,11 @@ const canManageFields = computed(() => {
         rolesStore.grantedOnTable(tableId, "create_fields")
     );
 });
+// A locked field stays locked unless explicitly granted; an empty
+// permission list grants nothing.
+const canOverrideLockedFields = computed(() =>
+    rolesStore.canEditLockedFields(props.isDialog ? dialogTableID.value : route.params.tid),
+);
 const tableUniqueId = ref(`table-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
 
 const setFullViewHeaders = computed({
@@ -1754,9 +1867,11 @@ const {
     parentTableID,
     title: linkedTitle,
     singleSelect,
+    limitToOne,
     linkedID,
     editItemLink,
     linkedItemsForCheckbox,
+    lockOverride: linkLockOverride,
     isAtFirstLinkedLevel,
     openFor: openLinkedTableDialog,
     close: closeLinkedDialog,
@@ -1974,16 +2089,27 @@ const openTaskOnClick = (item, colIndex) => {
     nameClickTimer = setTimeout(() => showFullView(item, colIndex, "task"), 250);
 };
 
-const renameTask = (colIndex, item) => {
+const renameTask = (colIndex, item, event) => {
     clearTimeout(nameClickTimer);
-    startCellEdit(colIndex, item, { name: true });
+    startCellEdit(colIndex, item, { name: true }, event);
 };
 
 onBeforeUnmount(() => clearTimeout(nameClickTimer));
 
-const startCellEdit = (colIndex, item, { name = false } = {}) => {
-    if (!canEditRow.value || isEditing(colIndex, item)) return;
+const startCellEdit = (colIndex, item, opts = {}, event = null) => {
+    const header = tableHeaders.value[colIndex];
 
+    if (!canEditCell(header) || isEditing(colIndex, item)) return;
+
+    const open = cellEditorOpener(colIndex, item, opts);
+
+    // An admin confirms before any editor opens, rather than having the save
+    // rejected afterwards, and only when one does open.
+    if (open) guardLockedField(header, item, event, open);
+};
+
+// What opens to edit the cell, or null when nothing does.
+const cellEditorOpener = (colIndex, item, { name = false } = {}) => {
     const header = tableHeaders.value[colIndex];
 
     // An option or linked records cell opens its picker from anywhere in it,
@@ -1996,33 +2122,27 @@ const startCellEdit = (colIndex, item, { name = false } = {}) => {
         !["assignee", "default_assignee", "master link", "file", "url"].includes(usage) &&
         ["TEXT", "VARCHAR", "INT"].includes((header.header_type || "").toUpperCase())
     ) {
-        openLinkedTableDialog(item, colIndex);
-
-        return;
+        // The dialog saves the link itself, so the approval travels with it.
+        return () =>
+            openLinkedTableDialog(item, colIndex, {
+                override: consumeLockOverrideApproval(item, header.name),
+            });
     }
 
     // A link to a table, a website or a file opens from anywhere in its cell
     // too. What the cell shows, a link or a file, stops its own clicks.
-    if (!name && usage === "master link") {
-        openMasterLinkTableDialog(item, colIndex);
-
-        return;
-    }
+    if (!name && usage === "master link") return () => openMasterLinkTableDialog(item, colIndex);
 
     if (!name && usage === "url") {
-        editableField.colIndex = colIndex;
-        editableField.item = item;
-
-        return;
+        return () => {
+            editableField.colIndex = colIndex;
+            editableField.item = item;
+        };
     }
 
-    if (!name && usage === "file") {
-        triggerFileInput(item, colIndex);
+    if (!name && usage === "file") return () => triggerFileInput(item, colIndex);
 
-        return;
-    }
-
-    if (!name && !isTypedInPlace(header)) return;
+    if (!name && !isTypedInPlace(header)) return null;
 
     const PROTECTED_STATUSES = ["Completed", "Cancelled"];
 
@@ -2031,18 +2151,38 @@ const startCellEdit = (colIndex, item, { name = false } = {}) => {
         header?.name === "name" &&
         PROTECTED_STATUSES.includes(item._original_name || item.name)
     ) {
-        return;
+        return null;
     }
 
-    editableField.colIndex = colIndex;
-    editableField.item = item;
-    editableField.fieldName = header?.name || null;
-    editableValue.value = item[header?.name];
-    bumpRowEdit(item.id);
+    return () => {
+        editableField.colIndex = colIndex;
+        editableField.item = item;
+        editableField.fieldName = header?.name || null;
+        editableValue.value = item[header?.name];
+        bumpRowEdit(item.id);
+    };
+};
+
+// preventDefault on a checkbox's own click (not change, which fires too late
+// to stop it) cancels its native toggle, so a locked field never flips before
+// guardLockedField has asked. Approval flips it manually and saves directly.
+const handleLockedCheckboxClick = (event, item, colIndex) => {
+    const header = tableHeaders.value[colIndex];
+
+    if (!item?.locked_fields?.includes(header?.name)) return;
+
+    event.preventDefault();
+
+    guardLockedField(header, item, event, () => {
+        const checkbox = event.target;
+
+        checkbox.checked = !checkbox.checked;
+        toggleCheckbox(item, colIndex, { target: checkbox });
+    });
 };
 
 const toggleCheckbox = async (item, colIndex, event) => {
-    if (!canEditRow.value) {
+    if (!canEditCell(tableHeaders.value[colIndex])) {
         event.preventDefault();
 
         return;
@@ -2067,6 +2207,30 @@ const toggleCheckbox = async (item, colIndex, event) => {
 };
 
 const lastClickedElement = ref(null);
+const lockWarningRef = ref(null);
+
+const {
+    confirmOpen: lockConfirmOpen,
+    guard: guardLockedField,
+    consumeApproval: consumeLockOverrideApproval,
+    clearApproval: clearLockOverrideApproval,
+    askOverride: askLockOverride,
+    confirm: confirmLockOverride,
+    cancel: cancelLockOverride,
+    closed: lockConfirmClosed,
+} = useLockedFieldGuard({
+    canOverride: canOverrideLockedFields,
+    warn: (event) => {
+        const anchor = event?.currentTarget || event?.target;
+        const message = t.value("projects.grid_view.locked_field_message");
+
+        if (anchor instanceof Element) {
+            lockWarningRef.value?.show(anchor, message);
+        } else {
+            useAlertStore().showError(message);
+        }
+    },
+});
 
 const emit = defineEmits(["selected", "update:assigneeDialog", "update:tableData"]);
 
@@ -2091,7 +2255,7 @@ const handleCheckboxClick = (event, item) => {
     event.stopPropagation();
     lastClickedElement.value = "checkbox";
 
-    if (props.isSingleSelect) {
+    if (props.isSingleSelect || props.limitToOne) {
         const selected = !item.itemSelected;
 
         tableData.value.forEach((i) => (i.itemSelected = false));
@@ -2137,8 +2301,8 @@ const setTableID = computed({
 
 const isProcessingSave = ref(false);
 
-const saveValue = async (colIndex, item, event) => {
-    if (!canEditRow.value) return;
+const saveValue = async (colIndex, item, event, opts = {}) => {
+    if (!canEditCell(tableHeaders.value[colIndex])) return;
 
     // Guard: if editableField is set but to a DIFFERENT item, this is a stale
     // re-mounted InlineEditInput. Close it without saving to avoid writing wrong data.
@@ -2171,6 +2335,8 @@ const saveValue = async (colIndex, item, event) => {
 
     let tableID = !props.isDialog ? route.params.tid : dialogTableID.value;
 
+    const overrideApproved = consumeLockOverrideApproval(item, fieldName);
+
     try {
         const response = await workspaceService.updateTask({
             workspace_id: route.params.id,
@@ -2179,6 +2345,7 @@ const saveValue = async (colIndex, item, event) => {
             field: fieldName,
             value: newValue,
             field_id: fieldID,
+            override: opts.override === true || overrideApproved,
         });
 
         const appliedValue = Object.hasOwn(response.data, fieldName)
@@ -2228,9 +2395,28 @@ const saveValue = async (colIndex, item, event) => {
 
         return true;
     } catch (error) {
-        useAlertStore().showError(
-            extractErrorMessage(error, t.value("projects.grid_view.error_updating")),
-        );
+        const message = extractErrorMessage(error, t.value("projects.grid_view.error_updating"));
+
+        if (error?.response?.data?.id === "workspace.field_locked") {
+            // Reached by widgets that commit on click rather than opening a
+            // separate editor (checkbox, status menu), so there was no earlier
+            // point for guardLockedField to ask before the fact.
+            if (canOverrideLockedFields.value && !opts.override) {
+                askLockOverride(() => saveValue(colIndex, item, event, { override: true }));
+
+                return false;
+            } else if (event?.target instanceof Element) {
+                lockWarningRef.value?.show(event.target, message);
+            } else {
+                useAlertStore().showError(message);
+            }
+        } else {
+            useAlertStore().showError(message);
+        }
+
+        // The editor has finished with its value, so leaving it open would
+        // show the refused value as if it were saved.
+        resetEditState();
 
         return false;
     }
@@ -2272,6 +2458,7 @@ const handleNewTaskSave = (colIndex, item, event) => {
 };
 
 const cancelEdit = () => {
+    clearLockOverrideApproval();
     resetEditState();
 };
 
@@ -2330,6 +2517,8 @@ const masterLinkTask = ref(null);
 const assignFieldName = ref("");
 
 const openMasterLinkTableDialog = (item, colIndex) => {
+    if (!canEditCell(tableHeaders.value[colIndex])) return;
+
     const fieldName = tableHeaders.value[colIndex].name;
 
     field.value = fieldName;
@@ -2340,7 +2529,7 @@ const openMasterLinkTableDialog = (item, colIndex) => {
 };
 
 const openAssignDialog = (item, colIndex) => {
-    if (!canEditRow.value) {
+    if (!canEditCell(tableHeaders.value[colIndex])) {
         useAlertStore().showError(t.value("projects.grid_view.no_permission_edit_fields"));
 
         return;
@@ -2464,6 +2653,10 @@ async function loadCount(request, { keepShown = false } = {}) {
 
 // Moving to another page keeps the total, since only a new view, filter or
 // reload can change it.
+// Columns the table list named but the rows did not carry: fields the role
+// hides.
+let withheldColumns = [];
+
 const fetchPage = async (page, { reuseCount = false } = {}) => {
     const req = pageLoad.start();
     const { signal } = req;
@@ -2500,6 +2693,22 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
 
         if (!req.isCurrent()) return;
         const base = resp?.data?.data_base || [];
+
+        readOnlyFields.value = readOnlyFieldNames(resp?.data?.headers);
+
+        if (!props.isDialog) {
+            const kept = keepServedColumns(
+                tableHeaders.value,
+                columnWidths.value,
+                resp?.data?.headers,
+            );
+
+            if (kept.headers !== tableHeaders.value) {
+                withheldColumns = tableHeaders.value.filter((h) => !kept.headers.includes(h));
+                updateTableHeaders(kept.headers);
+                columnWidths.value = kept.widths;
+            }
+        }
 
         currentPage.value = page;
         if (!props.isDialog) workspaceStore.gridPage = page;
@@ -2590,7 +2799,7 @@ function showFullView(item, colIndex, type) {
                 useAlertStore().showError(extractErrorMessage(error));
             });
     } else {
-        setFullViewHeaders.value = tableHeaders.value;
+        setFullViewHeaders.value = withReadOnly(tableHeaders.value, readOnlyFields.value);
         setTableID.value = route.params.tid;
         selectedItem.value = item;
         showFullTask.value = true;
@@ -2764,7 +2973,7 @@ const getCellDisplayValue = (header, row) => {
     const usage = (header?.header_usage || "").toLowerCase();
 
     if (usage === "calculations") {
-        return formatCellValue(calculateRowValueForRow(header, row), header);
+        return formatCellValue(calculateRowValueForRow(header, row, tableHeaders.value), header);
     }
 
     const key = headerKey(header);
@@ -2844,6 +3053,12 @@ function patchHeader(name, patch) {
     if (idx !== -1) {
         tableHeaders.value[idx] = { ...tableHeaders.value[idx], ...patch };
     }
+
+    // Turning on single_link may drop links server-side, so refetch rather than
+    // trust the loaded rows.
+    if (patch.single_link !== undefined) {
+        fetchPage(currentPage.value, { reuseCount: true });
+    }
 }
 
 function handleEditField(field) {
@@ -2888,8 +3103,10 @@ const statusTypeOptions = computed(() =>
     })),
 );
 
-const updateStatusType = async (item, colIndex, value) => {
-    await saveValue(colIndex, item, { target: { value } });
+const updateStatusType = (item, colIndex, value) => {
+    const header = tableHeaders.value[colIndex];
+
+    guardLockedField(header, item, null, () => saveValue(colIndex, item, { target: { value } }));
 };
 
 const isLoading = ref(false);
@@ -3008,6 +3225,8 @@ const loadData = async () => {
         selectedView.value = selectedViewData;
 
         const { headers, widths } = viewHeaders(table, selectedViewData);
+
+        withheldColumns = [];
 
         if (headers) {
             updateTableHeaders(headers);
@@ -3257,6 +3476,10 @@ watch(
     cursor: pointer;
     display: flex;
     align-items: center;
+}
+
+.clickable-area.cursor-not-allowed {
+    cursor: not-allowed;
 }
 
 .task-row > .grid-item-text {

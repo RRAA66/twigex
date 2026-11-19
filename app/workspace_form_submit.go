@@ -154,7 +154,7 @@ func (a *App) GetPublicLinkedItems(ctx context.Context, token, tableID, search s
 	}
 
 	// One row past the page tells whether another page follows.
-	access := a.assignedOnlyFilter(*user, form.WorkspaceID, tableID)
+	access := a.rowScope(*user, form.WorkspaceID, tableID)
 	rows, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, nil, limit+1, (page-1)*limit, access)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked items for a form",
@@ -322,8 +322,38 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		}
 	}
 
+	if appErr := a.requireFormRecordsAllowed(*user, form.WorkspaceID, fields, task); appErr != nil {
+		return "", appErr
+	}
+
 	if appErr := a.presetFormValues(ctx, form, defaultLinkTables, &task); appErr != nil {
 		return "", appErr
+	}
+
+	for name, ids := range task.Links {
+		if len(ids) < 2 {
+			continue
+		}
+
+		header, err := a.linkFieldHeader(form.TableID, name)
+		if err != nil {
+			tlog.Errorw("Failed to read a form's link field", "form_id", form.ID, "field", name, "error", err)
+			return "", model.NewAppError("workspace.form_submit_failed", http.StatusInternalServerError)
+		}
+
+		if header != nil && header.SingleLink {
+			return "", model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
+		}
+	}
+
+	locksRow := false
+	if status := task.Selects["status"]; status != "" && status != "0" {
+		allowed, locks := a.statusMoveAllowed(*user, form.WorkspaceID, form.TableID, "", status)
+		if !allowed {
+			return "", model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+		}
+
+		locksRow = locks
 	}
 
 	for _, f := range fields {
@@ -393,6 +423,10 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		return "", model.NewAppError("workspace.form_not_found", http.StatusNotFound)
 	}
 
+	if locksRow {
+		a.lockRowOnArrival(ctx, form.WorkspaceID, form.TableID, task.ID)
+	}
+
 	a.dropPendingFormFiles(ctx, form, task.Attachments)
 	a.publishTaskRow(ctx, "task_created", form.WorkspaceID, form.TableID, task.ID)
 
@@ -403,6 +437,33 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	}
 
 	return task.ID, nil
+}
+
+// requireFormRecordsAllowed refuses the links the submitter chose to records
+// their roles do not let them see, as Grid does. Defaults the form's editor
+// set are not the submitter's choice and are left alone.
+func (a *App) requireFormRecordsAllowed(user model.User, workspaceID string, fields map[string]model.WorkspaceFormField, task model.FormTask) *model.AppError {
+	in := a.buildAccessInput(user, workspaceID)
+	if in.Unread {
+		return model.NewAppError("workspace.form_submit_failed", http.StatusInternalServerError)
+	}
+
+	limits := a.resolveAccess(in).RecordLimits()
+	for name, ids := range task.Links {
+		field, ok := fields[name]
+		allowed := limits[field.ParentTableID]
+		if !ok || field.ReadOnly || len(allowed) == 0 {
+			continue
+		}
+
+		for _, id := range ids {
+			if !slices.Contains(allowed, id) {
+				return model.NewAppError("workspace.record_not_allowed", http.StatusForbidden)
+			}
+		}
+	}
+
+	return nil
 }
 
 // Moved before the row is written, as the files cannot be part of its
@@ -491,7 +552,7 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 	// The grid leaves out rows an assigned-only user may not see, so their
 	// submissions are left out too rather than shown without their answers.
 	filter.TableName = tableName
-	filter.Access = a.assignedOnlyFilter(user, workspaceID, tableID)
+	filter.Access = a.rowScope(user, workspaceID, tableID)
 
 	submissions, err := a.Store.Workspace.GetFormSubmissions(ctx, formID, filter, submissionsPageSize, (page-1)*submissionsPageSize)
 	if err != nil {
@@ -591,7 +652,7 @@ func (a *App) attachSubmissionRows(ctx context.Context, submissions []model.Work
 		taskIDs = append(taskIDs, s.TaskID)
 	}
 
-	rows, err := a.Store.Workspace.GetTasksByIDs(ctx, tableName, taskIDs, a.assignedOnlyFilter(user, workspaceID, tableID))
+	rows, err := a.Store.Workspace.GetTasksByIDs(ctx, tableName, taskIDs, a.rowScope(user, workspaceID, tableID))
 	if err != nil {
 		return err
 	}

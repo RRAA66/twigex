@@ -63,13 +63,13 @@ export const useWorkspaceRolesStore = defineStore("workspaceRoles", {
         // tableId: by the table's own permissions in per-table mode, by the
         // workspace role otherwise, and always while no role is loaded.
         canRowAction: (state) => (tableId, action) => {
+            if (state.perTableMode) return state.hasTablePermission(tableId, action);
+
             const permissions = state.userPermissions;
 
             if (permissions.length === 0) return true;
 
-            return state.perTableMode
-                ? state.hasTablePermission(tableId, action)
-                : permissions.includes(action) || state.grantedOnTable(tableId, action);
+            return permissions.includes(action) || state.grantedOnTable(tableId, action);
         },
 
         canManageOptions: (state) => (tableId) => {
@@ -93,24 +93,31 @@ export const useWorkspaceRolesStore = defineStore("workspaceRoles", {
                 (p) => p.table_id === tableId && p.action === action,
             ),
 
-        // backward-compat: per_table_mode false → all table actions allowed
+        // canEditLockedFields is an explicit grant only, never implied by an
+        // empty list: the workspace permission, or the table's own entry in
+        // per-table mode.
+        canEditLockedFields: (state) => (tableId) =>
+            state.userPermissions.includes("edit_locked_fields") ||
+            (state.perTableMode &&
+                (state.user?.table_permissions || []).some(
+                    (p) => p.table_id === tableId && p.action === "edit_locked_fields",
+                )),
+
+        // backward-compat: per_table_mode false → all table actions allowed.
+        // Mirrors the server: a table is shown unless some table is picked to
+        // be shown, and an action needs the table's own entry for it.
         hasTablePermission: (state) => (tableId, action) => {
             if (!state.user?.per_table_mode) return true;
             const tablePerms = state.user?.table_permissions || [];
             const tableEntries = tablePerms.filter((p) => p.table_id === tableId);
 
-            if (tableEntries.length === 0) {
-                // Custom visibility mode: if any table has explicit view/hidden entries,
-                // tables with no entries are hidden by default (mirrors backend visibilityCustomMode).
+            if (action === "view") {
                 const visibilityCustomMode = tablePerms.some(
                     (p) => p.action === "view" || p.action === "hidden",
                 );
 
-                return !visibilityCustomMode;
+                return !visibilityCustomMode || tableEntries.some((p) => p.action === "view");
             }
-
-            // Table with "hidden" sentinel is explicitly hidden, block all actions.
-            if (tableEntries.some((p) => p.action === "hidden")) return false;
 
             return tableEntries.some((p) => p.action === action);
         },

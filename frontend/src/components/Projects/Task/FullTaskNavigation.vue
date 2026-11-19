@@ -51,27 +51,42 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @wheel.stop
                 @touchmove.stop
             >
-                <div v-if="nameIndex !== -1" class="px-5 pb-2 pt-4">
-                    <input
-                        v-if="isEditing[nameIndex]"
-                        :id="`task-field-${nameIndex}`"
-                        v-model="fieldValues.name"
-                        type="text"
-                        class="-mx-2 block w-[calc(100%+1rem)] rounded-md border-0 px-2 py-1 text-lg font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-indigo-600"
-                        @blur="saveEdit(nameIndex)"
-                        @keyup.enter="saveEdit(nameIndex)"
-                        @keyup.esc="cancelFieldEdit(nameIndex)"
-                        @focusin="typingField = 'name'"
-                        @focusout="typingField = null"
-                    />
+                <div v-if="nameIndex !== -1" class="flex items-center gap-1 px-5 pb-2 pt-4">
+                    <div class="min-w-0 flex-1">
+                        <input
+                            v-if="isEditing[nameIndex]"
+                            :id="`task-field-${nameIndex}`"
+                            v-model="fieldValues.name"
+                            type="text"
+                            class="-mx-2 block w-[calc(100%+1rem)] rounded-md border-0 px-2 py-1 text-lg font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-indigo-600"
+                            @blur="saveEdit(nameIndex)"
+                            @keyup.enter="saveEdit(nameIndex)"
+                            @keyup.esc="cancelFieldEdit(nameIndex)"
+                            @focusin="typingField = 'name'"
+                            @focusout="typingField = null"
+                        />
+                        <button
+                            v-else
+                            type="button"
+                            :disabled="!canEditField('name')"
+                            class="-mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left text-lg font-semibold text-gray-900 outline outline-1 -outline-offset-1 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300 disabled:cursor-default disabled:hover:outline-transparent"
+                            @click="enableEditing(nameIndex)"
+                        >
+                            {{ fieldValues.name }}
+                        </button>
+                    </div>
                     <button
-                        v-else
+                        v-if="isLocked('name')"
                         type="button"
-                        :disabled="!canEditRow"
-                        class="-mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1 text-left text-lg font-semibold text-gray-900 outline outline-1 -outline-offset-1 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300 disabled:cursor-default disabled:hover:outline-transparent"
-                        @click="enableEditing(nameIndex)"
+                        class="flex-shrink-0 rounded p-0.5 hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent"
+                        :title="t('projects.grid_view.locked_field_hint')"
+                        :disabled="!canEditRow || setFullViewHeaders[nameIndex]?.read_only"
+                        @click="unlockField(setFullViewHeaders[nameIndex], nameIndex, $event)"
                     >
-                        {{ fieldValues.name }}
+                        <LockClosedIcon class="h-3 w-3 text-red-400" aria-hidden="true" />
+                        <span class="sr-only">
+                            {{ t("projects.grid_view.locked_field_hint") }}
+                        </span>
                     </button>
                 </div>
 
@@ -91,6 +106,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :title="header.display_name || header.name"
                         >
                             <span class="truncate">{{ header.display_name || header.name }}</span>
+                            <button
+                                v-if="isLocked(header.name)"
+                                type="button"
+                                class="flex-shrink-0 rounded p-0.5 hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent"
+                                :title="t('projects.grid_view.locked_field_hint')"
+                                :disabled="!canEditRow || header.read_only"
+                                @click="unlockField(header, index, $event)"
+                            >
+                                <LockClosedIcon class="h-3 w-3 text-red-400" aria-hidden="true" />
+                                <span class="sr-only">
+                                    {{ t("projects.grid_view.locked_field_hint") }}
+                                </span>
+                            </button>
                         </div>
 
                         <div
@@ -139,7 +167,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <input
                                     type="checkbox"
                                     :checked="isChecked(fieldValues[header.name])"
-                                    :disabled="!canEditRow"
+                                    :disabled="!canEditField(header.name)"
                                     @change="toggleCheckbox(header.name, $event)"
                                     class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
                                 />
@@ -190,6 +218,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 >
                                     <textarea
                                         v-model="fieldValues[header.name]"
+                                        :id="`task-field-${index}`"
+                                        :readonly="!canEditField(header.name)"
                                         rows="4"
                                         @focus="rememberValue(index)"
                                         :placeholder="
@@ -451,7 +481,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     </a>
 
                                     <button
-                                        v-if="canEditRow"
+                                        v-if="canEditField(header.name)"
                                         type="button"
                                         class="flex-none rounded p-0.5 text-gray-400 opacity-0 hover:bg-gray-100 hover:text-gray-600 focus:opacity-100 group-hover/url:opacity-100 [@media(hover:none)]:opacity-100"
                                         :title="t('projects.full_task_navigation.edit_url')"
@@ -465,7 +495,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <button
                                     v-else-if="!isEditing[index]"
                                     type="button"
-                                    :disabled="!canEditRow"
+                                    :disabled="!canEditField(header.name)"
                                     class="-mx-2 block w-[calc(100%+1rem)] truncate rounded-md px-2 py-1 text-left outline outline-1 -outline-offset-1 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300 disabled:cursor-default disabled:hover:outline-transparent text-gray-400"
                                     @click="enableEditing(index)"
                                 >
@@ -545,7 +575,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <button
                                     v-if="!isEditing[index]"
                                     type="button"
-                                    :disabled="!canEditRow"
+                                    :disabled="!canEditField(header.name)"
                                     :class="[
                                         '-mx-2 block w-[calc(100%+1rem)] truncate rounded-md px-2 py-1 text-left outline outline-1 -outline-offset-1 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300 disabled:cursor-default disabled:hover:outline-transparent',
                                         isBlank(fieldValues[header.name]) && 'text-gray-400',
@@ -701,6 +731,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :linkedID="linkedID"
                 :editItemLink="editItemLink"
                 :singleSelect="singleSelect"
+                :limitToOne="limitToOne"
                 :field="field"
                 :selectedItems="selectedItems"
                 :parentTableID="parentTableID"
@@ -723,6 +754,17 @@ SPDX-License-Identifier: AGPL-3.0-only
             :value="activeDateValue"
             :activePopoverItem="activeDatePickerPopoverItem"
             @save="handleDateSave"
+        />
+        <InlineWarningPopover ref="lockWarningRef" />
+
+        <ConfirmDialog
+            :open="lockConfirmOpen"
+            :title="t('projects.grid_view.locked_field_confirm_title')"
+            :message="t('projects.grid_view.locked_field_confirm_message')"
+            :confirm-label="t('projects.grid_view.locked_field_confirm_button')"
+            @confirm="confirmLockOverride"
+            @close="cancelLockOverride"
+            @after-leave="lockConfirmClosed"
         />
         <ConfirmDialog
             :open="showFileDeleteConfirm"
@@ -775,7 +817,10 @@ import {
     XMarkIcon,
     CalendarIcon,
 } from "@heroicons/vue/24/outline";
+import { LockClosedIcon } from "@heroicons/vue/24/outline";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import InlineWarningPopover from "@/components/InlineWarningPopover.vue";
+import { useLockedFieldGuard } from "@/composables/projects/useLockedFieldGuard";
 const masterLinkDialog = ref(false);
 const currentLocalTableID = ref(null);
 const parentTableID = ref(null);
@@ -786,7 +831,56 @@ const rolesStore = useWorkspaceRolesStore();
 const canEditRow = computed(() =>
     rolesStore.canRowAction(setTableID.value || route.params.tid, "update_task"),
 );
+const isLocked = (name) => !!getSelectedItem.value?.locked_fields?.includes(name);
+
+// The locked field a confirmed "Edit anyway" opened, until its next save.
+const unlockedField = ref(null);
+
+// A field the user's role may see but not change opens no editor, nor does
+// one an app submission locked until the user confirms editing it.
+const canEditField = (name) =>
+    canEditRow.value &&
+    !setFullViewHeaders.value?.find((h) => h.name === name)?.read_only &&
+    (!isLocked(name) || unlockedField.value === name);
+const canEditAt = (index) => canEditField(setFullViewHeaders.value?.[index]?.name);
 const userStore = useUserStore();
+const lockWarningRef = ref(null);
+
+const {
+    confirmOpen: lockConfirmOpen,
+    guard: guardLockedField,
+    consumeApproval: consumeLockOverrideApproval,
+    confirm: confirmLockOverride,
+    cancel: cancelLockOverride,
+    closed: lockConfirmClosed,
+} = useLockedFieldGuard({
+    canOverride: computed(() =>
+        rolesStore.canEditLockedFields(setTableID.value || route.params.tid),
+    ),
+    warn: (event) => {
+        const anchor = event?.currentTarget || event?.target;
+        const message = t.value("projects.grid_view.locked_field_message");
+
+        if (anchor instanceof Element) {
+            lockWarningRef.value?.show(anchor, message);
+        } else {
+            useAlertStore().showError(message);
+        }
+    },
+});
+
+function unlockField(header, index, event) {
+    guardLockedField(header, getSelectedItem.value, event, () => {
+        unlockedField.value = header.name;
+
+        if (isRegularInput(header) || isNumberInput(header)) {
+            enableEditing(index);
+        } else {
+            nextTick(() => document.getElementById(`task-field-${index}`)?.focus());
+        }
+    });
+}
+
 const linkedTableDialog = ref(false);
 const linkedTitle = ref("");
 const masterLinkTask = ref(null);
@@ -818,7 +912,7 @@ const { getFileExtension, getFileName, openFile, downloadFile, chooseFiles, uplo
     useTaskFiles();
 
 const triggerFileInput = (item, colIndex) =>
-    chooseFiles(`[data-file-id="fileInput-fullView-${item.id}-${colIndex}"]`, canEditRow.value);
+    chooseFiles(`[data-file-id="fileInput-fullView-${item.id}-${colIndex}"]`, canEditAt(colIndex));
 
 // showTaskFiles puts a file field's new list in the panel, the open task and
 // the grid's row.
@@ -956,6 +1050,8 @@ const isValidTimestamp = (value) => {
 const selectedField = ref("");
 
 const openMasterLinkTableDialog = (item, fieldName) => {
+    if (!canEditField(fieldName)) return;
+
     masterLinkTask.value = getSelectedItem.value;
     selectedField.value = fieldName;
     masterLinkDialog.value = true;
@@ -1012,7 +1108,7 @@ const {
     item: activeDatePickerPopoverItem,
     colIndex: activeDatePickerColIndex,
     toggle: toggleDatePickerPopover,
-} = useDatePickerPopover({ canOpen: () => canEditRow.value });
+} = useDatePickerPopover({ canOpen: (_, index) => canEditAt(index) });
 
 const activeDateValue = computed(() => {
     const header = setFullViewHeaders.value?.[activeDatePickerColIndex.value];
@@ -1134,7 +1230,7 @@ const taskLists = computed({
 });
 
 const saveValue = (fieldName, item, value) => {
-    if (!canEditRow.value) return;
+    if (!canEditField(fieldName)) return;
     if (route.params.fid) {
         for (let i = 0; i < taskLists.value.length; i++) {
             const column = taskLists.value[i];
@@ -1182,6 +1278,9 @@ const saveValue = (fieldName, item, value) => {
     }
 
     let newValue = typeof value === "string" ? value : String(value);
+    const override = consumeLockOverrideApproval(item, fieldName);
+
+    if (unlockedField.value === fieldName) unlockedField.value = null;
 
     workspaceService
         .updateTask({
@@ -1190,6 +1289,7 @@ const saveValue = (fieldName, item, value) => {
             task_id: item.id,
             field: fieldName,
             value: newValue,
+            override,
         })
         .then((response) => {
             const saved = Object.hasOwn(response.data, fieldName)
@@ -1246,7 +1346,7 @@ const setTableID = computed({
 const isChecked = (value) => value === true || value === 1 || value === "1" || value === "true";
 
 const toggleCheckbox = (fieldName, event) => {
-    if (!canEditRow.value) {
+    if (!canEditField(fieldName)) {
         event.preventDefault();
 
         return;
@@ -1273,10 +1373,11 @@ const field = ref("");
 const linkedID = ref(null);
 const editLink = ref(false);
 const singleSelect = ref(false);
+const limitToOne = ref(false);
 let editItemLink = ref({});
 
 function openLinkedTableDialog(passed, headerName, linked_id) {
-    if (!canEditRow.value) {
+    if (!canEditField(headerName)) {
         useAlertStore().showError(t.value("projects.grid_view.no_permission_edit_fields"));
 
         return;
@@ -1311,6 +1412,7 @@ function openLinkedTableDialog(passed, headerName, linked_id) {
 
     parentTableID.value = header.single_select ? header.linked_id : header.parent_table_id;
     singleSelect.value = header.single_select || header.value || null;
+    limitToOne.value = Boolean(header.single_select || header.single_link);
 
     linkedID.value = linked_id;
     field.value = fieldName;
@@ -1355,6 +1457,7 @@ watch(
         if (newItem) {
             const sameTask = newItem.id === shownTaskId;
 
+            if (!sameTask) unlockedField.value = null;
             shownTaskId = newItem.id;
             setFullViewHeaders.value.forEach((header) => {
                 if (sameTask && header.name === typingField.value) return;
@@ -1404,7 +1507,7 @@ const rememberValue = (index) => {
 };
 
 const enableEditing = (index) => {
-    if (!canEditRow.value) return;
+    if (!canEditAt(index)) return;
     rememberValue(index);
     isEditing[index] = true;
     nextTick(() => document.getElementById(`task-field-${index}`)?.focus());
@@ -1419,7 +1522,7 @@ const cancelFieldEdit = (index) => {
 };
 
 const saveEdit = (index) => {
-    if (!canEditRow.value) return;
+    if (!canEditAt(index)) return;
 
     // An input closed by Enter or Esc still blurs as it goes.
     if (isEditing[index] === false) return;
@@ -1462,7 +1565,10 @@ const isNumberInput = (header) =>
     (header.header_usage || "").toLowerCase() === "calculations";
 
 const calculatedValue = (header) =>
-    formatCellValue(calculateRowValueForRow(header, fieldValues), header).trim();
+    formatCellValue(
+        calculateRowValueForRow(header, fieldValues, workspaceStore.getFullViewHeaders || []),
+        header,
+    ).trim();
 
 const selectedTask = ref(null);
 const selectedAssigneTable = ref(null);
@@ -1480,7 +1586,7 @@ const workspaceDetails = computed({
 });
 
 const openAssignDialog = (item, colIndex) => {
-    if (!canEditRow.value) return;
+    if (!canEditAt(colIndex)) return;
     try {
         const workspace = workspaceDetails.value;
 

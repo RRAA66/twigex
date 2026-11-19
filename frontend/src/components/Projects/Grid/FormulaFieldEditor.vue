@@ -5,13 +5,98 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
     <div>
-        <div>
+        <div class="flex rounded-md bg-gray-100 p-0.5 text-sm">
+            <button
+                type="button"
+                class="flex-1 rounded py-1 font-medium"
+                :aria-pressed="mode === 'simple'"
+                :class="mode === 'simple' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
+                @click="mode = 'simple'"
+            >
+                {{ t("projects.grid_view.formula_mode_simple") }}
+            </button>
+            <button
+                type="button"
+                class="flex-1 rounded py-1 font-medium"
+                :aria-pressed="mode === 'advanced'"
+                :class="mode === 'advanced' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
+                @click="mode = 'advanced'"
+            >
+                {{ t("projects.grid_view.formula_mode_advanced") }}
+            </button>
+        </div>
+
+        <div v-if="mode === 'advanced'" class="mt-3 relative">
+            <label :for="`${id}-expression`" class="block text-sm font-medium text-gray-900">{{
+                t("projects.grid_view.formula_expression_label")
+            }}</label>
+            <p class="mt-1 text-xs text-gray-500">
+                {{ t("projects.grid_view.formula_expression_intro") }}
+            </p>
+            <textarea
+                :id="`${id}-expression`"
+                ref="expressionInput"
+                v-model="expressionSource"
+                rows="3"
+                class="mt-2 block w-full rounded-md border-0 py-1.5 font-mono text-sm text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600"
+                :class="{ 'ring-red-400 focus:ring-red-500': showError }"
+                :placeholder="
+                    t('projects.grid_view.formula_expression_example_prefix') +
+                    ' ' +
+                    exampleExpression
+                "
+                @input="onExpressionInput"
+                @blur="typing = false"
+                @keydown.down.prevent="fieldRefs.move(1)"
+                @keydown.up.prevent="fieldRefs.move(-1)"
+                @keydown.enter.prevent="
+                    (e) => {
+                        if (!fieldRefs.chooseSelected()) e.target.blur();
+                    }
+                "
+                @keydown.tab="(e) => fieldRefs.chooseSelected() && e.preventDefault()"
+                @keydown.esc="fieldRefs.close"
+            />
+            <p v-if="showError" class="mt-1 text-xs text-red-600" role="alert">
+                {{ t(expressionValidation.error.key, expressionValidation.error.params) }}
+            </p>
+            <p v-else-if="!expressionSource.trim()" class="mt-1 text-xs text-gray-400">
+                {{ t("projects.grid_view.formula_expression_example_prefix") }}
+                <code class="text-gray-600">{{ exampleExpression }}</code>
+            </p>
+            <p v-else class="mt-1 text-xs text-gray-400">
+                {{ t("projects.grid_view.formula_expression_hint") }}
+            </p>
+
+            <ul
+                v-if="fieldRefs.visible.value && fieldRefs.entries.value.length"
+                class="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none"
+            >
+                <li
+                    v-for="(entry, index) in fieldRefs.entries.value"
+                    :key="entry.label"
+                    class="cursor-pointer select-none px-3 py-1.5"
+                    :class="
+                        index === fieldRefs.selected.value
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-gray-900'
+                    "
+                    @mousedown.prevent.stop="fieldRefs.choose(entry)"
+                    @mouseenter="fieldRefs.selected.value = index"
+                >
+                    {{ entry.label }}
+                </li>
+            </ul>
+        </div>
+
+        <div v-else>
             <label class="block text-sm font-medium text-gray-900">{{
                 t("projects.grid_view.formula")
             }}</label>
             <Listbox v-model="chosenFormula" as="div">
                 <div class="relative mt-2">
                     <ListboxButton
+                        :aria-label="t('projects.grid_view.formula')"
                         class="relative w-full cursor-default rounded-md bg-white py-1.5 pl-3 pr-10 text-left text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-600 sm:text-sm"
                     >
                         <span class="block truncate">
@@ -64,207 +149,215 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </ListboxOptions>
                 </div>
             </Listbox>
-        </div>
 
-        <div v-if="chosenFormula">
-            <div
-                v-if="['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(chosenFormula?.name)"
-                class="space-y-2"
-            >
-                <div class="flex items-center">
-                    <input
-                        v-model="useMultipleFields"
-                        type="checkbox"
-                        id="multipleFieldsToggle"
-                        class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
-                    />
-                    <label for="multipleFieldsToggle" class="ml-2 block text-sm text-gray-900">
-                        {{ t("projects.grid_view.use_multiple_columns") }}
-                    </label>
-                </div>
-
-                <p class="text-xs text-gray-500">
-                    <span v-if="useMultipleFields">
-                        {{ t("projects.grid_view.pick") }}
-                        <strong>{{ t("projects.grid_view.one_or_more_numeric_columns") }}</strong>
-                        {{ t("projects.grid_view.to") }}
-                        {{ chosenFormula.name.toLowerCase() }}
-                        {{ t("projects.grid_view.formula_decription") }}
-                    </span>
-                    <span v-else>
-                        {{ t("projects.grid_view.the_formula_will") }}
-                        {{ chosenFormula.name.toLowerCase() }}
-                        {{ t("projects.grid_view.all_values") }}
-                        <strong>{{ t("projects.grid_view.within_this_same_column") }}</strong
-                        >{{ t("projects.grid_view.no_field_selection_needed") }}
-                    </span>
-                </p>
-            </div>
-
-            <p
-                v-if="
-                    ['ROUND', 'ROUNDUP', 'ROUNDDOWN'].includes(
-                        String(chosenFormula?.name).toUpperCase(),
-                    )
-                "
-                class="text-xs text-gray-500"
-            >
-                {{ t("projects.grid_view.pick_the") }}
-                <strong>{{ t("projects.grid_view.source_numeric_column") }}</strong>
-                {{ t("projects.grid_view.to_round_description") }}
-            </p>
-
-            <div
-                v-if="
-                    chosenFormula.arity === 'variadic' &&
-                    ['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(chosenFormula?.name) &&
-                    useMultipleFields
-                "
-            >
-                <label class="block text-sm font-medium text-gray-900">
-                    {{ t("projects.grid_view.columns_to") }}
-                    {{ chosenFormula.name.toLowerCase() }}
-                    <span class="text-xs text-gray-500 ml-1">{{
-                        t("projects.select_one_or_more")
-                    }}</span>
-                </label>
-
+            <div v-if="chosenFormula">
                 <div
-                    class="mt-2 max-h-60 overflow-y-auto border border-gray-300 rounded-md bg-white p-2"
+                    v-if="['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(chosenFormula?.name)"
+                    class="space-y-2"
                 >
-                    <div class="space-y-2">
-                        <div
-                            v-for="h in fieldOptionsForArg({
-                                type: chosenFormula.argType,
-                            })"
-                            :key="h.header_name || h.name"
-                            class="flex items-center"
-                        >
-                            <input
-                                :id="`field-${h.header_name || h.name}`"
-                                v-model="formulaArgs"
-                                :value="h"
-                                type="checkbox"
-                                class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
-                            />
-                            <label
-                                :for="`field-${h.header_name || h.name}`"
-                                class="ml-3 flex-1 text-sm text-gray-900 cursor-pointer py-1"
-                            >
-                                {{ fieldLabel(h) }}
-                            </label>
-                        </div>
-
-                        <div
-                            v-if="
-                                fieldOptionsForArg({
-                                    type: chosenFormula.argType,
-                                }).length === 0
-                            "
-                            class="text-center py-4 text-gray-500 text-sm"
-                        >
-                            {{ t("projects.grid_view.no_suitable_columns_found") }}
-                        </div>
+                    <div class="flex items-center">
+                        <input
+                            v-model="useMultipleFields"
+                            type="checkbox"
+                            id="multipleFieldsToggle"
+                            class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                        />
+                        <label for="multipleFieldsToggle" class="ml-2 block text-sm text-gray-900">
+                            {{ t("projects.grid_view.use_multiple_columns") }}
+                        </label>
                     </div>
-                </div>
 
-                <div v-if="formulaArgs.length > 0" class="mt-2">
-                    <p class="text-xs text-gray-600">
-                        {{ t("projects.grid_view.selected") }}
-                        {{ formulaArgs.length }}
-                        {{ t("projects.grid_view.columns") }}
+                    <p class="text-xs text-gray-500">
+                        <span v-if="useMultipleFields">
+                            {{ t("projects.grid_view.pick") }}
+                            <strong>{{
+                                t("projects.grid_view.one_or_more_numeric_columns")
+                            }}</strong>
+                            {{ t("projects.grid_view.to") }}
+                            {{ chosenFormula.name.toLowerCase() }}
+                            {{ t("projects.grid_view.formula_decription") }}
+                        </span>
+                        <span v-else>
+                            {{ t("projects.grid_view.the_formula_will") }}
+                            {{ chosenFormula.name.toLowerCase() }}
+                            {{ t("projects.grid_view.all_values") }}
+                            <strong>{{ t("projects.grid_view.within_this_same_column") }}</strong
+                            >{{ t("projects.grid_view.no_field_selection_needed") }}
+                        </span>
                     </p>
                 </div>
-            </div>
 
-            <div v-else-if="chosenFormula.args">
-                <div v-for="(arg, i) in chosenFormula.args" :key="i" class="mt-2">
+                <p
+                    v-if="
+                        ['ROUND', 'ROUNDUP', 'ROUNDDOWN'].includes(
+                            String(chosenFormula?.name).toUpperCase(),
+                        )
+                    "
+                    class="text-xs text-gray-500"
+                >
+                    {{ t("projects.grid_view.pick_the") }}
+                    <strong>{{ t("projects.grid_view.source_numeric_column") }}</strong>
+                    {{ t("projects.grid_view.to_round_description") }}
+                </p>
+
+                <div
+                    v-if="
+                        chosenFormula.arity === 'variadic' &&
+                        ['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(chosenFormula?.name) &&
+                        useMultipleFields
+                    "
+                >
                     <label class="block text-sm font-medium text-gray-900">
-                        {{ arg.label }}
+                        {{ t("projects.grid_view.columns_to") }}
+                        {{ chosenFormula.name.toLowerCase() }}
+                        <span class="text-xs text-gray-500 ml-1">{{
+                            t("projects.select_one_or_more")
+                        }}</span>
                     </label>
 
-                    <div v-if="arg.kind === 'field'">
-                        <Listbox v-model="formulaArgs[i]" :by="'header_name'" as="div">
-                            <div class="relative mt-2">
-                                <ListboxButton
-                                    class="relative w-full cursor-default rounded-md bg-white py-1.5 pl-3 pr-10 text-left text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-600 sm:text-sm"
+                    <div
+                        class="mt-2 max-h-60 overflow-y-auto border border-gray-300 rounded-md bg-white p-2"
+                    >
+                        <div class="space-y-2">
+                            <div
+                                v-for="h in fieldOptionsForArg({
+                                    type: chosenFormula.argType,
+                                })"
+                                :key="h.header_name || h.name"
+                                class="flex items-center"
+                            >
+                                <input
+                                    :id="`field-${h.header_name || h.name}`"
+                                    v-model="formulaArgs"
+                                    :value="h"
+                                    type="checkbox"
+                                    class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
+                                />
+                                <label
+                                    :for="`field-${h.header_name || h.name}`"
+                                    class="ml-3 flex-1 text-sm text-gray-900 cursor-pointer py-1"
                                 >
-                                    <span class="block truncate">
-                                        {{
-                                            (formulaArgs[i] && fieldLabel(formulaArgs[i])) ||
-                                            t("projects.grid_view.pick_a_field")
-                                        }}
-                                    </span>
-                                </ListboxButton>
-
-                                <ListboxOptions
-                                    class="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md bg-white py-1 text-base shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm"
-                                >
-                                    <ListboxOption
-                                        v-for="h in fieldOptionsForArg(arg)"
-                                        :key="h.header_name || h.name"
-                                        :value="h"
-                                        as="template"
-                                        v-slot="{ active, selected: isSelected }"
-                                    >
-                                        <li
-                                            :class="[
-                                                active
-                                                    ? 'bg-indigo-600 text-white'
-                                                    : 'text-gray-900',
-                                                'cursor-default select-none py-2 pl-3 pr-3',
-                                            ]"
-                                        >
-                                            <span
-                                                :class="[
-                                                    isSelected ? 'font-semibold' : 'font-normal',
-                                                    'truncate',
-                                                ]"
-                                            >
-                                                {{ fieldLabel(h) }}
-                                            </span>
-                                        </li>
-                                    </ListboxOption>
-                                </ListboxOptions>
+                                    {{ fieldLabel(h) }}
+                                </label>
                             </div>
-                        </Listbox>
+
+                            <div
+                                v-if="
+                                    fieldOptionsForArg({
+                                        type: chosenFormula.argType,
+                                    }).length === 0
+                                "
+                                class="text-center py-4 text-gray-500 text-sm"
+                            >
+                                {{ t("projects.grid_view.no_suitable_columns_found") }}
+                            </div>
+                        </div>
                     </div>
 
-                    <div v-else-if="arg.kind === 'const'">
-                        <input
-                            v-model.number="formulaArgs[i]"
-                            :type="arg.type === 'number' ? 'number' : 'text'"
-                            class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600 sm:text-sm"
-                            :placeholder="arg.label"
-                            :min="arg.type === 'number' ? 0 : null"
-                            step="1"
-                        />
+                    <div v-if="formulaArgs.length > 0" class="mt-2">
+                        <p class="text-xs text-gray-600">
+                            {{ t("projects.grid_view.selected") }}
+                            {{ formulaArgs.length }}
+                            {{ t("projects.grid_view.columns") }}
+                        </p>
                     </div>
                 </div>
-            </div>
 
-            <div
-                v-else-if="
-                    chosenFormula.arity === 'variadic' &&
-                    ['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(chosenFormula?.name) &&
-                    !useMultipleFields
-                "
-            >
-                <p class="text-sm text-gray-600">
-                    {{ t("projects.grid_view.this_formula_description") }}
-                    <strong>{{ t("projects.grid_view.same_folmula") }}</strong
-                    >.
-                </p>
+                <div v-else-if="chosenFormula.args">
+                    <div v-for="(arg, i) in chosenFormula.args" :key="i" class="mt-2">
+                        <label class="block text-sm font-medium text-gray-900">
+                            {{ arg.label }}
+                        </label>
+
+                        <div v-if="arg.kind === 'field'">
+                            <Listbox v-model="formulaArgs[i]" :by="'header_name'" as="div">
+                                <div class="relative mt-2">
+                                    <ListboxButton
+                                        :aria-label="arg.label"
+                                        class="relative w-full cursor-default rounded-md bg-white py-1.5 pl-3 pr-10 text-left text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-600 sm:text-sm"
+                                    >
+                                        <span class="block truncate">
+                                            {{
+                                                (formulaArgs[i] && fieldLabel(formulaArgs[i])) ||
+                                                t("projects.grid_view.pick_a_field")
+                                            }}
+                                        </span>
+                                    </ListboxButton>
+
+                                    <ListboxOptions
+                                        class="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md bg-white py-1 text-base shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm"
+                                    >
+                                        <ListboxOption
+                                            v-for="h in fieldOptionsForArg(arg)"
+                                            :key="h.header_name || h.name"
+                                            :value="h"
+                                            as="template"
+                                            v-slot="{ active, selected: isSelected }"
+                                        >
+                                            <li
+                                                :class="[
+                                                    active
+                                                        ? 'bg-indigo-600 text-white'
+                                                        : 'text-gray-900',
+                                                    'cursor-default select-none py-2 pl-3 pr-3',
+                                                ]"
+                                            >
+                                                <span
+                                                    :class="[
+                                                        isSelected
+                                                            ? 'font-semibold'
+                                                            : 'font-normal',
+                                                        'truncate',
+                                                    ]"
+                                                >
+                                                    {{ fieldLabel(h) }}
+                                                </span>
+                                            </li>
+                                        </ListboxOption>
+                                    </ListboxOptions>
+                                </div>
+                            </Listbox>
+                        </div>
+
+                        <div v-else-if="arg.kind === 'const'">
+                            <input
+                                v-model.number="formulaArgs[i]"
+                                :aria-label="arg.label"
+                                :type="arg.type === 'number' ? 'number' : 'text'"
+                                class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600 sm:text-sm"
+                                :placeholder="arg.label"
+                                :min="arg.type === 'number' ? 0 : null"
+                                step="1"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    v-else-if="
+                        chosenFormula.arity === 'variadic' &&
+                        ['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(chosenFormula?.name) &&
+                        !useMultipleFields
+                    "
+                >
+                    <p class="text-sm text-gray-600">
+                        {{ t("projects.grid_view.this_formula_description") }}
+                        <strong>{{ t("projects.grid_view.same_folmula") }}</strong
+                        >.
+                    </p>
+                </div>
             </div>
         </div>
     </div>
 </template>
 
 <script setup>
+import { computed, onBeforeUnmount, ref, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import { Listbox, ListboxButton, ListboxOptions, ListboxOption } from "@headlessui/vue";
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 import { fieldLabel } from "@/utils/projects/rows";
+import { useFieldRefAutocomplete } from "@/composables/projects/useFieldRefAutocomplete";
 
 // editor is what useFormulaEditor returns. It stays with the field editor so
 // its state is set and reset there; this only draws it.
@@ -272,5 +365,43 @@ const props = defineProps({
     editor: { type: Object, required: true },
 });
 
-const { chosenFormula, formulaArgs, useMultipleFields, fieldOptionsForArg } = props.editor;
+const {
+    chosenFormula,
+    formulaArgs,
+    useMultipleFields,
+    mode,
+    expressionSource,
+    expressionValidation,
+    exampleExpression,
+    allHeaders,
+    fieldOptionsForArg,
+} = props.editor;
+
+const id = useId();
+const expressionInput = ref(null);
+const fieldRefs = useFieldRefAutocomplete({
+    text: expressionSource,
+    input: () => expressionInput.value,
+    fields: allHeaders,
+});
+
+// A half-typed expression is nearly always wrong, so it is called wrong
+// only after a pause, on leaving the box, and never while a field is being
+// picked from the list.
+const TYPING_PAUSE_MS = 800;
+const typing = ref(false);
+let typingTimer = 0;
+
+const showError = computed(
+    () => !expressionValidation.value.ok && !typing.value && !fieldRefs.visible.value,
+);
+
+function onExpressionInput(event) {
+    fieldRefs.onInput(event);
+    typing.value = true;
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => (typing.value = false), TYPING_PAUSE_MS);
+}
+
+onBeforeUnmount(() => clearTimeout(typingTimer));
 </script>

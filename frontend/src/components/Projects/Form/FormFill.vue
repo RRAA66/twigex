@@ -102,6 +102,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     :rows-loader="rowsLoaders[field.header_name] || null"
                     :workspace-id="form.workspace_id"
                     :answers="answers"
+                    :fields="fields"
                     :link-tables="form.link_tables"
                     :error="fieldErrors[field.header_name]"
                 />

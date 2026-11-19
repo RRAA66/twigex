@@ -1,0 +1,1776 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
+)
+
+func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req model.WorkspaceApp, user model.User) (*model.WorkspaceApp, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionCreateApp) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if !a.Server.License.HasAppBuilderForms() {
+		return nil, model.NewAppError("license.feature_unavailable", http.StatusPaymentRequired)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	if appErr := a.checkAppSectionTables(ctx, user, req.Sections); appErr != nil {
+		return nil, appErr
+	}
+
+	token, err := generateAppToken()
+	if err != nil {
+		tlog.Errorw("Failed to generate app public token", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
+	}
+
+	req.ID = model.NewID()
+	req.WorkspaceID = workspaceID
+	req.PublicToken = token
+	req.CreatedBy = user.ID
+	req.Active = true
+	if req.AccentColor == "" {
+		req.AccentColor = "#4F46E5"
+	}
+
+	if err := a.Store.Workspace.CreateApp(ctx, &req); err != nil {
+		tlog.Errorw("Failed to create workspace app", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
+	}
+	// Not best effort: without this row nobody can open the new app.
+	owner := &model.WorkspaceAppMember{
+		ID:                 model.NewID(),
+		AppID:              req.ID,
+		UserID:             user.ID,
+		CanViewSubmissions: true,
+		MaxPermLevel:       127,
+		CreatedAt:          time.Now().Unix(),
+	}
+
+	if err := a.Store.Workspace.AddAppMember(ctx, owner); err != nil {
+		tlog.Errorw("Failed to add creator as app owner", "app_id", req.ID, "user_id", user.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
+	}
+
+	return &req, nil
+}
+
+// A foreign table id would otherwise write across workspaces.
+func (a *App) checkAppSectionTables(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) *model.AppError {
+	for _, sec := range sections {
+		if sec.TableID == "" {
+			continue
+		}
+
+		ok, err := a.Store.Workspace.DataTableBelongsToWorkspace(ctx, sec.TableID, sec.WorkspaceID)
+		if err != nil {
+			tlog.Errorw("Failed to verify table ownership", "table_id", sec.TableID, "workspace_id", sec.WorkspaceID, "error", err)
+			return model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		if !ok || !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) {
+			return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+
+		for _, f := range sec.Fields {
+			if model.IsServerKeptColumn(f.HeaderName) {
+				return model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+		}
+	}
+
+	return a.checkAppServerWrites(ctx, user, sections)
+}
+
+// A total is written into its target, and an auto-number into its field, on
+// every submit, so each must be a field of its table the editor may change,
+// never a column the server keeps.
+func (a *App) checkAppServerWrites(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) *model.AppError {
+	byID := make(map[string]model.WorkspaceAppSection, len(sections))
+	for _, sec := range sections {
+		byID[sec.ID] = sec
+	}
+
+	fieldsOf := map[string]map[string]bool{}
+	editable := func(sec model.WorkspaceAppSection, name string) (bool, *model.AppError) {
+		fields, ok := fieldsOf[sec.TableID]
+		if !ok {
+			infos, err := a.Store.Workspace.GetTableFieldsForApp(ctx, sec.WorkspaceID, sec.TableID)
+			if err != nil {
+				tlog.Errorw("Failed to retrieve table fields for an app's totals", "table_id", sec.TableID, "error", err)
+				return false, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
+			}
+
+			fields = make(map[string]bool, len(infos))
+			for _, f := range infos {
+				fields[f.Name] = true
+			}
+
+			fieldsOf[sec.TableID] = fields
+		}
+
+		_, limited := a.restrictedFieldsFor(user, sec.WorkspaceID, sec.TableID)[name]
+
+		return fields[name] && !limited && !model.IsServerKeptColumn(name), nil
+	}
+
+	for _, sec := range sections {
+		if sec.AutoNumberField != "" {
+			ok, appErr := editable(sec, sec.AutoNumberField)
+			if appErr != nil {
+				return appErr
+			}
+
+			if !ok {
+				return model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+		}
+
+		for _, rule := range sec.AggregationRules {
+			source, found := byID[rule.SourceSectionID]
+			if !found || rule.SourceSectionID == "" {
+				return model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+
+			for _, end := range []struct {
+				section model.WorkspaceAppSection
+				field   string
+			}{{sec, rule.TargetField}, {source, rule.SourceField}} {
+				ok, appErr := editable(end.section, end.field)
+				if appErr != nil {
+					return appErr
+				}
+
+				if !ok {
+					return model.NewAppError("request.invalid", http.StatusBadRequest)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, user model.User) (*model.WorkspaceApp, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if app == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	if appErr := a.enforceAccessMode(ctx, app, &user); appErr != nil {
+		return nil, appErr
+	}
+
+	app.Sections = a.filterAppSectionsByTableVisibility(user, app.Sections)
+	return app, nil
+}
+
+func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user model.User) ([]model.WorkspaceApp, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	apps, err := a.Store.Workspace.GetAppsByWorkspace(ctx, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve workspace apps", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	if !a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	access, appErr := a.appAccess(ctx, user, workspaceID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	// Membership and grid access of the apps' own workspace were checked
+	// above.
+	filter := a.newAppSectionFilter(user)
+	filter.usable[workspaceID] = true
+
+	visible := make([]model.WorkspaceApp, 0, len(apps))
+	for _, app := range apps {
+		if access.AppVisible(app.ID) {
+			app.Sections = filter.sections(app.Sections)
+			visible = append(visible, app)
+		}
+	}
+
+	return visible, nil
+}
+
+// The table need not be visible: create_task on a hidden table is how a
+// role adds rows only through apps, never in Grid.
+func (a *App) canCreateInAppSection(ctx context.Context, user model.User, workspaceID, tableID string) bool {
+	return a.CheckTableInWorkspace(ctx, workspaceID, tableID) == nil &&
+		a.canUseAppWorkspace(user, workspaceID) &&
+		a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask)
+}
+
+// A section may sit in another workspace than its app's; it opens only to who
+// may use that workspace's grid.
+func (a *App) canUseAppWorkspace(user model.User, workspaceID string) bool {
+	return a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) &&
+		a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid)
+}
+
+// A section that adds rows needs create_task on its table, even a hidden
+// one; any other needs the table visible. The app is incomplete when a kept
+// section depends on a dropped one.
+func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.WorkspaceApp, sections []model.WorkspaceAppSection) ([]model.WorkspaceAppSection, bool) {
+	if user == nil {
+		return sections, false
+	}
+
+	withWorkspace := sectionsWithWorkspace(app, sections)
+
+	visible := make(map[string]bool)
+	for _, s := range a.filterAppSectionsByTableVisibility(*user, withWorkspace) {
+		visible[s.ID] = true
+	}
+
+	kept := make([]model.WorkspaceAppSection, 0, len(withWorkspace))
+	dropped := make(map[string]bool)
+	for _, s := range withWorkspace {
+		usable := visible[s.ID]
+		addsRows := s.SectionType != "list" && s.AllowCreate
+		if addsRows {
+			usable = a.canCreateInAppSection(ctx, *user, s.WorkspaceID, s.TableID)
+		}
+
+		if usable {
+			s.Fields = usableSectionFields(s.Fields, a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID), addsRows)
+			unseen := a.unseenLinkFields(ctx, *user, s)
+			s.Fields = slices.DeleteFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return unseen[f.HeaderName] })
+			kept = append(kept, s)
+		} else {
+			dropped[s.ID] = true
+		}
+	}
+
+	for _, s := range kept {
+		for _, dep := range sectionDependencies(s, withWorkspace) {
+			if dropped[dep] {
+				return kept, true
+			}
+		}
+	}
+
+	return kept, false
+}
+
+func addsRowsWithStatus(s model.WorkspaceAppSection) bool {
+	if s.SectionType == "list" || !s.AllowCreate {
+		return false
+	}
+
+	return slices.ContainsFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool {
+		return f.HeaderName == "status" && f.Visible
+	})
+}
+
+// A read-only field is dropped where the section adds rows, since the user
+// may not set it there.
+func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map[string]string, addsRows bool) []model.WorkspaceAppSectionField {
+	if len(restricted) == 0 {
+		return fields
+	}
+
+	kept := make([]model.WorkspaceAppSectionField, 0, len(fields))
+	for _, f := range fields {
+		access, limited := restricted[f.HeaderName]
+		if limited && (access == model.FieldAccessHidden || addsRows) {
+			continue
+		}
+
+		kept = append(kept, f)
+	}
+
+	return kept
+}
+
+// unseenLinkFields are the section's link fields to a table the user does
+// not see in Grid: the app neither shows them nor takes them from the user.
+func (a *App) unseenLinkFields(ctx context.Context, user model.User, s model.WorkspaceAppSection) map[string]bool {
+	unseen := map[string]bool{}
+	for _, f := range s.Fields {
+		if !isAppLinkField(f) || f.ParentTableID == "" {
+			continue
+		}
+
+		if !a.canReadTable(ctx, user, s.WorkspaceID, f.ParentTableID) {
+			unseen[f.HeaderName] = true
+		}
+	}
+
+	return unseen
+}
+
+// A link field writes through its junction table; status and single-select
+// fields are plain columns.
+func isAppLinkField(f model.WorkspaceAppSectionField) bool {
+	return f.LinkedID != "" && f.FieldType != "status" && f.FieldType != "single select"
+}
+
+func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSection) []string {
+	var deps []string
+	for _, rule := range s.AggregationRules {
+		deps = append(deps, rule.SourceSectionID)
+	}
+
+	if s.NameFillSectionID != "" {
+		deps = append(deps, s.NameFillSectionID)
+	}
+
+	if s.SectionType != "repeating" {
+		return deps
+	}
+
+	for _, f := range s.Fields {
+		if f.ParentTableID == "" {
+			continue
+		}
+
+		for _, other := range all {
+			if other.SectionType == "form" && other.TableID == f.ParentTableID {
+				deps = append(deps, other.ID)
+			}
+		}
+	}
+
+	return deps
+}
+
+// Unlike the app page, a table the user may only add to stays out: adding
+// to a table is not reading it.
+func (a *App) readableAppSections(user model.User, app *model.WorkspaceApp) ([]model.WorkspaceAppSection, map[string]map[string]bool) {
+	sections := a.filterAppSectionsByTableVisibility(user, sectionsWithWorkspace(app, app.Sections))
+	hiddenBySection := make(map[string]map[string]bool, len(sections))
+	for i, s := range sections {
+		hidden := a.hiddenFieldsFor(user, s.WorkspaceID, s.TableID)
+		hiddenBySection[s.ID] = hidden
+
+		fields := make([]model.WorkspaceAppSectionField, 0, len(s.Fields))
+		for _, f := range s.Fields {
+			if !hidden[f.HeaderName] {
+				fields = append(fields, f)
+			}
+		}
+
+		sections[i].Fields = fields
+	}
+
+	return sections, hiddenBySection
+}
+
+func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+	withWorkspace := make([]model.WorkspaceAppSection, len(sections))
+	for i, s := range sections {
+		if s.WorkspaceID == "" {
+			s.WorkspaceID = app.WorkspaceID
+		}
+
+		withWorkspace[i] = s
+	}
+
+	return withWorkspace
+}
+
+func (a *App) filterAppSectionsByTableVisibility(user model.User, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+	return a.newAppSectionFilter(user).sections(sections)
+}
+
+// appSectionFilter keeps the sections whose table the user sees in Grid,
+// reading each workspace's tables and access once however many apps it is
+// asked about. A workspace-level role, admin included, is unrestricted here,
+// as in Grid's own table list.
+type appSectionFilter struct {
+	a       *App
+	user    model.User
+	usable  map[string]bool
+	visible map[string]map[string]bool
+}
+
+func (a *App) newAppSectionFilter(user model.User) *appSectionFilter {
+	return &appSectionFilter{a: a, user: user, usable: map[string]bool{}, visible: map[string]map[string]bool{}}
+}
+
+func (f *appSectionFilter) sections(sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
+	if len(sections) == 0 {
+		return sections
+	}
+
+	visible := make([]model.WorkspaceAppSection, 0, len(sections))
+	for _, s := range sections {
+		if f.tables(s.WorkspaceID)[s.TableID] {
+			visible = append(visible, s)
+		}
+	}
+
+	return visible
+}
+
+func (f *appSectionFilter) tables(workspaceID string) map[string]bool {
+	if tables, ok := f.visible[workspaceID]; ok {
+		return tables
+	}
+
+	f.visible[workspaceID] = map[string]bool{}
+	if !f.usable[workspaceID] && !f.a.canUseAppWorkspace(f.user, workspaceID) {
+		return f.visible[workspaceID]
+	}
+
+	tables, err := f.a.Store.Workspace.GetAllTablesBasic(workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve tables for app section visibility", "workspace_id", workspaceID, "error", err)
+		return f.visible[workspaceID]
+	}
+
+	in := f.a.buildAccessInput(f.user, workspaceID)
+	for _, t := range f.a.filterTablesByPerTableModeFromInput(in, tables) {
+		f.visible[workspaceID][t.ID] = true
+	}
+
+	return f.visible[workspaceID]
+}
+
+func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string, req model.WorkspaceApp, user model.User) (*model.WorkspaceApp, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	req.ID = appID
+	req.WorkspaceID = workspaceID
+
+	if appErr := a.checkAppSectionTables(ctx, user, req.Sections); appErr != nil {
+		return nil, appErr
+	}
+
+	current, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to read current app before update", "app_id", appID, "error", err)
+		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if current == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	incoming := make(map[string]struct{}, len(req.Sections))
+	for _, s := range req.Sections {
+		if s.ID != "" {
+			incoming[s.ID] = struct{}{}
+		}
+	}
+
+	for _, cs := range current.Sections {
+		if !cs.HasSubmissions {
+			continue
+		}
+
+		if _, kept := incoming[cs.ID]; !kept {
+			return nil, model.NewAppError("workspace.app_section_locked", http.StatusBadRequest)
+		}
+
+		for _, rs := range req.Sections {
+			if rs.ID == cs.ID && rs.TableID != cs.TableID {
+				return nil, model.NewAppError("workspace.app_section_locked", http.StatusBadRequest)
+			}
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateApp(ctx, &req); err != nil {
+		tlog.Errorw("Failed to update workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_update_failed", http.StatusInternalServerError)
+	}
+
+	updated, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to read back updated app", "app_id", appID, "error", err)
+		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if updated == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	if updated.PublicToken != "" {
+		a.publishProjectChange(ctx, projectChange{kind: "APP_CONFIG_CHANGED", workspaceID: workspaceID})
+	}
+
+	return updated, nil
+}
+
+func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string, user model.User) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionDeleteApp) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if !validLinkID(appID) {
+		return model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	deleted, err := a.Store.Workspace.DeleteApp(ctx, appID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to delete workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
+		return model.NewAppError("workspace.app_delete_failed", http.StatusInternalServerError)
+	}
+
+	if !deleted {
+		return model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	a.removePendingAppFiles(ctx, appID)
+
+	return nil
+}
+
+func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model.WorkspaceTable, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	workspaces, err := a.Store.Workspace.GetAllForUser(user.ID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve workspaces for user", "user_id", user.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if len(workspaces) == 0 {
+		return []model.WorkspaceTable{}, nil
+	}
+
+	var filtered []model.WorkspaceTable
+	for _, ws := range workspaces {
+		tables, err := a.Store.Workspace.GetAllTablesBasic(ws.ID)
+		if err != nil {
+			tlog.Errorw("Failed to retrieve tables for workspace", "workspace_id", ws.ID, "error", err)
+			return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		in := a.buildAccessInput(user, ws.ID)
+		filtered = append(filtered, a.filterTablesByPerTableModeFromInput(in, tables)...)
+	}
+
+	if len(filtered) == 0 {
+		return []model.WorkspaceTable{}, nil
+	}
+
+	result := make([]model.WorkspaceTable, len(filtered))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 5)
+
+	for i, rt := range filtered {
+		wg.Add(1)
+		go func(i int, rt model.WorkspaceTable) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			table := rt
+			if rt.SingleSelect {
+				items, _, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, rt.Name, true, "", 1, 200, nil, model.SQLFilter{})
+				if err != nil {
+					table.DataBase = []map[string]any{}
+				} else {
+					table.DataBase = items
+				}
+
+				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rt.Name); err == nil {
+					table.Headers = a.buildTableHeaders(rt.ID, colTypes, true, true)
+				} else {
+					table.Headers = []model.WorkspaceHeaders{}
+				}
+			} else {
+				table.DataBase = []map[string]any{}
+				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rt.Name); err == nil {
+					table.Headers = a.buildTableHeaders(rt.ID, colTypes, true, true)
+				} else {
+					tlog.Warnw("Failed to get column types for table", "table_id", rt.ID, "error", err)
+					table.Headers = []model.WorkspaceHeaders{}
+				}
+			}
+
+			result[i] = table
+		}(i, rt)
+	}
+
+	wg.Wait()
+	return result, nil
+}
+
+func (a *App) enforceAccessModeAndLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
+	level, appErr := a.accessModeLevel(ctx, app, user)
+	if appErr != nil || user == nil {
+		return level, appErr
+	}
+
+	access, appErr := a.appAccess(ctx, *user, app.WorkspaceID)
+	if appErr != nil {
+		return 0, appErr
+	}
+
+	if !access.AppVisible(app.ID) {
+		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	return max(level, access.AppLevel(app.ID)), nil
+}
+
+// App entries are read only here, so table checks elsewhere don't pay for
+// the extra query.
+func (a *App) appAccess(ctx context.Context, user model.User, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
+	return a.appAccessFromInput(ctx, a.buildAccessInput(user, workspaceID), workspaceID)
+}
+
+func (a *App) appAccessFromInput(ctx context.Context, in interfaces.AccessInput, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
+	roleIDs := make([]string, 0, len(in.Roles))
+	for _, r := range in.Roles {
+		roleIDs = append(roleIDs, r.ID)
+	}
+
+	perms, err := a.Store.Workspace.GetAppPermissionsForRoles(ctx, roleIDs, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to read app permissions", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_access_failed", http.StatusInternalServerError)
+	}
+
+	in.AppPerms = perms
+	return a.resolveAccess(in), nil
+}
+
+// Whatever access mode is stored, who may use an app is set on workspace
+// roles; an app_members row can only raise the section level.
+func (a *App) accessModeLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
+	if user == nil {
+		return 0, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
+	}
+
+	if !a.IsWorkspaceMemberOrGroupMember(app.WorkspaceID, user.ID) {
+		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	_, _, level, _ := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
+	return level, nil
+}
+
+func (a *App) enforceAccessMode(ctx context.Context, app *model.WorkspaceApp, user *model.User) *model.AppError {
+	_, appErr := a.enforceAccessModeAndLevel(ctx, app, user)
+	return appErr
+}
+
+// A grant to see an app's submissions, kept beside seeing its tables in Grid.
+// What it shows is still only what Grid shows the member.
+func (a *App) appMemberCanViewSubmissions(ctx context.Context, appID, workspaceID string, user model.User) bool {
+	ok, canView, _, err := a.Store.Workspace.IsAppMember(ctx, appID, user.ID)
+	if err == nil && ok && canView {
+		return true
+	}
+
+	access, appErr := a.appAccess(ctx, user, workspaceID)
+
+	return appErr == nil && access.CanViewAppSubmissions(appID)
+}
+
+// appSubmissions is what a viewer reads of an app's submissions: the
+// sections whose table they see in Grid, without the fields their roles hide,
+// and the rows Grid shows them.
+type appSubmissions struct {
+	app    *model.WorkspaceApp
+	hidden map[string]map[string]bool
+	rows   func(sec model.WorkspaceAppSection) model.SQLFilter
+	// The sections the sessions are listed through, nil when the viewer sees
+	// every row of every section.
+	visible []model.AppSessionScope
+}
+
+// loadAppSubmissions lets in whoever sees one of the app's tables in Grid,
+// edits apps, or holds a grant to its submissions.
+func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string, user model.User) (*appSubmissions, *model.AppError) {
+	editor := a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp)
+	if !editor && !a.canUseAppWorkspace(user, workspaceID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	app, appErr := a.getAppForWorkspace(ctx, appID, workspaceID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	sections, hidden := a.readableAppSections(user, app)
+	if !editor && len(sections) == 0 && !a.appMemberCanViewSubmissions(ctx, appID, workspaceID, user) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	view := &appSubmissions{app: app, hidden: hidden, rows: a.ownRowsOnly(user)}
+
+	limited := len(sections) < len(app.Sections)
+	for _, sec := range sections {
+		limited = limited || view.rows(sec).SQL != ""
+	}
+
+	app.Sections = sections
+	if !limited {
+		return view, nil
+	}
+
+	view.visible = make([]model.AppSessionScope, 0, len(sections))
+	for _, sec := range sections {
+		tableName, err := a.Store.Workspace.GetTableName(sec.TableID)
+		if err != nil {
+			tlog.Errorw("Failed to get the table of an app section", "section_id", sec.ID, "table_id", sec.TableID, "error", err)
+			return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+		}
+
+		view.visible = append(view.visible, model.AppSessionScope{
+			SectionID: sec.ID,
+			TableName: tableName,
+			Rows:      view.rows(sec),
+			Picked:    sec.SectionType == "list",
+		})
+	}
+
+	return view, nil
+}
+
+func onlyWorkspaceLevelRoles(roles []model.ProjectWorkspaceRole) bool {
+	if len(roles) == 0 {
+		return false
+	}
+
+	for _, r := range roles {
+		if r.PerTableMode {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (a *App) getAppForWorkspace(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, *model.AppError) {
+	app, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve app for workspace", "app_id", appID, "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if app == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	return app, nil
+}
+
+func (a *App) resolveUserFields(ctx context.Context, items []map[string]interface{}, headers []model.WorkspaceHeaders) {
+	var userFields []string
+	for _, h := range headers {
+		if h.HeaderUsage == "assignee" || h.HeaderUsage == "default_assignee" || h.HeaderUsage == "user" {
+			userFields = append(userFields, h.Name)
+		}
+	}
+
+	if len(userFields) == 0 || len(items) == 0 {
+		return
+	}
+
+	idSet := make(map[string]struct{})
+	for _, item := range items {
+		for _, f := range userFields {
+			if v, ok := item[f]; ok {
+				switch s := v.(type) {
+				case string:
+					if s != "" {
+						idSet[s] = struct{}{}
+					}
+				case []byte:
+					if len(s) > 0 {
+						idSet[string(s)] = struct{}{}
+					}
+				}
+			}
+		}
+	}
+
+	if len(idSet) == 0 {
+		return
+	}
+
+	ids := make([]string, 0, len(idSet))
+	for id := range idSet {
+		ids = append(ids, id)
+	}
+
+	users, err := a.Store.User.GetByIDs(ids)
+	if err != nil {
+		return
+	}
+
+	userMap := make(map[string]map[string]interface{}, len(users))
+	for _, u := range users {
+		userMap[u.ID] = map[string]interface{}{
+			"id": u.ID, "name": u.Name, "lastname": u.LastName, "photo": u.Photo,
+		}
+	}
+
+	for i, item := range items {
+		for _, f := range userFields {
+			var raw string
+			switch v := item[f].(type) {
+			case string:
+				raw = v
+			case []byte:
+				raw = string(v)
+			}
+
+			if info, ok := userMap[raw]; ok {
+				items[i][f] = info
+			}
+		}
+	}
+}
+
+func generateAppToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+
+	return hex.EncodeToString(b), nil
+}
+
+func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
+	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve public app", "error", err)
+		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if app == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+	// Anonymous access is disabled for all apps for now, regardless of
+	// RequiresLogin, until public submission gets its own hardening pass.
+	if user == nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
+	}
+
+	return app, nil
+}
+
+func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	userLevel, appErr2 := a.enforceAccessModeAndLevel(ctx, app, user)
+	if appErr2 != nil {
+		return nil, appErr2
+	}
+
+	visible := app.Sections[:0]
+	for _, s := range app.Sections {
+		if s.PermLevel <= userLevel {
+			visible = append(visible, s)
+		}
+	}
+
+	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, user, app, visible)
+	for i, s := range app.Sections {
+		if addsRowsWithStatus(s) {
+			app.Sections[i].NewRowStatuses = a.newRowStatuses(*user, s.WorkspaceID, s.TableID)
+		}
+	}
+
+	if user != nil {
+		if isMember, _ := a.Store.Workspace.IsMember(app.WorkspaceID, user.ID); isMember {
+			members, err := a.Store.Workspace.GetMembers(app.WorkspaceID)
+			if err != nil {
+				tlog.Warnw("Failed to retrieve workspace members for public app", "workspace_id", app.WorkspaceID, "error", err)
+			} else {
+				for i := range members {
+					members[i].UserInfo.Email = ""
+				}
+
+				app.Members = members
+			}
+		}
+	}
+
+	tables, appErr := a.appMasterLinkTables(ctx, *user, app.Sections)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	app.LinkTables = tables
+
+	return app, nil
+}
+
+// appMasterLinkTables are the tables a master link field may name: those of
+// its section's workspace the user sees.
+func (a *App) appMasterLinkTables(ctx context.Context, user model.User, sections []model.WorkspaceAppSection) ([]model.FormLinkTable, *model.AppError) {
+	var tables []model.FormLinkTable
+	seen := map[string]bool{}
+	for _, s := range sections {
+		if seen[s.WorkspaceID] || !slices.ContainsFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return f.FieldType == "master link" }) {
+			continue
+		}
+
+		seen[s.WorkspaceID] = true
+		linkable, err := a.Store.Workspace.GetAppLinkTables(ctx, s.WorkspaceID)
+		if err != nil {
+			tlog.Errorw("Failed to retrieve link tables for public app", "workspace_id", s.WorkspaceID, "error", err)
+			return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		candidates := make([]model.WorkspaceTable, 0, len(linkable))
+		for _, t := range linkable {
+			candidates = append(candidates, model.WorkspaceTable{ID: t.ID})
+		}
+
+		visible := map[string]bool{}
+		for _, t := range a.resolveAccess(a.buildAccessInput(user, s.WorkspaceID)).VisibleTables(candidates) {
+			visible[t.ID] = true
+		}
+
+		for _, t := range linkable {
+			if visible[t.ID] {
+				tables = append(tables, t)
+			}
+		}
+	}
+
+	return tables, nil
+}
+
+func (a *App) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve app by token", "error", err)
+		return nil, model.NewAppError("workspace.app_get_failed", http.StatusInternalServerError)
+	}
+
+	if app == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	return app, nil
+}
+
+func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string, user model.User) ([]model.TableFieldInfo, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	dataTableID, err := a.Store.Workspace.GetDataTableID(ctx, workspaceID, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to resolve the table an app reads fields from", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
+	}
+
+	if dataTableID == "" || !a.canReadTable(ctx, user, workspaceID, dataTableID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	fields, err := a.Store.Workspace.GetTableFieldsForApp(ctx, workspaceID, dataTableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve table fields for app", "workspace_id", workspaceID, "table_id", dataTableID, "error", err)
+		return nil, model.NewAppError("workspace.table_fields_failed", http.StatusInternalServerError)
+	}
+
+	hidden := a.hiddenFieldsFor(user, workspaceID, dataTableID)
+
+	return slices.DeleteFunc(fields, func(f model.TableFieldInfo) bool { return hidden[f.Name] }), nil
+}
+
+type AppListSectionResponse struct {
+	Columns []AppListColumn          `json:"columns"`
+	Rows    []map[string]interface{} `json:"rows"`
+	Total   int                      `json:"total"`
+	Page    int                      `json:"page"`
+	Limit   int                      `json:"limit"`
+}
+
+type AppListColumn struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID string, user *model.User, page, limit int, search string) (*AppListSectionResponse, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	userLevel, appErr2 := a.enforceAccessModeAndLevel(ctx, app, user)
+	if appErr2 != nil {
+		return nil, appErr2
+	}
+
+	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
+	var section *model.WorkspaceAppSection
+	for i := range sections {
+		if sections[i].ID == sectionID && sections[i].SectionType == "list" && sections[i].PermLevel <= userLevel {
+			section = &sections[i]
+			break
+		}
+	}
+
+	if section == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(section.TableID)
+	if err != nil || tableName == "" {
+		tlog.Errorw("Failed to get table name for list section", "section_id", sectionID, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	var columns []AppListColumn
+	var fieldNames []string
+	for _, f := range section.Fields {
+		if f.Visible {
+			columns = append(columns, AppListColumn{Key: f.HeaderName, Label: f.Label})
+			fieldNames = append(fieldNames, f.HeaderName)
+		}
+	}
+
+	scope := a.rowScope(*user, section.WorkspaceID, section.TableID)
+	rows, total, err := a.Store.Workspace.GetAppListSectionRows(ctx, tableName, fieldNames, page, limit, search, scope)
+	if err != nil {
+		tlog.Errorw("Failed to fetch list section rows", "table", tableName, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	if rows == nil {
+		rows = []map[string]interface{}{}
+	}
+
+	if len(rows) > 0 {
+		if colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName); err == nil {
+			headers := a.buildTableHeaders(section.TableID, colTypes, true, true)
+			a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
+			a.restrictLinkedItems(ctx, rows, headers, *user, section.WorkspaceID)
+			a.resolveUserFields(ctx, rows, headers)
+		}
+	}
+
+	return &AppListSectionResponse{Columns: columns, Rows: rows, Total: total, Page: page, Limit: limit}, nil
+}
+
+func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID string, user *model.User, search string, page, limit int) (*LinkedItemsResponse, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	userLevel, appErr := a.enforceAccessModeAndLevel(ctx, app, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+	// linkedTableID must be referenced by a field in a section the user can
+	// access, and only that section's fetch-from columns are added to the items.
+	workspaceID := ""
+	var extraCols []string
+	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
+	for _, s := range sections {
+		if s.PermLevel > userLevel {
+			continue
+		}
+
+		for _, f := range s.Fields {
+			if f.Visible && (f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID) {
+				workspaceID = s.WorkspaceID
+				hidden := a.hiddenFieldsFor(*user, s.WorkspaceID, linkedTableID)
+				extraCols = append(extraCols, fetchFromColsForLinkedField(s, f.HeaderName, hidden)...)
+			}
+		}
+	}
+
+	if workspaceID == "" {
+		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
+	}
+
+	tableName, singleSelect, err := a.Store.Workspace.GetAppLinkedTableInfo(ctx, linkedTableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve linked table info for app", "linked_table_id", linkedTableID, "error", err)
+		return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
+	}
+
+	if tableName == "" {
+		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
+	}
+
+	// A single-select's options belong to the section's own table; a link's
+	// rows are another table's.
+	if !singleSelect && !a.canReadTable(ctx, *user, workspaceID, linkedTableID) {
+		return nil, model.NewAppError("workspace.app_linked_not_found", http.StatusNotFound)
+	}
+
+	extraCols = a.validTableColumns(tableName, extraCols)
+	var scope model.SQLFilter
+	if !singleSelect {
+		scope = a.rowScope(*user, workspaceID, linkedTableID)
+	}
+
+	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols, scope)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve linked table rows for app", "table", tableName, "error", err)
+		return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
+	}
+
+	if items == nil {
+		items = []map[string]interface{}{}
+	}
+
+	return &LinkedItemsResponse{Items: items, Total: total, Page: page, Limit: limit}, nil
+}
+
+// Fetch-from is scoped to the linked picker's own section, never across
+// sections, and to the linked table's columns the user's role does not hide.
+func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldHeaderName string, hidden map[string]bool) []string {
+	var cols []string
+	for _, f := range section.Fields {
+		if f.FetchFromField == linkedFieldHeaderName && f.FetchFromCol != "" && !hidden[f.FetchFromCol] {
+			cols = append(cols, f.FetchFromCol)
+		}
+	}
+
+	return cols
+}
+
+// A fetch-from column renamed or removed since it was configured stops being
+// fetched instead of breaking the query.
+func (a *App) validTableColumns(tableName string, cols []string) []string {
+	if len(cols) == 0 {
+		return nil
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return nil
+	}
+
+	exists := make(map[string]bool, len(colTypes))
+	for _, ct := range colTypes {
+		exists[ct.Name()] = true
+	}
+
+	return filterKnownColumns(cols, exists)
+}
+
+func filterKnownColumns(cols []string, exists map[string]bool) []string {
+	seen := make(map[string]bool, len(cols))
+	var valid []string
+	for _, c := range cols {
+		if exists[c] && !seen[c] {
+			seen[c] = true
+			valid = append(valid, c)
+		}
+	}
+
+	return valid
+}
+
+// A linked picker submits the picked record, not a string; use its name as
+// the frontend's displayValueOf does.
+func nameFillDisplayValue(v interface{}) string {
+	if arr, ok := v.([]interface{}); ok {
+		if len(arr) == 0 {
+			return ""
+		}
+
+		v = arr[len(arr)-1]
+	}
+
+	if m, ok := v.(map[string]interface{}); ok {
+		name, _ := m["name"].(string)
+		return name
+	}
+
+	s, _ := v.(string)
+	return s
+}
+
+// Must match the frontend's toNumber: anything unparseable counts as 0.
+func toFloatValue(v interface{}) float64 {
+	switch val := v.(type) {
+	case float64:
+		return val
+	case string:
+		cleaned := strings.ReplaceAll(val, ",", ".")
+		var kept []rune
+		for _, r := range cleaned {
+			if (r >= '0' && r <= '9') || r == '.' || r == '-' {
+				kept = append(kept, r)
+			}
+		}
+
+		f, err := strconv.ParseFloat(string(kept), 64)
+		if err != nil {
+			return 0
+		}
+
+		return f
+	default:
+		return 0
+	}
+}
+
+// Must match reduceAggregateValues in appSectionSync.js, or the preview and
+// the saved total disagree.
+func reduceAggregateValues(op string, values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+
+	switch op {
+	case "AVERAGE":
+		var sum float64
+		for _, v := range values {
+			sum += v
+		}
+
+		return sum / float64(len(values))
+	case "MIN":
+		min := values[0]
+		for _, v := range values[1:] {
+			if v < min {
+				min = v
+			}
+		}
+
+		return min
+	case "MAX":
+		max := values[0]
+		for _, v := range values[1:] {
+			if v > max {
+				max = v
+			}
+		}
+
+		return max
+	default:
+		var sum float64
+		for _, v := range values {
+			sum += v
+		}
+
+		return sum
+	}
+}
+
+func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model.User) ([]model.WorkspaceAppSession, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if _, appErr := a.enforceAccessModeAndLevel(ctx, app, user); appErr != nil {
+		return nil, appErr
+	}
+
+	sessions, err := a.Store.Workspace.GetAppSessionsBySubmitter(ctx, app.ID, user.ID, mySubmissionsLimit)
+	if err != nil {
+		tlog.Errorw("Failed to list the user's app submissions", "app_id", app.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	return sessions, nil
+}
+
+const mySubmissionsLimit = 100
+
+func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, user *model.User) (*model.SessionDetail, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if _, appErr := a.enforceAccessModeAndLevel(ctx, app, user); appErr != nil {
+		return nil, appErr
+	}
+
+	submitter, err := a.Store.Workspace.GetAppSessionSubmitter(ctx, sessionID, app.ID)
+	if err != nil {
+		tlog.Errorw("Failed to read who submitted an app session", "app_id", app.ID, "session_id", sessionID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	if submitter == "" || submitter != user.ID {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	sections, hidden := a.readableAppSections(*user, app)
+	app.Sections = sections
+
+	return a.buildSessionDetail(ctx, *user, app, sessionID, a.ownRowsOnly(*user), hidden)
+}
+
+func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, user model.User, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	view, appErr := a.loadAppSubmissions(ctx, appID, workspaceID, user)
+	if appErr != nil {
+		return nil, 0, appErr
+	}
+
+	sessions, total, err := a.Store.Workspace.GetAppSessions(ctx, appID, limit, offset, dateFrom, dateTo, view.visible)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve app sessions", "app_id", appID, "error", err)
+		return nil, 0, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	if sessions == nil {
+		return []model.WorkspaceAppSession{}, total, nil
+	}
+
+	return sessions, total, nil
+}
+
+func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceID string, user model.User) (*model.SessionDetail, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	view, appErr := a.loadAppSubmissions(ctx, appID, workspaceID, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	return a.buildSessionDetail(ctx, user, view.app, sessionID, view.rows, view.hidden)
+}
+
+// Grid's row scope per app section, worked out once however many sessions
+// are read.
+func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) model.SQLFilter {
+	known := make(map[string]model.SQLFilter)
+	return func(sec model.WorkspaceAppSection) model.SQLFilter {
+		scope, ok := known[sec.ID]
+		if !ok {
+			scope = a.rowScope(user, sec.WorkspaceID, sec.TableID)
+			known[sec.ID] = scope
+		}
+
+		return scope
+	}
+}
+
+func (a *App) inRowScope(ctx context.Context, tableName, taskID string, scope model.SQLFilter) bool {
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+	return err == nil && visible[taskID]
+}
+
+func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
+	appID := app.ID
+	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
+	if err != nil {
+		tlog.Errorw("Failed to get session submissions", "session_id", sessionID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	links, err := a.Store.Workspace.GetAppSessionLinkedItems(ctx, sessionID, appID)
+	if err != nil {
+		tlog.Errorw("Failed to get session linked items", "session_id", sessionID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	rowsBySec := make(map[string][]string)
+	for _, s := range subs {
+		rowsBySec[s.SectionID] = append(rowsBySec[s.SectionID], s.TaskID)
+	}
+
+	for _, l := range links {
+		rowsBySec[l.SectionID] = append(rowsBySec[l.SectionID], l.RecordID)
+	}
+
+	detail := &model.SessionDetail{SessionID: sessionID}
+
+	for _, sec := range app.Sections {
+		sd := model.SessionDetailSection{
+			SectionID:   sec.ID,
+			SectionName: sec.Name,
+			SectionType: sec.SectionType,
+			WorkspaceID: sec.WorkspaceID,
+			TableID:     sec.TableID,
+			Headers:     sec.Fields,
+		}
+
+		sd.Tasks = a.sessionSectionRows(ctx, user, sec, rowsBySec[sec.ID], ownRowsOnly(sec))
+		stripHiddenValues(sd.Tasks, hiddenBySection[sec.ID])
+		detail.Sections = append(detail.Sections, sd)
+	}
+
+	return detail, nil
+}
+
+// sessionSectionRows reads a section's rows of a session as Grid shows them
+// to the user: only rows in their scope, with the linked records they may
+// not see sent without names.
+func (a *App) sessionSectionRows(ctx context.Context, user model.User, sec model.WorkspaceAppSection, rowIDs []string, scope model.SQLFilter) []map[string]interface{} {
+	if len(rowIDs) == 0 {
+		return nil
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(sec.TableID)
+	if err != nil || tableName == "" {
+		return nil
+	}
+
+	var rows []map[string]interface{}
+	for _, id := range rowIDs {
+		if scope.SQL != "" && !a.inRowScope(ctx, tableName, id, scope) {
+			continue
+		}
+
+		if row, err := a.Store.Workspace.GetAppSectionRow(ctx, tableName, id); err == nil && row != nil {
+			rows = append(rows, row)
+		}
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil || len(rows) == 0 {
+		return rows
+	}
+
+	headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
+	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
+	a.restrictLinkedItems(ctx, rows, headers, user, sec.WorkspaceID)
+	a.hydrateFileAttachments(ctx, rows, headers, sec.TableID)
+	a.resolveUserFields(ctx, rows, headers)
+
+	return rows
+}
+
+// Linked fields and files arrive as linked items, {id, name} maps, or slices
+// of them; print the names rather than Go's formatting. A linked record the user may
+// not see has no name to print.
+func csvCellText(v interface{}) string {
+	switch val := v.(type) {
+	case []model.LinkedItem:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			if !item.Restricted {
+				names = append(names, item.Name)
+			}
+		}
+
+		return strings.Join(names, ", ")
+	case *model.TaskOrderField:
+		if val == nil {
+			return ""
+		}
+
+		return val.Name
+	case map[string]interface{}:
+		if name, ok := val["name"].(string); ok {
+			return name
+		}
+	case []map[string]interface{}:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			names = append(names, csvCellText(item))
+		}
+
+		return strings.Join(names, ", ")
+	case []interface{}:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			names = append(names, csvCellText(item))
+		}
+
+		return strings.Join(names, ", ")
+	}
+
+	return fmt.Sprintf("%v", v)
+}
+
+// Numbers print with two decimals, as the submission shows them.
+func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
+	text := csvCellText(v)
+
+	switch f.FieldType {
+	case "number", "decimal", "calculations":
+		if n, err := strconv.ParseFloat(text, 64); err == nil {
+			return strconv.FormatFloat(n, 'f', 2, 64)
+		}
+	}
+
+	return text
+}
+
+func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID string, user model.User, dateFrom, dateTo int64, timezone, clock string) ([]byte, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	view, appErr := a.loadAppSubmissions(ctx, appID, workspaceID, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	app := view.app
+	sessions, err := a.Store.Workspace.GetAllAppSessions(ctx, appID, view.visible)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve app sessions for CSV export", "app_id", appID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	sessions = slices.DeleteFunc(sessions, func(s model.WorkspaceAppSession) bool {
+		return (dateFrom > 0 && s.SubmittedAt < dateFrom) || (dateTo > 0 && s.SubmittedAt > dateTo)
+	})
+
+	times := a.newTaskExport(user, timezone, clock)
+
+	type colDef struct{ section, field string }
+	var colDefs []colDef
+
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+
+	header := []string{"Session ID", "Submitted At", "Submitter"}
+	for _, sec := range app.Sections {
+		for _, f := range sec.Fields {
+			if f.Visible {
+				colDefs = append(colDefs, colDef{section: sec.ID, field: f.HeaderName})
+				header = append(header, inertCell(sec.Name+": "+f.Label))
+			}
+		}
+	}
+
+	_ = w.Write(header)
+
+	for _, s := range sessions {
+		// The permission check and app load already ran once above.
+		detail, appErr := a.buildSessionDetail(ctx, user, app, s.ID, view.rows, view.hidden)
+		if appErr != nil {
+			continue
+		}
+
+		submitter := ""
+		var info map[string]interface{}
+		if json.Unmarshal([]byte(s.SubmitterInfo), &info) == nil {
+			name, _ := info["name"].(string)
+			last, _ := info["lastname"].(string)
+			submitter = name + " " + last
+		}
+
+		// A form section has one row, repeated on every line; repeating and list
+		// sections give a line per row.
+		singleVals := map[colDef]string{}
+		multiRowVals := make([][]map[colDef]string, 0)
+		rowCount := 1
+		for _, sec := range detail.Sections {
+			if sec.SectionType != "repeating" && sec.SectionType != "list" {
+				for _, task := range sec.Tasks {
+					for _, f := range sec.Headers {
+						if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+							singleVals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+						}
+					}
+				}
+
+				continue
+			}
+
+			var perTaskVals []map[colDef]string
+			for _, task := range sec.Tasks {
+				vals := map[colDef]string{}
+				for _, f := range sec.Headers {
+					if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+						vals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+					}
+				}
+
+				perTaskVals = append(perTaskVals, vals)
+			}
+
+			rowCount = max(rowCount, len(perTaskVals))
+			multiRowVals = append(multiRowVals, perTaskVals)
+		}
+
+		for i := 0; i < rowCount; i++ {
+			row := []string{s.ID, times.formatTime(s.SubmittedAt), inertCell(submitter)}
+			for _, c := range colDefs {
+				val, ok := singleVals[c]
+				for _, perTaskVals := range multiRowVals {
+					if !ok && i < len(perTaskVals) {
+						val, ok = perTaskVals[i][c]
+					}
+				}
+
+				row = append(row, inertCell(val))
+			}
+
+			_ = w.Write(row)
+		}
+	}
+
+	w.Flush()
+	return buf.Bytes(), nil
+}
+
+func (a *App) GetRoleAppPermissions(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.AppPermission, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	perms, err := a.Store.Workspace.GetAppPermissionsForRole(ctx, roleID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get app permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return nil, model.NewAppError("workspace.app_permissions_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return perms, nil
+}
+
+func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, workspaceID, roleID string, perms []model.AppPermission) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if repeats(perms, func(p model.AppPermission) [2]string { return [2]string{p.AppID, p.Action} }) {
+		return model.NewAppError("workspace.app_permissions_invalid", http.StatusBadRequest)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	apps, err := a.Store.Workspace.GetAppsByWorkspace(ctx, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to list apps for role app permissions", "workspace_id", workspaceID, "error", err)
+		return model.NewAppError("workspace.app_permissions_update_failed", http.StatusInternalServerError)
+	}
+
+	inWorkspace := make(map[string]bool, len(apps))
+	for _, app := range apps {
+		inWorkspace[app.ID] = true
+	}
+
+	for _, p := range perms {
+		if !inWorkspace[p.AppID] || !validAppAction(p.Action) || p.Level < 0 || p.Level > model.MaxAppPermLevel {
+			return model.NewAppError("workspace.app_permissions_invalid", http.StatusBadRequest)
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateAppPermissionsForRole(ctx, roleID, workspaceID, perms); err != nil {
+		tlog.Errorw("Failed to set app permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return model.NewAppError("workspace.app_permissions_update_failed", http.StatusInternalServerError)
+	}
+
+	return nil
+}
+
+func validAppAction(action string) bool {
+	switch action {
+	case model.AppActionView, model.AppActionHidden, model.AppActionViewSubmissions:
+		return true
+	}
+
+	return false
+}
+
+// Unfiltered by the caller's own access, so a role editor can grant any app.
+func (a *App) GetWorkspaceAppsForRoleEditor(ctx context.Context, workspaceID string, user model.User) ([]model.WorkspaceApp, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	apps, err := a.Store.Workspace.GetAppsByWorkspace(ctx, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to list apps for role editor", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	result := make([]model.WorkspaceApp, 0, len(apps))
+	for _, app := range apps {
+		result = append(result, model.WorkspaceApp{ID: app.ID, WorkspaceID: app.WorkspaceID, Name: app.Name, AccessMode: app.AccessMode})
+	}
+
+	return result, nil
+}

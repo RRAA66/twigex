@@ -19,6 +19,7 @@ const (
 
 type PendingFileSweeper interface {
 	SweepPendingFormFiles(ctx context.Context) error
+	SweepPendingAppFiles(ctx context.Context) error
 }
 
 type CleanupJob struct {
@@ -46,5 +47,5 @@ func (j CleanupJob) Run(ctx context.Context, job *model.Job) error {
 		return jobsErr
 	}
 
-	return errors.Join(jobsErr, j.sweeper.SweepPendingFormFiles(ctx))
+	return errors.Join(jobsErr, j.sweeper.SweepPendingFormFiles(ctx), j.sweeper.SweepPendingAppFiles(ctx))
 }

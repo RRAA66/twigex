@@ -176,6 +176,37 @@ describe("useProjectRealtime", () => {
         expect(store.getWorkspaceFolders.map((f) => f.id)).toEqual(["f2"]);
     });
 
+    it("marks a field single-link from another tab's change", () => {
+        store.setTableHeaders([{ name: "customer", single_link: false }, { name: "amount" }]);
+        deliver(
+            change({
+                type: "FIELD_SINGLE_LINK_UPDATED",
+                table_id: "t1",
+                field: "customer",
+                single_link: true,
+            }),
+        );
+
+        expect(store.getTableHeaders[0].single_link).toBe(true);
+        expect(store.getTableHeaders[1].single_link).toBeUndefined();
+    });
+
+    it("ignores its own FIELD_SINGLE_LINK_UPDATED echo", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([{ name: "customer", single_link: false }]);
+        deliver(
+            change({
+                type: "FIELD_SINGLE_LINK_UPDATED",
+                table_id: "t1",
+                field: "customer",
+                single_link: true,
+                origin_client_id: "tab-1",
+            }),
+        );
+
+        expect(store.getTableHeaders[0].single_link).toBe(false);
+    });
+
     it("ignores changes to another workspace", () => {
         store.setTableData([{ id: "a" }]);
         deliver(

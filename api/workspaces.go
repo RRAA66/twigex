@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gorilla/mux"
@@ -42,6 +43,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/update", a.updateView)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/kanban/move", a.moveKanbanCard).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-value/add", a.addFieldValue)
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field/single-link", a.setFieldSingleLink)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-update", a.updateWorkspaceTableField)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-edit-formula", a.editFieldFormula)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/kanban-data", a.getKanbanData).Methods("POST")
@@ -91,6 +93,18 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/tables/for-role-editor", a.getWorkspaceTablesForRoleEditor).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.getRoleTablePermissions).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.updateRoleTablePermissions).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/for-role-editor", a.getWorkspaceAppsForRoleEditor).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/link-fields-for-role-editor", a.getTableLinkFieldsForRoleEditor).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.getRoleRowRules).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/fields-for-role-editor", a.getTableFieldsForRoleEditor).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/statuses-for-role-editor", a.getTableStatusesForRoleEditor).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.getRoleStatusMoves).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.updateRoleStatusMoves).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.getRoleFieldPermissions).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.updateRoleFieldPermissions).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.updateRoleRowRules).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.getRoleAppPermissions).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.updateRoleAppPermissions).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/users/me", a.getWorkspaceCurrentUser)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/files", a.uploadWorkspaceFile).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/file/{file_id}", a.getWorkspaceFile).Methods("GET")
@@ -103,6 +117,16 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.getViewShares).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.setViewShares).Methods("POST")
 	a.initWorkspaceForms()
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/all-tables", a.getAllTablesForUser).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/table-fields/{tableId}", a.getTableFieldsForApp).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.getWorkspaceApps).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.createWorkspaceApp).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.getWorkspaceApp).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.updateWorkspaceApp).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.deleteWorkspaceApp).Methods("DELETE")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions", a.getAppSessions).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.exportAppSessionsCSV).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.getSessionDetail).Methods("GET")
 	a.BaseRoutes.Workspaces.Use(a.RequireSession)
 	a.BaseRoutes.Workspaces.Use(a.RequireCSRF)
 	a.BaseRoutes.Workspaces.Use(a.RequireTableInWorkspace)
@@ -508,6 +532,322 @@ func (a *API) updateRoleTablePermissions(w http.ResponseWriter, r *http.Request)
 	}
 
 	appErr = a.app.UpdateRoleTablePermissions(*user, params["id"], params["rid"], perms)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getWorkspaceAppsForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	apps, appErr := a.app.GetWorkspaceAppsForRoleEditor(r.Context(), mux.Vars(r)["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, apps)
+}
+
+func (a *API) getRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	perms, appErr := a.app.GetRoleAppPermissions(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, perms)
+}
+
+func (a *API) updateRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		AppID  string `json:"app_id"`
+		Action string `json:"action"`
+		Level  int    `json:"level"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	perms := make([]model.AppPermission, len(items))
+	for i, item := range items {
+		perms[i] = model.AppPermission{
+			ID:     model.NewID(),
+			AppID:  item.AppID,
+			Action: item.Action,
+			Level:  item.Level,
+		}
+	}
+
+	appErr = a.app.UpdateRoleAppPermissions(r.Context(), *user, params["id"], params["rid"], perms)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getTableLinkFieldsForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableLinkFieldsForRoleEditor(r.Context(), *user, params["id"], params["tid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
+}
+
+func (a *API) getTableFieldsForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableFieldsForRoleEditor(r.Context(), *user, params["id"], params["tid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
+}
+
+func (a *API) getRoleFieldPermissions(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	perms, appErr := a.app.GetRoleFieldPermissions(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, perms)
+}
+
+func (a *API) updateRoleFieldPermissions(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		TableID   string `json:"table_id"`
+		FieldName string `json:"field_name"`
+		Access    string `json:"access"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	perms := make([]model.FieldPermission, len(items))
+	for i, item := range items {
+		perms[i] = model.FieldPermission{
+			ID:        model.NewID(),
+			TableID:   item.TableID,
+			FieldName: item.FieldName,
+			Access:    item.Access,
+		}
+	}
+
+	appErr = a.app.UpdateRoleFieldPermissions(r.Context(), *user, params["id"], params["rid"], perms)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getTableStatusesForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	options, appErr := a.app.GetTableStatusesForRoleEditor(r.Context(), *user, params["id"], params["tid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, options)
+}
+
+func (a *API) getRoleStatusMoves(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	moves, appErr := a.app.GetRoleStatusMoves(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, moves)
+}
+
+func (a *API) updateRoleStatusMoves(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		TableID    string `json:"table_id"`
+		FromStatus string `json:"from_status"`
+		ToStatus   string `json:"to_status"`
+		LocksRow   bool   `json:"locks_row"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	moves := make([]model.StatusMove, len(items))
+	for i, item := range items {
+		moves[i] = model.StatusMove{
+			ID:         model.NewID(),
+			TableID:    item.TableID,
+			FromStatus: item.FromStatus,
+			ToStatus:   item.ToStatus,
+			LocksRow:   item.LocksRow,
+		}
+	}
+
+	appErr = a.app.UpdateRoleStatusMoves(r.Context(), *user, params["id"], params["rid"], moves)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getRoleRowRules(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	rules, appErr := a.app.GetRoleRowRules(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, rules)
+}
+
+func (a *API) updateRoleRowRules(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		TableID   string `json:"table_id"`
+		FieldName string `json:"field_name"`
+		RecordID  string `json:"record_id"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	rules := make([]model.RowRule, len(items))
+	for i, item := range items {
+		rules[i] = model.RowRule{
+			ID:        model.NewID(),
+			TableID:   item.TableID,
+			FieldName: item.FieldName,
+			RecordID:  item.RecordID,
+		}
+	}
+
+	appErr = a.app.UpdateRoleRowRules(r.Context(), *user, params["id"], params["rid"], rules)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -1352,6 +1692,34 @@ func (a *API) addFieldValue(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, val)
 }
 
+func (a *API) setFieldSingleLink(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var s struct {
+		Field      string `json:"field"`
+		SingleLink bool   `json:"single_link"`
+		Force      bool   `json:"force"`
+	}
+
+	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	result, appErr := a.app.SetFieldSingleLink(r.Context(), params["id"], params["tid"], s.Field, s.SingleLink, s.Force, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, result)
+}
+
 func (a *API) getKanbanData(w http.ResponseWriter, r *http.Request) {
 	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
@@ -1974,8 +2342,16 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		SingleSelect bool     `json:"single_select"`
 		Field        string   `json:"field"`
 		FieldID      string   `json:"field_id"`
+		Override     bool     `json:"override"`
 	}
 	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	// A multi-record link changes by add and remove, a single-select field by
+	// linked_ids; the other shape would be ignored and answered as saved.
+	if (s.SingleSelect && len(s.Add)+len(s.Remove) > 0) || (!s.SingleSelect && len(s.LinkedIDs) > 0) {
+		respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
 		return
 	}
 
@@ -1985,7 +2361,7 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 	taskID := params["taskid"]
 
 	if !s.SingleSelect {
-		updateTaskValue, appErr := a.app.ChangeTaskLinks(r.Context(), wsID, tableID, taskID, s.Field, s.Add, s.Remove, *user)
+		updateTaskValue, appErr := a.app.ChangeTaskLinks(r.Context(), wsID, tableID, taskID, s.Field, s.Add, s.Remove, *user, s.Override)
 		if appErr != nil {
 			respondAppError(w, r, appErr)
 			return
@@ -2000,7 +2376,7 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		selected = s.LinkedIDs[0]
 	}
 
-	updatedTask, appErr := a.app.UpdateWorkspaceTask(r.Context(), wsID, tableID, taskID, s.Field, selected, *user, s.FieldID)
+	updatedTask, appErr := a.app.UpdateWorkspaceTask(r.Context(), wsID, tableID, taskID, s.Field, selected, *user, s.FieldID, s.Override)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2077,8 +2453,9 @@ func (a *API) updateWorkspaceTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var s struct {
-		Field string `json:"field"`
-		Value string `json:"value"`
+		Field    string `json:"field"`
+		Value    string `json:"value"`
+		Override bool   `json:"override"`
 	}
 	if !decodeBody(w, r, &s) {
 		return
@@ -2086,7 +2463,7 @@ func (a *API) updateWorkspaceTask(w http.ResponseWriter, r *http.Request) {
 
 	params := mux.Vars(r)
 
-	updateTaskValue, appErr := a.app.UpdateWorkspaceTask(r.Context(), params["id"], params["tid"], params["taskid"], s.Field, s.Value, *user, "")
+	updateTaskValue, appErr := a.app.UpdateWorkspaceTask(r.Context(), params["id"], params["tid"], params["taskid"], s.Field, s.Value, *user, "", s.Override)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2323,4 +2700,356 @@ func (a *API) getProjectWorkspaces(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, workspaces)
+}
+
+func (a *API) initApps() {
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}", a.getPublicApp).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/submit", a.submitPublicApp).Methods("POST")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/linked/{tableId}", a.getPublicAppLinkedItems).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/list/{sectionId}", a.getPublicAppListSection).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/files", a.uploadPublicAppFiles).Methods("POST")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions", a.getMyAppSubmissions).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions/{sessionId}", a.getMyAppSubmission).Methods("GET")
+	a.BaseRoutes.Apps.Use(a.RequireCSRF)
+}
+
+func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	tables, appErr := a.app.GetAllTablesForUser(r.Context(), *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, tables)
+}
+
+func (a *API) getTableFieldsForApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableFieldsForApp(r.Context(), params["id"], params["tableId"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
+}
+
+func (a *API) getWorkspaceApps(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	apps, appErr := a.app.GetWorkspaceApps(r.Context(), params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, apps)
+}
+
+func (a *API) createWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.WorkspaceApp
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.CreateWorkspaceApp(r.Context(), params["id"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusCreated, app)
+}
+
+func (a *API) getWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.GetWorkspaceApp(r.Context(), params["appId"], params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) updateWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.WorkspaceApp
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.UpdateWorkspaceApp(r.Context(), params["appId"], params["id"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) deleteWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	if appErr := a.app.DeleteWorkspaceApp(r.Context(), params["appId"], params["id"], *user); appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getMyAppSubmissions(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	sessions, appErr := a.app.GetMyAppSubmissions(r.Context(), mux.Vars(r)["token"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, sessions)
+}
+
+func (a *API) getMyAppSubmission(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	detail, appErr := a.app.GetMyAppSubmission(r.Context(), params["token"], params["sessionId"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, detail)
+}
+
+func (a *API) getPublicApp(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.GetPublicApp(r.Context(), params["token"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) submitPublicApp(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+
+	var body model.AppSubmitRequest
+	if !decodeBody(w, r, &body) {
+		return
+	}
+
+	sessionID, appErr := a.app.SubmitPublicApp(r.Context(), params["token"], body, user, a.app.ClientIP(r))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]string{"id": sessionID})
+}
+
+func (a *API) getPublicAppLinkedItems(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+	search := r.URL.Query().Get("search")
+	page := parse.Int(r.URL.Query().Get("page"), 1)
+	limit := parse.Int(r.URL.Query().Get("limit"), 50)
+	if limit > 50 {
+		limit = 50
+	}
+
+	items, appErr := a.app.GetPublicAppLinkedItems(r.Context(), params["token"], params["tableId"], user, search, page, limit)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, items)
+}
+
+func (a *API) getPublicAppListSection(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+	page := parse.Int(r.URL.Query().Get("page"), 1)
+	limit := parse.Int(r.URL.Query().Get("limit"), 25)
+	if limit > 25 {
+		limit = 25
+	}
+
+	search := r.URL.Query().Get("search")
+
+	rows, appErr := a.app.GetPublicAppListSection(r.Context(), params["token"], params["sectionId"], user, page, limit, search)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, rows)
+}
+
+func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	app, appErr := a.app.CheckAppUpload(r.Context(), mux.Vars(r)["token"], user, a.app.ClientIP(r))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	files, ok := parseUploadedFiles(w, r, maxFormUploadBytes, "files")
+	if !ok {
+		return
+	}
+
+	uploaded, appErr := a.app.UploadAppFiles(r.Context(), app, files, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, uploaded)
+}
+
+func (a *API) getAppSessions(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	limit := parse.Int(r.URL.Query().Get("limit"), 50)
+	if limit > 200 {
+		limit = 200
+	}
+
+	offset := parse.Int(r.URL.Query().Get("offset"), 0)
+	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
+	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)
+
+	sessions, total, appErr := a.app.GetAppSessions(r.Context(), params["appId"], params["id"], *user, limit, offset, dateFrom, dateTo)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]interface{}{"sessions": sessions, "total": total})
+}
+
+func (a *API) exportAppSessionsCSV(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
+	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)
+
+	data, appErr := a.app.ExportAppSessionsCSV(r.Context(), params["appId"], params["id"], *user, dateFrom, dateTo, r.URL.Query().Get("tz"), r.URL.Query().Get("clock"))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/csv")
+	w.Header().Set("Content-Disposition", `attachment; filename="submissions.csv"`)
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(data); err != nil {
+		tlog.Errorw("Failed to write response", "error", err)
+	}
+}
+
+func (a *API) getSessionDetail(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	detail, appErr := a.app.GetSessionDetail(r.Context(), params["sessionId"], params["appId"], params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, detail)
 }

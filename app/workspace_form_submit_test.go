@@ -1102,3 +1102,80 @@ func TestPublicFormNamesTheGridItOpens(t *testing.T) {
 		t.Errorf("grid view %q, want the table's main grid", form.GridViewID)
 	}
 }
+
+type lockingFormStore struct {
+	*fakeFormSubmitStore
+	locked []string
+}
+
+func (f *lockingFormStore) LockRowFields(_ context.Context, _, _, taskID string, _ []string) error {
+	f.locked = append(f.locked, taskID)
+	return nil
+}
+
+func statusForm() (*App, *lockingFormStore) {
+	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "status", FieldType: "status", LinkedID: "status-options", SingleSelect: true, Visible: true})
+	ws.options = []string{"open", "done"}
+	locking := &lockingFormStore{fakeFormSubmitStore: ws}
+	a.Store.Workspace = locking
+	return a, locking
+}
+
+func TestSubmitFormStartsOnlyInAStatusTheRoleMayReach(t *testing.T) {
+	a, ws := statusForm()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "open"}}}
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "status", Value: "done"})
+	if appErr == nil || appErr.ID != "workspace.status_move_not_allowed" || len(ws.created) != 0 {
+		t.Errorf("got %v with %d rows, want status_move_not_allowed and no row", appErr, len(ws.created))
+	}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "status", Value: "open"}); appErr != nil {
+		t.Errorf("a status the role may reach: %v, want accepted", appErr)
+	}
+}
+
+func TestSubmitFormLocksARowArrivingInALockingStatus(t *testing.T) {
+	a, ws := statusForm()
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "open", LocksRow: true}}}
+
+	taskID, appErr := submit(a, submitter, model.FormValue{Name: "status", Value: "open"})
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v", appErr)
+	}
+	if !slices.Equal(ws.locked, []string{taskID}) {
+		t.Errorf("locked %v, want the new row %s", ws.locked, taskID)
+	}
+}
+
+func TestSubmitFormRefusesLinksOutsideARecordLimit(t *testing.T) {
+	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "customers", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true})
+	a.WorkspaceRoles = recordLimitAccess{limits: map[string][]string{tbl2: {"row-1"}}}
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "customers", Value: "row-1, row-2"})
+	if appErr == nil || appErr.ID != "workspace.record_not_allowed" || len(ws.created) != 0 {
+		t.Errorf("got %v with %d rows, want record_not_allowed and no row", appErr, len(ws.created))
+	}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "customers", Value: "row-1"}); appErr != nil {
+		t.Errorf("an allowed record: %v, want accepted", appErr)
+	}
+}
+
+func TestSubmitFormKeepsASingleLinkFieldToOneRecord(t *testing.T) {
+	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "customer", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true})
+	ws.meta = &model.TableHeaderMeta{
+		Links:            map[string]string{"customer": "link-table"},
+		LinkedTables:     map[string]model.LinkedTableMeta{"link-table": {ParentTableID: tbl2}},
+		SingleLinkFields: map[string]bool{"customer": true},
+	}
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "customer", Value: "row-1, row-2"})
+	if appErr == nil || appErr.Status != http.StatusBadRequest || len(ws.created) != 0 {
+		t.Errorf("got %v with %d rows, want 400 and no row", appErr, len(ws.created))
+	}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "customer", Value: "row-1"}); appErr != nil {
+		t.Errorf("one record: %v, want accepted", appErr)
+	}
+}

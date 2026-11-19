@@ -2,6 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { computed, ref, watch } from "vue";
+import { t } from "@/i18n/index.js";
+import { validateExpression } from "@/utils/projects/expressionParser";
+import {
+    expressionWithIds,
+    expressionWithLabels,
+    fieldRefLabel,
+    resolveFieldRef,
+} from "@/utils/projects/formulas";
 
 const EXCLUDED_USAGE = new Set(["link", "master link", "status", "assignee", "default_assignee"]);
 const USAGE_KEY = "calc_header_usage_v1";
@@ -18,6 +26,17 @@ export function useFormulaEditor(tableHeaders) {
     const chosenFormula = ref(null);
     const formulaArgs = ref([]);
     const useMultipleFields = ref(false);
+
+    // Both modes save to the formula column, in the two shapes payload()
+    // returns.
+    const mode = ref("simple");
+    const expressionSource = ref("");
+    const isField = (refText) => !!resolveFieldRef(refText, tableHeaders.value);
+    const expressionValidation = computed(() =>
+        expressionSource.value.trim()
+            ? validateExpression(expressionSource.value, isField)
+            : { ok: true },
+    );
 
     const usageCounts = ref({});
 
@@ -54,6 +73,17 @@ export function useFormulaEditor(tableHeaders) {
     const boolFields = fieldsOf(["bool"]);
     const textFields = fieldsOf(["text", "url"]);
 
+    // Built from this table's own fields so the hint names fields that exist.
+    const exampleExpression = computed(() => {
+        const [a, b] = numberFields.value;
+
+        if (a && b)
+            return `[${fieldRefLabel(a, allHeaders.value)}] * [${fieldRefLabel(b, allHeaders.value)}]`;
+        if (a) return `[${fieldRefLabel(a, allHeaders.value)}] * 1.2`;
+
+        return t.value("projects.grid_view.formula_expression_example_default");
+    });
+
     const fieldOptionsForArg = (arg) => {
         const typ = (arg?.type || "").toLowerCase();
 
@@ -88,9 +118,15 @@ export function useFormulaEditor(tableHeaders) {
         if (formula?.arity === "variadic") formulaArgs.value = [];
     });
 
-    // payload is the formula as it is saved: its name, and its arguments as
-    // fields by name or as typed values.
     const payload = () => {
+        if (mode.value === "advanced") {
+            const source = expressionSource.value.trim();
+
+            return source
+                ? { type: "expression", source: expressionWithIds(source, tableHeaders.value) }
+                : null;
+        }
+
         const f = chosenFormula.value;
 
         if (!f) return null;
@@ -118,19 +154,30 @@ export function useFormulaEditor(tableHeaders) {
         return { name: f.name, args };
     };
 
+    const loadExpression = (source) => {
+        expressionSource.value = expressionWithLabels(source || "", tableHeaders.value);
+    };
+
     const reset = () => {
         chosenFormula.value = null;
         formulaArgs.value = [];
         useMultipleFields.value = false;
+        mode.value = "simple";
+        expressionSource.value = "";
     };
 
     return {
         chosenFormula,
         formulaArgs,
         useMultipleFields,
+        mode,
+        expressionSource,
+        expressionValidation,
+        exampleExpression,
         allHeaders,
         fieldOptionsForArg,
         payload,
+        loadExpression,
         reset,
     };
 }

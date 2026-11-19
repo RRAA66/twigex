@@ -642,6 +642,12 @@ type WorkspaceStore interface {
 	CreateFieldValue(workspaceID string, tableID string, linkedTableID string, tableName string, name string, field string, optionID string, color string) (*model.TaskOrderField, error)
 	GetLinkedTaskData(parentTableID string, parentTaskID string) (*model.TaskOrderField, error)
 	UpdateFieldDisplayName(workspaceID, tableID, fieldName, displayName string) error
+	UpdateRelationshipSingleLink(ctx context.Context, tableID, fieldName string, singleLink bool) error
+	CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error)
+	TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error
+	LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error
+	IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error)
+	GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error)
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error
 	CreateMemberToTask(workspaceID string, tableID string, taskID string, userID string, fieldName string) error
 	Delete(workspaceID string) (bool, error)
@@ -731,6 +737,19 @@ type WorkspaceStore interface {
 	GetTablePermissionsForRole(roleID, workspaceID string) ([]model.TablePermission, error)
 	UpdateTablePermissionsForRole(roleID, workspaceID string, perms []model.TablePermission) error
 	GetTablePermissionsForRoles(roleIDs []string, workspaceID string) ([]model.TablePermission, error)
+	GetAppPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.AppPermission, error)
+	GetRowRulesForRole(ctx context.Context, roleID, workspaceID string) ([]model.RowRule, error)
+	GetFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.FieldPermission, error)
+	GetStatusMovesForRole(ctx context.Context, roleID, workspaceID string) ([]model.StatusMove, error)
+	UpdateStatusMovesForRole(ctx context.Context, roleID, workspaceID string, moves []model.StatusMove) error
+	GetStatusMovesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.StatusMove, error)
+	UpdateFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.FieldPermission) error
+	GetFieldPermissionsForRoleIDs(ctx context.Context, roleIDs []string) ([]model.FieldPermission, error)
+	UpdateRowRulesForRole(ctx context.Context, roleID, workspaceID string, rules []model.RowRule) error
+	GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error)
+	RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error)
+	UpdateAppPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.AppPermission) error
+	GetAppPermissionsForRoles(ctx context.Context, roleIDs []string, workspaceID string) ([]model.AppPermission, error)
 	AddGroups(ctx context.Context, workspaceID string, groupIDs []string, roles []string, addedBy string) error
 	GetGroups(ctx context.Context, workspaceID string) ([]model.WorkspaceGroup, error)
 	RemoveGroup(ctx context.Context, workspaceID, groupID string) error
@@ -748,6 +767,36 @@ type WorkspaceStore interface {
 	CreateFormTask(ctx context.Context, workspaceID, tableID string, task model.FormTask, submission model.WorkspaceFormSubmission) (map[string]any, error)
 	GetFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter, limit, offset int) ([]model.WorkspaceFormSubmission, error)
 	CountFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter) (int, error)
+
+	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
+	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
+	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
+	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
+	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
+	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
+	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
+	GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error)
+	UpdateApp(ctx context.Context, app *model.WorkspaceApp) error
+	DeleteApp(ctx context.Context, appID, workspaceID string) (bool, error)
+	GetDataTableID(ctx context.Context, workspaceID, tableID string) (string, error)
+	GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error)
+	// extraCols must stay exactly the columns a fetch-from field needs: the
+	// public caller is only token-scoped.
+	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
+	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error)
+	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
+	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
+	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
+	IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error)
+	// visible keeps the sessions holding a row of one of its sections; nil
+	// keeps every session.
+	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error)
+	GetAllAppSessions(ctx context.Context, appID string, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error)
+	GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error)
+	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error)
+	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error)
+	GetAppSessionLinkedItems(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmissionLink, error)
+	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }
 
 type UploadSessionStore interface {

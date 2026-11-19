@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
 
@@ -185,6 +185,49 @@ describe("FormFieldInput", () => {
 
         mountField({ field_type: "text" });
         expect(w.find("input").attributes("maxlength")).toBeUndefined();
+    });
+
+    it("shows a value worked out by the caller in place of an input", () => {
+        mountField({ field_type: "text" }, { readOnlyText: "INV-0001" });
+
+        expect(w.find("[aria-readonly='true']").text()).toBe("INV-0001");
+        expect(w.find("input").exists()).toBe(false);
+    });
+
+    it("keeps a hidden label for screen readers", () => {
+        mountField({ field_type: "text" }, { hideLabel: true });
+
+        const label = document.querySelector(`label[for='${w.find("input").element.id}']`);
+
+        expect(label.textContent).toContain("Agree");
+        expect(label.classList).toContain("sr-only");
+    });
+
+    it("uploads a file field's files through the given uploader", async () => {
+        const uploader = vi.fn().mockResolvedValue([{ id: "f1", name: "a.pdf" }]);
+
+        mountField({ field_type: "file" }, { token: "", uploader });
+
+        const input = w.find("input[type='file']");
+
+        Object.defineProperty(input.element, "files", { value: [new File(["x"], "a.pdf")] });
+        await input.trigger("change");
+        await flushPromises();
+
+        expect(uploader).toHaveBeenCalled();
+        expect(w.emitted("update:modelValue")).toEqual([[[{ id: "f1", name: "a.pdf" }]]]);
+    });
+
+    it("lists a person field from the given members", async () => {
+        mountField(
+            { field_type: "assignee" },
+            { members: [{ id: "u1", name: "Ann", lastname: "Lee" }] },
+        );
+
+        await w.find("input[role='combobox']").trigger("click");
+        await flushPromises();
+
+        expect(document.body.textContent).toContain("Ann Lee");
     });
 
     it("shows the error on a date field", () => {

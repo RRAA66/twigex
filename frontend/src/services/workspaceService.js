@@ -294,6 +294,19 @@ const workspaceService = {
         );
     },
 
+    setFieldSingleLink(workspaceId, tableId, field, singleLink, force = false) {
+        return axios.post(
+            `/workspaces/${workspaceId}/table/${tableId}/field/single-link`,
+            { field, single_link: singleLink, force },
+            {
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json;charset=UTF-8",
+                },
+            },
+        );
+    },
+
     updateDisplayName(data) {
         return axios.post(
             `/workspaces/${data.workspace_id}/table/${data.table_id}/view/${data.view_id}/display-name-update`,
@@ -578,6 +591,57 @@ const workspaceService = {
             `/workspaces/${workspaceId}/member/role/${roleId}/table-permissions`,
             perms,
         );
+    },
+
+    getTableLinkFieldsForRoleEditor(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/link-fields-for-role-editor`);
+    },
+
+    getTableFieldsForRoleEditor(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/fields-for-role-editor`);
+    },
+
+    getRoleFieldPermissions(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/field-permissions`);
+    },
+
+    updateRoleFieldPermissions(workspaceId, roleId, perms) {
+        return axios.put(
+            `/workspaces/${workspaceId}/member/role/${roleId}/field-permissions`,
+            perms,
+        );
+    },
+
+    getTableStatusesForRoleEditor(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/statuses-for-role-editor`);
+    },
+
+    getRoleStatusMoves(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/status-moves`);
+    },
+
+    updateRoleStatusMoves(workspaceId, roleId, moves) {
+        return axios.put(`/workspaces/${workspaceId}/member/role/${roleId}/status-moves`, moves);
+    },
+
+    getRoleRowRules(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/row-rules`);
+    },
+
+    updateRoleRowRules(workspaceId, roleId, rules) {
+        return axios.put(`/workspaces/${workspaceId}/member/role/${roleId}/row-rules`, rules);
+    },
+
+    getAppsForRoleEditor(workspaceId) {
+        return axios.get(`/workspaces/${workspaceId}/apps/for-role-editor`);
+    },
+
+    getRoleAppPermissions(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/app-permissions`);
+    },
+
+    updateRoleAppPermissions(workspaceId, roleId, perms) {
+        return axios.put(`/workspaces/${workspaceId}/member/role/${roleId}/app-permissions`, perms);
     },
 
     getItemForTableByID(data) {

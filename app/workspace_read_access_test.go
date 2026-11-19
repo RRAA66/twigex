@@ -18,6 +18,7 @@ type fakeReadAccessStore struct {
 	groupMember bool
 	tableOwner  map[string]string
 	tableRows   map[string]bool
+	lockedTasks map[string]bool
 }
 
 func (f *fakeReadAccessStore) UserHasAnyGroupAccess(_, _ string) (bool, error) {
@@ -38,6 +39,14 @@ func (f *fakeReadAccessStore) GetTableWorkspaceID(_ context.Context, tableID str
 
 func (f *fakeReadAccessStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
+}
+
+func (f *fakeReadAccessStore) IsFieldLocked(_ context.Context, _, taskID, _ string) (bool, error) {
+	return f.lockedTasks[taskID], nil
+}
+
+func (f *fakeReadAccessStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return map[string][]string{}, nil
 }
 
 func (f *fakeReadAccessStore) GetTableRowByID(_, itemID string) (map[string]interface{}, error) {
@@ -181,7 +190,7 @@ func TestTaskWritesRejectNonMembers(t *testing.T) {
 	ctx := context.Background()
 
 	checks := map[string]*model.AppError{}
-	_, checks["UpdateWorkspaceTask"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-a", "task-1", "name", "mine", outsider, "")
+	_, checks["UpdateWorkspaceTask"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-a", "task-1", "name", "mine", outsider, "", false)
 	_, checks["DeleteWorkspaceTask"] = a.DeleteWorkspaceTask(ctx, "ws-a", "t-a", "task-1", outsider)
 	_, checks["UpdateWorkspaceTable"] = a.UpdateWorkspaceTable(ctx, "ws-a", "t-a", "renamed", outsider)
 	checks["UpdateTableIcon"] = a.UpdateTableIcon(ctx, "ws-a", "t-a", "StarIcon", outsider)
@@ -223,6 +232,46 @@ func TestRowActionsNeedMembershipWithoutEnterpriseRoles(t *testing.T) {
 			}
 			if got := a.ProjectWorkspaceTableHasPermission(tc.user, "ws-a", "t-a", "manage_views"); got != tc.want {
 				t.Errorf("ProjectWorkspaceTableHasPermission = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+type rowsLiteStore struct {
+	*fakeTaskWriteStore
+	read []string
+}
+
+func (r *rowsLiteStore) GetLinkedRecordsLite(_ context.Context, tableName, _ string, _ []string, _, _ int, _ model.SQLFilter) ([]map[string]any, error) {
+	r.read = append(r.read, tableName)
+	return []map[string]any{{"id": "r1", "name": "Secret"}}, nil
+}
+
+func (r *rowsLiteStore) GetTableParentID(string) string { return "t-a" }
+
+func TestRowsLiteNamesOnlyRowsOfATableTheUserSees(t *testing.T) {
+	cases := []struct {
+		name, table, hidden string
+		ok                  bool
+	}{
+		{"a table the user sees", "t-a", "", true},
+		{"a table the role hides", "t-secret", "t-secret", false},
+		{"the options of a table the user sees", "t-priority", "t-priority", true},
+		{"the options of a table the role hides", "t-priority", "t-a", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ws := taskWriteApp()
+			fake := &rowsLiteStore{fakeTaskWriteStore: ws}
+			a.Store.Workspace = fake
+			a.WorkspaceRoles = fixedRoles{stubAppAccess{hiddenTable: tc.hidden}}
+
+			_, appErr := a.GetLinkedRecordsLite(context.Background(), "ws", tc.table, "", nil, 50, 0, workspaceAdmin)
+			if tc.ok && appErr != nil {
+				t.Fatalf("got %v, want the rows", appErr)
+			}
+			if !tc.ok && (appErr == nil || appErr.Status != http.StatusForbidden || len(fake.read) != 0) {
+				t.Fatalf("got %v after reading %v, want 403 and nothing read", appErr, fake.read)
 			}
 		})
 	}

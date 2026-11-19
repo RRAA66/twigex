@@ -22,9 +22,15 @@ type openAccess struct{}
 
 func (openAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable { return tables }
 func (openAccess) AssignedOnlyAll() bool                                              { return false }
-func (openAccess) AssignedOnly(_ string) bool                                         { return false }
+func (openAccess) RowScopes(_ string) []model.RowScope                                { return nil }
+func (openAccess) RecordLimits() map[string][]string                                  { return nil }
+func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
+func (openAccess) StatusMoves(_ string) ([]model.StatusMove, bool)                    { return nil, false }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
+func (openAccess) AppVisible(_ string) bool                                           { return true }
+func (openAccess) AppLevel(_ string) int                                              { return 0 }
+func (openAccess) CanViewAppSubmissions(_ string) bool                                { return false }
 
 type enterpriseRoles struct{}
 
@@ -80,6 +86,18 @@ func (f *fakeAccessWorkspaceStore) GetRolesByName(names []string, _ string) ([]m
 	}
 	return out, nil
 }
+func (*fakeAccessWorkspaceStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetStatusMovesForRoleIDs(context.Context, []string) ([]model.StatusMove, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetTablePermissionsForRoles(_ []string, _ string) ([]model.TablePermission, error) {
 	return f.tablePerms, nil
 }
@@ -249,7 +267,7 @@ func TestWithoutEnterpriseAWorkspaceRoleNextToAPerTableRoleStillApplies(t *testi
 	}
 
 	access := a.resolveAccess(in)
-	if !access.AssignedOnly(tbl1) || access.AssignedOnly(tbl2) {
+	if len(access.RowScopes(tbl1)) == 0 || len(access.RowScopes(tbl2)) > 0 {
 		t.Errorf("assigned-only: want only %s restricted", tbl1)
 	}
 }
