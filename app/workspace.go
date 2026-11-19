@@ -962,6 +962,35 @@ func (a *App) hydrateLinkedAndSingleSelect(ctx context.Context, items []map[stri
 	}
 }
 
+// Lets Grid warn that an edit will be rejected before the editor gets a 403.
+func (a *App) hydrateLockedFields(ctx context.Context, items []map[string]interface{}, tableID string) {
+	taskIDs := make([]string, 0, len(items))
+	for _, item := range items {
+		if id, ok := item["id"].(string); ok {
+			taskIDs = append(taskIDs, id)
+		}
+	}
+
+	locked, err := a.Store.Workspace.GetLockedFieldsForRows(ctx, tableID, taskIDs)
+	if err != nil {
+		tlog.Warnw("Failed to load locked fields", "table_id", tableID, "error", err)
+		return
+	}
+
+	for _, item := range items {
+		id, ok := item["id"].(string)
+		if !ok {
+			continue
+		}
+
+		if lf := locked[id]; lf != nil {
+			item["locked_fields"] = lf
+		} else {
+			item["locked_fields"] = []string{}
+		}
+	}
+}
+
 // hydrateFileAttachments loads file attachments for all file-type headers into items.
 func (a *App) hydrateFileAttachments(ctx context.Context, items []map[string]interface{}, headers []model.WorkspaceHeaders, tableID string) {
 	taskIDs := make([]string, 0, len(items))
@@ -2555,7 +2584,7 @@ func (a *App) UpdateWorkspaceSingleSelectName(ctx context.Context, workspaceID s
 	return &result, nil
 }
 
-func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, tableID string, taskID string, field string, value string, user model.User, fieldID string) (*map[string]interface{}, *model.AppError) {
+func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, tableID string, taskID string, field string, value string, user model.User, fieldID string, override bool) (*map[string]interface{}, *model.AppError) {
 	parentID, optionField, err := a.optionTableField(ctx, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to check the option table", "workspace_id", workspaceID, "table_id", tableID, "error", err)
@@ -2578,6 +2607,16 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	if appErr := a.requireEditableField(user, workspaceID, tableID, field); appErr != nil {
 		return nil, appErr
+	}
+
+	locked, lerr := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
+	if lerr != nil {
+		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
+		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+	}
+
+	if locked && (!override || !a.canEditLockedFields(user, workspaceID, tableID)) {
+		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
 	}
 
 	if field == "name" && value == "" {
@@ -3075,6 +3114,7 @@ func (a *App) GetItemForTableByID(ctx context.Context, workspaceID, tableID, ite
 
 	a.restrictLinkedItems(ctx, []map[string]interface{}{item}, headers, user, workspaceID)
 	a.hydrateFileAttachments(ctx, []map[string]interface{}{item}, headers, tableID)
+	a.hydrateLockedFields(ctx, []map[string]interface{}{item}, tableID)
 
 	restricted := a.restrictedFieldsFor(user, workspaceID, tableID)
 	hidden := hiddenOnly(restricted)
@@ -3251,7 +3291,7 @@ func (a *App) CompleteSubtasks(ctx context.Context, workspaceID, tableID, taskID
 
 	completed := 0
 	for _, id := range open {
-		if _, appErr := a.UpdateWorkspaceTask(ctx, workspaceID, tableID, id, "status", status, user, ""); appErr != nil {
+		if _, appErr := a.UpdateWorkspaceTask(ctx, workspaceID, tableID, id, "status", status, user, "", false); appErr != nil {
 			return completed, appErr
 		}
 
@@ -3672,6 +3712,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 	a.hydrateLinkedAndSingleSelect(dbCtx, items, q.headers)
 	a.restrictLinkedItems(dbCtx, items, q.headers, user, workspaceID)
 	a.hydrateFileAttachments(dbCtx, items, q.headers, tableID)
+	a.hydrateLockedFields(dbCtx, items, tableID)
 	stripHiddenValues(items, q.hidden)
 
 	data := &model.WorkspaceTable{
@@ -3869,7 +3910,7 @@ func (a *App) linkFieldHeader(tableID, field string) (*model.WorkspaceHeaders, e
 // ChangeTaskLinks adds and removes links in a task's link field. Links the
 // request does not name are never touched, so a client that saw only part of
 // them cannot remove the rest.
-func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string, user model.User) (*map[string]interface{}, *model.AppError) {
+func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string, user model.User, override bool) (*map[string]interface{}, *model.AppError) {
 	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionUpdateTask, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -3884,6 +3925,16 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 
 	if appErr := a.requireAllowedRecords(user, workspaceID, tableID, field, add); appErr != nil {
 		return nil, appErr
+	}
+
+	locked, lerr := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
+	if lerr != nil {
+		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
+		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+	}
+
+	if locked && (!override || !a.canEditLockedFields(user, workspaceID, tableID)) {
+		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
 	}
 
 	invalid := model.NewAppError("workspace.task_link_invalid_id", http.StatusBadRequest)
@@ -4571,6 +4622,10 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 		return nil, appErr
 	}
 
+	if appErr := a.requireUnlockedField(ctx, user, workspaceID, tableID, taskID, fieldName); appErr != nil {
+		return nil, appErr
+	}
+
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
@@ -5013,6 +5068,58 @@ func (a *App) restrictedFieldsFor(user model.User, workspaceID, tableID string) 
 func (a *App) requireEditableField(user model.User, workspaceID, tableID, field string) *model.AppError {
 	if _, limited := a.restrictedFieldsFor(user, workspaceID, tableID)[field]; limited {
 		return model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
+	}
+
+	return nil
+}
+
+// An explicit grant only: the workspace-wide permission or, under a
+// per-table role, that table's own edit_locked_fields entry.
+func (a *App) canEditLockedFields(user model.User, workspaceID, tableID string) bool {
+	if a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionEditLockedFields) {
+		return true
+	}
+
+	// Without enterprise roles every row action resolves to allowed, which is
+	// no grant at all.
+	if a.WorkspaceRoles == nil {
+		return false
+	}
+
+	in := a.buildAccessInput(user, workspaceID)
+	if onlyWorkspaceLevelRoles(in.Roles) || len(in.Roles) == 0 {
+		return false
+	}
+
+	return a.resolveAccess(in).CanPerformRowAction(tableID, model.PermissionEditLockedFields, model.PermissionEditLockedFields)
+}
+
+func onlyWorkspaceLevelRoles(roles []model.ProjectWorkspaceRole) bool {
+	if len(roles) == 0 {
+		return false
+	}
+
+	for _, r := range roles {
+		if r.PerTableMode {
+			return false
+		}
+	}
+
+	return true
+}
+
+// requireUnlockedField refuses a change to a field locked on the task, unless
+// the user holds the grant to edit locked fields. It serves the paths that
+// have no override for the user to confirm.
+func (a *App) requireUnlockedField(ctx context.Context, user model.User, workspaceID, tableID, taskID, field string) *model.AppError {
+	locked, err := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
+	if err != nil {
+		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", err)
+		return model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+	}
+
+	if locked && !a.canEditLockedFields(user, workspaceID, tableID) {
+		return model.NewAppError("workspace.field_locked", http.StatusForbidden)
 	}
 
 	return nil
@@ -5693,6 +5800,10 @@ func (a *App) DeleteWorkspaceAttachment(ctx context.Context, fileID, workspaceID
 		if _, limited := restricted[field]; limited {
 			return model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
 		}
+	}
+
+	if appErr := a.requireUnlockedField(ctx, user, workspaceID, attachment.TableID, attachment.TaskID, field); appErr != nil {
+		return appErr
 	}
 
 	fileExt := filepath.Ext(attachment.Name)
@@ -7040,6 +7151,10 @@ func (a *App) UploadWorkspaceFiles(workspaceID, tableID, taskID, field, fieldID 
 	}
 
 	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := a.requireUnlockedField(r.Context(), user, workspaceID, tableID, taskID, field); appErr != nil {
 		return nil, appErr
 	}
 

@@ -215,8 +215,8 @@ func TestAssignedOnlyRefusesAnotherUsersTaskByID(t *testing.T) {
 	_, checks["read its subtasks"] = a.GetSubtasks(ctx, "ws-a", "t-mine", "bobs", anna)
 	_, checks["check its completion"] = a.GetTaskCompletion(ctx, "ws-a", "t-mine", "bobs", anna)
 	_, checks["complete its subtasks"] = a.CompleteSubtasks(ctx, "ws-a", "t-mine", "bobs", "done", anna)
-	_, checks["change a field"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-mine", "bobs", "name", "mine now", anna, "")
-	_, checks["change its links"] = a.ChangeTaskLinks(ctx, "ws-a", "t-mine", "bobs", "links", []string{"x"}, nil, anna)
+	_, checks["change a field"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-mine", "bobs", "name", "mine now", anna, "", false)
+	_, checks["change its links"] = a.ChangeTaskLinks(ctx, "ws-a", "t-mine", "bobs", "links", []string{"x"}, nil, anna, false)
 	_, checks["assign someone"] = a.AddMemberToTask(ctx, "ws-a", "t-mine", "bobs", "anna", "assignee", anna)
 	checks["move its card"] = a.MoveKanbanCard(ctx, "ws-a", "t-mine", "v-kanban", "bobs", "s1", "", anna)
 

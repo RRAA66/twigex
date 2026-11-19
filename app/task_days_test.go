@@ -108,7 +108,7 @@ func TestEditingADateHandsTheStoreTheDay(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, ws := taskWriteApp()
-			if _, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "due_date", tc.value, workspaceAdmin, ""); appErr != nil {
+			if _, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "due_date", tc.value, workspaceAdmin, "", false); appErr != nil {
 				t.Fatal(appErr)
 			}
 
@@ -120,7 +120,7 @@ func TestEditingADateHandsTheStoreTheDay(t *testing.T) {
 
 	for _, value := range []string{"28.10.2026", "2026-02-30", "soon"} {
 		a, ws := taskWriteApp()
-		_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "due_date", value, workspaceAdmin, "")
+		_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "due_date", value, workspaceAdmin, "", false)
 		if appErr == nil || appErr.Status != http.StatusBadRequest || ws.writes != 0 {
 			t.Errorf("%q: error %v after %d writes, want a bad request and no write", value, appErr, ws.writes)
 		}
@@ -145,7 +145,7 @@ func TestEditingADateKeepsStartBeforeDue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			a, ws := taskWriteApp()
 			ws.stored = tc.stored
-			_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", tc.field, tc.value, workspaceAdmin, "")
+			_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", tc.field, tc.value, workspaceAdmin, "", false)
 
 			if tc.want == http.StatusOK && (appErr != nil || ws.writes != 1) {
 				t.Fatalf("error = %v after %d writes, want the date saved", appErr, ws.writes)

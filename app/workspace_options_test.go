@@ -47,7 +47,7 @@ func optionApp(roleID string) (*App, *fakeTaskWriteStore) {
 func TestUserRoleCannotChangeAChoice(t *testing.T) {
 	a, _ := optionApp(model.ProjectWorkspaceUserRoleID)
 
-	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-priority", "high", "name", "Urgent", workspaceUser, "")
+	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-priority", "high", "name", "Urgent", workspaceUser, "", false)
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("want 403, got %v", appErr)
 	}
@@ -74,7 +74,7 @@ func TestUserRoleCannotRenameAChoiceFromItsHeader(t *testing.T) {
 func TestUserRoleCanStillPickAChoiceForATask(t *testing.T) {
 	a, ws := optionApp(model.ProjectWorkspaceUserRoleID)
 
-	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "priority", "high", workspaceUser, "")
+	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "priority", "high", workspaceUser, "", false)
 	if appErr != nil {
 		t.Fatalf("want the task updated, got %v", appErr)
 	}
@@ -96,7 +96,7 @@ func TestAdminCannotRenameTheCompletedStatus(t *testing.T) {
 	a, ws := optionApp(model.ProjectWorkspaceAdminRoleID)
 	ws.stored = map[string]string{"name": "Completed"}
 
-	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-status", "done", "name", "Finished", workspaceUser, "")
+	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-status", "done", "name", "Finished", workspaceUser, "", false)
 	requireAppErr(t, appErr, "workspace.task_update_protected", http.StatusBadRequest)
 }
 
@@ -112,7 +112,7 @@ func TestAdminCanRenameAChoiceCalledCompletedInAnotherField(t *testing.T) {
 	a, ws := optionApp(model.ProjectWorkspaceAdminRoleID)
 	ws.stored = map[string]string{"name": "Completed"}
 
-	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-priority", "done", "name", "Finished", workspaceUser, "")
+	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-priority", "done", "name", "Finished", workspaceUser, "", false)
 	if appErr != nil {
 		t.Fatalf("want the choice renamed, got %v", appErr)
 	}
@@ -126,7 +126,7 @@ func TestATaskCalledCompletedCanBeRenamed(t *testing.T) {
 	a, ws := optionApp(model.ProjectWorkspaceAdminRoleID)
 	ws.stored = map[string]string{"name": "Completed"}
 
-	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "name", "Write the report", workspaceUser, "")
+	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "name", "Write the report", workspaceUser, "", false)
 	if appErr != nil {
 		t.Fatalf("want the task renamed, got %v", appErr)
 	}

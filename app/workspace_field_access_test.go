@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func TestGridRefusesChangesToLimitedFields(t *testing.T) {
 	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"priority": "read_only", "status": "hidden"}}
 	ctx := context.Background()
 
-	_, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "priority", "high", workspaceAdmin, "")
+	_, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "priority", "high", workspaceAdmin, "", false)
 	if appErr == nil || appErr.ID != "workspace.field_not_editable" || ws.writes != 0 {
 		t.Errorf("editing a read-only field: %v after %d writes, want field_not_editable and no write", appErr, ws.writes)
 	}
@@ -179,7 +180,7 @@ func TestTaskWritesLeaveHiddenValuesOutOfTheAnswer(t *testing.T) {
 	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
 	ctx := context.Background()
 
-	updated, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "name", "Renamed", workspaceAdmin, "")
+	updated, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "name", "Renamed", workspaceAdmin, "", false)
 	if appErr != nil {
 		t.Fatalf("UpdateWorkspaceTask: %v", appErr)
 	}
@@ -304,5 +305,34 @@ func TestTheTableListLeavesTheHiddenFieldsOutOfGridColumns(t *testing.T) {
 				t.Errorf("grid columns %s, want them as stored when nothing is hidden", v.TaskOrder)
 			}
 		}
+	}
+}
+
+type lockedTaskStore struct {
+	*fakeAssignedOnlyStore
+}
+
+func (l lockedTaskStore) GetTableName(string) (string, error) { return "ws_tasks", nil }
+
+func (l lockedTaskStore) GetTableRowByID(_, id string) (map[string]interface{}, error) {
+	return map[string]interface{}{"id": id, "name": "Order"}, nil
+}
+
+func (l lockedTaskStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return map[string][]string{"task-1": {"amount"}}, nil
+}
+
+func TestAnOpenedTaskNamesItsLockedFields(t *testing.T) {
+	a, ws := assignedOnlyApp(nil)
+	a.Store.Workspace = lockedTaskStore{ws}
+	user := model.User{ID: "anna", Role: model.SystemUserRoleId}
+
+	item, _, appErr := a.GetItemForTableByID(context.Background(), "ws-a", "t-open", "task-1", user)
+	if appErr != nil {
+		t.Fatalf("open: %v", appErr)
+	}
+
+	if got, _ := item["locked_fields"].([]string); !slices.Equal(got, []string{"amount"}) {
+		t.Errorf("locked_fields = %v, want [amount]", item["locked_fields"])
 	}
 }

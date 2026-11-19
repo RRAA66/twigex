@@ -2216,6 +2216,10 @@
     "translation": "JPEG, PNG, GIF немесе WebP суретін пайдаланыңыз."
   },
   {
+    "id": "workspace.field_locked",
+    "translation": "Бұл өріс құлыпталған, оны тікелей өңдеуге болмайды."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Өрісті жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   },

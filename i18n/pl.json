@@ -2216,6 +2216,10 @@
     "translation": "Użyj obrazu JPEG, PNG, GIF lub WebP."
   },
   {
+    "id": "workspace.field_locked",
+    "translation": "To pole jest zablokowane i nie można go edytować bezpośrednio."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Nie udało się zaktualizować pola. Spróbuj ponownie."
   },

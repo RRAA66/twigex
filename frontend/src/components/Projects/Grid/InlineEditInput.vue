@@ -92,18 +92,23 @@ const updateItemValue = (event) => {
     }
 };
 
+// Cleared here, not only in onUnmounted: removing the input fires blur
+// synchronously before onUnmounted, which would emit a second, stale save.
 const handleBlur = (event) => {
     if (!isActive.value) return;
+    isActive.value = false;
     emit("save", props.colIndex, props.item, event);
 };
 
 const handleEnter = (event) => {
     if (!isActive.value) return;
+    isActive.value = false;
     emit("save", props.colIndex, props.item, event);
 };
 
 const handleEscape = () => {
     if (!isActive.value) return;
+    isActive.value = false;
     emit("cancel");
 };
 

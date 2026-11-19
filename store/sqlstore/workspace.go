@@ -8085,3 +8085,74 @@ func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string
 
 	return matching, nil
 }
+
+// Written once at App Builder submission for the fields the section owns;
+// a later edit to one needs PermissionEditLockedFields.
+func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error {
+	if len(fieldNames) == 0 {
+		return nil
+	}
+
+	placeholders := make([]string, len(fieldNames))
+	args := make([]interface{}, 0, len(fieldNames)*5)
+	now := time.Now().Unix()
+
+	for i, field := range fieldNames {
+		placeholders[i] = "(?, ?, ?, ?, ?, ?)"
+		args = append(args, model.NewID(), workspaceID, tableID, rowID, field, now)
+	}
+
+	query := "INSERT IGNORE INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES " +
+		strings.Join(placeholders, ", ")
+	_, err := w.Db.ExecContext(ctx, query, args...)
+
+	return err
+}
+
+func (w *workspaceRepository) IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error) {
+	var exists int
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT 1 FROM workspace_row_locks WHERE table_id = ? AND row_id = ? AND field_name = ? LIMIT 1`,
+		tableID, rowID, field,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return exists == 1, err
+}
+
+func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error) {
+	locked := make(map[string][]string)
+	if len(rowIDs) == 0 {
+		return locked, nil
+	}
+
+	args := make([]interface{}, 0, len(rowIDs)+1)
+	args = append(args, tableID)
+	for _, id := range rowIDs {
+		args = append(args, id)
+	}
+
+	query := fmt.Sprintf(
+		`SELECT row_id, field_name FROM workspace_row_locks WHERE table_id = ? AND row_id IN (%s)`,
+		sqlPlaceholders(len(rowIDs)),
+	)
+	rows, err := w.Db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var rowID, field string
+		if err := rows.Scan(&rowID, &field); err != nil {
+			return nil, err
+		}
+
+		locked[rowID] = append(locked[rowID], field)
+	}
+
+	return locked, rows.Err()
+}

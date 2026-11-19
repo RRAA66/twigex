@@ -80,7 +80,7 @@ func TestChangeTaskLinksChecksTheRequestBeforeTheStore(t *testing.T) {
 			a := readAccessApp(&ws.fakeReadAccessStore)
 			a.Store.Workspace = ws
 
-			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", tc.task, tc.field, tc.add, tc.remove, admin)
+			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", tc.task, tc.field, tc.add, tc.remove, admin, false)
 			if appErr == nil || appErr.Status != http.StatusBadRequest || ws.calls != 0 {
 				t.Errorf("error = %v after %d store calls, want a bad request before the store", appErr, ws.calls)
 			}
@@ -91,7 +91,7 @@ func TestChangeTaskLinksChecksTheRequestBeforeTheStore(t *testing.T) {
 	ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
 	a := readAccessApp(&ws.fakeReadAccessStore)
 	a.Store.Workspace = ws
-	if _, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1", "b-2"}, []string{"b3"}, admin); appErr != nil {
+	if _, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1", "b-2"}, []string{"b3"}, admin, false); appErr != nil {
 		t.Fatal(appErr)
 	}
 	if ws.field != "related" || !slices.Equal(ws.add, []string{"b1", "b-2"}) || !slices.Equal(ws.remove, []string{"b3"}) {
@@ -114,7 +114,7 @@ func TestChangeTaskLinksAnswersForWhatTheStoreRefused(t *testing.T) {
 		a := readAccessApp(&ws.fakeReadAccessStore)
 		a.Store.Workspace = ws
 
-		_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1"}, nil, admin)
+		_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1"}, nil, admin, false)
 		if appErr == nil || appErr.Status != tc.want {
 			t.Errorf("store error %v gave %v, want status %d", tc.err, appErr, tc.want)
 		}
@@ -138,7 +138,7 @@ func TestChangeTaskLinksKeepsASingleLinkFieldToOneRecord(t *testing.T) {
 			a := readAccessApp(&ws.fakeReadAccessStore)
 			a.Store.Workspace = ws
 
-			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", tc.add, tc.remove, workspaceAdmin)
+			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", tc.add, tc.remove, workspaceAdmin, false)
 			if tc.ok && appErr != nil {
 				t.Fatalf("got %v, want the change made", appErr)
 			}

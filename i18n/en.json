@@ -2276,6 +2276,10 @@
     "translation": "Use a JPEG, PNG, GIF or WebP image."
   },
   {
+    "id": "workspace.field_locked",
+    "translation": "This field is locked and can't be edited directly."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Failed to update field. Please try again."
   },

@@ -98,6 +98,36 @@ describe("hasTablePermission", () => {
     });
 });
 
+describe("canEditLockedFields", () => {
+    let roles;
+
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        roles = useWorkspaceRolesStore();
+    });
+
+    it("is never implied before a role is loaded", () => {
+        expect(roles.canEditLockedFields("t1")).toBe(false);
+    });
+
+    it("follows the workspace permission", () => {
+        roles.setUser({ permissions: ["edit_locked_fields"] });
+
+        expect(roles.canEditLockedFields("t1")).toBe(true);
+    });
+
+    it("follows each table's own entry in per-table mode", () => {
+        roles.setUser({
+            permissions: ["update_task"],
+            per_table_mode: true,
+            table_permissions: [{ table_id: "t1", action: "edit_locked_fields" }],
+        });
+
+        expect(roles.canEditLockedFields("t1")).toBe(true);
+        expect(roles.canEditLockedFields("t2")).toBe(false);
+    });
+});
+
 describe("canManageOptions", () => {
     let roles;
 

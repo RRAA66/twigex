@@ -96,6 +96,7 @@ export function normalizeTaskRow(item, headers) {
     row.parent_task_id = parent;
     row._original_parent_task_id = parent;
     row._is_subtask = !!(parent && parent !== row.id);
+    row.locked_fields = item.locked_fields || [];
 
     return row;
 }

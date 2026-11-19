@@ -18,6 +18,7 @@ type fakeReadAccessStore struct {
 	groupMember bool
 	tableOwner  map[string]string
 	tableRows   map[string]bool
+	lockedTasks map[string]bool
 }
 
 func (f *fakeReadAccessStore) UserHasAnyGroupAccess(_, _ string) (bool, error) {
@@ -38,6 +39,14 @@ func (f *fakeReadAccessStore) GetTableWorkspaceID(_ context.Context, tableID str
 
 func (f *fakeReadAccessStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
+}
+
+func (f *fakeReadAccessStore) IsFieldLocked(_ context.Context, _, taskID, _ string) (bool, error) {
+	return f.lockedTasks[taskID], nil
+}
+
+func (f *fakeReadAccessStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return map[string][]string{}, nil
 }
 
 func (f *fakeReadAccessStore) GetTableRowByID(_, itemID string) (map[string]interface{}, error) {
@@ -181,7 +190,7 @@ func TestTaskWritesRejectNonMembers(t *testing.T) {
 	ctx := context.Background()
 
 	checks := map[string]*model.AppError{}
-	_, checks["UpdateWorkspaceTask"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-a", "task-1", "name", "mine", outsider, "")
+	_, checks["UpdateWorkspaceTask"] = a.UpdateWorkspaceTask(ctx, "ws-a", "t-a", "task-1", "name", "mine", outsider, "", false)
 	_, checks["DeleteWorkspaceTask"] = a.DeleteWorkspaceTask(ctx, "ws-a", "t-a", "task-1", outsider)
 	_, checks["UpdateWorkspaceTable"] = a.UpdateWorkspaceTable(ctx, "ws-a", "t-a", "renamed", outsider)
 	checks["UpdateTableIcon"] = a.UpdateTableIcon(ctx, "ws-a", "t-a", "StarIcon", outsider)

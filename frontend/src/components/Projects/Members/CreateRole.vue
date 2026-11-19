@@ -736,6 +736,10 @@ const tableActions = [
         label: t.value("projects.create_role.per_table.action.manage_views"),
     },
     {
+        value: "edit_locked_fields",
+        label: t.value("projects.create_role.per_table.action.edit_locked_fields"),
+    },
+    {
         value: "show_assigned_tasks_only",
         label: t.value("projects.create_role.per_table.action.assigned_only"),
     },
@@ -752,8 +756,13 @@ const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
 // "Show only tasks they created" and Create Task without View Tasks are App
 // Builder's; without it the matrix is the one it always was.
 const createWithoutView = computed(() => settingsStore.isAppBuilderAvailable);
+// Locked fields come with the other role rules, behind the AppBuilder flag.
 const shownTableActions = computed(() =>
-    tableActions.filter((a) => a.value !== "show_created_tasks_only" || createWithoutView.value),
+    tableActions.filter(
+        (a) =>
+            (a.value !== "show_created_tasks_only" || createWithoutView.value) &&
+            (a.value !== "edit_locked_fields" || roleRulesLoaded.value),
+    ),
 );
 
 // tablePerms holds per-table permissions as {table_id, action} objects.
@@ -798,18 +807,18 @@ function toggleAllTablesPerm(action, checked) {
 }
 
 function allActionsForTable(tableId) {
-    return tableActions
+    return shownTableActions.value
         .filter((a) => !rowScopeActions.includes(a.value))
         .every((a) => hasTablePerm(tableId, a.value));
 }
 
 function someActionsForTable(tableId) {
-    return tableActions.some((a) => hasTablePerm(tableId, a.value));
+    return shownTableActions.value.some((a) => hasTablePerm(tableId, a.value));
 }
 
 function toggleAllActionsForTable(tableId, checked) {
     if (checked) {
-        for (const action of tableActions) {
+        for (const action of shownTableActions.value) {
             if (rowScopeActions.includes(action.value)) continue;
             toggleTablePerm(tableId, action.value, true);
         }
