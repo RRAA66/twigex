@@ -152,6 +152,7 @@ type fakeRoleAppPermStore struct {
 	fakeAppExportStore
 	editedRole string
 	saved      []model.AppPermission
+	saves      int
 }
 
 func (f *fakeRoleAppPermStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
@@ -176,7 +177,32 @@ func (f *fakeRoleAppPermStore) GetAppsByWorkspace(context.Context, string) ([]mo
 
 func (f *fakeRoleAppPermStore) UpdateAppPermissionsForRole(_ context.Context, _, _ string, perms []model.AppPermission) error {
 	f.saved = perms
+	f.saves++
 	return nil
+}
+
+func TestUpdateRoleAppPermissions_NilLeavesTheRoleUntouchedAndEmptyClearsIt(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		perms []model.AppPermission
+		saves int
+	}{
+		{"not sent", nil, 0},
+		{"sent empty", []model.AppPermission{}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ws := &fakeRoleAppPermStore{}
+			a := exportAppTestApp(nil)
+			a.Store.Workspace = ws
+
+			if appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-sales", c.perms); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if ws.saves != c.saves {
+				t.Errorf("saved %d times, want %d", ws.saves, c.saves)
+			}
+		})
+	}
 }
 
 func TestUpdateRoleAppPermissions_Validates(t *testing.T) {

@@ -586,7 +586,13 @@ func (a *API) updateRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	perms := make([]model.AppPermission, len(items))
+	// A null body decodes to nil items and must stay nil, so that it leaves
+	// the role's app access unchanged rather than clearing it.
+	var perms []model.AppPermission
+	if items != nil {
+		perms = make([]model.AppPermission, len(items))
+	}
+
 	for i, item := range items {
 		perms[i] = model.AppPermission{
 			ID:     model.NewID(),

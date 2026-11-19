@@ -578,7 +578,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </div>
 
                     <RoleAppPermissions
-                        v-if="appBuilderEnabled && (workspaceApps.length > 0 || appsCustom)"
+                        v-if="appPermsLoaded && (workspaceApps.length > 0 || appsCustom)"
                         v-model="appPerms"
                         v-model:custom="appsCustom"
                         :apps="workspaceApps"
@@ -771,6 +771,9 @@ const tablePerms = ref([]);
 
 const workspaceApps = ref([]);
 const appPerms = ref([]);
+// Only app access shown as it is stored is saved: App Builder can become
+// available after mount, and saving the empty list then would clear it.
+const appPermsLoaded = ref(false);
 const appsCustom = ref(false);
 const rowRules = ref([]);
 const fieldPerms = ref([]);
@@ -1007,7 +1010,7 @@ async function createWorkspaceRole() {
         }
     }
 
-    if (appBuilderEnabled.value && createdRoleId.value && appPerms.value.length > 0) {
+    if (appPermsLoaded.value && createdRoleId.value && appPerms.value.length > 0) {
         try {
             await workspaceService.updateRoleAppPermissions(
                 route.params.id,
@@ -1086,7 +1089,7 @@ async function updateRole(roleId) {
             roleId,
             tablePerms.value,
         );
-        if (appBuilderEnabled.value) {
+        if (appPermsLoaded.value) {
             await workspaceService.updateRoleAppPermissions(
                 route.params.id,
                 roleId,
@@ -1133,6 +1136,8 @@ onMounted(async () => {
         }
     }
 
+    const appPermsAsked = appBuilderEnabled.value;
+
     if (route.params.rid !== undefined) {
         try {
             const [
@@ -1145,7 +1150,7 @@ onMounted(async () => {
             ] = await Promise.all([
                 workspaceService.getWorkspaceRoles(route.params.id),
                 workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
-                appBuilderEnabled.value
+                appPermsAsked
                     ? workspaceService.getRoleAppPermissions(route.params.id, route.params.rid)
                     : { data: [] },
                 workspaceService.getRoleRowRules(route.params.id, route.params.rid),
@@ -1167,6 +1172,7 @@ onMounted(async () => {
                     action,
                     level,
                 }));
+                appPermsLoaded.value = appPermsAsked;
                 fieldPerms.value = (fieldPermsRes.data || []).map(
                     ({ table_id, field_name, access }) => ({ table_id, field_name, access }),
                 );
@@ -1202,6 +1208,7 @@ onMounted(async () => {
             return;
         }
     } else {
+        appPermsLoaded.value = appPermsAsked;
         permissions.value = [
             "views_grid",
             "views_kanban",
