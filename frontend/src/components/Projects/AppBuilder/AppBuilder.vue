@@ -122,6 +122,7 @@
             :members="previewMembers"
             :tables="availableTables"
             :saved-section-ids="savedSectionIds"
+            @update-field="updateField"
         />
 
         <AppShareDialog
