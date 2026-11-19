@@ -1102,3 +1102,21 @@ func TestPublicFormNamesTheGridItOpens(t *testing.T) {
 		t.Errorf("grid view %q, want the table's main grid", form.GridViewID)
 	}
 }
+
+func TestSubmitFormKeepsASingleLinkFieldToOneRecord(t *testing.T) {
+	a, ws, _ := submitApp(model.WorkspaceFormField{HeaderName: "customer", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true})
+	ws.meta = &model.TableHeaderMeta{
+		Links:            map[string]string{"customer": "link-table"},
+		LinkedTables:     map[string]model.LinkedTableMeta{"link-table": {ParentTableID: tbl2}},
+		SingleLinkFields: map[string]bool{"customer": true},
+	}
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "customer", Value: "row-1, row-2"})
+	if appErr == nil || appErr.Status != http.StatusBadRequest || len(ws.created) != 0 {
+		t.Errorf("got %v with %d rows, want 400 and no row", appErr, len(ws.created))
+	}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "customer", Value: "row-1"}); appErr != nil {
+		t.Errorf("one record: %v, want accepted", appErr)
+	}
+}

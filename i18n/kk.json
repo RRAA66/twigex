@@ -1560,6 +1560,10 @@
     "translation": "Сүзгіленген кесте деректерін алу сәтсіз аяқталды. Қайталап көріңіз."
   },
   {
+    "id": "workspace.task_link_single",
+    "translation": "Бұл өріс тек бір жазбаға сілтеме жасай алады."
+  },
+  {
     "id": "workspace.task_link_update_failed",
     "translation": "Тапсырма сілтемесін жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   },
@@ -2206,5 +2210,9 @@
   {
     "id": "workspace.form_image_type_not_allowed",
     "translation": "JPEG, PNG, GIF немесе WebP суретін пайдаланыңыз."
+  },
+  {
+    "id": "workspace.field_update_failed",
+    "translation": "Өрісті жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   }
 ]

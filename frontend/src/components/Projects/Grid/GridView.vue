@@ -1015,6 +1015,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :linkedID="linkedID"
                 :editItemLink="editItemLink"
                 :singleSelect="singleSelect"
+                :limitToOne="limitToOne"
                 :field="field"
                 :selectedItemsForLinked="selectedItems"
                 :parentTableID="parentTableID"
@@ -1354,6 +1355,9 @@ const props = defineProps({
     tableHeaders: Array,
     tableData: Array,
     isSingleSelect: Boolean,
+    // Replace-on-pick for a single_link field, without implying an options
+    // table as isSingleSelect does.
+    limitToOne: Boolean,
     columnWidths: Array,
     totalCount: Number, // total rows from backend (dialog mode)
     dialogWorkspaceId: String, // workspace id for fetchPage in dialog mode
@@ -1760,6 +1764,7 @@ const {
     parentTableID,
     title: linkedTitle,
     singleSelect,
+    limitToOne,
     linkedID,
     editItemLink,
     linkedItemsForCheckbox,
@@ -2097,7 +2102,7 @@ const handleCheckboxClick = (event, item) => {
     event.stopPropagation();
     lastClickedElement.value = "checkbox";
 
-    if (props.isSingleSelect) {
+    if (props.isSingleSelect || props.limitToOne) {
         const selected = !item.itemSelected;
 
         tableData.value.forEach((i) => (i.itemSelected = false));
@@ -2849,6 +2854,12 @@ function patchHeader(name, patch) {
 
     if (idx !== -1) {
         tableHeaders.value[idx] = { ...tableHeaders.value[idx], ...patch };
+    }
+
+    // Turning on single_link may drop links server-side, so refetch rather than
+    // trust the loaded rows.
+    if (patch.single_link !== undefined) {
+        fetchPage(currentPage.value, { reuseCount: true });
     }
 }
 

@@ -110,3 +110,23 @@ func TestGetSingleSelectOptionsReturnsOnlyTheAskedOptions(t *testing.T) {
 		t.Errorf("unknown table = %v, %v; want none", none, err)
 	}
 }
+
+func TestAnAdvancedFormulaIsReadBackAsSaved(t *testing.T) {
+	setupHeaderMeta(t)
+	w := &workspaceRepository{Db: testDB}
+
+	saved := &model.FormulaSpec{Type: "expression", Source: "[notes] * 2"}
+	if err := w.UpdateFieldFormula(context.Background(), "w1", "t-tasks", "notes", saved); err != nil {
+		t.Fatal(err)
+	}
+
+	meta, err := w.GetTableHeaderMeta("t-tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := meta.Fields["notes"].Formula
+	if got == nil || got.Type != saved.Type || got.Source != saved.Source {
+		t.Errorf("read back %+v, want %+v", got, saved)
+	}
+}

@@ -647,6 +647,7 @@ func (a *App) buildTableHeaders(tableID string, colTypes []*sql.ColumnType, with
 			HeaderType:    ct.DatabaseTypeName(),
 			LinkedID:      linkedID,
 			SingleSelect:  linked.SingleSelect,
+			SingleLink:    meta.SingleLinkFields[ct.Name()],
 			HeaderUsage:   field.FieldType,
 			ParentTableID: linked.ParentTableID,
 			DisplayName:   field.DisplayName,
@@ -2623,6 +2624,57 @@ func (a *App) AddFieldValue(ctx context.Context, workspaceID string, tableID str
 	return value, nil
 }
 
+// Unlike the single select type, this limits an existing link field to one
+// record without recreating it. force confirms discarding links from rows
+// holding more than one; it is ignored when turning the limit off.
+func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableID string, field string, singleLink bool, force bool, user model.User) (*model.SingleLinkUpdateResult, *model.AppError) {
+	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionEditFields, model.PermissionEditFields) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	linkedTableID, err := a.Store.Workspace.GetLinkedTableID(tableID, field)
+	if err != nil {
+		tlog.Errorw("Failed to look up linked table", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+	}
+
+	if linkedTableID == "" {
+		return nil, model.NewAppError("workspace.relationship_not_found", http.StatusNotFound)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	if singleLink {
+		affected, err := a.Store.Workspace.CountMultiLinkedRows(ctx, workspaceID, tableID, field)
+		if err != nil {
+			tlog.Errorw("Failed to count multi-linked rows", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+			return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+		}
+
+		if affected > 0 {
+			if !force {
+				return &model.SingleLinkUpdateResult{NeedsConfirmation: true, AffectedRows: affected}, nil
+			}
+
+			if err := a.Store.Workspace.TruncateMultiLinkedRows(ctx, workspaceID, tableID, field); err != nil {
+				tlog.Errorw("Failed to truncate multi-linked rows", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+				return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+			}
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateRelationshipSingleLink(ctx, tableID, field, singleLink); err != nil {
+		tlog.Errorw("Failed to update field single_link", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+	}
+
+	a.publishProjectChange(ctx, projectChange{kind: "FIELD_SINGLE_LINK_UPDATED", workspaceID: workspaceID, tableID: tableID,
+		data: map[string]any{"field": field, "single_link": singleLink}})
+
+	return &model.SingleLinkUpdateResult{}, nil
+}
+
 // GetWorkspaceLinkedTaskData returns the option a task's single-select field
 // holds, read from the option table the field on the task's table points to.
 func (a *App) GetWorkspaceLinkedTaskData(tableID, field, optionID string) (*model.TaskOrderField, *model.AppError) {
@@ -3517,6 +3569,29 @@ func validLinkID(id string) bool {
 	return linkIDPattern.MatchString(id)
 }
 
+// linkFieldHeader returns what the table's link field links to, or nil when
+// the table has no such link field.
+func (a *App) linkFieldHeader(tableID, field string) (*model.WorkspaceHeaders, error) {
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	if err != nil || meta == nil {
+		return nil, err
+	}
+
+	linkedID, ok := meta.Links[field]
+	linked := meta.LinkedTables[linkedID]
+	if !ok || linked.SingleSelect {
+		return nil, nil
+	}
+
+	return &model.WorkspaceHeaders{
+		Name:               field,
+		LinkedID:           linkedID,
+		ParentTableID:      linked.ParentTableID,
+		LinkBothDirections: linked.BothDirections,
+		SingleLink:         meta.SingleLinkFields[field],
+	}, nil
+}
+
 // ChangeTaskLinks adds and removes links in a task's link field. Links the
 // request does not name are never touched, so a client that saw only part of
 // them cannot remove the rest.
@@ -3551,6 +3626,31 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
+
+	header, err := a.linkFieldHeader(tableID, field)
+	if err != nil {
+		tlog.Errorw("Failed to read the link field", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+		return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+	}
+
+	if header != nil && header.SingleLink && len(add) > 0 {
+		current, err := a.Store.Workspace.GetLinkedIDsBatch(ctx, header.LinkedID, []string{taskID})
+		if err != nil {
+			tlog.Errorw("Failed to read the task's links", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+			return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+		}
+
+		linked := maps.Clone(adding)
+		for _, item := range current[taskID] {
+			if !slices.Contains(remove, item.ID) {
+				linked[item.ID] = true
+			}
+		}
+
+		if len(linked) > 1 {
+			return nil, model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
+		}
+	}
 
 	workspaceTask, err := a.Store.Workspace.ChangeTaskLinks(ctx, workspaceID, tableID, taskID, field, add, remove)
 	switch {

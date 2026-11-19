@@ -326,6 +326,22 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		return "", appErr
 	}
 
+	for name, ids := range task.Links {
+		if len(ids) < 2 {
+			continue
+		}
+
+		header, err := a.linkFieldHeader(form.TableID, name)
+		if err != nil {
+			tlog.Errorw("Failed to read a form's link field", "form_id", form.ID, "field", name, "error", err)
+			return "", model.NewAppError("workspace.form_submit_failed", http.StatusInternalServerError)
+		}
+
+		if header != nil && header.SingleLink {
+			return "", model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
+		}
+	}
+
 	for _, f := range fields {
 		if !f.Required || f.ReadOnly {
 			continue

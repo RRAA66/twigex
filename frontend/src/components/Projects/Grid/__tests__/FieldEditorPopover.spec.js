@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FieldEditorPopover from "@/components/Projects/Grid/FieldEditorPopover.vue";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
@@ -12,6 +13,7 @@ import { useAlertStore } from "@/store/alerts";
 vi.mock("@/services/workspaceService", () => ({
     default: {
         getWorkspaceNav: vi.fn(),
+        setFieldSingleLink: vi.fn(),
         updateFieldFormula: vi.fn(),
         updateDisplayName: vi.fn(),
     },
@@ -24,6 +26,7 @@ const linkField = {
     display_name: "Client",
     header_usage: "link",
     linked_id: "j1",
+    single_link: false,
 };
 const qty = { name: "qty", display_name: "Qty", header_usage: "number" };
 
@@ -58,6 +61,14 @@ function bodyButton(label) {
     );
 }
 
+function singleLinkBox() {
+    const label = [...document.body.querySelectorAll("label")].find(
+        (l) => l.textContent.trim() === "Only allow one linked record",
+    );
+
+    return label && document.getElementById(label.getAttribute("for"));
+}
+
 describe("FieldEditorPopover", () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -73,6 +84,80 @@ describe("FieldEditorPopover", () => {
         workspaceService.getWorkspaceNav.mockResolvedValue({
             data: { tables: [target, junction], children: [] },
         });
+    });
+
+    it("asks before cutting links down to one, then sends the forced change", async () => {
+        workspaceService.setFieldSingleLink
+            .mockResolvedValueOnce({ data: { needs_confirmation: true, affected_rows: 3 } })
+            .mockResolvedValueOnce({ data: {} });
+
+        const w = await mountPopover();
+
+        await edit(w, linkField);
+        singleLinkBox().click();
+        await flushPromises();
+        bodyButton("Save").click();
+        await flushPromises();
+
+        const dialog = w.findComponent(ConfirmDialog);
+
+        expect(workspaceService.setFieldSingleLink).toHaveBeenCalledWith(
+            "ws",
+            "t1",
+            "client",
+            true,
+            false,
+        );
+        expect(dialog.props("open")).toBe(true);
+        expect(dialog.props("message")).toContain("3 rows already link");
+
+        dialog.vm.$emit("confirm");
+        await flushPromises();
+
+        expect(workspaceService.setFieldSingleLink).toHaveBeenLastCalledWith(
+            "ws",
+            "t1",
+            "client",
+            true,
+            true,
+        );
+        expect(w.emitted("update-header")).toEqual([["client", { single_link: true }]]);
+        w.unmount();
+    });
+
+    it("leaves the field as it was when the cut is cancelled", async () => {
+        workspaceService.setFieldSingleLink.mockResolvedValueOnce({
+            data: { needs_confirmation: true, affected_rows: 1 },
+        });
+
+        const w = await mountPopover();
+
+        await edit(w, linkField);
+        singleLinkBox().click();
+        await flushPromises();
+        bodyButton("Save").click();
+        await flushPromises();
+        w.findComponent(ConfirmDialog).vm.$emit("close");
+        await flushPromises();
+
+        expect(singleLinkBox().checked).toBe(false);
+        expect(workspaceService.setFieldSingleLink).toHaveBeenCalledTimes(1);
+        expect(w.emitted("update-header")).toBeUndefined();
+        w.unmount();
+    });
+
+    it("starts the next field without the last one's single-link choice", async () => {
+        const w = await mountPopover();
+
+        await edit(w, { ...linkField, single_link: true });
+        expect(singleLinkBox().checked).toBe(true);
+
+        bodyButton("Cancel").click();
+        await flushPromises();
+        await edit(w, { ...linkField, name: "other", single_link: false });
+
+        expect(singleLinkBox().checked).toBe(false);
+        w.unmount();
     });
 
     it("refuses to save an advanced formula that does not parse", async () => {

@@ -2699,6 +2699,73 @@ func (w *workspaceRepository) linkTable(tableID string, tableName string) string
 	return linkedTableID
 }
 
+func (w *workspaceRepository) UpdateRelationshipSingleLink(ctx context.Context, tableID, fieldName string, singleLink bool) error {
+	_, err := w.Db.ExecContext(ctx,
+		`UPDATE workspace_relationships SET single_link = ? WHERE table_id = ? AND table_name = ? AND deleted_at = 0`,
+		singleLink, tableID, fieldName,
+	)
+
+	return err
+}
+
+func (w *workspaceRepository) resolveLinkTable(ctx context.Context, workspaceID, tableID, field string) (string, string, error) {
+	var linkTableID string
+	if err := w.Db.QueryRowContext(ctx, `SELECT linked_table_id FROM workspace_relationships
+		WHERE workspace_id = ? AND table_id = ? AND table_name = ? AND deleted_at = 0
+		ORDER BY created_at DESC LIMIT 1`,
+		workspaceID, tableID, field).Scan(&linkTableID); err != nil {
+		return "", "", err
+	}
+
+	var linkTable string
+	if err := w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+		linkTableID, workspaceID).Scan(&linkTable); err != nil {
+		return "", "", err
+	}
+
+	return linkTable, linkTableID, nil
+}
+
+func (w *workspaceRepository) CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error) {
+	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
+	if err != nil {
+		return 0, err
+	}
+
+	if err := checkIdents(linkTable); err != nil {
+		return 0, err
+	}
+
+	var count int
+	err = w.Db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM (SELECT table_item_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id HAVING COUNT(*) > 1) t",
+		tableID, linkTableID,
+	).Scan(&count)
+
+	return count, err
+}
+
+// The junction table has no creation-order column, so the lowest id
+// survives, not necessarily the first one linked.
+func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error {
+	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
+	if err != nil {
+		return err
+	}
+
+	if err := checkIdents(linkTable); err != nil {
+		return err
+	}
+
+	_, err = w.Db.ExecContext(ctx,
+		"DELETE FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? AND id NOT IN ("+
+			"SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id) x)",
+		tableID, linkTableID, tableID, linkTableID,
+	)
+
+	return err
+}
+
 // Public wrappers for private single-query helpers
 
 func (w *workspaceRepository) GetTableParentID(tableID string) string {
@@ -4807,6 +4874,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		Links:            map[string]string{},
 		LinkedTables:     map[string]model.LinkedTableMeta{},
 		LinkedFieldNames: map[string]string{},
+		SingleLinkFields: map[string]bool{},
 	}
 
 	rows, err := w.Db.Query(`
@@ -4845,7 +4913,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		return nil, err
 	}
 
-	rows, err = w.Db.Query(`SELECT table_name, linked_table_id FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
+	rows, err = w.Db.Query(`SELECT table_name, linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
 	if err != nil {
 		return nil, err
 	}
@@ -4853,13 +4921,15 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 	var linkedIDs []any
 	for rows.Next() {
 		var name, linked string
-		if err := rows.Scan(&name, &linked); err != nil {
+		var singleLink bool
+		if err := rows.Scan(&name, &linked, &singleLink); err != nil {
 			rows.Close()
 			return nil, err
 		}
 
 		if _, seen := meta.Links[name]; !seen {
 			meta.Links[name] = linked
+			meta.SingleLinkFields[name] = singleLink
 			linkedIDs = append(linkedIDs, linked)
 		}
 	}

@@ -42,6 +42,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/update", a.updateView)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/kanban/move", a.moveKanbanCard).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-value/add", a.addFieldValue)
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field/single-link", a.setFieldSingleLink)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-update", a.updateWorkspaceTableField)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-edit-formula", a.editFieldFormula)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/kanban-data", a.getKanbanData).Methods("POST")
@@ -1352,6 +1353,34 @@ func (a *API) addFieldValue(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, val)
 }
 
+func (a *API) setFieldSingleLink(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var s struct {
+		Field      string `json:"field"`
+		SingleLink bool   `json:"single_link"`
+		Force      bool   `json:"force"`
+	}
+
+	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	result, appErr := a.app.SetFieldSingleLink(r.Context(), params["id"], params["tid"], s.Field, s.SingleLink, s.Force, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, result)
+}
+
 func (a *API) getKanbanData(w http.ResponseWriter, r *http.Request) {
 	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
@@ -1976,6 +2005,13 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		FieldID      string   `json:"field_id"`
 	}
 	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	// A multi-record link changes by add and remove, a single-select field by
+	// linked_ids; the other shape would be ignored and answered as saved.
+	if (s.SingleSelect && len(s.Add)+len(s.Remove) > 0) || (!s.SingleSelect && len(s.LinkedIDs) > 0) {
+		respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
 		return
 	}
 

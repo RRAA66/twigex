@@ -701,6 +701,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :linkedID="linkedID"
                 :editItemLink="editItemLink"
                 :singleSelect="singleSelect"
+                :limitToOne="limitToOne"
                 :field="field"
                 :selectedItems="selectedItems"
                 :parentTableID="parentTableID"
@@ -1273,6 +1274,7 @@ const field = ref("");
 const linkedID = ref(null);
 const editLink = ref(false);
 const singleSelect = ref(false);
+const limitToOne = ref(false);
 let editItemLink = ref({});
 
 function openLinkedTableDialog(passed, headerName, linked_id) {
@@ -1311,6 +1313,7 @@ function openLinkedTableDialog(passed, headerName, linked_id) {
 
     parentTableID.value = header.single_select ? header.linked_id : header.parent_table_id;
     singleSelect.value = header.single_select || header.value || null;
+    limitToOne.value = Boolean(header.single_select || header.single_link);
 
     linkedID.value = linked_id;
     field.value = fieldName;
