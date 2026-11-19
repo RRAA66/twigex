@@ -578,7 +578,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </div>
 
                     <RoleAppPermissions
-                        v-if="workspaceApps.length > 0 || appsCustom"
+                        v-if="appBuilderEnabled && (workspaceApps.length > 0 || appsCustom)"
                         v-model="appPerms"
                         v-model:custom="appsCustom"
                         :apps="workspaceApps"
@@ -666,7 +666,11 @@ const createdRoleId = ref(null);
 const rules = { name: { required } };
 const v$ = useVuelidate(rules, { name });
 
-const permissionGroups = computed(() => rolePermissionGroups(t.value, tableRestrictEnabled.value));
+const permissionGroups = computed(() =>
+    rolePermissionGroups(t.value, tableRestrictEnabled.value).filter(
+        (g) => g.key !== "apps" || appBuilderEnabled.value,
+    ),
+);
 
 const viewTypeOptions = [
     {
@@ -692,6 +696,7 @@ const viewTypeOptions = [
 ];
 
 const settingsStore = useSettingsStore();
+const appBuilderEnabled = computed(() => settingsStore.isFeatureEnabled("AppBuilder"));
 const shownViewTypeOptions = computed(() =>
     viewTypeOptions.filter((vt) => vt.value !== "form" || settingsStore.isFeatureEnabled("Forms")),
 );
@@ -1002,7 +1007,7 @@ async function createWorkspaceRole() {
         }
     }
 
-    if (createdRoleId.value && appPerms.value.length > 0) {
+    if (appBuilderEnabled.value && createdRoleId.value && appPerms.value.length > 0) {
         try {
             await workspaceService.updateRoleAppPermissions(
                 route.params.id,
@@ -1081,7 +1086,14 @@ async function updateRole(roleId) {
             roleId,
             tablePerms.value,
         );
-        await workspaceService.updateRoleAppPermissions(route.params.id, roleId, appPerms.value);
+        if (appBuilderEnabled.value) {
+            await workspaceService.updateRoleAppPermissions(
+                route.params.id,
+                roleId,
+                appPerms.value,
+            );
+        }
+
         await workspaceService.updateRoleFieldPermissions(
             route.params.id,
             roleId,
@@ -1110,13 +1122,15 @@ onMounted(async () => {
         workspaceTables.value = [];
     }
 
-    try {
-        const res = await workspaceService.getAppsForRoleEditor(route.params.id);
+    if (appBuilderEnabled.value) {
+        try {
+            const res = await workspaceService.getAppsForRoleEditor(route.params.id);
 
-        workspaceApps.value = res.data || [];
-    } catch (err) {
-        workspaceApps.value = [];
-        showError(extractErrorMessage(err));
+            workspaceApps.value = res.data || [];
+        } catch (err) {
+            workspaceApps.value = [];
+            showError(extractErrorMessage(err));
+        }
     }
 
     if (route.params.rid !== undefined) {
@@ -1131,7 +1145,9 @@ onMounted(async () => {
             ] = await Promise.all([
                 workspaceService.getWorkspaceRoles(route.params.id),
                 workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
-                workspaceService.getRoleAppPermissions(route.params.id, route.params.rid),
+                appBuilderEnabled.value
+                    ? workspaceService.getRoleAppPermissions(route.params.id, route.params.rid)
+                    : { data: [] },
                 workspaceService.getRoleRowRules(route.params.id, route.params.rid),
                 workspaceService.getRoleFieldPermissions(route.params.id, route.params.rid),
                 workspaceService.getRoleStatusMoves(route.params.id, route.params.rid),

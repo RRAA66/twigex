@@ -130,6 +130,7 @@ import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+import { useSettingsStore } from "@/store/settings";
 import { useCreateApp } from "@/composables/projects/useCreateApp";
 import { extractErrorMessage } from "@/utils/errors";
 import { findTreeNode } from "@/utils/projects/tree";
@@ -150,7 +151,10 @@ const currentWorkspace = computed({
     },
 });
 
-const canCreateApp = computed(() => rolesStore.hasPermission("create_app"));
+const settingsStore = useSettingsStore();
+const canCreateApp = computed(
+    () => settingsStore.isFeatureEnabled("AppBuilder") && rolesStore.hasPermission("create_app"),
+);
 
 const workspaceTableName = ref("");
 const workspaceFolderName = ref("");

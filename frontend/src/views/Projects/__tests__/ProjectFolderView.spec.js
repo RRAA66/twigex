@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import ProjectFolderView from "@/views/Projects/ProjectFolderView.vue";
 import appService from "@/services/appService";
+import { useSettingsStore } from "@/store/settings";
 
 vi.mock("@/services/appService", () => ({ default: { getWorkspaceApps: vi.fn() } }));
 vi.mock("@/services/workspaceService", () => ({
@@ -20,10 +21,11 @@ function deferred() {
     return { promise, resolve };
 }
 
-async function mountAt(path) {
+async function mountAt(path, appBuilderOn = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
+    useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
 
     const router = createRouter({
         history: createMemoryHistory(),
@@ -64,6 +66,13 @@ describe("ProjectFolderView", () => {
         const sub = await mountAt("/p/ws/project-folder/f1");
 
         expect(sub.w.text()).not.toContain("Invoices");
+    });
+
+    it("asks for no apps with the AppBuilder flag off", async () => {
+        const { w } = await mountAt("/p/ws/project-folder", false);
+
+        expect(appService.getWorkspaceApps).not.toHaveBeenCalled();
+        expect(w.text()).not.toContain("Invoices");
     });
 
     it("shows the apps of the workspace moved to when an earlier answer comes late", async () => {

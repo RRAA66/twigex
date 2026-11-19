@@ -148,6 +148,7 @@ import { ref, shallowRef, computed, watch, nextTick, onMounted } from "vue";
 import { anchorFromEvent } from "@/composables/useAnchoredPopup";
 import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
+import { useSettingsStore } from "@/store/settings";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import NavigationItemMenu from "@/components/Projects/Menu/NavigationItemMenu.vue";
 import ItemActionsMenu from "@/components/Projects/Menu/ItemActionsMenu.vue";
@@ -179,13 +180,14 @@ const { dragged, pressItem } = useMoveProjectItem();
 
 // Apps belong to the workspace, not to a folder, so only its root lists them.
 const workspaceApps = ref([]);
+const settingsStore = useSettingsStore();
 let appsRequest = 0;
 
 async function loadWorkspaceApps() {
     const request = ++appsRequest;
 
     workspaceApps.value = [];
-    if (!route.params.id) return;
+    if (!route.params.id || !settingsStore.isFeatureEnabled("AppBuilder")) return;
     try {
         const res = await appService.getWorkspaceApps(route.params.id);
 

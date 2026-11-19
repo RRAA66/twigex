@@ -82,10 +82,10 @@ import CalendarView from "@/components/Projects/CalendarView.vue";
 import FormView from "@/components/Projects/Form/FormView.vue";
 import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
 
-// Form pages call endpoints that exist only with the Forms flag on; without
-// them a request falls through to index.html with a 200. Signing in does not
-// reload the config, so one without flags is fetched again.
-async function requireForms() {
+// Form and app pages call endpoints that exist only with their flag on;
+// without them a request falls through to index.html with a 200. Signing in
+// does not reload the config, so one without flags is fetched again.
+async function requireFeature(name) {
     const settingsStore = useSettingsStore();
 
     if (!settingsStore.config?.FeatureFlags) {
@@ -98,8 +98,11 @@ async function requireForms() {
         }
     }
 
-    return settingsStore.isFeatureEnabled("Forms") || { name: "main" };
+    return settingsStore.isFeatureEnabled(name) || { name: "main" };
 }
+
+const requireForms = () => requireFeature("Forms");
+const requireAppBuilder = () => requireFeature("AppBuilder");
 
 const routes = [
     {
@@ -787,6 +790,7 @@ const routes = [
                         meta: {
                             requireAuth: true,
                         },
+                        beforeEnter: requireAppBuilder,
                         component: AppBuilderView,
                     },
                     {
@@ -859,7 +863,9 @@ const routes = [
         path: "/app/:token",
         name: "public-app",
         component: () => import("@/views/Public/PublicAppView.vue"),
-        meta: { requireAuth: false },
+        // The app's endpoints need a session, as does reading the flag.
+        meta: { requireAuth: true },
+        beforeEnter: requireAppBuilder,
     },
     {
         path: "/:catchAll(.*)",

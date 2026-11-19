@@ -7,15 +7,17 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import ProjectCreationMenu from "@/components/Projects/Menu/ProjectCreationMenu.vue";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+import { useSettingsStore } from "@/store/settings";
 
 vi.mock("@/services/appService", () => ({ default: { createWorkspaceApp: vi.fn() } }));
 vi.mock("@/services/workspaceService", () => ({ default: {} }));
 
-async function openMenu(permissions) {
+async function openMenu(permissions, appBuilderOn = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
     useWorkspaceRolesStore().setUser({ permissions });
+    useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
 
     const Stub = { template: "<div />" };
     const router = createRouter({
@@ -47,5 +49,12 @@ describe("ProjectCreationMenu", () => {
 
         expect(allowed.text()).toContain("New app");
         allowed.unmount();
+    });
+
+    it("offers no new app with the AppBuilder flag off", async () => {
+        const w = await openMenu(["create_app"], false);
+
+        expect(w.text()).not.toContain("New app");
+        w.unmount();
     });
 });
