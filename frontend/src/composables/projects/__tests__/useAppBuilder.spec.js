@@ -15,6 +15,7 @@ vi.mock("@/services/appService", () => ({
         getAllTablesForUser: vi.fn().mockResolvedValue({ data: [] }),
         updateWorkspaceApp: vi.fn(),
         createWorkspaceApp: vi.fn(),
+        getAppSessions: vi.fn(),
     },
 }));
 vi.mock("@/services/workspaceService", () => ({
@@ -93,6 +94,7 @@ describe("useAppBuilder", () => {
         [500, "failed"],
     ])("turns a %i into the %s state", async (code, status) => {
         appService.getWorkspaceApp.mockRejectedValue({ response: { status: code } });
+        appService.getAppSessions.mockRejectedValue({ response: { status: 403 } });
 
         const { builder } = setup();
 
@@ -100,6 +102,18 @@ describe("useAppBuilder", () => {
 
         expect(builder.status.value).toBe(status);
         expect(Boolean(useAlertStore().show)).toBe(status === "failed");
+    });
+
+    it("opens only the submissions when the app is refused but its submissions are not", async () => {
+        appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
+        appService.getAppSessions.mockResolvedValue({ data: { sessions: [], total: 0 } });
+
+        const { builder } = setup();
+
+        await flushPromises();
+
+        expect(builder.status.value).toBe("submissions_only");
+        expect(appService.getAppSessions).toHaveBeenCalledWith("ws", "a1", { limit: 1 });
     });
 
     it("does not save before the app has loaded", async () => {

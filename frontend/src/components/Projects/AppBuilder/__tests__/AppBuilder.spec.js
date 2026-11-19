@@ -23,6 +23,7 @@ vi.mock("@/services/appService", () => ({
         getTableFieldsForApp: vi.fn(),
         updateWorkspaceApp: vi.fn(),
         createWorkspaceApp: vi.fn(),
+        getAppSessions: vi.fn(),
         getPublicAppListSection: vi.fn(),
     },
 }));
@@ -128,30 +129,44 @@ describe("AppBuilder", () => {
         appService.getWorkspaceApp.mockResolvedValue({ data: savedApp });
         appService.getAllTablesForUser.mockResolvedValue({ data: [] });
         appService.getTableFieldsForApp.mockResolvedValue({ data: [] });
+        appService.getAppSessions.mockResolvedValue({ data: { sessions: [], total: 0 } });
     });
 
     it("opens on the build tab and marks the tab shown", async () => {
         const w = await mountBuilder();
         const tabs = w.findAll("nav button");
 
-        expect(tabs.map((b) => b.text())).toEqual(["Build", "Preview", "Settings"]);
+        expect(tabs.map((b) => b.text())).toEqual(["Build", "Preview", "Submissions", "Settings"]);
         expect(tabs[0].attributes("aria-current")).toBe("page");
         expect(w.text()).toContain("Lines");
 
-        await tabs[2].trigger("click");
+        await tabs[3].trigger("click");
 
-        expect(tabs[2].attributes("aria-current")).toBe("page");
+        expect(tabs[3].attributes("aria-current")).toBe("page");
         expect(tabs[0].attributes("aria-current")).toBeUndefined();
         expect(w.find("textarea").exists()).toBe(true);
         w.unmount();
     });
 
+    it("loads the submissions when their tab is opened", async () => {
+        const w = await mountBuilder();
+
+        expect(appService.getAppSessions).not.toHaveBeenCalled();
+
+        await w.findAll("nav button")[2].trigger("click");
+        await flushPromises();
+
+        expect(appService.getAppSessions).toHaveBeenCalledWith("ws", "a1", expect.any(Object));
+        w.unmount();
+    });
+
     it("opens on the tab a link asks for", async () => {
-        const w = await mountBuilder({ path: "/p/ws/app-builder/a1?tab=settings" });
+        const w = await mountBuilder({ path: "/p/ws/app-builder/a1?tab=submissions" });
 
         await flushPromises();
 
         expect(w.findAll("nav button")[2].attributes("aria-current")).toBe("page");
+        expect(appService.getAppSessions).toHaveBeenCalled();
         w.unmount();
     });
 
@@ -173,12 +188,28 @@ describe("AppBuilder", () => {
 
     it("explains a missing permission instead of showing an error", async () => {
         appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
+        appService.getAppSessions.mockRejectedValue({ response: { status: 403 } });
 
         const w = await mountBuilder();
 
         expect(w.text()).toContain("You do not have access to this app.");
         expect(w.find("nav").exists()).toBe(false);
         expect(useAlertStore().show).toBeFalsy();
+        w.unmount();
+    });
+
+    it("shows only the submissions of an app the user may not open but whose rows they see", async () => {
+        appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
+        appService.getAppSessions.mockResolvedValue({
+            data: { sessions: [{ id: "x1", submitted_at: 1 }], total: 1 },
+        });
+
+        const w = await mountBuilder({ path: "/p/ws/app-builder/a1?tab=build" });
+
+        expect(w.text()).not.toContain("You do not have access to this app.");
+        expect(w.findAll("nav button").map((b) => b.text())).toEqual(["Submissions"]);
+        expect(w.text()).toContain("x1");
+        expect(button(w, "Save")).toBeUndefined();
         w.unmount();
     });
 
@@ -218,7 +249,7 @@ describe("AppBuilder", () => {
         expect(w.find("fieldset").attributes("disabled")).toBeDefined();
         expect(w.find("fieldset").text()).toContain("Lines");
 
-        await w.findAll("nav button")[2].trigger("click");
+        await w.findAll("nav button")[3].trigger("click");
 
         expect(w.find("textarea").element.matches(":disabled")).toBe(true);
         w.unmount();
@@ -229,7 +260,7 @@ describe("AppBuilder", () => {
 
         const w = await mountBuilder();
 
-        await w.findAll("nav button")[2].trigger("click");
+        await w.findAll("nav button")[3].trigger("click");
         await w.find("input[type='text']").setValue("Bills");
 
         expect(w.find("span.truncate").text()).toBe("Bills");
@@ -306,7 +337,7 @@ describe("AppBuilder", () => {
     it("asks before leaving an app with unsaved changes", async () => {
         const { w, router } = await mountRoutedBuilder();
 
-        await w.findAll("nav button")[2].trigger("click");
+        await w.findAll("nav button")[3].trigger("click");
         await w.find("input[type='text']").setValue("Renamed");
 
         router.push("/elsewhere");
@@ -353,7 +384,7 @@ describe("AppBuilder", () => {
 
         expect(unload()).toBe(false);
 
-        await w.findAll("nav button")[2].trigger("click");
+        await w.findAll("nav button")[3].trigger("click");
         await w.find("input[type='text']").setValue("Renamed");
 
         expect(unload()).toBe(true);

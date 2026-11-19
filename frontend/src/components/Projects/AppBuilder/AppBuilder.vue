@@ -44,7 +44,11 @@
                 <ArrowLeftIcon class="h-4 w-4" aria-hidden="true" />
             </RouterLink>
             <span class="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">
-                {{ currentApp.name || t("projects.app_builder.untitled") }}
+                {{
+                    submissionsOnly
+                        ? t("projects.app_builder.tab_submissions")
+                        : currentApp.name || t("projects.app_builder.untitled")
+                }}
             </span>
             <nav class="flex gap-x-1" :aria-label="t('projects.app_builder.tabs')">
                 <button
@@ -64,7 +68,7 @@
                 </button>
             </nav>
             <BaseButton
-                v-if="currentApp.public_token"
+                v-if="currentApp.public_token && !submissionsOnly"
                 size="small"
                 variant="secondary"
                 :prepend-icon="LinkIcon"
@@ -72,13 +76,18 @@
             >
                 {{ t("projects.app_builder.share.title") }}
             </BaseButton>
-            <BaseButton v-if="canUpdate" size="small" :is-loading="savePending" @click="save">
+            <BaseButton
+                v-if="canUpdate && !submissionsOnly"
+                size="small"
+                :is-loading="savePending"
+                @click="save"
+            >
                 {{ t("common.button.save") }}
             </BaseButton>
         </div>
 
         <p
-            v-if="!canUpdate"
+            v-if="!canUpdate && !submissionsOnly"
             role="status"
             class="shrink-0 border-b border-gray-200 bg-gray-50 px-4 py-2 text-sm text-gray-600"
         >
@@ -124,6 +133,7 @@
             :saved-section-ids="savedSectionIds"
             @update-field="updateField"
         />
+        <AppBuilderSubmissions v-if="activeTab === 'submissions'" :submissions="submissions" />
 
         <AppShareDialog
             v-if="currentApp.public_token"
@@ -157,7 +167,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import {
     ArrowLeftIcon,
@@ -167,6 +177,7 @@ import {
 import { LinkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { NEW_APP_ID, useAppBuilder } from "@/composables/projects/useAppBuilder";
+import { useAppSubmissionsTab } from "@/composables/projects/useAppSubmissionsTab";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
@@ -175,6 +186,7 @@ import FormDialog from "@/components/FormDialog.vue";
 import AppBuilderBuild from "@/components/Projects/AppBuilder/AppBuilderBuild.vue";
 import AppBuilderPreview from "@/components/Projects/AppBuilder/AppBuilderPreview.vue";
 import AppBuilderSettings from "@/components/Projects/AppBuilder/AppBuilderSettings.vue";
+import AppBuilderSubmissions from "@/components/Projects/AppBuilder/AppBuilderSubmissions.vue";
 import AppShareDialog from "@/components/Projects/AppBuilder/AppShareDialog.vue";
 
 const props = defineProps({
@@ -222,9 +234,22 @@ const {
     reorderSections,
 } = useAppBuilder(workspaceId, appId);
 
-const tabs = ["build", "preview", "settings"];
+// Kept here rather than in the tabs so the opened submission, like the rows
+// typed into the preview, survives switching tabs.
+const submissions = reactive(
+    useAppSubmissionsTab(
+        workspaceId,
+        computed(() => (appId.value === NEW_APP_ID ? "" : appId.value)),
+        currentApp,
+    ),
+);
 
-const activeTab = ref(tabs.includes(route.query.tab) ? route.query.tab : "build");
+const allTabs = ["build", "preview", "submissions", "settings"];
+
+const submissionsOnly = computed(() => status.value === "submissions_only");
+const tabs = computed(() => (submissionsOnly.value ? ["submissions"] : allTabs));
+
+const activeTab = ref(allTabs.includes(route.query.tab) ? route.query.tab : "build");
 const shareOpen = ref(false);
 const previewOpened = ref(false);
 const answerLeave = ref(null);
@@ -259,6 +284,10 @@ function warnBeforeUnload(event) {
     event.preventDefault();
     event.returnValue = "";
 }
+
+watch(submissionsOnly, (only) => {
+    if (only) activeTab.value = "submissions";
+});
 
 watch(activeTab, (tab) => {
     if (tab === "preview") previewOpened.value = true;
