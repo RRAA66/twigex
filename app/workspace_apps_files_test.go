@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
@@ -179,6 +180,48 @@ func TestSweepPendingAppFilesRemovesOnlyOldUploads(t *testing.T) {
 
 	if want := []string{fresh.ID + ".json", fresh.ID + ".pdf"}; !slices.Equal(names, want) {
 		t.Errorf("pending area holds %v, want %v", names, want)
+	}
+}
+
+func TestTheCleanupJobSweepsPendingAppUploadsOnlyWithTheLicenceAndTheEnterpriseModule(t *testing.T) {
+	licensed := &model.License{
+		StartsAt:  time.Now().Add(-time.Hour).Unix(),
+		ExpiresAt: time.Now().Add(time.Hour).Unix(),
+		Features:  &model.Features{WorkspaceRoles: boolPtr(true)},
+	}
+
+	for _, tc := range []struct {
+		name    string
+		license *model.License
+		module  interfaces.WorkspaceRoles
+		swept   bool
+	}{
+		{"no licence, no module", nil, nil, false},
+		{"licence, no module", licensed, nil, false},
+		{"module, no licence", nil, enterpriseRoles{}, false},
+		{"licence and module", licensed, enterpriseRoles{}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := fileFieldApp()
+			root := usePrimaryStorage(t, a)
+			a.Server.License = tc.license
+			a.WorkspaceRoles = tc.module
+
+			old := uploadToApp(t, a, testAppUser, "old.pdf", "%PDF-1.4 old")
+			path := filepath.Join(root, "app-uploads", "app1", old.ID+".pdf")
+			longAgo := time.Now().Add(-25 * time.Hour)
+			if err := os.Chtimes(path, longAgo, longAgo); err != nil {
+				t.Fatalf("Chtimes: %v", err)
+			}
+
+			if err := a.sweepLicensedPendingAppFiles(context.Background()); err != nil {
+				t.Fatalf("sweepLicensedPendingAppFiles: %v", err)
+			}
+
+			if _, err := os.Stat(path); os.IsNotExist(err) != tc.swept {
+				t.Errorf("old upload swept: %v, want %v", os.IsNotExist(err), tc.swept)
+			}
+		})
 	}
 }
 

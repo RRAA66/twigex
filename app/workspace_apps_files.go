@@ -263,6 +263,17 @@ func (a *App) SweepPendingAppFiles(ctx context.Context) error {
 	return a.removePendingFiles(ctx, pendingAppRoot, time.Now().Add(-pendingFormFileTTL))
 }
 
+// sweepLicensedPendingAppFiles sweeps only while App Builder is available. The
+// licence can be added or lapse while the server runs, so it is checked on
+// each run rather than when the job is set up.
+func (a *App) sweepLicensedPendingAppFiles(ctx context.Context) error {
+	if a.RequireWorkspaceRoles() != nil {
+		return nil
+	}
+
+	return a.SweepPendingAppFiles(ctx)
+}
+
 func (a *App) removePendingAppFiles(ctx context.Context, appID string) {
 	if err := a.removePendingFiles(ctx, pendingAppDir(appID), time.Time{}); err != nil {
 		tlog.Warnw("Failed to remove a deleted app's uploaded files",

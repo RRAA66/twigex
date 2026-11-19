@@ -266,7 +266,8 @@ func (a *App) dropPendingFormFiles(ctx context.Context, form *model.WorkspaceFor
 }
 
 // pendingFileSweeps gives the cleanup job its sweeps of pending form and app
-// uploads, each only with its feature flag on.
+// uploads, each only with its feature flag on; the app sweep also needs the
+// licence and the enterprise module.
 func (a *App) pendingFileSweeps() []func(context.Context) error {
 	var sweeps []func(context.Context) error
 	if *a.ConfigStore.Config.FeatureFlags.Forms {
@@ -274,7 +275,7 @@ func (a *App) pendingFileSweeps() []func(context.Context) error {
 	}
 
 	if *a.ConfigStore.Config.FeatureFlags.AppBuilder {
-		sweeps = append(sweeps, a.SweepPendingAppFiles)
+		sweeps = append(sweeps, a.sweepLicensedPendingAppFiles)
 	}
 
 	return sweeps

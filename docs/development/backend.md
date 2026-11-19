@@ -741,6 +741,12 @@ them with `settingsStore.isFeatureEnabled("<Name>")`.
 | `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                             |
 | `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | the App Builder, app links and the role editor's app access |
 
+App Builder is also Enterprise only. With its flag on, its endpoints and the
+role rule endpoints it added still answer 402 without a licence for workspace
+roles and 501 without the enterprise module (`App.RequireWorkspaceRoles`), and
+its cleanup sweep does nothing. The frontend shows it only when the licence's
+`workspace_roles` feature is on as well.
+
 ### Adding a flag
 
 1. Add a `*bool` field to `model.FeatureFlags`.
