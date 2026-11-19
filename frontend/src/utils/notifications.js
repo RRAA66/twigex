@@ -65,7 +65,19 @@ const notificationMessages = {
         t.value("notifications.message.post_mention", {
             channel: data.details.channelName,
         }),
+    app_submission: (user, item, data) =>
+        t.value("notifications.message.app_submission", {
+            app: data.details.appName,
+        }),
 };
+
+// A type this build does not know yet (a newer server) gets a generic line
+// instead of throwing, which would blank the whole notification list.
+function messageBuilderFor(notificationType) {
+    return (
+        notificationMessages[notificationType] ?? (() => t.value("notifications.message.unknown"))
+    );
+}
 
 // A public download has no signed-in actor, so the stored sender is the owner
 // and naming them would credit them with someone else's action.
@@ -94,18 +106,14 @@ export default function constructNotificationMessage(data, prefix = false) {
         case app.Chat:
             return constructChatNotificationMessage(user, data, prefix);
         default:
-            throw new Error(`Unknown app type: ${data.app}`);
+            return t.value("notifications.message.unknown");
     }
 }
 
 function constructFileNotificationMessage(user, data, prefix) {
     const { filename, notificationType } = data.details;
 
-    const messageBuilder = notificationMessages[notificationType];
-
-    if (!messageBuilder) {
-        throw new Error(`Unknown notification type: ${notificationType}`);
-    }
+    const messageBuilder = messageBuilderFor(notificationType);
 
     let message = messageBuilder(user.name + " " + user.lastname, filename, data);
 
@@ -119,11 +127,7 @@ function constructFileNotificationMessage(user, data, prefix) {
 function constructProjectNotificationMessage(user, data, prefix) {
     const { taskName, notificationType } = data.details;
 
-    const messageBuilder = notificationMessages[notificationType];
-
-    if (!messageBuilder) {
-        throw new Error(`Unknown notification type: ${notificationType}`);
-    }
+    const messageBuilder = messageBuilderFor(notificationType);
 
     let message = messageBuilder(user.name + " " + user.lastname, taskName, data);
 
@@ -137,11 +141,7 @@ function constructProjectNotificationMessage(user, data, prefix) {
 function constructChatNotificationMessage(user, data, prefix) {
     const { notificationType, meetingTitle } = data.details;
 
-    const messageBuilder = notificationMessages[notificationType];
-
-    if (!messageBuilder) {
-        throw new Error(`Unknown notification type: ${notificationType}`);
-    }
+    const messageBuilder = messageBuilderFor(notificationType);
 
     let message = messageBuilder(user.name + " " + user.lastname, meetingTitle, data);
 

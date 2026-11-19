@@ -136,8 +136,10 @@ export function formLinkTables(tables, tableId) {
 }
 
 // The table whose rows a link field's picker lists, as the server checks it.
+// An app also marks a link kept to one row single-select; its rows are
+// still those of the linked table.
 export function linkedTableId(field) {
-    if (field.single_select) return field.linked_id || "";
+    if (field.single_select && field.field_type !== "link") return field.linked_id || "";
 
     return field.parent_table_id || field.linked_id || "";
 }
