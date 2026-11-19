@@ -2272,8 +2272,16 @@
     "translation": "Statusa maiņa norāda tabulu vai statusu, kas šeit nav derīgs."
   },
   {
+    "id": "server.error",
+    "translation": "Servera kļūda. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
     "id": "workspace.app_create_failed",
     "translation": "Neizdevās izveidot lietotni"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Neizdevās ielādēt lietotni"
   },
   {
     "id": "workspace.app_not_found",
@@ -2294,6 +2302,18 @@
   {
     "id": "workspace.app_retrieval_failed",
     "translation": "Neizdevās iegūt lietotni"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Neizdevās iesniegt lietotni"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Neizdevās ielādēt saistītos ierakstus"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Saistītā tabula nav atrasta"
   },
   {
     "id": "workspace.app_section_locked",

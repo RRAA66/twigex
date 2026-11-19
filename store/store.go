@@ -769,16 +769,20 @@ type WorkspaceStore interface {
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
 	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
 	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
+	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
 	GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error)
 	UpdateApp(ctx context.Context, app *model.WorkspaceApp) error
 	DeleteApp(ctx context.Context, appID, workspaceID string) (bool, error)
 	GetDataTableID(ctx context.Context, workspaceID, tableID string) (string, error)
+	GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error)
 	// extraCols must stay exactly the columns a fetch-from field needs: the
 	// public caller is only token-scoped.
 	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
+	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
 	IsAppMember(ctx context.Context, appID, userID string) (bool, int, error)
+	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }
 
 type UploadSessionStore interface {
