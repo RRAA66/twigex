@@ -70,6 +70,19 @@ describe("FormFileInput", () => {
         w.unmount();
     });
 
+    it("uploads through the given uploader in place of the form link", async () => {
+        const uploader = vi.fn().mockResolvedValue([uploaded]);
+        const w = mount(FormFileInput, { props: { id: "docs", uploader, modelValue: null } });
+        const file = new File(["pdf"], "a.pdf");
+
+        await pickFiles(w.find("input[type='file']"), [file]);
+        await flushPromises();
+
+        expect(uploader).toHaveBeenCalledWith([file]);
+        expect(formService.uploadPublicFormFiles).not.toHaveBeenCalled();
+        expect(w.emitted("update:modelValue")).toEqual([[[uploaded]]]);
+    });
+
     it("takes a file back off the field", async () => {
         const w = mountInput([uploaded, { id: "file2", name: "b.pdf" }]);
 

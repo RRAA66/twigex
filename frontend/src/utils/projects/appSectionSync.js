@@ -5,10 +5,23 @@
 // shapes.
 
 import { formFieldType } from "./forms";
-import { headerKey } from "./formulas";
+import { evaluateFormulaForRow, headerKey, toNumber } from "./formulas";
 
+// Columns every workspace task table has that a section never shows as one
+// of its own fields.
+export const SYSTEM_FIELDS = ["created_by", "created_at", "updated_at", "deleted_at", "id"];
+
+const sectionType = (s) => s.section_type || s.sectionType;
+const aggregationRules = (s) => s.aggregation_rules || s.aggregationRules || [];
+const nameFillSectionId = (s) => s.name_fill_section_id || s.nameFillSectionId;
+const nameFillField = (s) => s.name_fill_field || s.nameFillField;
 const fieldTypeOf = (f) => f.field_type || f.fieldType;
 const linkedIdOf = (f) => f.linked_id || f.linkedId;
+const fetchFromFieldOf = (f) => f.fetch_from_field || f.fetchFromField;
+const fetchFromColOf = (f) => f.fetch_from_col || f.fetchFromCol;
+const visibilityRuleOf = (f) => f.visibility_rule || f.visibilityRule;
+const triggerFieldOf = (r) => r.trigger_field || r.triggerField;
+const conditionsOf = (r) => r.conditions;
 const singleSelectOf = (f) => f.single_select || f.singleSelect;
 const parentTableIdOf = (f) => f.parent_table_id || f.parentTableId;
 
@@ -18,6 +31,61 @@ const COLUMN_POSITIONS = ["full", "left", "right"];
 // submitted, e.g. prefix "INV-" and padding 4 -> "INV-0001".
 export function formatAutoNumberPreview(prefix, padding) {
     return (prefix || "") + String(1).padStart(padding || 4, "0");
+}
+
+// withoutServerFilledLinks hides a repeating row's link to the row the
+// app's form section creates: the server links it to that new row whatever
+// is picked. Like the server, it does so only when there is one form, so the
+// parent is plain.
+export function withoutServerFilledLinks(sections) {
+    const forms = sections.filter(
+        (s) => sectionType(s) === "form" && (s.fields || []).some((f) => f.visible),
+    );
+
+    if (forms.length !== 1) return sections;
+
+    const parentTable = forms[0].table_id || forms[0].tableId;
+    const filled = (f) =>
+        linkedIdOf(f) &&
+        !["status", "single select"].includes(fieldTypeOf(f)) &&
+        parentTableIdOf(f) === parentTable;
+
+    return sections.map((s) =>
+        sectionType(s) === "repeating" && (s.fields || []).some(filled)
+            ? { ...s, fields: s.fields.map((f) => (filled(f) ? { ...f, visible: false } : f)) }
+            : s,
+    );
+}
+
+// withNewRowStatuses narrows a section's status picker to the statuses the
+// server says the user's role lets a new row start in.
+export function withNewRowStatuses(sections) {
+    if (!sections.some((s) => Array.isArray(s.new_row_statuses))) return sections;
+
+    return sections.map((s) =>
+        Array.isArray(s.new_row_statuses)
+            ? {
+                  ...s,
+                  fields: (s.fields || []).map((f) =>
+                      headerKey(f) === "status" ? { ...f, allowed_options: s.new_row_statuses } : f,
+                  ),
+              }
+            : s,
+    );
+}
+
+export function rowFields(section, row) {
+    return (section.fields || []).filter(
+        (f) => f.visible && !SYSTEM_FIELDS.includes(headerKey(f)) && isFieldVisible(f, row),
+    );
+}
+
+// What an auto-number field shows before the server fills it in. autoNumber
+// is {field, text, cellText}, cellText for the narrow table cells.
+export function autoNumberText(autoNumber, field, cell = false) {
+    if (!autoNumber || headerKey(field) !== autoNumber.field) return null;
+
+    return cell ? autoNumber.cellText : autoNumber.text;
 }
 
 // A field in either shape, as the form's inputs read one.
@@ -42,4 +110,171 @@ export function appFormField(field) {
 
 export function appFieldType(field) {
     return formFieldType(appFormField(field));
+}
+
+// A calculation reads only the answers the row shows, as the server does.
+export function recomputeSectionCalcFields(dataStore, sectionId, section) {
+    const rows = dataStore[sectionId] || [];
+    const calcFields = (section.fields || []).filter((f) => fieldTypeOf(f) === "calculations");
+
+    if (!calcFields.length) return;
+    for (const row of rows) {
+        for (const field of calcFields) {
+            const shown = rowFields(section, row);
+            const shownRow = Object.fromEntries(
+                shown.map((f) => [headerKey(f), row[headerKey(f)]]),
+            );
+            const val = evaluateFormulaForRow(field, shownRow, section.fields || []);
+
+            row[headerKey(field)] = val === "" ? "" : String(val);
+        }
+    }
+}
+
+// Must match reduceAggregateValues in app/workspace_apps.go, or the preview
+// and the saved total disagree.
+export function reduceAggregateValues(op, values) {
+    if (!values.length) return 0;
+    if (op === "AVERAGE") return values.reduce((a, b) => a + b, 0) / values.length;
+    if (op === "MIN") return Math.min(...values);
+    if (op === "MAX") return Math.max(...values);
+
+    return values.reduce((a, b) => a + b, 0);
+}
+
+export function syncCrossSectionAggregation(dataStore, sections) {
+    for (const section of sections) {
+        const rules = aggregationRules(section);
+
+        if (!rules.length || sectionType(section) !== "form") continue;
+        const formRow = (dataStore[section.id] || [])[0];
+
+        if (!formRow) continue;
+        for (const rule of rules) {
+            const srcRows = dataStore[rule.source_section_id] || [];
+            const values = srcRows.map((row) => toNumber(row[rule.source_field]) || 0);
+            const result = reduceAggregateValues(rule.op, values);
+
+            formRow[rule.target_field] = String(Math.round(result * 100) / 100);
+        }
+    }
+}
+
+// A linked picker's value is the picked record, so use its name rather than
+// stringify it.
+function displayValueOf(val) {
+    const item = Array.isArray(val) ? val[val.length - 1] : val;
+
+    if (item != null && typeof item === "object") return item.name ?? "";
+
+    return item;
+}
+
+export function syncNameFill(dataStore, sections) {
+    for (const section of sections) {
+        const fillSectionId = nameFillSectionId(section);
+        const fillField = nameFillField(section);
+
+        if (!fillSectionId || !fillField) continue;
+        const nameField = (section.fields || []).find((f) => headerKey(f) === "name");
+
+        if (!nameField || nameField.visible !== false) continue;
+        const srcRows = dataStore[fillSectionId] || [];
+        const dstRows = dataStore[section.id] || [];
+
+        if (fillSectionId === section.id) {
+            for (const row of dstRows) {
+                const val = displayValueOf(row[fillField]);
+
+                if (val != null && val !== "") row["name"] = String(val);
+            }
+        } else {
+            const srcVal = displayValueOf(srcRows[0]?.[fillField]);
+
+            if (srcVal == null || srcVal === "") continue;
+            for (const row of dstRows) {
+                if (row["name"] !== String(srcVal)) row["name"] = String(srcVal);
+            }
+        }
+    }
+}
+
+export function normalizeFieldValue(v) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+        return v.id || v.name || "";
+    }
+
+    if (Array.isArray(v)) {
+        return v.map((x) => (x && typeof x === "object" ? x.id || x.name : x)).join(",");
+    }
+
+    return v ?? "";
+}
+
+// The server compares a value as it was sent, a link's ids joined by commas,
+// so the form's own reading, one value per linked row, would not agree.
+function conditionMet(triggerField, operator, value, row) {
+    const val = String(normalizeFieldValue(row?.[triggerField]));
+
+    switch (operator) {
+        case "equals":
+            return val === value;
+        case "not_equals":
+            return val !== value;
+        case "contains":
+            return val.includes(value);
+        case "is_empty":
+            return val === "";
+        case "is_not_empty":
+            return val !== "";
+        default:
+            return true;
+    }
+}
+
+// Must match visibilityRuleMet in app/workspace.go.
+export function isFieldVisible(field, row) {
+    const rule = visibilityRuleOf(field);
+
+    if (!rule) return true;
+    const conditions = conditionsOf(rule);
+
+    if (Array.isArray(conditions) && conditions.length) {
+        const or = (rule.combinator || "").toLowerCase() === "or";
+
+        for (const c of conditions) {
+            const met = conditionMet(triggerFieldOf(c), c.operator, c.value, row);
+
+            if (or && met) return true;
+            if (!or && !met) return false;
+        }
+
+        return !or;
+    }
+
+    return conditionMet(triggerFieldOf(rule), rule.operator, rule.value, row);
+}
+
+// A multi-select keeps the whole picked array, as Grid's junction-table
+// links do; fetch-from fields copy from the last picked record.
+export function applyLinkedFieldChange(dataStore, section, rowIdx, field, newValue) {
+    const key = headerKey(field);
+    const row = dataStore[section.id][rowIdx];
+
+    row[key] = newValue;
+    const item = Array.isArray(newValue)
+        ? newValue[newValue.length - 1]
+        : newValue && typeof newValue === "object"
+          ? newValue
+          : null;
+
+    for (const f of section.fields || []) {
+        if (fetchFromFieldOf(f) !== key) continue;
+        const col = fetchFromColOf(f);
+
+        if (!col) continue;
+        const val = item ? item[col] : "";
+
+        row[headerKey(f)] = val != null ? String(val) : "";
+    }
 }

@@ -211,6 +211,17 @@ describe("linkedTableId", () => {
             }),
         ).toBe("t-status");
     });
+
+    it("lists the linked table of a link kept to one row", () => {
+        expect(
+            linkedTableId({
+                field_type: "link",
+                linked_id: "t-rel",
+                single_select: true,
+                parent_table_id: "t-clients",
+            }),
+        ).toBe("t-clients");
+    });
 });
 
 describe("fillableFormFields", () => {

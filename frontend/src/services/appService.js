@@ -31,6 +31,34 @@ const appService = {
     deleteWorkspaceApp(workspaceId, appId) {
         return axios.delete(`/workspaces/${workspaceId}/apps/${appId}`);
     },
+
+    getPublicLinkedItems(token, tableId, search = "", page = 1, limit = 50) {
+        const params = { page, limit };
+
+        if (search) params.search = search;
+
+        return axios.get(`/apps/public/${token}/linked/${tableId}`, { params });
+    },
+
+    getPublicApp(token) {
+        return axios.get(`/apps/public/${token}`);
+    },
+
+    submitPublicApp(token, body) {
+        return axios.post(`/apps/public/${token}/submit`, body);
+    },
+
+    uploadPublicAppFiles(token, files) {
+        const fd = new FormData();
+
+        for (const file of files) {
+            fd.append("files", file);
+        }
+
+        return axios.post(`/apps/public/${token}/files`, fd, {
+            headers: { "Content-Type": "multipart/form-data" },
+        });
+    },
 };
 
 export default appService;

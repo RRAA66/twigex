@@ -25,6 +25,8 @@ import UserAvatar from "@/components/UserAvatar.vue";
 const props = defineProps({
     modelValue: { type: String, default: "" },
     workspaceId: { type: String, required: true },
+    // Lists these in place of the workspace's members, as an app does.
+    members: { type: Array, default: null },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -33,9 +35,13 @@ const userStore = useUserStore();
 
 const { user } = useUserState(() => props.modelValue || null);
 
-const picked = computed(() =>
-    props.modelValue ? { id: props.modelValue, name: memberName(user.value) } : null,
-);
+const picked = computed(() => {
+    if (!props.modelValue) return null;
+
+    const member = props.members?.find((m) => m.id === props.modelValue) || user.value;
+
+    return { id: props.modelValue, name: memberName(member) };
+});
 
 function memberName(member) {
     if (!member) return "";
@@ -43,9 +49,24 @@ function memberName(member) {
     return [member.name, member.lastname].filter(Boolean).join(" ") || member.username || "";
 }
 
+function listedMembers({ page, limit, search }) {
+    const query = (search || "").toLowerCase();
+    const found = props.members.filter((m) =>
+        [memberName(m), m.email].some((text) => (text || "").toLowerCase().includes(query)),
+    );
+    const start = (page - 1) * limit;
+
+    return {
+        items: found.slice(start, start + limit).map((m) => ({ id: m.id, name: memberName(m) })),
+        has_more: found.length > start + limit,
+    };
+}
+
 // The members are searched on the server, as a workspace can have thousands.
 // One past the page tells whether another follows.
 async function loadMembers({ page, limit, search }) {
+    if (props.members) return listedMembers({ page, limit, search });
+
     const { data } = await workspaceService.searchWorkspaceMembers(
         props.workspaceId,
         search || "",
