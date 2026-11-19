@@ -17,6 +17,8 @@ vi.mock("@/services/appService", () => ({
     default: {
         getPublicApp: vi.fn(),
         submitPublicApp: vi.fn(),
+        getMyAppSubmissions: vi.fn(),
+        getMyAppSubmission: vi.fn(),
         getPublicAppListSection: vi.fn(),
         getPublicLinkedItems: vi.fn(),
         uploadPublicAppFiles: vi.fn(),
@@ -70,6 +72,7 @@ describe("AppFill", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         appService.getPublicApp.mockResolvedValue({ data: app });
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [] });
     });
 
     it("draws the app in a card with its accent, a hidden honeypot and its sections", async () => {
@@ -85,6 +88,7 @@ describe("AppFill", () => {
         const honeypot = w.find("input[tabindex='-1']");
 
         expect(honeypot.element.parentElement.getAttribute("aria-hidden")).toBe("true");
+        expect(w.text()).toContain("My submissions");
         w.unmount();
     });
 
@@ -221,6 +225,7 @@ describe("AppFill", () => {
         // The real number is the server's next one, which the preview cannot
         // know, so it says so as the app does.
         expect(w.find("[aria-readonly='true']").text()).toBe("Auto-generated");
+        expect(w.text()).not.toContain("My submissions");
 
         await titleInput(w).setValue("Order");
         await w.find("form").trigger("submit");

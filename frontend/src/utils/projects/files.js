@@ -24,3 +24,11 @@ export function isViewable(file) {
 
     return type.includes("image") || type.includes("video") || type.includes("pdf");
 }
+
+export function getFileName(file) {
+    return file?.name || file?.filename || "";
+}
+
+export function getFileExtension(filename) {
+    return filename?.split(".").pop()?.toLowerCase() || "";
+}

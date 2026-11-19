@@ -32,6 +32,14 @@ const appService = {
         return axios.delete(`/workspaces/${workspaceId}/apps/${appId}`);
     },
 
+    getAppSessions(workspaceId, appId, params = {}) {
+        return axios.get(`/workspaces/${workspaceId}/apps/${appId}/sessions`, { params });
+    },
+
+    getSessionDetail(workspaceId, appId, sessionId) {
+        return axios.get(`/workspaces/${workspaceId}/apps/${appId}/sessions/${sessionId}/detail`);
+    },
+
     getPublicLinkedItems(token, tableId, search = "", page = 1, limit = 50) {
         const params = { page, limit };
 
@@ -42,6 +50,14 @@ const appService = {
 
     getPublicApp(token) {
         return axios.get(`/apps/public/${token}`);
+    },
+
+    getMyAppSubmissions(token) {
+        return axios.get(`/apps/public/${token}/my-submissions`);
+    },
+
+    getMyAppSubmission(token, sessionId) {
+        return axios.get(`/apps/public/${token}/my-submissions/${sessionId}`);
     },
 
     submitPublicApp(token, body) {

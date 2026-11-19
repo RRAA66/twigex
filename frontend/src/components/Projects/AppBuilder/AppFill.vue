@@ -137,6 +137,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </template>
             </div>
         </form>
+
+        <MyAppSubmissions v-if="!preview && token" :token="token" />
     </template>
 </template>
 
@@ -161,6 +163,7 @@ import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppFillSection from "@/components/Projects/AppBuilder/AppFillSection.vue";
 import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
+import MyAppSubmissions from "@/components/Projects/AppBuilder/MyAppSubmissions.vue";
 
 const props = defineProps({
     token: { type: String, default: "" },
