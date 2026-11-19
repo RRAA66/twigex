@@ -2302,5 +2302,9 @@
   {
     "id": "workspace.table_fields_failed",
     "translation": "Кесте өрістерін жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Кестелерді жүктеу сәтсіз аяқталды"
   }
 ]

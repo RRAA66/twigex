@@ -2302,5 +2302,9 @@
   {
     "id": "workspace.table_fields_failed",
     "translation": "Nie udało się załadować pól tabeli"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Nie udało się załadować tabel"
   }
 ]

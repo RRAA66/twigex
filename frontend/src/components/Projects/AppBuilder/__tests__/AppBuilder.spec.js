@@ -7,8 +7,10 @@ import { createPinia, setActivePinia } from "pinia";
 import { h } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import AppBuilder from "@/components/Projects/AppBuilder/AppBuilder.vue";
+import AppSectionCard from "@/components/Projects/AppBuilder/AppSectionCard.vue";
 import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import FormDialog from "@/components/FormDialog.vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
@@ -16,6 +18,8 @@ import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 vi.mock("@/services/appService", () => ({
     default: {
         getWorkspaceApp: vi.fn(),
+        getAllTablesForUser: vi.fn(),
+        getTableFieldsForApp: vi.fn(),
         updateWorkspaceApp: vi.fn(),
         createWorkspaceApp: vi.fn(),
     },
@@ -96,6 +100,10 @@ async function mountRoutedBuilder() {
     return { w, router };
 }
 
+function typeDialog(w) {
+    return w.findAllComponents(FormDialog).find((d) => d.props("title") === "Change section type?");
+}
+
 function button(w, label) {
     return w.findAll("button").find((b) => b.text() === label);
 }
@@ -112,15 +120,32 @@ describe("AppBuilder", () => {
             },
         );
         appService.getWorkspaceApp.mockResolvedValue({ data: savedApp });
+        appService.getAllTablesForUser.mockResolvedValue({ data: [] });
+        appService.getTableFieldsForApp.mockResolvedValue({ data: [] });
     });
 
-    it("opens on the settings tab and marks the tab shown", async () => {
+    it("opens on the build tab and marks the tab shown", async () => {
         const w = await mountBuilder();
         const tabs = w.findAll("nav button");
 
-        expect(tabs.map((b) => b.text())).toEqual(["Settings"]);
+        expect(tabs.map((b) => b.text())).toEqual(["Build", "Settings"]);
         expect(tabs[0].attributes("aria-current")).toBe("page");
+        expect(w.text()).toContain("Lines");
+
+        await tabs[1].trigger("click");
+
+        expect(tabs[1].attributes("aria-current")).toBe("page");
+        expect(tabs[0].attributes("aria-current")).toBeUndefined();
         expect(w.find("textarea").exists()).toBe(true);
+        w.unmount();
+    });
+
+    it("opens on the tab a link asks for", async () => {
+        const w = await mountBuilder({ path: "/p/ws/app-builder/a1?tab=settings" });
+
+        await flushPromises();
+
+        expect(w.findAll("nav button")[1].attributes("aria-current")).toBe("page");
         w.unmount();
     });
 
@@ -185,6 +210,10 @@ describe("AppBuilder", () => {
 
         expect(w.text()).toContain("You can look at this app but not change it.");
         expect(w.find("fieldset").attributes("disabled")).toBeDefined();
+        expect(w.find("fieldset").text()).toContain("Lines");
+
+        await w.findAll("nav button")[1].trigger("click");
+
         expect(w.find("textarea").element.matches(":disabled")).toBe(true);
         w.unmount();
     });
@@ -194,6 +223,7 @@ describe("AppBuilder", () => {
 
         const w = await mountBuilder();
 
+        await w.findAll("nav button")[1].trigger("click");
         await w.find("input[type='text']").setValue("Bills");
 
         expect(w.find("span.truncate").text()).toBe("Bills");
@@ -212,9 +242,51 @@ describe("AppBuilder", () => {
         w.unmount();
     });
 
+    it("changes a section's type at once while the app has no submissions", async () => {
+        const w = await mountBuilder();
+
+        w.findComponent(AppSectionCard).vm.$emit("changeType", "s1", "list");
+        await flushPromises();
+
+        expect(typeDialog(w).props("open")).toBe(false);
+        expect(w.findComponent(AppSectionCard).props("section").sectionType).toBe("list");
+        w.unmount();
+    });
+
+    it("confirms a type change once the app has submissions", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({
+            data: {
+                ...savedApp,
+                sections: [
+                    ...savedApp.sections,
+                    { id: "s2", table_id: "t2", name: "Notes", has_submissions: true, fields: [] },
+                ],
+            },
+        });
+
+        const w = await mountBuilder();
+
+        w.findComponent(AppSectionCard).vm.$emit("changeType", "s1", "list");
+        await flushPromises();
+
+        const dialog = typeDialog(w);
+
+        expect(dialog.props("open")).toBe(true);
+        expect(dialog.props("destructive")).toBe(true);
+        expect(w.findComponent(AppSectionCard).props("section").sectionType).toBe("form");
+
+        dialog.vm.$emit("confirm");
+        await flushPromises();
+
+        expect(dialog.props("open")).toBe(false);
+        expect(w.findComponent(AppSectionCard).props("section").sectionType).toBe("list");
+        w.unmount();
+    });
+
     it("asks before leaving an app with unsaved changes", async () => {
         const { w, router } = await mountRoutedBuilder();
 
+        await w.findAll("nav button")[1].trigger("click");
         await w.find("input[type='text']").setValue("Renamed");
 
         router.push("/elsewhere");
@@ -261,6 +333,7 @@ describe("AppBuilder", () => {
 
         expect(unload()).toBe(false);
 
+        await w.findAll("nav button")[1].trigger("click");
         await w.find("input[type='text']").setValue("Renamed");
 
         expect(unload()).toBe(true);
