@@ -48,6 +48,14 @@ const appService = {
         return axios.post(`/apps/public/${token}/submit`, body);
     },
 
+    getPublicAppListSection(token, sectionId, page = 1, limit = 15, search = "") {
+        const params = { page, limit };
+
+        if (search) params.search = search;
+
+        return axios.get(`/apps/public/${token}/list/${sectionId}`, { params });
+    },
+
     uploadPublicAppFiles(token, files) {
         const fd = new FormData();
 

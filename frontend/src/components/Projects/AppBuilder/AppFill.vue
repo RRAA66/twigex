@@ -96,15 +96,26 @@ SPDX-License-Identifier: AGPL-3.0-only
                             v-else
                             :section="section"
                             :rows="formData[section.id] || []"
+                            :token="token"
+                            :selected="selectedLinks[section.id]"
                             :errors="fieldErrors"
                             :input-props="inputPropsFor(section)"
                             :auto-number="autoNumberFor(section)"
+                            :accent-color="accentColor"
+                            :disabled="!canSubmit"
+                            :resizable="preview"
                             @update="
                                 (rowIdx, field, value) => setField(section, rowIdx, field, value)
                             "
+                            @add-row="addRow(section.id, section)"
+                            @remove-row="removeRow(section.id, $event)"
+                            @toggle-link="toggleLink(section.id, $event)"
+                            @resize="(name, width) => emit('resizeColumn', section.id, name, width)"
                         />
                     </template>
                 </fieldset>
+
+                <AppTotals v-if="grandTotals.length" class="mt-6" :items="grandTotals" summary />
 
                 <p v-if="submitError" role="alert" class="mt-4 text-sm text-red-600">
                     {{ submitError }}
@@ -140,11 +151,16 @@ import {
 import { t } from "@/i18n/index.js";
 import { usePublicApp } from "@/composables/projects/usePublicApp";
 import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
-import { withNewRowStatuses, withoutServerFilledLinks } from "@/utils/projects/appSectionSync";
+import {
+    computeAggregatedTotals,
+    withNewRowStatuses,
+    withoutServerFilledLinks,
+} from "@/utils/projects/appSectionSync";
 import { DEFAULT_ACCENT_COLOR } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppFillSection from "@/components/Projects/AppBuilder/AppFillSection.vue";
+import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
 
 const props = defineProps({
     token: { type: String, default: "" },
@@ -154,6 +170,8 @@ const props = defineProps({
     // The app being built, in the public app's shape, drawn instead of token's.
     draft: { type: Object, default: null },
 });
+
+const emit = defineEmits(["resizeColumn"]);
 
 const { status, loadError, app, configChanged, load } = usePublicApp(() => props.token, {
     live: props.live,
@@ -167,13 +185,17 @@ const allSections = computed(() =>
 const {
     formData,
     fieldErrors,
+    selectedLinks,
     isSubmitting,
     submitted,
     submitError,
     honeypot,
     ensureRows,
     resetForm,
+    addRow,
+    removeRow,
     setField,
+    toggleLink,
     submitApp,
 } = usePublicAppSubmit(allSections);
 
@@ -186,6 +208,8 @@ const shownSections = computed(() =>
 const accentColor = computed(() => app.value?.accent_color || DEFAULT_ACCENT_COLOR);
 
 const canSubmit = computed(() => !app.value?.access_incomplete);
+
+const grandTotals = computed(() => computeAggregatedTotals(formData, allSections.value));
 
 const members = computed(() =>
     (app.value?.members || []).map((m) => m.user_info).filter((m) => m?.id),

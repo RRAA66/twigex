@@ -8,6 +8,8 @@ import {
     appFieldType,
     appFormField,
     applyLinkedFieldChange,
+    computeAggregatedTotals,
+    computeSectionTotals,
     formatAutoNumberPreview,
     isFieldVisible,
     recomputeSectionCalcFields,
@@ -16,6 +18,7 @@ import {
     storedNumber,
     syncCrossSectionAggregation,
     syncNameFill,
+    tableColumnWidth,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "../appSectionSync";
@@ -81,6 +84,7 @@ const shapes = {
         linkedId: (id) => ({ linkedId: id }),
         parentTableId: (id) => ({ parentTableId: id }),
         singleSelect: (v) => ({ singleSelect: v }),
+        columnWidth: (w) => ({ columnWidthPx: w }),
         fetchFrom: (field, col) => ({ fetchFromField: field, fetchFromCol: col }),
         visRule: (triggerField, operator, value) => ({
             visibilityRule: { triggerField, operator, value },
@@ -105,6 +109,7 @@ const shapes = {
         linkedId: (id) => ({ linked_id: id }),
         parentTableId: (id) => ({ parent_table_id: id }),
         singleSelect: (v) => ({ single_select: v }),
+        columnWidth: (w) => ({ column_width: w }),
         fetchFrom: (field, col) => ({ fetch_from_field: field, fetch_from_col: col }),
         visRule: (triggerField, operator, value) => ({
             visibility_rule: { trigger_field: triggerField, operator, value },
@@ -182,6 +187,22 @@ for (const [shapeName, s] of Object.entries(shapes)) {
                     ...s.parentTableId("table1"),
                 }),
             ).toBe("table1");
+        });
+
+        it("tableColumnWidth uses the field's own saved width when set", () => {
+            expect(tableColumnWidth({ ...s.fieldType("text"), ...s.columnWidth(220) })).toBe(220);
+        });
+
+        it("tableColumnWidth falls back to a type-based default when unset", () => {
+            expect(tableColumnWidth({ ...s.fieldType("checkbox") })).toBe(70);
+            expect(
+                tableColumnWidth({
+                    ...s.fieldType("single select"),
+                    ...s.linkedId("t1"),
+                    ...s.singleSelect(true),
+                }),
+            ).toBe(160);
+            expect(tableColumnWidth({ ...s.fieldType("text") })).toBe(140);
         });
 
         it("recomputeSectionCalcFields writes computed values back onto each row", () => {
@@ -363,6 +384,46 @@ for (const [shapeName, s] of Object.entries(shapes)) {
 
             syncNameFill(store, [section]);
             expect(store.rep1[0].name).toBe("");
+        });
+
+        it("computeAggregatedTotals returns labeled totals, filtering out zeros", () => {
+            const formSection = {
+                id: "form1",
+                ...s.sectionType("form"),
+                ...s.aggRules([
+                    { target_field: "subtotal", label: "x" },
+                    { target_field: "zero_field" },
+                ]),
+                fields: [s.field("subtotal", { label: "Subtotal" })],
+            };
+            const store = { form1: [{ subtotal: "42.5", zero_field: "0" }] };
+            const totals = computeAggregatedTotals(store, [formSection]);
+
+            expect(totals).toEqual([{ label: "Subtotal", value: 42.5 }]);
+        });
+
+        it("computeSectionTotals sums only visible calculations-type fields", () => {
+            const section = {
+                id: "rep1",
+                fields: [
+                    { ...s.field("line_total", s.fieldType("calculations")), visible: true },
+                    { ...s.field("qty", s.fieldType("number")), visible: true },
+                    { ...s.field("hidden_total", s.fieldType("calculations")), visible: false },
+                ],
+            };
+            const store = { rep1: [{ line_total: "10", qty: "2" }, { line_total: "5" }] };
+            const result = computeSectionTotals(store, section);
+
+            expect(result.totals.line_total).toBe(15);
+            expect(result.totals.qty).toBeUndefined();
+            expect(result.totals.hidden_total).toBeUndefined();
+        });
+
+        it("computeSectionTotals returns null when there are no rows or no calc fields", () => {
+            const section = { id: "rep1", fields: [{ ...s.field("qty", s.fieldType("number")) }] };
+
+            expect(computeSectionTotals({ rep1: [] }, section)).toBeNull();
+            expect(computeSectionTotals({ rep1: [{ qty: "1" }] }, section)).toBeNull();
         });
 
         it("applyLinkedFieldChange keeps the full array for a multi-select field, matching Grid view", () => {

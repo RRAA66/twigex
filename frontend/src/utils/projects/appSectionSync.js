@@ -22,10 +22,26 @@ const fetchFromColOf = (f) => f.fetch_from_col || f.fetchFromCol;
 const visibilityRuleOf = (f) => f.visibility_rule || f.visibilityRule;
 const triggerFieldOf = (r) => r.trigger_field || r.triggerField;
 const conditionsOf = (r) => r.conditions;
+const columnWidthOf = (f) => f.column_width || f.columnWidthPx;
+const tableColumnOf = (f) => (f.table_column !== undefined ? f.table_column : f.tableColumn);
 const singleSelectOf = (f) => f.single_select || f.singleSelect;
 const parentTableIdOf = (f) => f.parent_table_id || f.parentTableId;
 
 const COLUMN_POSITIONS = ["full", "left", "right"];
+
+// A field's saved width in px, else a default for its type.
+const DEFAULT_TABLE_COLUMN_WIDTHS = {
+    "single-select": 160,
+    link: 180,
+    assignee: 150,
+    "master-link": 160,
+    url: 160,
+    date: 130,
+    decimal: 100,
+    calculated: 100,
+    number: 90,
+    checkbox: 70,
+};
 
 // The placeholder an auto-number field shows before any row has been
 // submitted, e.g. prefix "INV-" and padding 4 -> "INV-0001".
@@ -74,6 +90,14 @@ export function withNewRowStatuses(sections) {
     );
 }
 
+// Shared by the header, every row and the resize handler so they stay in
+// step.
+export function tableColumns(section) {
+    return (section.fields || []).filter(
+        (f) => f.visible && !SYSTEM_FIELDS.includes(headerKey(f)) && tableColumnOf(f) !== false,
+    );
+}
+
 export function rowFields(section, row) {
     return (section.fields || []).filter(
         (f) =>
@@ -89,6 +113,10 @@ export function autoNumberText(autoNumber, field, cell = false) {
     if (!autoNumber || headerKey(field) !== autoNumber.field) return null;
 
     return cell ? autoNumber.cellText : autoNumber.text;
+}
+
+export function tableColumnWidth(field) {
+    return columnWidthOf(field) || DEFAULT_TABLE_COLUMN_WIDTHS[appFieldType(field)] || 140;
 }
 
 // A field in either shape, as the form's inputs read one.
@@ -259,6 +287,59 @@ export function syncNameFill(dataStore, sections) {
             }
         }
     }
+}
+
+export function computeAggregatedTotals(dataStore, sections) {
+    const formSection = sections.find((s) => sectionType(s) === "form");
+
+    if (!formSection) return [];
+    const rules = aggregationRules(formSection);
+
+    if (!rules.length) return [];
+    const formRow = (dataStore[formSection.id] || [])[0];
+
+    if (!formRow) return [];
+    const fieldMap = Object.fromEntries((formSection.fields || []).map((f) => [headerKey(f), f]));
+
+    return rules
+        .map((rule) => ({
+            label: fieldMap[rule.target_field]?.label || rule.target_field,
+            value: Math.round((toNumber(formRow[rule.target_field]) || 0) * 100) / 100,
+        }))
+        .filter((item) => item.value !== 0);
+}
+
+// Only calculations fields are summed: a sum of raw qty or price means
+// nothing.
+export function computeSectionTotals(dataStore, section) {
+    const rows = dataStore[section.id] || [];
+
+    if (!rows.length) return null;
+    const numFields = (section.fields || []).filter(
+        (f) => f.visible && fieldTypeOf(f) === "calculations",
+    );
+
+    if (!numFields.length) return null;
+    const totals = {};
+
+    for (const f of numFields) {
+        const key = headerKey(f);
+
+        totals[key] = rows.reduce((sum, row) => sum + (toNumber(row[key]) || 0), 0);
+    }
+
+    return { fields: numFields, totals };
+}
+
+export function sectionTotalItems(dataStore, section) {
+    const result = computeSectionTotals(dataStore, section);
+
+    if (!result) return [];
+
+    return result.fields.map((f) => ({
+        label: f.label || headerKey(f),
+        value: Number(result.totals[headerKey(f)]),
+    }));
 }
 
 export function normalizeFieldValue(v) {
