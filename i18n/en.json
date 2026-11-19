@@ -1792,6 +1792,10 @@
     "translation": "Failed to update table permissions. Please try again."
   },
   {
+    "id": "workspace.table_permissions_invalid",
+    "translation": "Table permissions name an entry more than once."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Failed to load kanban data. Please try again."
   },

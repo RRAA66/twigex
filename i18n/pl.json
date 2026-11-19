@@ -1732,6 +1732,10 @@
     "translation": "Nie udało się zaktualizować uprawnień tabeli. Spróbuj ponownie."
   },
   {
+    "id": "workspace.table_permissions_invalid",
+    "translation": "Uprawnienia tabel zawierają ten sam wpis więcej niż raz."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Nie udało się załadować danych kanban. Spróbuj ponownie."
   },
