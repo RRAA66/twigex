@@ -32,6 +32,7 @@ type fakeAppExportStore struct {
 	// memberRole defaults to "admin", which holds PermissionUpdateApp.
 	memberRole   string
 	appMembers   map[string]int
+	appPerms     []model.AppPermission
 	perTableRole bool
 	notMember    bool
 	// seen are the rows RowsMatching answers the viewer sees.
@@ -95,6 +96,10 @@ func (*fakeAppExportStore) GetStatusMovesForRoleIDs(context.Context, []string) (
 
 func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]model.TablePermission, error) {
 	return nil, nil
+}
+
+func (f *fakeAppExportStore) GetAppPermissionsForRoles(context.Context, []string, string) ([]model.AppPermission, error) {
+	return f.appPerms, nil
 }
 
 func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID string) (bool, int, error) {

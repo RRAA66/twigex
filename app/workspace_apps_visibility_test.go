@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
@@ -92,6 +93,42 @@ func TestGetWorkspaceApp_MembersOnlyAppVisibleToWorkspaceMember(t *testing.T) {
 	}
 }
 
+type hideOneAppAccess struct {
+	openAccess
+	hiddenAppID string
+}
+
+func (h hideOneAppAccess) AppVisible(appID string) bool { return appID != h.hiddenAppID }
+
+// The list drops only the apps the member's roles hide, rather than denying
+// the whole request.
+func TestGetWorkspaceApps_DropsAppsHiddenByRoles(t *testing.T) {
+	ws := &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		apps: []model.WorkspaceApp{
+			{ID: "app-shown", WorkspaceID: "ws1"},
+			{ID: "app-hidden", WorkspaceID: "ws1"},
+		},
+		membership:       noAppMembers(),
+		workspaceMembers: map[string]bool{"u1": true},
+	}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = hideOneAppRoles{hideOneAppAccess{hiddenAppID: "app-hidden"}}
+
+	apps, appErr := a.GetWorkspaceApps(context.Background(), "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(apps) != 1 || apps[0].ID != "app-shown" {
+		t.Errorf("got %+v, want only app-shown", apps)
+	}
+}
+
+type hideOneAppRoles struct{ access hideOneAppAccess }
+
+func (h hideOneAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return h.access }
+
 func TestGetWorkspaceApp_VisibleToWorkspaceMemberWithoutAppMembership(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
@@ -135,12 +172,17 @@ func TestGetWorkspaceApps_IncludesEveryAppForNonAppMember(t *testing.T) {
 
 type countingAppListStore struct {
 	*fakeAppVisibilityStore
-	tableReads, memberReads int
+	tableReads, appPermReads, memberReads int
 }
 
 func (f *countingAppListStore) GetAllTablesBasic(string) ([]model.WorkspaceTable, error) {
 	f.tableReads++
 	return []model.WorkspaceTable{{ID: "t1"}}, nil
+}
+
+func (f *countingAppListStore) GetAppPermissionsForRoles(context.Context, []string, string) ([]model.AppPermission, error) {
+	f.appPermReads++
+	return nil, nil
 }
 
 func (f *countingAppListStore) IsMember(workspaceID, userID string) (bool, error) {
@@ -170,8 +212,8 @@ func TestGetWorkspaceApps_ReadsAccessOnceForAllApps(t *testing.T) {
 		t.Fatalf("got %+v, want all four apps with their section", got)
 	}
 
-	if ws.tableReads != 1 || ws.memberReads != 1 {
-		t.Errorf("read tables %d and membership %d times, want once each", ws.tableReads, ws.memberReads)
+	if ws.tableReads != 1 || ws.appPermReads != 1 || ws.memberReads != 1 {
+		t.Errorf("read tables %d, app permissions %d and membership %d times, want once each", ws.tableReads, ws.appPermReads, ws.memberReads)
 	}
 }
 

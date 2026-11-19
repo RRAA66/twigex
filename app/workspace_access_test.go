@@ -29,6 +29,8 @@ func (openAccess) RestrictedFields(_ string) map[string]string                  
 func (openAccess) StatusMoves(_ string) ([]model.StatusMove, bool)                    { return nil, false }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
+func (openAccess) AppVisible(_ string) bool                                           { return true }
+func (openAccess) AppLevel(_ string) int                                              { return 0 }
 
 type enterpriseRoles struct{}
 
