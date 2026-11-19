@@ -733,6 +733,14 @@ TWIGEX_FEATURE_<NAME>=true
 Signed-in users get the flags in the client config, and the frontend checks
 them with `settingsStore.isFeatureEnabled("<Name>")`.
 
+### Flags
+
+| Flag             | Environment variable             | Keeps off                                                   |
+| ---------------- | -------------------------------- | ----------------------------------------------------------- |
+| `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                         |
+| `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                             |
+| `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | the App Builder, app links and the role editor's app access |
+
 ### Adding a flag
 
 1. Add a `*bool` field to `model.FeatureFlags`.

@@ -93,7 +93,6 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/tables/for-role-editor", a.getWorkspaceTablesForRoleEditor).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.getRoleTablePermissions).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.updateRoleTablePermissions).Methods("PUT")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/for-role-editor", a.getWorkspaceAppsForRoleEditor).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/link-fields-for-role-editor", a.getTableLinkFieldsForRoleEditor).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.getRoleRowRules).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/fields-for-role-editor", a.getTableFieldsForRoleEditor).Methods("GET")
@@ -103,8 +102,6 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.getRoleFieldPermissions).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.updateRoleFieldPermissions).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.updateRoleRowRules).Methods("PUT")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.getRoleAppPermissions).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.updateRoleAppPermissions).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/users/me", a.getWorkspaceCurrentUser)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/files", a.uploadWorkspaceFile).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/file/{file_id}", a.getWorkspaceFile).Methods("GET")
@@ -117,16 +114,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.getViewShares).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.setViewShares).Methods("POST")
 	a.initWorkspaceForms()
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/all-tables", a.getAllTablesForUser).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/table-fields/{tableId}", a.getTableFieldsForApp).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.getWorkspaceApps).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.createWorkspaceApp).Methods("POST")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.getWorkspaceApp).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.updateWorkspaceApp).Methods("PUT")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.deleteWorkspaceApp).Methods("DELETE")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions", a.getAppSessions).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.exportAppSessionsCSV).Methods("GET")
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.getSessionDetail).Methods("GET")
+	a.initWorkspaceApps()
 	a.BaseRoutes.Workspaces.Use(a.RequireSession)
 	a.BaseRoutes.Workspaces.Use(a.RequireCSRF)
 	a.BaseRoutes.Workspaces.Use(a.RequireTableInWorkspace)
@@ -2702,7 +2690,31 @@ func (a *API) getProjectWorkspaces(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, workspaces)
 }
 
+func (a *API) initWorkspaceApps() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/for-role-editor", a.getWorkspaceAppsForRoleEditor).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.getRoleAppPermissions).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/app-permissions", a.updateRoleAppPermissions).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/all-tables", a.getAllTablesForUser).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/table-fields/{tableId}", a.getTableFieldsForApp).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.getWorkspaceApps).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.createWorkspaceApp).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.getWorkspaceApp).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.updateWorkspaceApp).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.deleteWorkspaceApp).Methods("DELETE")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions", a.getAppSessions).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.exportAppSessionsCSV).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.getSessionDetail).Methods("GET")
+}
+
 func (a *API) initApps() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}", a.getPublicApp).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/submit", a.submitPublicApp).Methods("POST")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/linked/{tableId}", a.getPublicAppLinkedItems).Methods("GET")

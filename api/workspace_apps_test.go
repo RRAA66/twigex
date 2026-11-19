@@ -48,7 +48,7 @@ func TestPublicAppPostsNeedTheCSRFToken(t *testing.T) {
 
 	root := mux.NewRouter()
 	a := &API{
-		app:        &app.App{Store: store.Store{Auth: noSessionStore{}}},
+		app:        &app.App{Store: store.Store{Auth: noSessionStore{}}, ConfigStore: appBuilderConfig(true)},
 		BaseRoutes: &Routes{Apps: root.PathPrefix("/apps").Subrouter()},
 	}
 	a.initApps()
@@ -79,7 +79,7 @@ func TestPublicAppPostsWithoutTheCSRFTokenAreRefused(t *testing.T) {
 
 	root := mux.NewRouter()
 	a := &API{
-		app:        &app.App{Store: store.Store{Auth: csrfSessionStore{}}},
+		app:        &app.App{Store: store.Store{Auth: csrfSessionStore{}}, ConfigStore: appBuilderConfig(true)},
 		BaseRoutes: &Routes{Apps: root.PathPrefix("/apps").Subrouter()},
 	}
 	a.initApps()

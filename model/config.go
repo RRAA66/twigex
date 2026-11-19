@@ -524,6 +524,7 @@ func (s *CollimatoSettings) SetDefaults() {
 type FeatureFlags struct {
 	KnowledgeGraph *bool
 	Forms          *bool
+	AppBuilder     *bool
 }
 
 func (f *FeatureFlags) SetDefaults() {
@@ -534,12 +535,17 @@ func (f *FeatureFlags) SetDefaults() {
 	if f.Forms == nil {
 		f.Forms = NewBool(false)
 	}
+
+	if f.AppBuilder == nil {
+		f.AppBuilder = NewBool(false)
+	}
 }
 
 func (f *FeatureFlags) ByName() map[string]bool {
 	flags := map[string]bool{
 		"KnowledgeGraph": *f.KnowledgeGraph,
 		"Forms":          *f.Forms,
+		"AppBuilder":     *f.AppBuilder,
 	}
 
 	return flags
