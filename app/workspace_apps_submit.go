@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -438,6 +440,16 @@ func (s *appSubmitSection) answers(sent, fetched map[string]interface{}) map[str
 		}
 	}
 
+	for _, f := range s.Fields {
+		if f.FieldType != "calculations" || !s.allowed[f.HeaderName] || !shown(f.HeaderName) {
+			continue
+		}
+
+		if value, ok := appCalculation(f.Formula, s.Fields, kept); ok {
+			kept[f.HeaderName] = value
+		}
+	}
+
 	return kept
 }
 
@@ -658,11 +670,19 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 	return write, nil
 }
 
-// The client's total is only a preview, so it is not stored.
+// The client's total is only a preview; it is worked out again here.
 func aggregateAppTotals(rows []*appSubmitRow) {
 	for _, row := range rows {
 		for _, rule := range row.section.AggregationRules {
-			delete(row.fields, rule.TargetField)
+			var values []float64
+			for _, src := range rows {
+				if src.section.ID == rule.SourceSectionID {
+					values = append(values, toFloatValue(src.fields[rule.SourceField]))
+				}
+			}
+
+			total := math.Round(reduceAggregateValues(rule.Op, values)*100) / 100
+			row.fields[rule.TargetField] = strconv.FormatFloat(total, 'f', -1, 64)
 		}
 	}
 }
