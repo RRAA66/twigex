@@ -126,4 +126,21 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
 
         wrapper.unmount();
     });
+
+    it("keeps a role's rules when it leaves per-table mode", async () => {
+        const rule = { table_id: "t1", field_name: "client", record_id: "c1" };
+
+        workspaceService.getRoleRowRules.mockResolvedValueOnce({ data: [rule] });
+
+        const wrapper = await editRole(true);
+        const workspaceLevel = wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Workspace level");
+
+        await workspaceLevel.trigger("click");
+        await save(wrapper);
+
+        expect(workspaceService.updateRoleRowRules).toHaveBeenCalledWith("w1", "r1", [rule]);
+        wrapper.unmount();
+    });
 });

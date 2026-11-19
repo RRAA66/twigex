@@ -888,9 +888,6 @@ watch(tableRestrictEnabled, (enabled) => {
         tablePerms.value = tablePerms.value.filter(
             (p) => p.action === "view" || p.action === "hidden",
         );
-        rowRules.value = [];
-        fieldPerms.value = [];
-        statusMoves.value = [];
     }
 });
 

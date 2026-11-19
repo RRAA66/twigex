@@ -6,7 +6,6 @@ package app
 import (
 	"context"
 	"net/http"
-	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/config"
@@ -295,7 +294,7 @@ func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
 
 type fakeRoleModeStore struct {
 	*fakeProjectRoleGuardStore
-	cleared []string
+	changed []string
 }
 
 func (f *fakeRoleModeStore) GetRoleByID(_, roleID string) (*model.ProjectWorkspaceRole, error) {
@@ -304,30 +303,27 @@ func (f *fakeRoleModeStore) GetRoleByID(_, roleID string) (*model.ProjectWorkspa
 
 func (f *fakeRoleModeStore) UpdateRole(string, *model.ProjectWorkspaceRole) error { return nil }
 
-func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(_, _ string, perms []model.TablePermission) error {
-	return f.clear("tables", len(perms))
-}
-
-func (f *fakeRoleModeStore) UpdateRowRulesForRole(_ context.Context, _, _ string, rules []model.RowRule) error {
-	return f.clear("row rules", len(rules))
-}
-
-func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(_ context.Context, _, _ string, perms []model.FieldPermission) error {
-	return f.clear("fields", len(perms))
-}
-
-func (f *fakeRoleModeStore) UpdateStatusMovesForRole(_ context.Context, _, _ string, moves []model.StatusMove) error {
-	return f.clear("status moves", len(moves))
-}
-
-func (f *fakeRoleModeStore) clear(what string, kept int) error {
-	if kept == 0 {
-		f.cleared = append(f.cleared, what)
-	}
+func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(string, string, []model.TablePermission) error {
+	f.changed = append(f.changed, "tables")
 	return nil
 }
 
-func TestARoleLeavingPerTableModeDropsItsTableRules(t *testing.T) {
+func (f *fakeRoleModeStore) UpdateRowRulesForRole(context.Context, string, string, []model.RowRule) error {
+	f.changed = append(f.changed, "row rules")
+	return nil
+}
+
+func (f *fakeRoleModeStore) UpdateFieldPermissionsForRole(context.Context, string, string, []model.FieldPermission) error {
+	f.changed = append(f.changed, "fields")
+	return nil
+}
+
+func (f *fakeRoleModeStore) UpdateStatusMovesForRole(context.Context, string, string, []model.StatusMove) error {
+	f.changed = append(f.changed, "status moves")
+	return nil
+}
+
+func TestARoleLeavingPerTableModeKeepsItsTableRules(t *testing.T) {
 	a, guard := projectRoleGuardApp()
 	ws := &fakeRoleModeStore{fakeProjectRoleGuardStore: guard}
 	a.Store.Workspace = ws
@@ -338,8 +334,7 @@ func TestARoleLeavingPerTableModeDropsItsTableRules(t *testing.T) {
 		t.Fatalf("UpdateProjectWorkspaceRole: %v", appErr)
 	}
 
-	slices.Sort(ws.cleared)
-	if want := []string{"fields", "row rules", "status moves", "tables"}; !slices.Equal(ws.cleared, want) {
-		t.Errorf("cleared %v, want %v", ws.cleared, want)
+	if len(ws.changed) != 0 {
+		t.Errorf("changed the role's %v, want them kept", ws.changed)
 	}
 }
