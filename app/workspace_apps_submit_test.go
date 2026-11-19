@@ -971,6 +971,102 @@ func TestSubmitPublicApp_DoesNotWriteLinkForStatusField(t *testing.T) {
 	}
 }
 
+// Otherwise a direct API call could submit any total it wants.
+func TestSubmitPublicApp_ServerRecomputesAggregationSum(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{
+					{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"},
+				},
+			},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"grand_total": "999"}},
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "10"}},
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "5.5"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	var orderRow map[string]interface{}
+	for _, row := range ws.rows {
+		if row["_table"] == "t-order" {
+			orderRow = row
+		}
+	}
+	if orderRow == nil {
+		t.Fatal("order row was never inserted")
+	}
+	if orderRow["grand_total"] != "15.5" {
+		t.Errorf("grand_total = %v, want the server-computed 15.5 (not the client-submitted 999)", orderRow["grand_total"])
+	}
+}
+
+func TestSubmitPublicApp_ServerRecomputesAggregationOps(t *testing.T) {
+	cases := []struct {
+		op   string
+		want string
+	}{
+		{op: "AVERAGE", want: "7.5"},
+		{op: "MIN", want: "5"},
+		{op: "MAX", want: "10"},
+		{op: "", want: "15"}, // unknown/empty op falls back to SUM
+	}
+	for _, c := range cases {
+		t.Run(c.op, func(t *testing.T) {
+			app := &model.WorkspaceApp{
+				ID: "app1", WorkspaceID: "ws1",
+				Sections: []model.WorkspaceAppSection{
+					{
+						ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+						AggregationRules: []model.AggregationRule{
+							{TargetField: "result", SourceSectionID: "sec-rep", SourceField: "line_total", Op: c.op},
+						},
+					},
+					{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
+				},
+			}
+			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{}},
+					{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "10"}},
+					{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "5"}},
+				},
+			}
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			var orderRow map[string]interface{}
+			for _, row := range ws.rows {
+				if row["_table"] == "t-order" {
+					orderRow = row
+				}
+			}
+			if orderRow == nil {
+				t.Fatal("order row was never inserted")
+			}
+			if orderRow["result"] != c.want {
+				t.Errorf("op %q: result = %v, want %v", c.op, orderRow["result"], c.want)
+			}
+		})
+	}
+}
+
 func TestSubmitPublicApp_RepeatingRowsOverFiftyRejected(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -1451,6 +1547,106 @@ func TestSubmitPublicApp_SpacesAreNotStored(t *testing.T) {
 	}
 }
 
+func calcField(name string, formula interface{}) model.WorkspaceAppSectionField {
+	return model.WorkspaceAppSectionField{HeaderName: name, Visible: true, FieldType: "calculations", Formula: formula}
+}
+
+func TestSubmitPublicApp_WorksCalculationsOutFromShownAnswers(t *testing.T) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "bonus", Visible: true, VisibilityRule: &model.AppVisibilityRule{TriggerField: "qty", Operator: "equals", Value: "100"}},
+		calcField("total", formula("SUM", fieldArg("qty"), fieldArg("bonus"))),
+		calcField("later", map[string]interface{}{"type": "expression", "source": "[qty] * 2"}),
+	)
+
+	if appErr := submitForm(a, map[string]interface{}{"qty": "3", "bonus": "1000", "total": "999", "later": "999"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	row := ws.rows[0]
+	if row["total"] != "3" {
+		t.Errorf("total = %v, want 3 from the shown qty only", row["total"])
+	}
+	if row["later"] != "6" {
+		t.Errorf("later = %v, want 6 from the advanced formula", row["later"])
+	}
+}
+
+func TestSubmitPublicApp_CalculationsReadFieldsByIDNotLabel(t *testing.T) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "c_price", Label: "Price", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "c_price_usd", Label: "Price", Visible: true},
+		model.WorkspaceAppSectionField{HeaderName: "c_qty", Label: "Renamed", Visible: true},
+		calcField("total", formula("PRODUCT", fieldArg("c_price_usd"), fieldArg("c_qty"))),
+	)
+
+	if appErr := submitForm(a, map[string]interface{}{"c_price": "100", "c_price_usd": "2", "c_qty": "3"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["total"]; got != "6" {
+		t.Errorf("total = %v, want 6 from c_price_usd and c_qty", got)
+	}
+}
+
+func TestSubmitPublicApp_WorksOutCalculationsTheRoleRestricts(t *testing.T) {
+	for _, access := range []string{model.FieldAccessReadOnly, model.FieldAccessHidden} {
+		t.Run(access, func(t *testing.T) {
+			a, ws := ruleApp(
+				model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true},
+				calcField("total", formula("SUM", fieldArg("qty"))),
+			)
+			a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"total": access}}}
+
+			if appErr := submitForm(a, map[string]interface{}{"qty": "3", "total": "999"}); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if total := ws.rows[0]["total"]; total != "3" {
+				t.Errorf("total = %v, want the server's 3", total)
+			}
+		})
+	}
+}
+
+func TestSubmitPublicApp_TotalsIntoAFieldTheRoleRestricts(t *testing.T) {
+	for _, access := range []string{model.FieldAccessReadOnly, model.FieldAccessHidden} {
+		t.Run(access, func(t *testing.T) {
+			app := &model.WorkspaceApp{
+				ID: "app1", WorkspaceID: "ws1",
+				Sections: []model.WorkspaceAppSection{
+					{
+						ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+						AggregationRules: []model.AggregationRule{{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "qty", Op: "SUM"}},
+					},
+					{
+						ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+						Fields: []model.WorkspaceAppSectionField{{HeaderName: "qty", Visible: true}},
+					},
+				},
+			}
+			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+			a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"grand_total": access}}}
+
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", Fields: map[string]interface{}{"grand_total": "1000"}},
+					{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "2"}},
+					{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "3"}},
+				},
+			}
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if got := ws.rows[0]["grand_total"]; got != "5" {
+				t.Errorf("grand_total = %v, want the server's 5", got)
+			}
+		})
+	}
+}
+
 func fetchFromApp(restricted map[string]string) (*App, *fakeAppSubmitStore) {
 	a, ws := ruleApp(
 		model.WorkspaceAppSectionField{HeaderName: "client", Visible: true, FieldType: "link", LinkedID: "link-tbl-client", ParentTableID: "t-clients"},
@@ -1502,6 +1698,83 @@ func TestSubmitPublicApp_KeepsTheTypedValueOfAnOpenFetchField(t *testing.T) {
 
 	if got := ws.rows[0]["city"]; got != "Jurmala" {
 		t.Errorf("city = %v, want the submitter's own Jurmala", got)
+	}
+}
+
+func TestSubmitPublicApp_TotalsServerWorkedCalculations(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"}},
+			},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "qty", Visible: true},
+					{HeaderName: "price", Visible: true},
+					calcField("line_total", formula("PRODUCT", fieldArg("qty"), fieldArg("price"))),
+				},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", Fields: map[string]interface{}{}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "2", "price": "5", "line_total": "1000"}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "1", "price": "3", "line_total": "1000"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["grand_total"]; got != "13" {
+		t.Errorf("grand_total = %v, want 13 from the lines' own qty and price", got)
+	}
+}
+
+func TestSubmitPublicApp_TotalsAdvancedFormulaCalculations(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				AggregationRules: []model.AggregationRule{{TargetField: "amount", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"}},
+			},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "qty", Visible: true},
+					{HeaderName: "price", Visible: true},
+					calcField("line_total", map[string]interface{}{"type": "expression", "source": "[qty] * [price]"}),
+				},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", Fields: map[string]interface{}{}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "2", "price": "7,25"}},
+			{SectionID: "sec-rep", Fields: map[string]interface{}{"qty": "1", "price": "€10"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["amount"]; got != "24.5" {
+		t.Errorf("amount = %v, want 24.5 from the lines' advanced formula", got)
+	}
+	if got := ws.rows[1]["line_total"]; got != "14.5" {
+		t.Errorf("line_total = %v, want 14.5", got)
 	}
 }
 
