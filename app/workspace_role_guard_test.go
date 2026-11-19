@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/twigex/twigex/config"
 	"github.com/twigex/twigex/model"
 )
 
@@ -193,5 +194,79 @@ func TestTheLastAdminCannotGiveUpTheAdminRole(t *testing.T) {
 	_, appErr := a.UpdateWorkspaceMemberRole("w1", "boss", model.ProjectWorkspaceUserRoleID, projectBoss)
 	if appErr == nil || appErr.ID != "workspace.last_admin" {
 		t.Errorf("want workspace.last_admin, got %v", appErr)
+	}
+}
+
+func TestProjectRoleEditorsCannotWidenTablesOfRolesTheyHold(t *testing.T) {
+	a, _ := projectRoleGuardApp()
+	perms := []model.TablePermission{{ID: "p1", TableID: "t1", Action: model.PermissionDeleteTask}}
+
+	wantForbidden(t, "own role", "workspace.own_role_edit",
+		a.UpdateRoleTablePermissions(projectManager, "w1", "manager", perms))
+
+	wantForbidden(t, "admin role", "workspace.admin_role_required",
+		a.UpdateRoleTablePermissions(projectManager, "w1", model.ProjectWorkspaceAdminRoleID, perms))
+}
+
+type fakeRowRuleGuardStore struct {
+	*fakeProjectRoleGuardStore
+}
+
+func (fakeRowRuleGuardStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	if tableID == "t-here" {
+		return "w1", nil
+	}
+	return "w2", nil
+}
+
+// The store keeps each entry once, so a repeated one is the request's fault,
+// not a failure to save.
+func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	a.Store.Workspace = fakeRowRuleGuardStore{guard}
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+
+	checks := map[string]*model.AppError{
+		"table permissions": a.UpdateRoleTablePermissions(projectManager, "w1", "editor", []model.TablePermission{
+			{TableID: "t-here", Action: "view"}, {TableID: "t-here", Action: "view"},
+		}),
+	}
+
+	for name, appErr := range checks {
+		if appErr == nil || appErr.Status != http.StatusBadRequest {
+			t.Errorf("%s: got %v, want 400", name, appErr)
+		}
+	}
+}
+
+type fakeRoleModeStore struct {
+	*fakeProjectRoleGuardStore
+	changed []string
+}
+
+func (f *fakeRoleModeStore) GetRoleByID(_, roleID string) (*model.ProjectWorkspaceRole, error) {
+	return &model.ProjectWorkspaceRole{ID: roleID, Name: roleID, PerTableMode: true}, nil
+}
+
+func (f *fakeRoleModeStore) UpdateRole(string, *model.ProjectWorkspaceRole) error { return nil }
+
+func (f *fakeRoleModeStore) UpdateTablePermissionsForRole(string, string, []model.TablePermission) error {
+	f.changed = append(f.changed, "tables")
+	return nil
+}
+
+func TestARoleLeavingPerTableModeKeepsItsTableRules(t *testing.T) {
+	a, guard := projectRoleGuardApp()
+	ws := &fakeRoleModeStore{fakeProjectRoleGuardStore: guard}
+	a.Store.Workspace = ws
+	a.ConfigStore = config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}
+
+	off := false
+	if _, appErr := a.UpdateProjectWorkspaceRole(projectBoss, "w1", "editor", model.ProjectWorkspaceRolePatch{PerTableMode: &off}); appErr != nil {
+		t.Fatalf("UpdateProjectWorkspaceRole: %v", appErr)
+	}
+
+	if len(ws.changed) != 0 {
+		t.Errorf("changed the role's %v, want them kept", ws.changed)
 	}
 }
