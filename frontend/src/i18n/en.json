@@ -2584,7 +2584,6 @@
     "projects.form_view.image_alt.logo": "Form logo",
     "license_purchase.feature.oauth_providers": "Enable login via OpenID Connect (OIDC). Configure your own identity provider to allow users to sign in using your organisation's SSO.",
     "license_purchase.feature.workspace_roles": "Manage workspace access with custom roles. Assign viewer or editor permissions to members and control who can view or modify your project data.",
-    "license_purchase.feature.app_builder_forms": "Build public-facing forms linked to your workspace tables. Collect submissions from anyone with the link, with full control over fields, branding, and access.",
     "projects.dialogs.grid_view_dialog.single_link_hint": "This field allows only one linked record — picking a new one replaces the current one.",
     "projects.menu.project_creation_menu.new_app": "New app",
     "projects.create_role.create_app.label": "Create App",

@@ -79,7 +79,6 @@ type Features struct {
 	WorkspaceRoles               *bool `json:"workspace_roles"`
 	SystemRoles                  *bool `json:"system_roles"`
 	Forms                        *bool `json:"forms"`
-	AppBuilderForms              *bool `json:"app_builder_forms"`
 	OAuthProviders               *bool `json:"oauth_providers"`
 	LDAP                         *bool `json:"ldap"`
 }
@@ -147,10 +146,6 @@ func (l *License) HasSystemRoles() bool {
 
 func (l *License) HasForms() bool {
 	return l.enabled(func(f *Features) *bool { return f.Forms })
-}
-
-func (l *License) HasAppBuilderForms() bool {
-	return l.enabled(func(f *Features) *bool { return f.AppBuilderForms })
 }
 
 func (l *License) HasOAuthProviders() bool {
@@ -367,10 +362,6 @@ func (l *License) SetDefaults() {
 
 	if l.Features.Forms == nil {
 		l.Features.Forms = NewBool(l.MinimumLicenseBusiness())
-	}
-
-	if l.Features.AppBuilderForms == nil {
-		l.Features.AppBuilderForms = NewBool(l.MinimumLicenseBusiness())
 	}
 
 	if l.Features.OAuthProviders == nil {

@@ -28,10 +28,6 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	if !a.Server.License.HasAppBuilderForms() {
-		return nil, model.NewAppError("license.feature_unavailable", http.StatusPaymentRequired)
-	}
-
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 

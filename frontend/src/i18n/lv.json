@@ -2584,7 +2584,6 @@
     "projects.form_view.image_alt.logo": "Veidlapas logotips",
     "license_purchase.feature.oauth_providers": "Iespējojiet pieteikšanos, izmantojot OpenID Connect (OIDC). Konfigurējiet savu identitātes nodrošinātāju, lai atļautu lietotājiem pieteikties, izmantojot jūsu organizācijas SSO.",
     "license_purchase.feature.workspace_roles": "Pārvaldiet piekļuvi darba videi ar pielāgotām lomām. Piešķiriet dalībniekiem skatītāja vai redaktora atļaujas un kontrolējiet, kas var skatīt vai mainīt jūsu projekta datus.",
-    "license_purchase.feature.app_builder_forms": "Veidojiet publiski pieejamas formas, kas saistītas ar jūsu darba vides tabulām. Vāciet iesniegumus no ikvienam, kam ir saite, ar pilnu kontroli pār laukiem, dizainu un piekļuvi.",
     "projects.dialogs.grid_view_dialog.single_link_hint": "Šis lauks pieļauj tikai vienu saistītu ierakstu — izvēloties jaunu, tas aizstās pašreizējo.",
     "projects.menu.project_creation_menu.new_app": "Jauna lietotne",
     "projects.create_role.create_app.label": "Izveidot lietotni",

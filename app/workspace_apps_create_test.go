@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/twigex/twigex/model"
 )
@@ -40,11 +39,6 @@ func TestCreateWorkspaceAppRefusesATableOfAnotherWorkspace(t *testing.T) {
 	ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-foreign": "ws2"}}
 	a := exportAppTestApp(ws.fakeAppExportStore)
 	a.Store.Workspace = ws
-	a.Server.License = &model.License{
-		StartsAt:  time.Now().Add(-time.Hour).Unix(),
-		ExpiresAt: time.Now().Add(time.Hour).Unix(),
-		Features:  &model.Features{AppBuilderForms: boolPtr(true)},
-	}
 
 	req := model.WorkspaceApp{Sections: []model.WorkspaceAppSection{{TableID: "t-foreign", WorkspaceID: "ws1"}}}
 	_, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", req, model.User{ID: "u1"})
@@ -128,11 +122,6 @@ func TestCreateWorkspaceAppRefusesTotalsIntoColumnsThatAreNotFields(t *testing.T
 		ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-order": "ws1", "t-items": "ws1"}}
 		a := exportAppTestApp(ws.fakeAppExportStore)
 		a.Store.Workspace = ws
-		a.Server.License = &model.License{
-			StartsAt:  time.Now().Add(-time.Hour).Unix(),
-			ExpiresAt: time.Now().Add(time.Hour).Unix(),
-			Features:  &model.Features{AppBuilderForms: boolPtr(true)},
-		}
 
 		req := model.WorkspaceApp{Sections: []model.WorkspaceAppSection{
 			{ID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", AggregationRules: []model.AggregationRule{rule}},
@@ -153,11 +142,6 @@ func createAppTestApp() (*App, *fakeAppCreateStore) {
 	ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-order": "ws1", "t-items": "ws1"}}
 	a := exportAppTestApp(ws.fakeAppExportStore)
 	a.Store.Workspace = ws
-	a.Server.License = &model.License{
-		StartsAt:  time.Now().Add(-time.Hour).Unix(),
-		ExpiresAt: time.Now().Add(time.Hour).Unix(),
-		Features:  &model.Features{AppBuilderForms: boolPtr(true)},
-	}
 
 	return a, ws
 }
