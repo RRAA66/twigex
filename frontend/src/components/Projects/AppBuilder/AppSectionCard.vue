@@ -70,6 +70,12 @@
             </div>
         </div>
 
+        <AppSectionOptions
+            :section="section"
+            @update="emit('updateSection', section.id, $event)"
+            @apply-view="emit('applyView', section.id, $event)"
+        />
+
         <draggable
             v-if="section.fields.length"
             :model-value="section.fields"
@@ -81,7 +87,13 @@
                 <AppFieldRow
                     :field="field"
                     :section="section"
+                    :sections="sections"
+                    :workspace-id="workspaceId"
+                    :agg-options="aggOptions"
+                    :expand="expandField === field.name"
+                    :name-fill-error="nameFillError"
                     @update="emit('updateField', section.id, field.name, $event)"
+                    @update-section="emit('updateSection', section.id, $event)"
                 />
             </template>
         </draggable>
@@ -104,11 +116,16 @@ import {
 import { t } from "@/i18n/index.js";
 import BaseSelect from "@/components/BaseSelect.vue";
 import AppFieldRow from "@/components/Projects/AppBuilder/AppFieldRow.vue";
+import AppSectionOptions from "@/components/Projects/AppBuilder/AppSectionOptions.vue";
 
-defineProps({
+const props = defineProps({
     section: {
         type: Object,
         required: true,
+    },
+    sections: {
+        type: Array,
+        default: () => [],
     },
     workspaceId: {
         type: String,
@@ -122,9 +139,29 @@ defineProps({
         type: Boolean,
         default: false,
     },
+    expandField: {
+        type: String,
+        default: "",
+    },
+    nameFillError: {
+        type: Boolean,
+        default: false,
+    },
+    // The calculation fields of each repeating section's table, by table id.
+    calcFieldsByTable: {
+        type: Object,
+        default: () => ({}),
+    },
 });
 
-const emit = defineEmits(["updateSection", "updateField", "changeType", "move", "remove"]);
+const emit = defineEmits([
+    "updateSection",
+    "updateField",
+    "changeType",
+    "move",
+    "remove",
+    "applyView",
+]);
 
 const permLevelOptions = computed(() => [
     { value: 0, label: t.value("projects.app_builder.perm.everyone") },
@@ -142,4 +179,21 @@ const sectionTypeOptions = computed(() =>
         label: t.value(`projects.app_builder.section_type.${type}`),
     })),
 );
+
+const aggOptions = computed(() => {
+    const options = [{ value: "", label: t.value("projects.app_builder.none_option") }];
+
+    for (const sec of props.sections) {
+        if (sec.sectionType !== "repeating") continue;
+
+        for (const f of props.calcFieldsByTable[sec.tableId] || []) {
+            options.push({
+                value: `${sec.id}::${f.name}`,
+                label: `${sec.tableName || sec.name} → ${f.display_name || f.name}`,
+            });
+        }
+    }
+
+    return options;
+});
 </script>

@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
@@ -67,6 +67,7 @@ function mapSectionFromApi(s) {
         autoNumberPadding: s.auto_number_padding || 4,
         displayMode: s.display_mode || "vertical",
         hasSubmissions: s.has_submissions || false,
+        views: [],
         fields: (s.fields || []).map((f) => ({
             headerId: f.header_name,
             name: f.header_name,
@@ -144,6 +145,17 @@ function appPayload(app, workspaceId) {
     };
 }
 
+function viewOrder(order) {
+    if (!order) return [];
+    try {
+        const parsed = JSON.parse(order);
+
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
 // The route id of an app not created yet: the server creates it on the first
 // save, so leaving it unsaved leaves nothing behind.
 export const NEW_APP_ID = "new";
@@ -163,6 +175,8 @@ export function useAppBuilder(workspaceId, appId) {
     const currentApp = ref({ name: "", sections: [] });
     const status = ref("loading");
     const savePending = ref(false);
+    const fieldExpandRequest = reactive({});
+    const nameFillErrors = reactive({});
     const availableTables = ref([]);
     const loadingTables = ref(false);
     const typeChangeConfirm = reactive({ show: false, sectionId: "", newType: "" });
@@ -228,6 +242,26 @@ export function useAppBuilder(workspaceId, appId) {
         const app = currentApp.value;
 
         if (status.value !== "ready" || savePending.value) return;
+        for (const s of app.sections) {
+            const nameField = s.fields.find((f) => f.name === "name");
+
+            if (!nameField || nameField.visible) continue;
+            const autoFillConfigured = s.nameFillSectionId && s.nameFillField;
+            const autoNumberConfigured = s.autoNumberEnabled && s.autoNumberField;
+
+            if (!autoFillConfigured && !autoNumberConfigured) {
+                nameFillErrors[s.id] = true;
+                fieldExpandRequest[s.id] = "name";
+                nextTick(() => {
+                    delete fieldExpandRequest[s.id];
+                });
+                alertStore.showError(
+                    t.value("projects.app_builder.error.name_hidden", { section: s.tableName }),
+                );
+
+                return;
+            }
+        }
 
         savePending.value = true;
         try {
@@ -295,6 +329,14 @@ export function useAppBuilder(workspaceId, appId) {
                                 "created_by",
                             ].includes(h.name),
                     ),
+                    views: (tbl.options || [])
+                        .filter((v) => v.id && v.name)
+                        .map((v) => ({
+                            id: v.id,
+                            name: v.name,
+                            viewType: v.view_type,
+                            order: viewOrder(v.order),
+                        })),
                 }));
         } catch (err) {
             if (request === tablesRequest) alertStore.showError(extractErrorMessage(err));
@@ -317,6 +359,7 @@ export function useAppBuilder(workspaceId, appId) {
             tableName: table.displayName || table.name,
             sectionType: "form",
             permLevel: 0,
+            views: table.views || [],
             fields: table.headers.map((h) => ({
                 headerId: h.id || h.name,
                 name: h.name,
@@ -343,6 +386,7 @@ export function useAppBuilder(workspaceId, appId) {
 
         if (!section) return;
         Object.assign(section, patch);
+        if (patch.nameFillField) delete nameFillErrors[sectionId];
     }
 
     function updateField(sectionId, fieldName, patch) {
@@ -386,6 +430,28 @@ export function useAppBuilder(workspaceId, appId) {
         typeChangeConfirm.show = false;
     }
 
+    function applyView(sectionId, viewOrder) {
+        const section = findSection(sectionId);
+
+        if (!section || !viewOrder?.length) return;
+        const orderMap = new Map(viewOrder.map((o, i) => [o.name, { ...o, idx: i }]));
+
+        section.fields = section.fields
+            .map((f) => {
+                const o = orderMap.get(f.name);
+
+                return o
+                    ? { ...f, visible: o.visible !== false, label: o.display_name || f.label }
+                    : f;
+            })
+            .sort((a, b) => {
+                const ai = orderMap.get(a.name)?.idx ?? 999;
+                const bi = orderMap.get(b.name)?.idx ?? 999;
+
+                return ai - bi;
+            });
+    }
+
     function moveSection(sectionId, direction) {
         const app = currentApp.value;
         const idx = app.sections.findIndex((s) => s.id === sectionId);
@@ -417,6 +483,8 @@ export function useAppBuilder(workspaceId, appId) {
         status,
         savePending,
         isDirty,
+        fieldExpandRequest,
+        nameFillErrors,
         availableTables,
         loadingTables,
         typeChangeConfirm,
@@ -431,6 +499,7 @@ export function useAppBuilder(workspaceId, appId) {
         changeSectionType,
         confirmTypeChange,
         cancelTypeChange,
+        applyView,
         moveSection,
         reorderSections,
     };
