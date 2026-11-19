@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
@@ -163,10 +163,14 @@ export function useAppBuilder(workspaceId, appId) {
     const currentApp = ref({ name: "", sections: [] });
     const status = ref("loading");
     const savePending = ref(false);
+    const availableTables = ref([]);
+    const loadingTables = ref(false);
+    const typeChangeConfirm = reactive({ show: false, sectionId: "", newType: "" });
 
     const savedPayload = ref("");
 
     let loadRequest = 0;
+    let tablesRequest = 0;
 
     const payloadOf = (app) => JSON.stringify(appPayload(app, workspaceId.value));
 
@@ -260,6 +264,146 @@ export function useAppBuilder(workspaceId, appId) {
         }
     }
 
+    async function loadTables() {
+        const request = ++tablesRequest;
+
+        availableTables.value = [];
+        if (!workspaceId.value) return;
+        loadingTables.value = true;
+        try {
+            const res = await appService.getAllTablesForUser(workspaceId.value);
+
+            if (request !== tablesRequest) return;
+
+            availableTables.value = (res?.data || [])
+                .filter((tbl) => tbl.id)
+                .map((tbl) => ({
+                    id: tbl.id,
+                    name: tbl.name,
+                    displayName: tbl.display_name?.String || tbl.display_name || tbl.name,
+                    workspaceId: tbl.workspace_id,
+                    workspaceName: tbl.workspace_name || "",
+                    linked: !!tbl.linked,
+                    singleSelect: !!tbl.single_select,
+                    headers: (tbl.headers || []).filter(
+                        (h) =>
+                            ![
+                                "id",
+                                "created_at",
+                                "updated_at",
+                                "deleted_at",
+                                "created_by",
+                            ].includes(h.name),
+                    ),
+                }));
+        } catch (err) {
+            if (request === tablesRequest) alertStore.showError(extractErrorMessage(err));
+        } finally {
+            if (request === tablesRequest) loadingTables.value = false;
+        }
+    }
+
+    function isSectionAdded(tableId) {
+        return currentApp.value.sections.some((s) => s.tableId === tableId);
+    }
+
+    function addSection(table) {
+        if (isSectionAdded(table.id)) return;
+        currentApp.value.sections.push({
+            id: crypto.randomUUID(),
+            tableId: table.id,
+            workspaceId: table.workspaceId || workspaceId.value,
+            workspaceName: table.workspaceName || "",
+            tableName: table.displayName || table.name,
+            sectionType: "form",
+            permLevel: 0,
+            fields: table.headers.map((h) => ({
+                headerId: h.id || h.name,
+                name: h.name,
+                label: h.display_name?.String || h.display_name || h.name,
+                placeholder: "",
+                required: h.name === "name",
+                columnWidth: "full",
+                visible: true,
+                fieldType: h.header_usage || "text",
+                linkedId: h.linked_id || "",
+                parentTableId: h.parent_table_id || h.table_data?.parent_table_id || "",
+                singleSelect: Boolean(h.single_select || h.single_link),
+                formula: h.formula || null,
+            })),
+        });
+    }
+
+    function findSection(sectionId) {
+        return currentApp.value.sections.find((s) => s.id === sectionId);
+    }
+
+    function updateSection(sectionId, patch) {
+        const section = findSection(sectionId);
+
+        if (!section) return;
+        Object.assign(section, patch);
+    }
+
+    function updateField(sectionId, fieldName, patch) {
+        const field = findSection(sectionId)?.fields.find((f) => f.name === fieldName);
+
+        if (field) Object.assign(field, patch);
+    }
+
+    function removeSection(sectionId) {
+        const app = currentApp.value;
+
+        if (findSection(sectionId)?.hasSubmissions) return;
+        app.sections = app.sections.filter((s) => s.id !== sectionId);
+    }
+
+    function changeSectionType(sectionId, newType) {
+        const section = findSection(sectionId);
+
+        if (!section || section.hasSubmissions) return;
+        const appHasSubmissions = currentApp.value.sections.some((s) => s.hasSubmissions);
+
+        if (section.sectionType !== newType && appHasSubmissions) {
+            typeChangeConfirm.show = true;
+            typeChangeConfirm.sectionId = sectionId;
+            typeChangeConfirm.newType = newType;
+
+            return;
+        }
+
+        section.sectionType = newType;
+    }
+
+    function confirmTypeChange() {
+        const section = findSection(typeChangeConfirm.sectionId);
+
+        if (section) section.sectionType = typeChangeConfirm.newType;
+        typeChangeConfirm.show = false;
+    }
+
+    function cancelTypeChange() {
+        typeChangeConfirm.show = false;
+    }
+
+    function moveSection(sectionId, direction) {
+        const app = currentApp.value;
+        const idx = app.sections.findIndex((s) => s.id === sectionId);
+        const target = idx + direction;
+
+        if (target < 0 || target >= app.sections.length) return;
+        const sections = [...app.sections];
+
+        [sections[idx], sections[target]] = [sections[target], sections[idx]];
+        app.sections = sections;
+    }
+
+    function reorderSections(sections) {
+        currentApp.value.sections = sections;
+    }
+
+    watch(workspaceId, () => loadTables(), { immediate: true });
+
     watch(
         appId,
         (id) => {
@@ -273,8 +417,21 @@ export function useAppBuilder(workspaceId, appId) {
         status,
         savePending,
         isDirty,
+        availableTables,
+        loadingTables,
+        typeChangeConfirm,
         load,
         updateApp,
         saveApp,
+        isSectionAdded,
+        addSection,
+        updateSection,
+        updateField,
+        removeSection,
+        changeSectionType,
+        confirmTypeChange,
+        cancelTypeChange,
+        moveSection,
+        reorderSections,
     };
 }

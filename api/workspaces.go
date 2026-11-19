@@ -2651,11 +2651,47 @@ func (a *API) initWorkspaceApps() {
 		return
 	}
 
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/all-tables", a.requireWorkspaceRoles(a.getAllTablesForUser)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/table-fields/{tableId}", a.requireWorkspaceRoles(a.getTableFieldsForApp)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.getWorkspaceApps)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.createWorkspaceApp)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.getWorkspaceApp)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.updateWorkspaceApp)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.deleteWorkspaceApp)).Methods("DELETE")
+}
+
+func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	tables, appErr := a.app.GetAllTablesForUser(r.Context(), *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, tables)
+}
+
+func (a *API) getTableFieldsForApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableFieldsForApp(r.Context(), params["id"], params["tableId"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
 }
 
 func (a *API) getWorkspaceApps(w http.ResponseWriter, r *http.Request) {

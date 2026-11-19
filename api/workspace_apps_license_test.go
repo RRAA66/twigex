@@ -94,8 +94,8 @@ func TestAppBuilderEndpointsNeedTheLicenceAndTheEnterpriseModule(t *testing.T) {
 			a.Server.License = tc.license
 
 			handlers := appBuilderHandlers(t, a)
-			if len(handlers) != 14 {
-				t.Fatalf("want 14 App Builder routes, got %d", len(handlers))
+			if len(handlers) != 16 {
+				t.Fatalf("want 16 App Builder routes, got %d", len(handlers))
 			}
 
 			for route, h := range handlers {

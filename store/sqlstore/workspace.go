@@ -8161,6 +8161,58 @@ func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string
 	return matching, nil
 }
 
+// access is written against the table aliased as main.
+func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search, selectCols string, page, limit int, access model.SQLFilter) (*sql.Rows, int, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+
+	if page <= 0 {
+		page = 1
+	}
+
+	offset := (page - 1) * limit
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var where []string
+	args := []interface{}{}
+	if !singleSelect {
+		where = append(where, "(deleted_at = 0 OR deleted_at IS NULL)")
+	}
+
+	if search != "" {
+		escapedSearch := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search)
+		where = append(where, `name LIKE ? ESCAPE '\\'`)
+		args = append(args, "%"+escapedSearch+"%")
+	}
+
+	if access.SQL != "" {
+		where = append(where, "("+access.SQL+")")
+		args = append(args, access.Args...)
+	}
+
+	baseWhere := ""
+	if len(where) > 0 {
+		baseWhere = "WHERE " + strings.Join(where, " AND ")
+	}
+
+	var total int
+	if err := w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s AS main %s", table, baseWhere), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	pageArgs := append(append([]interface{}{}, args...), limit, offset)
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM %s AS main %s ORDER BY name ASC LIMIT ? OFFSET ?", selectCols, table, baseWhere), pageArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return rows, total, nil
+}
+
 // A link table resolves through parent_table_id to the real data table.
 func (w *workspaceRepository) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error) {
 	rows, err := w.Db.QueryContext(ctx, `
@@ -8664,6 +8716,46 @@ func missingTableFields(sectionID string, existing, tableFields []model.Workspac
 	}
 
 	return missing
+}
+
+func (w *workspaceRepository) GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+	cols := []string{"id", "name"}
+	if singleSelect {
+		cols = append(cols, "COALESCE(color, '') AS color")
+	}
+
+	seen := map[string]bool{"id": true, "name": true, "color": true}
+	for _, c := range extraCols {
+		if seen[c] {
+			continue
+		}
+
+		quoted, err := quoteIdent(c)
+		if err != nil {
+			continue
+		}
+
+		seen[c] = true
+		cols = append(cols, quoted)
+	}
+
+	rows, total, err := w.queryLinkedTableRows(ctx, tableName, singleSelect, search, strings.Join(cols, ", "), page, limit, access)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	defer rows.Close()
+
+	items, err := scanRowsToMaps(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if items == nil {
+		items = []map[string]interface{}{}
+	}
+
+	return items, total, nil
 }
 
 func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {

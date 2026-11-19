@@ -54,6 +54,8 @@ func TestAppRoutesAreRegisteredWithAppBuilderOn(t *testing.T) {
 		"PUT /{id}/member/role/{rid}/status-moves",
 		"GET /{id}/member/role/{rid}/field-permissions",
 		"PUT /{id}/member/role/{rid}/field-permissions",
+		"GET /{id}/apps/all-tables",
+		"GET /{id}/apps/table-fields/{tableId}",
 		"GET /{id}/apps",
 		"POST /{id}/apps",
 		"GET /{id}/apps/{appId}",
