@@ -4,8 +4,10 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,9 +16,10 @@ import (
 )
 
 // An advanced formula is worked out here as expressionParser.js works it out
-// on screen, so a saved total matches the one the submitter saw. Values carry
-// JavaScript's types: nil is undefined, exprNull is null, float64, string,
-// bool, time.Time for a Date and exprObject for an array or object.
+// on screen, so a saved total matches the one the submitter saw. Values follow
+// spreadsheet rules: nil is blank, then float64, string, bool, time.Time for a
+// date and exprError for an error value such as #DIV/0!. A lookup answers
+// exprNull for a field answered with null.
 
 const (
 	maxExpressionLength = 4000
@@ -29,8 +32,6 @@ const (
 var errExpression = errors.New("invalid expression")
 
 type exprNull struct{}
-
-type exprObject struct{ text string }
 
 type exprToken struct {
 	kind  string
@@ -162,13 +163,13 @@ func isJSLineBreak(s string) bool {
 }
 
 func expressionOperator(s string) string {
-	for _, op := range []string{"==", "!=", "<=", ">=", "&&", "||"} {
+	for _, op := range []string{"==", "!=", "<=", ">=", "<>", "&&", "||"} {
 		if strings.HasPrefix(s, op) {
 			return op
 		}
 	}
 
-	if strings.ContainsRune("-+*/%()<>,!", rune(s[0])) {
+	if strings.ContainsRune("-+*/%()<>,!=&", rune(s[0])) {
 		return s[:1]
 	}
 
@@ -266,8 +267,9 @@ func (p *exprParser) expression() (*exprNode, error) {
 var exprPrecedence = [][]string{
 	{"||"},
 	{"&&"},
-	{"==", "!="},
+	{"=", "==", "<>", "!="},
 	{"<", "<=", ">", ">="},
+	{"&"},
 	{"+", "-"},
 	{"*", "/", "%"},
 }
@@ -339,7 +341,12 @@ func (p *exprParser) primary() (*exprNode, error) {
 		return &exprNode{kind: "field", name: t.text}, nil
 	case "ident":
 		p.pos++
-		return p.call(strings.ToUpper(t.text))
+		name := strings.ToUpper(t.text)
+		if (name == "TRUE" || name == "FALSE") && !p.isOp("(") {
+			return &exprNode{kind: "literal", value: name == "TRUE"}, nil
+		}
+
+		return p.call(name)
 	}
 
 	if !p.isOp("(") {
@@ -405,149 +412,6 @@ func expressionNamesKnown(node *exprNode, lookup func(string) (interface{}, bool
 	return true
 }
 
-func evalExpressionNode(node *exprNode, lookup func(string) (interface{}, bool)) interface{} {
-	switch node.kind {
-	case "literal":
-		return node.value
-	case "field":
-		v, _ := lookup(jsTrim(node.name))
-		return exprFieldValue(v)
-	case "unary":
-		v := evalExpressionNode(node.left, lookup)
-		if node.op == "-" {
-			return -exprNumber(v)
-		}
-
-		return !exprTruthy(v)
-	case "logical":
-		left := evalExpressionNode(node.left, lookup)
-		if exprTruthy(left) == (node.op == "&&") {
-			return evalExpressionNode(node.right, lookup)
-		}
-
-		return left
-	case "binary":
-		return exprBinary(node.op, evalExpressionNode(node.left, lookup), evalExpressionNode(node.right, lookup))
-	}
-
-	args := make([]interface{}, len(node.args))
-	for i, a := range node.args {
-		args[i] = evalExpressionNode(a, lookup)
-	}
-
-	return exprFunctions[node.name](args)
-}
-
-// exprFieldValue turns a submitted answer into the value the screen reads.
-func exprFieldValue(v interface{}) interface{} {
-	switch val := v.(type) {
-	case nil, exprNull, float64, string, bool:
-		return val
-	case []interface{}:
-		parts := make([]string, len(val))
-		for i, item := range val {
-			if _, isNull := item.(exprNull); item != nil && !isNull {
-				parts[i] = exprString(exprFieldValue(item))
-			}
-		}
-
-		return exprObject{text: strings.Join(parts, ",")}
-	}
-
-	return exprObject{text: "[object Object]"}
-}
-
-func exprBinary(op string, left, right interface{}) interface{} {
-	if l, r, ok := exprDates(left, right); ok {
-		switch op {
-		case "-":
-			return jsRound((exprMillis(l) - exprMillis(r)) / dayMillis)
-		case "<", "<=", ">", ">=", "==", "!=":
-			left, right = exprMillis(l), exprMillis(r)
-		}
-	} else if moved, ok := exprDateShift(op, left, right); ok {
-		return moved
-	}
-
-	switch op {
-	case "+":
-		if exprConcatenates(left) || exprConcatenates(right) {
-			return exprString(left) + exprString(right)
-		}
-
-		return exprNumber(left) + exprNumber(right)
-	case "-":
-		return exprNumber(left) - exprNumber(right)
-	case "*":
-		return exprNumber(left) * exprNumber(right)
-	case "/":
-		return exprNumber(left) / exprNumber(right)
-	case "%":
-		return math.Mod(exprNumber(left), exprNumber(right))
-	case "==":
-		return exprEqual(left, right)
-	case "!=":
-		return !exprEqual(left, right)
-	case "<":
-		return exprNumber(left) < exprNumber(right)
-	case "<=":
-		return exprNumber(left) <= exprNumber(right)
-	case ">":
-		return exprNumber(left) > exprNumber(right)
-	}
-
-	return exprNumber(left) >= exprNumber(right)
-}
-
-func exprConcatenates(v interface{}) bool {
-	s, ok := v.(string)
-	return ok && math.IsNaN(exprNumber(s))
-}
-
-func exprEqual(left, right interface{}) bool {
-	return exprNumber(left) == exprNumber(right) || exprString(left) == exprString(right)
-}
-
-// exprDates answers both sides as dates, where both are.
-func exprDates(left, right interface{}) (time.Time, time.Time, bool) {
-	l, lok := exprAsDate(left)
-	r, rok := exprAsDate(right)
-
-	return l, r, lok && rok
-}
-
-// exprDateShift moves a date by a number of days: date + n, date - n or
-// n + date.
-func exprDateShift(op string, left, right interface{}) (interface{}, bool) {
-	if op != "+" && op != "-" {
-		return nil, false
-	}
-
-	if l, ok := exprAsDate(left); ok {
-		n := exprNumber(right)
-		if !isFinite(n) {
-			return nil, false
-		}
-
-		if op == "-" {
-			n = -n
-		}
-
-		return exprAddDays(l, n), true
-	}
-
-	if r, ok := exprAsDate(right); ok && op == "+" {
-		n := exprNumber(left)
-		if !isFinite(n) {
-			return nil, false
-		}
-
-		return exprAddDays(r, n), true
-	}
-
-	return nil, false
-}
-
 // exprAsDate reads a Date, or text that starts as a date field's value does,
 // as asDate in expressionParser.js; other text such as "2026" is a number.
 func exprAsDate(v interface{}) (time.Time, bool) {
@@ -563,22 +427,6 @@ func exprAsDate(v interface{}) (time.Time, bool) {
 	}
 
 	return time.Time{}, false
-}
-
-// exprAddDays moves a date as setDate(getDate() + n) does, which drops what
-// is after the point of the new day of the month.
-func exprAddDays(d time.Time, n float64) interface{} {
-	day := math.Trunc(float64(d.Day()) + n)
-	if math.Abs(day) > maxDateMillis/dayMillis {
-		return math.NaN()
-	}
-
-	moved := time.Date(d.Year(), d.Month(), int(day), d.Hour(), d.Minute(), d.Second(), d.Nanosecond(), time.Local)
-	if !exprDateInRange(moved) {
-		return math.NaN()
-	}
-
-	return moved
 }
 
 func exprMillis(t time.Time) float64 {
@@ -616,14 +464,6 @@ func coerceExprDate(v interface{}) (time.Time, bool) {
 		return val, true
 	case float64:
 		return exprEpochDate(val)
-	case bool:
-		if val {
-			return time.UnixMilli(1), true
-		}
-
-		return time.UnixMilli(0), true
-	case exprObject:
-		return parseExprDate(val.text)
 	case string:
 		if val == "" {
 			return time.Time{}, false
@@ -728,72 +568,6 @@ func parseExprDate(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// exprNumber is toNum in expressionParser.js.
-func exprNumber(v interface{}) float64 {
-	switch val := v.(type) {
-	case bool:
-		if val {
-			return 1
-		}
-
-		return 0
-	case float64, string:
-		if n, ok := formulaNumber(val); ok {
-			return n
-		}
-	}
-
-	return math.NaN()
-}
-
-func exprTruthy(v interface{}) bool {
-	switch val := v.(type) {
-	case nil, exprNull:
-		return false
-	case string:
-		return val != "" && val != "0"
-	case float64:
-		return val != 0 && !math.IsNaN(val)
-	case bool:
-		return val
-	}
-
-	return true
-}
-
-// exprFalsy is JavaScript's own falsiness, which unlike exprTruthy takes the
-// text "0" as true.
-func exprFalsy(v interface{}) bool {
-	if s, ok := v.(string); ok {
-		return s == ""
-	}
-
-	return !exprTruthy(v)
-}
-
-// exprString is String(v).
-func exprString(v interface{}) string {
-	switch val := v.(type) {
-	case nil:
-		return "undefined"
-	case exprNull:
-		return "null"
-	case string:
-		return val
-	case bool:
-		return strconv.FormatBool(val)
-	case float64:
-		return jsNumberString(val)
-	case time.Time:
-		name, _ := val.Zone()
-		return val.Format("Mon Jan 02 2006 15:04:05 GMT-0700") + " (" + name + ")"
-	case exprObject:
-		return val.text
-	}
-
-	return ""
-}
-
 // jsNumberString writes a number as JavaScript's Number#toString does.
 func jsNumberString(n float64) string {
 	switch {
@@ -851,80 +625,12 @@ func isFinite(n float64) bool {
 	return !math.IsNaN(n) && !math.IsInf(n, 0)
 }
 
-// exprParseInt is parseInt(v, 10), NaN where no digits lead.
-func exprParseInt(v interface{}) float64 {
-	s := strings.TrimLeftFunc(exprString(v), isJSSpace)
-	sign := 1.0
-	if s != "" && (s[0] == '-' || s[0] == '+') {
-		if s[0] == '-' {
-			sign = -1
-		}
-
-		s = s[1:]
-	}
-
-	end := 0
-	for end < len(s) && isDigit(s[end]) {
-		end++
-	}
-
-	if end == 0 {
-		return math.NaN()
-	}
-
-	n, _ := strconv.ParseFloat(s[:end], 64)
-
-	return sign * n
-}
-
-// exprCount is parseInt(v ?? fallback, 10) || fallback.
-func exprCount(args []interface{}, i int, fallback float64) float64 {
-	n := exprParseInt(exprArgOr(args, i, fallback))
-	if math.IsNaN(n) || n == 0 {
-		return fallback
-	}
-
-	return n
-}
-
-// exprArgOr is args[i] ?? fallback.
-func exprArgOr(args []interface{}, i int, fallback interface{}) interface{} {
-	if i >= len(args) {
-		return fallback
-	}
-
-	if _, isNull := args[i].(exprNull); args[i] == nil || isNull {
-		return fallback
-	}
-
-	return args[i]
-}
-
 func exprArg(args []interface{}, i int) interface{} {
 	if i < len(args) {
 		return args[i]
 	}
 
 	return nil
-}
-
-func exprNumbers(args []interface{}) []float64 {
-	nums := make([]float64, len(args))
-	for i, a := range args {
-		nums[i] = exprNumber(a)
-	}
-
-	return nums
-}
-
-// exprText is String(v ?? "") and also the a == null ? "" : String(a) of
-// LEFT, RIGHT, MID and CONCAT.
-func exprText(v interface{}) string {
-	if _, isNull := v.(exprNull); v == nil || isNull {
-		return ""
-	}
-
-	return exprString(v)
 }
 
 func utf16Slice(s string, start, end int) string {
@@ -939,63 +645,6 @@ func utf16Len(s string) int {
 	return len(utf16.Encode([]rune(s)))
 }
 
-func exprRound(args []interface{}, roundFn func(float64) float64, digits float64) interface{} {
-	n := exprNumber(exprArg(args, 0))
-	if !isFinite(n) || !isFinite(digits) {
-		return math.NaN()
-	}
-
-	factor := math.Pow(10, digits)
-
-	return roundFn(n*factor) / factor
-}
-
-// exprRoundDigits is Math.max(0, toNum(args[1] ?? 0) || 0).
-func exprRoundDigits(args []interface{}) float64 {
-	d := exprNumber(exprArgOr(args, 1, 0.0))
-	if math.IsNaN(d) {
-		d = 0
-	}
-
-	return math.Max(0, d)
-}
-
-func exprMinMax(args []interface{}, pick func(a, b float64) float64, start float64) interface{} {
-	result := start
-	for _, n := range exprNumbers(args) {
-		if math.IsNaN(n) {
-			return math.NaN()
-		}
-
-		result = pick(result, n)
-	}
-
-	return result
-}
-
-func exprTax(args []interface{}, factor func(rate float64) float64) interface{} {
-	nums := exprNumbers(args)
-	for len(nums) < 3 {
-		nums = append(nums, math.NaN())
-	}
-
-	qty, price, rate := nums[0], nums[1], nums[2]
-	if !isFinite(qty) || !isFinite(price) || !isFinite(rate) {
-		return math.NaN()
-	}
-
-	return jsRound(qty*price*factor(rate)*100) / 100
-}
-
-func exprDatePart(args []interface{}, part func(time.Time) int) interface{} {
-	d, ok := coerceExprDate(exprArg(args, 0))
-	if !ok {
-		return math.NaN()
-	}
-
-	return float64(part(d.In(time.Local)))
-}
-
 // exprWallDays counts days between two wall clock times, so a change to or
 // from summer time does not take or add an hour.
 func exprWallDays(s, e time.Time) float64 {
@@ -1007,20 +656,807 @@ func exprWallDays(s, e time.Time) float64 {
 	return math.Floor((wall(e) - wall(s)) / dayMillis)
 }
 
-func exprDatedif(args []interface{}) interface{} {
-	s, sok := coerceExprDate(exprArg(args, 0))
-	e, eok := coerceExprDate(exprArg(args, 1))
-	if !sok || !eok {
+// exprError is a spreadsheet error value, such as #DIV/0!, that passes
+// through what uses it.
+type exprError string
+
+const (
+	exprDiv0  exprError = "#DIV/0!"
+	exprValue exprError = "#VALUE!"
+	exprNum   exprError = "#NUM!"
+)
+
+// exprSerialEpoch is day 0 of spreadsheet day numbers.
+var exprSerialEpoch = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).UnixMilli()
+
+func firstExprError(values ...interface{}) exprError {
+	for _, v := range values {
+		if e, ok := v.(exprError); ok && e != "" {
+			return e
+		}
+	}
+
+	return ""
+}
+
+// exprFinite is a number result: -0 is 0, and what is not finite is #NUM!.
+func exprFinite(n float64) interface{} {
+	if !isFinite(n) {
+		return exprNum
+	}
+
+	if n == 0 {
+		return 0.0
+	}
+
+	return n
+}
+
+func evalExpressionNode(node *exprNode, lookup func(string) (interface{}, bool)) interface{} {
+	switch node.kind {
+	case "literal":
+		return node.value
+	case "field":
+		v, _ := lookup(jsTrim(node.name))
+		return exprFieldValue(v)
+	case "unary":
+		v := evalExpressionNode(node.left, lookup)
+		if node.op == "-" {
+			n, err := exprToNum(v)
+			if err != "" {
+				return err
+			}
+
+			return exprFinite(-n)
+		}
+
+		b, err := exprToBool(v)
+		if err != "" {
+			return err
+		}
+
+		return !b
+	case "logical":
+		left, errLeft := exprToBool(evalExpressionNode(node.left, lookup))
+		right, errRight := exprToBool(evalExpressionNode(node.right, lookup))
+		if err := firstExprError(errLeft, errRight); err != "" {
+			return err
+		}
+
+		if node.op == "&&" {
+			return left && right
+		}
+
+		return left || right
+	case "binary":
+		return exprBinary(node.op, evalExpressionNode(node.left, lookup), evalExpressionNode(node.right, lookup))
+	}
+
+	args := make([]interface{}, len(node.args))
+	for i, a := range node.args {
+		args[i] = evalExpressionNode(a, lookup)
+	}
+
+	result := exprFunctions[node.name](args, node.args)
+	if n, ok := result.(float64); ok {
+		return exprFinite(n)
+	}
+
+	return result
+}
+
+// exprFieldValue turns a submitted answer into the value the screen reads:
+// nothing typed is blank, and a list of choices is its items joined by
+// commas.
+func exprFieldValue(v interface{}) interface{} {
+	switch val := v.(type) {
+	case nil, exprNull:
+		return nil
+	case float64, bool:
+		return val
+	case string:
+		if val == "" {
+			return nil
+		}
+
+		return val
+	case []interface{}:
+		if text := jsString(val); text != "" {
+			return text
+		}
+
+		return nil
+	}
+
+	return "[object Object]"
+}
+
+// jsString is String(v) for a value an answer holds.
+func jsString(v interface{}) string {
+	switch val := v.(type) {
+	case nil, exprNull:
+		return ""
+	case string:
+		return val
+	case float64:
+		return jsNumberString(val)
+	case bool:
+		return strconv.FormatBool(val)
+	case []interface{}:
+		parts := make([]string, len(val))
+		for i, item := range val {
+			parts[i] = jsString(item)
+		}
+
+		return strings.Join(parts, ",")
+	}
+
+	return "[object Object]"
+}
+
+// readExprNumber is readNumber in expressionParser.js.
+func readExprNumber(text string) float64 {
+	s := strings.Map(func(r rune) rune {
+		if isJSSpace(r) {
+			return -1
+		}
+
+		return r
+	}, text)
+
+	scale := 1.0
+	if strings.HasSuffix(s, "%") {
+		scale = 100
+		s = strings.TrimSuffix(s, "%")
+	}
+
+	currency := false
+	for _, c := range []string{"€", "$", "£"} {
+		if strings.HasPrefix(s, c) || strings.HasSuffix(s, c) {
+			currency = true
+			if strings.HasPrefix(s, c) {
+				s = strings.TrimPrefix(s, c)
+			} else {
+				s = strings.TrimSuffix(s, c)
+			}
+
+			break
+		}
+	}
+
+	sign := 1.0
+	if strings.HasPrefix(s, "-") || strings.HasPrefix(s, "+") {
+		if s[0] == '-' {
+			sign = -1
+		}
+
+		s = s[1:]
+	}
+
+	if !currency {
+		for _, c := range []string{"€", "$", "£"} {
+			if strings.HasPrefix(s, c) {
+				s = strings.TrimPrefix(s, c)
+				break
+			}
+		}
+	}
+
+	exponent := "0"
+	if e := strings.IndexAny(s, "eE"); e >= 0 {
+		exponent = s[e+1:]
+		s = s[:e]
+		digits := strings.TrimLeft(exponent, "+-")
+		if len(exponent)-len(digits) > 1 || digits == "" || !allDigits(digits) {
+			return math.NaN()
+		}
+	}
+
+	if strings.ContainsFunc(s, func(r rune) bool { return !strings.ContainsRune("0123456789.,", r) }) ||
+		!strings.ContainsAny(s, "0123456789") {
 		return math.NaN()
 	}
 
-	s, e = s.In(time.Local), e.In(time.Local)
-	unit := exprArgOr(args, 2, "D")
-	if exprFalsy(unit) {
+	dots, commas := strings.Count(s, "."), strings.Count(s, ",")
+	whole, fraction, ok := s, "", true
+	switch {
+	case dots > 0 && commas > 0:
+		decimal, group := ",", "."
+		if strings.LastIndex(s, ".") > strings.LastIndex(s, ",") {
+			decimal, group = ".", ","
+		}
+
+		if strings.Count(s, decimal) != 1 {
+			return math.NaN()
+		}
+
+		whole, fraction, _ = strings.Cut(s, decimal)
+		whole, ok = ungroupExprNumber(whole, group)
+	case dots+commas > 1:
+		group := ","
+		if dots > 0 {
+			group = "."
+		}
+
+		whole, ok = ungroupExprNumber(s, group)
+	case dots+commas == 1:
+		decimal := ","
+		if dots > 0 {
+			decimal = "."
+		}
+
+		whole, fraction, _ = strings.Cut(s, decimal)
+	}
+
+	if !ok || !allDigits(whole) || !allDigits(fraction) {
+		return math.NaN()
+	}
+
+	if whole == "" {
+		whole = "0"
+	}
+
+	if fraction == "" {
+		fraction = "0"
+	}
+
+	n, err := strconv.ParseFloat(whole+"."+fraction+"e"+exponent, 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) || !isFinite(n) {
+		return math.NaN()
+	}
+
+	if result := sign * n / scale; result != 0 {
+		return result
+	}
+
+	return 0
+}
+
+// ungroupExprNumber takes the thousands separators out of a whole part,
+// whose groups after the first must be of three digits.
+func ungroupExprNumber(whole, sep string) (string, bool) {
+	groups := strings.Split(whole, sep)
+	if len(groups[0]) < 1 || len(groups[0]) > 3 || !allDigits(groups[0]) {
+		return "", false
+	}
+
+	for _, g := range groups[1:] {
+		if len(g) != 3 || !allDigits(g) {
+			return "", false
+		}
+	}
+
+	return strings.Join(groups, ""), true
+}
+
+// exprSerial is a date's spreadsheet day number: days since 1899-12-30 on
+// the wall clock, with the time of day as a fraction.
+func exprSerial(t time.Time) float64 {
+	t = t.In(time.Local)
+	wall := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC).UnixMilli()
+
+	return float64(wall-exprSerialEpoch) / dayMillis
+}
+
+func exprDateText(t time.Time) string {
+	t = t.In(time.Local)
+	if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() < int(time.Millisecond) {
+		return t.Format(time.DateOnly)
+	}
+
+	return t.Format("2006-01-02 15:04")
+}
+
+// exprPrecision15 cuts a number to 15 significant digits, as
+// Number(n.toPrecision(15)) does.
+func exprPrecision15(n float64) float64 {
+	cut, _ := strconv.ParseFloat(strconv.FormatFloat(n, 'g', 15, 64), 64)
+	return cut
+}
+
+func exprToNum(v interface{}) (float64, exprError) {
+	switch val := v.(type) {
+	case exprError:
+		return 0, val
+	case nil:
+		return 0, ""
+	case float64:
+		return val, ""
+	case bool:
+		if val {
+			return 1, ""
+		}
+
+		return 0, ""
+	case time.Time:
+		return exprSerial(val), ""
+	case string:
+		if n := readExprNumber(val); !math.IsNaN(n) {
+			return n, ""
+		}
+
+		if d, ok := exprAsDate(val); ok {
+			return exprSerial(d), ""
+		}
+	}
+
+	return 0, exprValue
+}
+
+func exprToText(v interface{}) (string, exprError) {
+	switch val := v.(type) {
+	case exprError:
+		return "", val
+	case nil:
+		return "", ""
+	case bool:
+		if val {
+			return "TRUE", ""
+		}
+
+		return "FALSE", ""
+	case float64:
+		return jsNumberString(exprPrecision15(val)), ""
+	case time.Time:
+		return exprDateText(val), ""
+	case string:
+		return val, ""
+	}
+
+	return "", exprValue
+}
+
+func exprToBool(v interface{}) (bool, exprError) {
+	switch val := v.(type) {
+	case exprError:
+		return false, val
+	case nil:
+		return false, ""
+	case bool:
+		return val, ""
+	case float64:
+		return val != 0, ""
+	case time.Time:
+		return true, ""
+	case string:
+		switch strings.ToUpper(jsTrim(val)) {
+		case "TRUE":
+			return true, ""
+		case "FALSE":
+			return false, ""
+		}
+
+		if n := readExprNumber(val); !math.IsNaN(n) {
+			return n != 0, ""
+		}
+	}
+
+	return false, exprValue
+}
+
+// exprToDate reads a date argument: a blank or a yes/no is not one.
+func exprToDate(v interface{}) (time.Time, exprError) {
+	switch val := v.(type) {
+	case exprError:
+		return time.Time{}, val
+	case nil, bool:
+		return time.Time{}, exprValue
+	}
+
+	d, ok := coerceExprDate(v)
+	if !ok {
+		return time.Time{}, exprValue
+	}
+
+	return d.In(time.Local), ""
+}
+
+// exprWholeArg is an argument's whole number, or fallback when it is left
+// out.
+func exprWholeArg(args []interface{}, i int, fallback float64) (float64, exprError) {
+	if i >= len(args) {
+		return fallback, ""
+	}
+
+	n, err := exprToNum(args[i])
+
+	return math.Trunc(n), err
+}
+
+// exprRoundTo rounds to digits places as a spreadsheet does: half away from
+// zero, on the number cut to 15 significant digits, so 2.345 is 2.35.
+func exprRoundTo(n, digits float64, mode string) interface{} {
+	p := math.Pow10(int(math.Min(math.Abs(digits), 400)))
+	scaled := math.Abs(n) / p
+	if digits >= 0 {
+		scaled = math.Abs(n) * p
+	}
+
+	if !isFinite(scaled) || scaled == 0 {
+		return exprFinite(n)
+	}
+
+	x := exprPrecision15(scaled)
+	r := math.Floor(x + 0.5)
+	switch mode {
+	case "up":
+		r = math.Ceil(x)
+	case "down":
+		r = math.Floor(x)
+	}
+
+	out := r * p
+	if digits >= 0 {
+		out = r / p
+	}
+
+	if n < 0 {
+		out = -out
+	}
+
+	return exprFinite(out)
+}
+
+func exprRoundFn(mode string) exprFunction {
+	return func(args []interface{}, _ []*exprNode) interface{} {
+		n, errN := exprToNum(exprArg(args, 0))
+		digits, errDigits := exprWholeArg(args, 1, 0)
+		if err := firstExprError(errN, errDigits); err != "" {
+			return err
+		}
+
+		return exprRoundTo(n, digits, mode)
+	}
+}
+
+// exprNumbersOf is the numbers a SUM-like function works on. A field's
+// blank or text is skipped, as a spreadsheet skips them in a cell range; a
+// value written in the formula must be a number.
+func exprNumbersOf(args []interface{}, nodes []*exprNode) ([]float64, exprError) {
+	var nums []float64
+	for i, v := range args {
+		if err, ok := v.(exprError); ok {
+			return nil, err
+		}
+
+		if nodes[i].kind == "field" {
+			n := math.NaN()
+			switch val := v.(type) {
+			case string:
+				n = readExprNumber(val)
+			case float64:
+				n = val
+			}
+
+			if !math.IsNaN(n) {
+				nums = append(nums, n)
+			}
+
+			continue
+		}
+
+		n, err := exprToNum(v)
+		if err != "" {
+			return nil, err
+		}
+
+		nums = append(nums, n)
+	}
+
+	return nums, ""
+}
+
+// exprLogicalsOf is the yes/no values AND and OR work on, skipping a field's
+// blank or text as exprNumbersOf does. #VALUE! when there are none.
+func exprLogicalsOf(args []interface{}, nodes []*exprNode) ([]bool, exprError) {
+	var values []bool
+	for i, v := range args {
+		b, err := exprToBool(v)
+		if _, isErr := v.(exprError); nodes[i].kind == "field" && !isErr {
+			if v != nil && err == "" {
+				values = append(values, b)
+			}
+
+			continue
+		}
+
+		if err != "" {
+			return nil, err
+		}
+
+		values = append(values, b)
+	}
+
+	if len(values) == 0 {
+		return nil, exprValue
+	}
+
+	return values, ""
+}
+
+func exprAggregate(reduce func([]float64) float64) exprFunction {
+	return func(args []interface{}, nodes []*exprNode) interface{} {
+		nums, err := exprNumbersOf(args, nodes)
+		if err != "" {
+			return err
+		}
+
+		return exprFinite(reduce(nums))
+	}
+}
+
+func exprSum(nums []float64) float64 {
+	sum := 0.0
+	for _, n := range nums {
+		sum += n
+	}
+
+	return sum
+}
+
+func exprTextFn(fn func(string) interface{}) exprFunction {
+	return func(args []interface{}, _ []*exprNode) interface{} {
+		s, err := exprToText(exprArg(args, 0))
+		if err != "" {
+			return err
+		}
+
+		return fn(s)
+	}
+}
+
+func exprJoinTexts(args []interface{}, _ []*exprNode) interface{} {
+	var b strings.Builder
+	for _, a := range args {
+		if err, ok := a.(exprError); ok {
+			return err
+		}
+
+		s, _ := exprToText(a)
+		b.WriteString(s)
+	}
+
+	return b.String()
+}
+
+func exprTaxFn(factor func(rate float64) float64) exprFunction {
+	return func(args []interface{}, _ []*exprNode) interface{} {
+		var nums [3]float64
+		for i := range nums {
+			n, err := exprToNum(exprArg(args, i))
+			if err != "" {
+				return err
+			}
+
+			nums[i] = n
+		}
+
+		return exprRoundTo(nums[0]*nums[1]*factor(nums[2]), 2, "")
+	}
+}
+
+func exprDatePart(part func(time.Time) int) exprFunction {
+	return func(args []interface{}, _ []*exprNode) interface{} {
+		d, err := exprToDate(exprArg(args, 0))
+		if err != "" {
+			return err
+		}
+
+		return float64(part(d))
+	}
+}
+
+// exprAddDays moves a date by a number of days, the fraction being part of
+// a day on the wall clock.
+func exprAddDays(d time.Time, days float64) interface{} {
+	whole := math.Floor(days)
+	if math.Abs(whole) > 3700000 {
+		return exprNum
+	}
+
+	ms := 0
+	if days != whole {
+		ms = int(jsRound((days - whole) * dayMillis))
+	}
+
+	d = d.In(time.Local)
+	moved := time.Date(d.Year(), d.Month(), d.Day()+int(whole), d.Hour(), d.Minute(), d.Second(), d.Nanosecond()+ms*int(time.Millisecond), time.Local)
+	if moved.Year() < 1900 || moved.Year() > 9999 {
+		return exprNum
+	}
+
+	return moved
+}
+
+// exprDateArithmetic subtracts dates as days and moves a date by a number
+// of days, as in a spreadsheet. false where the operation is not one on
+// dates.
+func exprDateArithmetic(op string, left, right interface{}) (interface{}, bool) {
+	if op != "+" && op != "-" {
+		return nil, false
+	}
+
+	l, lok := exprAsDate(left)
+	r, rok := exprAsDate(right)
+	switch {
+	case lok && rok:
+		if op == "-" {
+			return exprSerial(l) - exprSerial(r), true
+		}
+
+		return nil, false
+	case lok:
+		n, err := exprToNum(right)
+		if err != "" {
+			return err, true
+		}
+
+		if op == "-" {
+			n = -n
+		}
+
+		return exprAddDays(l, n), true
+	case rok && op == "+":
+		n, err := exprToNum(left)
+		if err != "" {
+			return err, true
+		}
+
+		return exprAddDays(r, n), true
+	}
+
+	return nil, false
+}
+
+// exprComparable is a value placed for comparing: numbers sort before text,
+// text before TRUE/FALSE.
+type exprComparable struct {
+	rank int
+	num  float64
+	text []uint16
+	flag bool
+}
+
+func exprComparableOf(v interface{}) (exprComparable, bool) {
+	switch val := v.(type) {
+	case nil:
+		return exprComparable{}, false
+	case bool:
+		return exprComparable{rank: 2, flag: val}, true
+	case float64:
+		return exprComparable{num: val}, true
+	}
+
+	if d, ok := exprAsDate(v); ok {
+		return exprComparable{num: exprSerial(d)}, true
+	}
+
+	s, _ := v.(string)
+	if n := readExprNumber(s); !math.IsNaN(n) {
+		return exprComparable{num: n}, true
+	}
+
+	return exprComparable{rank: 1, text: utf16.Encode([]rune(strings.ToLower(s)))}, true
+}
+
+// exprCompare orders two values; a blank is 0, "" or FALSE to match the
+// other side.
+func exprCompare(left, right interface{}) int {
+	l, lok := exprComparableOf(left)
+	r, rok := exprComparableOf(right)
+	switch {
+	case !lok && !rok:
+		return 0
+	case !lok:
+		l = exprComparable{rank: r.rank}
+	case !rok:
+		r = exprComparable{rank: l.rank}
+	}
+
+	if l.rank != r.rank {
+		return l.rank - r.rank
+	}
+
+	switch l.rank {
+	case 0:
+		return cmp.Compare(l.num, r.num)
+	case 1:
+		return slices.Compare(l.text, r.text)
+	}
+
+	if l.flag == r.flag {
+		return 0
+	}
+
+	if r.flag {
+		return -1
+	}
+
+	return 1
+}
+
+var exprComparisons = map[string]func(c int) bool{
+	"=":  func(c int) bool { return c == 0 },
+	"==": func(c int) bool { return c == 0 },
+	"<>": func(c int) bool { return c != 0 },
+	"!=": func(c int) bool { return c != 0 },
+	"<":  func(c int) bool { return c < 0 },
+	"<=": func(c int) bool { return c <= 0 },
+	">":  func(c int) bool { return c > 0 },
+	">=": func(c int) bool { return c >= 0 },
+}
+
+func exprBinary(op string, left, right interface{}) interface{} {
+	if err := firstExprError(left, right); err != "" {
+		return err
+	}
+
+	if op == "&" {
+		l, _ := exprToText(left)
+		r, _ := exprToText(right)
+
+		return l + r
+	}
+
+	if compare, ok := exprComparisons[op]; ok {
+		return compare(exprCompare(left, right))
+	}
+
+	if dated, ok := exprDateArithmetic(op, left, right); ok {
+		if n, isNumber := dated.(float64); isNumber {
+			return exprFinite(n)
+		}
+
+		return dated
+	}
+
+	a, errA := exprToNum(left)
+	b, errB := exprToNum(right)
+	if err := firstExprError(errA, errB); err != "" {
+		return err
+	}
+
+	if (op == "/" || op == "%") && b == 0 {
+		return exprDiv0
+	}
+
+	switch op {
+	case "+":
+		return exprFinite(a + b)
+	case "-":
+		return exprFinite(a - b)
+	case "*":
+		return exprFinite(a * b)
+	case "/":
+		return exprFinite(a / b)
+	}
+
+	// The product is rounded on its own, as in JavaScript, not fused into
+	// the subtraction.
+	return exprFinite(a - float64(b*math.Floor(a/b)))
+}
+
+func exprDatedif(args []interface{}, _ []*exprNode) interface{} {
+	s, errS := exprToDate(exprArg(args, 0))
+	e, errE := exprToDate(exprArg(args, 1))
+	unit, errUnit := "D", exprError("")
+	if exprArg(args, 2) != nil {
+		unit, errUnit = exprToText(args[2])
+	}
+
+	if err := firstExprError(errS, errE, errUnit); err != "" {
+		return err
+	}
+
+	if exprSerial(s) > exprSerial(e) {
+		return exprNum
+	}
+
+	if unit == "" {
 		unit = "D"
 	}
 
-	switch strings.ToUpper(exprString(unit)) {
+	switch strings.ToUpper(unit) {
 	case "D":
 		return exprWallDays(s, e)
 	case "M":
@@ -1039,203 +1475,257 @@ func exprDatedif(args []interface{}) interface{} {
 		return float64(years)
 	}
 
-	return math.NaN()
+	return exprNum
 }
 
-func exprConcat(args []interface{}) interface{} {
-	var b strings.Builder
-	for _, a := range args {
-		b.WriteString(exprText(a))
-	}
+// exprWeekStarts is, for each WEEKDAY type, the day of the week, Sunday
+// being 0, that counts as 1.
+var exprWeekStarts = map[float64]int{1: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6, 17: 0}
 
-	return b.String()
-}
+type exprFunction func(args []interface{}, nodes []*exprNode) interface{}
 
 // exprFunctions is BUILTIN_FUNCTIONS in expressionParser.js.
-var exprFunctions map[string]func(args []interface{}) interface{}
+var exprFunctions map[string]exprFunction
 
 func init() {
-	exprFunctions = map[string]func(args []interface{}) interface{}{
-		"ROUND": func(args []interface{}) interface{} {
-			digits := 0.0
-			if len(args) > 1 {
-				digits = exprNumber(args[1])
+	exprFunctions = map[string]exprFunction{
+		"ROUND":     exprRoundFn(""),
+		"ROUNDUP":   exprRoundFn("up"),
+		"ROUNDDOWN": exprRoundFn("down"),
+		"ABS": func(args []interface{}, _ []*exprNode) interface{} {
+			n, err := exprToNum(exprArg(args, 0))
+			if err != "" {
+				return err
 			}
 
-			return exprRound(args, jsRound, digits)
+			return math.Abs(n)
 		},
-		"ROUNDUP": func(args []interface{}) interface{} {
-			return exprRound(args, math.Ceil, exprRoundDigits(args))
-		},
-		"ROUNDDOWN": func(args []interface{}) interface{} {
-			return exprRound(args, math.Floor, exprRoundDigits(args))
-		},
-		"ABS": func(args []interface{}) interface{} {
-			return math.Abs(exprNumber(exprArg(args, 0)))
-		},
-		"MIN": func(args []interface{}) interface{} {
-			return exprMinMax(args, math.Min, math.Inf(1))
-		},
-		"MAX": func(args []interface{}) interface{} {
-			return exprMinMax(args, math.Max, math.Inf(-1))
-		},
-		"SUM": func(args []interface{}) interface{} {
-			sum := 0.0
-			for _, n := range exprNumbers(args) {
-				sum += n
+		"MIN": exprAggregate(func(nums []float64) float64 {
+			if len(nums) == 0 {
+				return 0
 			}
 
-			return sum
-		},
-		"AVERAGE": func(args []interface{}) interface{} {
-			if len(args) == 0 {
-				return 0.0
+			return slices.Min(nums)
+		}),
+		"MAX": exprAggregate(func(nums []float64) float64 {
+			if len(nums) == 0 {
+				return 0
 			}
 
-			sum := 0.0
-			for _, n := range exprNumbers(args) {
-				sum += n
+			return slices.Max(nums)
+		}),
+		"SUM": exprAggregate(exprSum),
+		"AVERAGE": func(args []interface{}, nodes []*exprNode) interface{} {
+			nums, err := exprNumbersOf(args, nodes)
+			if err != "" {
+				return err
 			}
 
-			return sum / float64(len(args))
+			if len(nums) == 0 {
+				return exprDiv0
+			}
+
+			return exprFinite(exprSum(nums) / float64(len(nums)))
 		},
-		"PRODUCT": func(args []interface{}) interface{} {
+		"PRODUCT": exprAggregate(func(nums []float64) float64 {
+			if len(nums) == 0 {
+				return 0
+			}
+
 			product := 1.0
-			for _, n := range exprNumbers(args) {
+			for _, n := range nums {
 				product *= n
 			}
 
 			return product
-		},
-		"POWER": func(args []interface{}) interface{} {
-			base, exp := exprNumber(exprArg(args, 0)), exprNumber(exprArg(args, 1))
-			// Go's Pow answers 1 for these; JavaScript's ** answers NaN.
-			if math.IsNaN(exp) || math.Abs(base) == 1 && math.IsInf(exp, 0) {
-				return math.NaN()
+		}),
+		"POWER": func(args []interface{}, _ []*exprNode) interface{} {
+			base, errBase := exprToNum(exprArg(args, 0))
+			exp, errExp := exprToNum(exprArg(args, 1))
+			if err := firstExprError(errBase, errExp); err != "" {
+				return err
 			}
 
-			return math.Pow(base, exp)
-		},
-		"SQRT": func(args []interface{}) interface{} {
-			return math.Sqrt(exprNumber(exprArg(args, 0)))
-		},
-		"IF": func(args []interface{}) interface{} {
-			if exprTruthy(exprArg(args, 0)) {
-				return exprArg(args, 1)
+			if base == 0 && exp < 0 {
+				return exprDiv0
 			}
 
-			return exprArg(args, 2)
+			// Cut to 15 digits, where the browser's and Go's powers can
+			// differ in the last.
+			return exprFinite(exprPrecision15(math.Pow(base, exp)))
 		},
-		"AND": func(args []interface{}) interface{} {
-			for _, a := range args {
-				if !exprTruthy(a) {
-					return false
-				}
+		"SQRT": func(args []interface{}, _ []*exprNode) interface{} {
+			n, err := exprToNum(exprArg(args, 0))
+			if err != "" {
+				return err
 			}
 
-			return true
+			if n < 0 {
+				return exprNum
+			}
+
+			return math.Sqrt(n)
 		},
-		"OR": func(args []interface{}) interface{} {
-			for _, a := range args {
-				if exprTruthy(a) {
-					return true
-				}
+		"IF": func(args []interface{}, _ []*exprNode) interface{} {
+			test, err := exprToBool(exprArg(args, 0))
+			if err != "" {
+				return err
+			}
+
+			i := 2
+			if test {
+				i = 1
+			}
+
+			if i < len(args) {
+				return args[i]
 			}
 
 			return false
 		},
-		"NOT": func(args []interface{}) interface{} {
-			return !exprTruthy(exprArg(args, 0))
-		},
-		"CONCAT":      exprConcat,
-		"CONCATENATE": exprConcat,
-		"LEN": func(args []interface{}) interface{} {
-			return float64(utf16Len(exprText(exprArg(args, 0))))
-		},
-		"TRIM": func(args []interface{}) interface{} {
-			return strings.Join(strings.FieldsFunc(exprText(exprArg(args, 0)), isJSSpace), " ")
-		},
-		"UPPER": func(args []interface{}) interface{} {
-			return strings.ToUpper(exprText(exprArg(args, 0)))
-		},
-		"LOWER": func(args []interface{}) interface{} {
-			return strings.ToLower(exprText(exprArg(args, 0)))
-		},
-		"LEFT": func(args []interface{}) interface{} {
-			s := exprText(exprArg(args, 0))
-			n := exprCount(args, 1, 1)
-
-			return utf16Slice(s, 0, int(math.Min(math.Max(0, n), float64(utf16Len(s)))))
-		},
-		"RIGHT": func(args []interface{}) interface{} {
-			s := exprText(exprArg(args, 0))
-			n := math.Min(math.Max(0, exprCount(args, 1, 1)), float64(utf16Len(s)))
-			if n == 0 {
-				return s
+		"AND": func(args []interface{}, nodes []*exprNode) interface{} {
+			values, err := exprLogicalsOf(args, nodes)
+			if err != "" {
+				return err
 			}
 
-			return utf16Slice(s, utf16Len(s)-int(n), utf16Len(s))
+			return !slices.Contains(values, false)
 		},
-		"MID": func(args []interface{}) interface{} {
-			s := exprText(exprArg(args, 0))
-			size := float64(utf16Len(s))
-			start := math.Min(math.Max(0, exprCount(args, 1, 1)-1), size)
-			length := math.Max(0, exprCount(args, 2, 1))
+		"OR": func(args []interface{}, nodes []*exprNode) interface{} {
+			values, err := exprLogicalsOf(args, nodes)
+			if err != "" {
+				return err
+			}
 
-			return utf16Slice(s, int(start), int(math.Min(start+length, size)))
+			return slices.Contains(values, true)
 		},
-		"TAX_TOTAL": func(args []interface{}) interface{} {
-			return exprTax(args, func(rate float64) float64 { return 1 + rate/100 })
+		"NOT": func(args []interface{}, _ []*exprNode) interface{} {
+			b, err := exprToBool(exprArg(args, 0))
+			if err != "" {
+				return err
+			}
+
+			return !b
 		},
-		"TAX_AMOUNT": func(args []interface{}) interface{} {
-			return exprTax(args, func(rate float64) float64 { return rate / 100 })
+		"TRUE":        func([]interface{}, []*exprNode) interface{} { return true },
+		"FALSE":       func([]interface{}, []*exprNode) interface{} { return false },
+		"CONCAT":      exprJoinTexts,
+		"CONCATENATE": exprJoinTexts,
+		"LEN": exprTextFn(func(s string) interface{} {
+			return float64(utf16Len(s))
+		}),
+		"TRIM": exprTextFn(func(s string) interface{} {
+			return strings.Join(strings.FieldsFunc(s, isJSSpace), " ")
+		}),
+		"UPPER": exprTextFn(func(s string) interface{} { return strings.ToUpper(s) }),
+		"LOWER": exprTextFn(func(s string) interface{} { return strings.ToLower(s) }),
+		"LEFT": func(args []interface{}, _ []*exprNode) interface{} {
+			s, errS := exprToText(exprArg(args, 0))
+			n, errN := exprWholeArg(args, 1, 1)
+			if err := firstExprError(errS, errN); err != "" {
+				return err
+			}
+
+			if n < 0 {
+				return exprValue
+			}
+
+			return utf16Slice(s, 0, int(math.Min(n, float64(utf16Len(s)))))
 		},
-		"TODAY": func([]interface{}) interface{} {
+		"RIGHT": func(args []interface{}, _ []*exprNode) interface{} {
+			s, errS := exprToText(exprArg(args, 0))
+			n, errN := exprWholeArg(args, 1, 1)
+			if err := firstExprError(errS, errN); err != "" {
+				return err
+			}
+
+			if n < 0 {
+				return exprValue
+			}
+
+			size := utf16Len(s)
+
+			return utf16Slice(s, size-int(math.Min(n, float64(size))), size)
+		},
+		"MID": func(args []interface{}, _ []*exprNode) interface{} {
+			s, errS := exprToText(exprArg(args, 0))
+			start, errStart := exprWholeArg(args, 1, 1)
+			length, errLength := exprWholeArg(args, 2, 1)
+			if err := firstExprError(errS, errStart, errLength); err != "" {
+				return err
+			}
+
+			if start < 1 || length < 0 {
+				return exprValue
+			}
+
+			size := float64(utf16Len(s))
+			from := math.Min(start-1, size)
+
+			return utf16Slice(s, int(from), int(math.Min(from+length, size)))
+		},
+		"TAX_TOTAL":  exprTaxFn(func(rate float64) float64 { return 1 + rate/100 }),
+		"TAX_AMOUNT": exprTaxFn(func(rate float64) float64 { return rate / 100 }),
+		"TODAY": func([]interface{}, []*exprNode) interface{} {
 			now := time.Now()
 			return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 		},
-		"NOW": func([]interface{}) interface{} {
+		"NOW": func([]interface{}, []*exprNode) interface{} {
 			return time.UnixMilli(time.Now().UnixMilli())
 		},
-		"DATE": func(args []interface{}) interface{} {
-			y := exprParseInt(exprArg(args, 0))
-			if math.IsNaN(y) {
-				y = 0
-			}
-
-			d, ok := exprLocalDate(y, exprCount(args, 1, 1)-1, exprCount(args, 2, 1))
-			if !ok {
-				return math.NaN()
-			}
-
-			return d
-		},
-		"YEAR": func(args []interface{}) interface{} {
-			return exprDatePart(args, func(t time.Time) int { return t.Year() })
-		},
-		"MONTH": func(args []interface{}) interface{} {
-			return exprDatePart(args, func(t time.Time) int { return int(t.Month()) })
-		},
-		"DAY": func(args []interface{}) interface{} {
-			return exprDatePart(args, func(t time.Time) int { return t.Day() })
-		},
-		"DATEDIF": exprDatedif,
-		"WEEKDAY": func(args []interface{}) interface{} {
-			d, ok := coerceExprDate(exprArg(args, 0))
-			if !ok {
-				return math.NaN()
-			}
-
-			weekday := float64(d.In(time.Local).Weekday())
-			if kind := exprCount(args, 1, 1); kind == 2 || kind == 3 {
-				if weekday == 0 {
-					return 7.0
+		"DATE": func(args []interface{}, _ []*exprNode) interface{} {
+			var parts [3]float64
+			for i := range parts {
+				n, err := exprWholeArg(args, i, 0)
+				if err != "" {
+					return err
 				}
 
-				return weekday
+				parts[i] = n
 			}
 
-			return weekday + 1
+			y, m, d := parts[0], parts[1], parts[2]
+			if y < 0 || y >= 10000 || math.Abs(m) > 120000 || math.Abs(d) > 3700000 {
+				return exprNum
+			}
+
+			if y < 1900 {
+				y += 1900
+			}
+
+			date, ok := exprLocalDate(y, m-1, d)
+			if !ok || date.Year() < 1900 || date.Year() > 9999 {
+				return exprNum
+			}
+
+			return date
+		},
+		"YEAR":    exprDatePart(func(t time.Time) int { return t.Year() }),
+		"MONTH":   exprDatePart(func(t time.Time) int { return int(t.Month()) }),
+		"DAY":     exprDatePart(func(t time.Time) int { return t.Day() }),
+		"DATEDIF": exprDatedif,
+		"WEEKDAY": func(args []interface{}, _ []*exprNode) interface{} {
+			d, errD := exprToDate(exprArg(args, 0))
+			kind, errKind := 1.0, exprError("")
+			if exprArg(args, 1) != nil {
+				kind, errKind = exprWholeArg(args, 1, 1)
+			}
+
+			if err := firstExprError(errD, errKind); err != "" {
+				return err
+			}
+
+			day := int(d.Weekday())
+			if kind == 3 {
+				return float64((day + 6) % 7)
+			}
+
+			start, ok := exprWeekStarts[kind]
+			if !ok {
+				return exprNum
+			}
+
+			return float64((day-start+7)%7 + 1)
 		},
 	}
 }

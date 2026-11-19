@@ -5,7 +5,6 @@ package app
 
 import (
 	"encoding/json"
-	"math"
 	"os"
 	"strings"
 	"testing"
@@ -76,16 +75,8 @@ func vectorValueMatches(got, want interface{}) bool {
 		return got == want
 	}
 
-	if text, ok := special["number"].(string); ok {
-		n, isNumber := got.(float64)
-		switch text {
-		case "NaN":
-			return isNumber && math.IsNaN(n)
-		case "Infinity":
-			return isNumber && math.IsInf(n, 1)
-		}
-
-		return isNumber && math.IsInf(n, -1)
+	if code, ok := special["error"].(string); ok {
+		return got == exprError(code)
 	}
 
 	if day, ok := special["date"].(string); ok {
@@ -126,10 +117,11 @@ func TestAppCalculation_Expression(t *testing.T) {
 		ok     bool
 	}{
 		{"[qty] * [price]", "25.5", true},
-		{"[price] / 0", "", true},
+		{"[price] / 0", "#DIV/0!", true},
 		{"[due] + 3", "2026-03-18", true},
 		{"[note]", "", true},
 		{"IF([qty] > 2, \"many\")", "many", true},
+		{"[qty] > 2", "TRUE", true},
 		{"[gone] * 2", "", false},
 		{"NOPE([qty])", "", false},
 	}

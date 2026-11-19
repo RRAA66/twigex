@@ -427,6 +427,25 @@ describe("evaluateFormulaForRow — Advanced (expression) formulas", () => {
         expect(evaluateFormulaForRow(header, {}, [])).toBe("");
     });
 
+    it("shows an error value, TRUE/FALSE and a blank as a spreadsheet does", () => {
+        const show = (source, row) =>
+            evaluateFormulaForRow({ formula: { type: "expression", source } }, row, [qty]);
+
+        expect(show("[qty] / 0", { qty: 3 })).toBe("#DIV/0!");
+        expect(show("[qty] > 2", { qty: 3 })).toBe("TRUE");
+        expect(show("[qty]", { qty: "" })).toBe("");
+    });
+
+    it("columnTotal skips rows whose expression gives an error", () => {
+        const header = {
+            header_usage: "calculations",
+            formula: { type: "expression", source: "6 / [qty]" },
+        };
+        const rows = [{ qty: 1 }, { qty: 0 }, { qty: "2" }];
+
+        expect(columnTotal(header, rows, [qty])).toBe(9);
+    });
+
     it("returns an empty string for an expression formula with no source", () => {
         const header = { formula: { type: "expression", source: "" } };
 

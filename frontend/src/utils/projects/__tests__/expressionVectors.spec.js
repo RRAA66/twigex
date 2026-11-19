@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it } from "vitest";
-import { evaluateExpression, validateExpression } from "../expressionParser";
+import { evaluateExpression, isFormulaError, validateExpression } from "../expressionParser";
 // The server works advanced formulas out from the same table, in
 // app/workspace_apps_expression_test.go, so a saved total matches the screen.
 import vectors from "../../../../../app/testdata/expression_vectors.json";
@@ -15,14 +15,6 @@ function localText(d) {
     if (!d.getHours() && !d.getMinutes() && !d.getSeconds() && !d.getMilliseconds()) return day;
 
     return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function expected(want) {
-    if (want === null || typeof want !== "object") return want;
-    if ("number" in want) return Number(want.number);
-    if ("undefined" in want) return undefined;
-
-    return want;
 }
 
 function run(vector) {
@@ -50,7 +42,20 @@ describe("expression vectors shared with the server", () => {
                 return;
             }
 
-            expect(result.value).toBe(expected(vector.want));
+            if (vector.want?.error) {
+                expect(isFormulaError(result.value)).toBe(true);
+                expect(result.value.code).toBe(vector.want.error);
+
+                return;
+            }
+
+            if (vector.want?.blank) {
+                expect(result.value).toBeNull();
+
+                return;
+            }
+
+            expect(result.value).toBe(vector.want);
         });
     }
 });
