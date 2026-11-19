@@ -120,7 +120,7 @@ func TestAppBuilderEndpointsRunWithTheLicenceAndTheEnterpriseModule(t *testing.T
 	api := &API{app: a}
 
 	called := false
-	h := api.requireAppBuilder(func(w http.ResponseWriter, _ *http.Request) {
+	h := api.requireWorkspaceRoles(func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusTeapot)
 	})
