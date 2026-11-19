@@ -62,11 +62,16 @@ func TestAppRoutesAreRegisteredWithAppBuilderOn(t *testing.T) {
 		"GET /{id}/apps/{appId}",
 		"PUT /{id}/apps/{appId}",
 		"DELETE /{id}/apps/{appId}",
+		"GET /{id}/apps/{appId}/sessions",
+		"GET /{id}/apps/{appId}/sessions/export",
+		"GET /{id}/apps/{appId}/sessions/{sessionId}/detail",
 		"GET /public/{token}",
 		"POST /public/{token}/submit",
 		"GET /public/{token}/linked/{tableId}",
 		"GET /public/{token}/list/{sectionId}",
 		"POST /public/{token}/files",
+		"GET /public/{token}/my-submissions",
+		"GET /public/{token}/my-submissions/{sessionId}",
 	}
 
 	slices.Sort(want)

@@ -960,6 +960,16 @@ type WorkspaceAppSession struct {
 	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
 }
 
+// AppSessionScope is an app section whose rows a viewer sees: the rows of
+// TableName that Rows matches. A list section's rows are the records it
+// picked.
+type AppSessionScope struct {
+	SectionID string
+	TableName string
+	Rows      SQLFilter
+	Picked    bool
+}
+
 type WorkspaceAppSubmission struct {
 	ID            string          `json:"id"`
 	SessionID     string          `json:"session_id"`
@@ -981,6 +991,29 @@ type WorkspaceAppSubmissionLink struct {
 	TableID     string `json:"table_id"`
 	RecordID    string `json:"record_id"`
 	CreatedAt   int64  `json:"created_at"`
+}
+
+type SessionDetailLinkedItem struct {
+	RecordID    string `json:"record_id"`
+	Name        string `json:"name"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+}
+
+type SessionDetailSection struct {
+	SectionID   string                     `json:"section_id"`
+	SectionName string                     `json:"section_name"`
+	SectionType string                     `json:"section_type"`
+	WorkspaceID string                     `json:"workspace_id"`
+	TableID     string                     `json:"table_id"`
+	Headers     []WorkspaceAppSectionField `json:"headers,omitempty"`
+	Tasks       []map[string]interface{}   `json:"tasks,omitempty"`
+	LinkedItems []SessionDetailLinkedItem  `json:"linked_items,omitempty"`
+}
+
+type SessionDetail struct {
+	SessionID string                 `json:"session_id"`
+	Sections  []SessionDetailSection `json:"sections"`
 }
 
 type AppSubmitRequest struct {
