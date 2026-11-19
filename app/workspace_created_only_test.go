@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"encoding/csv"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/interfaces"
@@ -70,5 +72,34 @@ func TestCreatedOnlyOpensOnlyTasksTheUserCreated(t *testing.T) {
 	}
 	if appErr := a.requireTaskAccess(anna, "ws-a", "t-mine", "made-by-bob"); appErr == nil || appErr.Status != 403 {
 		t.Errorf("a task bob created but she is assigned: %v, want 403", appErr)
+	}
+}
+
+type createdOnlySubmissionsAccess struct {
+	stubAppAccess
+}
+
+func (createdOnlySubmissionsAccess) RowScopes(tableID string) []model.RowScope {
+	if tableID == "t-items" {
+		return []model.RowScope{{OwnerColumn: "created_by"}}
+	}
+	return nil
+}
+
+func TestSubmissions_ShowOnlyRowsTheViewerCreatedWhereGridDoes(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = fixedRoles{createdOnlySubmissionsAccess{stubAppAccess{}}}
+	ws.seen = []string{"item-2"}
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 || records[1][len(records[1])-1] != "5.5" {
+		t.Fatalf("got %v, want header + only item-2 (created by the viewer)", records)
 	}
 }

@@ -5,7 +5,9 @@ package app
 
 import (
 	"context"
+	"encoding/csv"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/interfaces"
@@ -187,9 +189,188 @@ func TestPublicApp_HiddenTableWithoutCreateStaysHidden(t *testing.T) {
 	}
 }
 
+type ownTasksOnlyAccess struct{ openAccess }
+
+func (ownTasksOnlyAccess) AssignedOnlyAll() bool { return true }
+
 type fixedRoles struct{ access interfaces.WorkspaceAccess }
 
 func (f fixedRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f.access }
+
+// Whoever sees a table of the app in Grid sees its submissions, whatever the
+// role says of the app itself.
+func TestAppSessionAccess_GridShowsTheSubmissions(t *testing.T) {
+	cases := []struct {
+		name   string
+		access interfaces.WorkspaceAccess
+		ok     bool
+	}{
+		{"a workspace-level role", nil, true},
+		{"the role shows only assigned tasks", ownTasksOnlyAccess{}, true},
+		{"a per-table role seeing one of the tables", stubAppAccess{hiddenTable: "t-items"}, true},
+		{"a per-table role seeing none of the tables", hiddenTablesAccess{hidden: map[string]bool{"t-order": true, "t-items": true}}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, ws := exportHiddenItemsApp()
+			ws.memberRole = "member"
+			ws.perTableRole = c.access != nil
+			a.WorkspaceRoles = nil
+			if c.access != nil {
+				a.WorkspaceRoles = fixedRoles{c.access}
+			}
+
+			_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
+			if c.ok && appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !c.ok && (appErr == nil || appErr.Status != http.StatusForbidden) {
+				t.Fatalf("got %+v, want 403", appErr)
+			}
+		})
+	}
+}
+
+type hiddenTablesAccess struct {
+	openAccess
+	hidden map[string]bool
+}
+
+func (h hiddenTablesAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	var visible []model.WorkspaceTable
+	for _, t := range tables {
+		if !h.hidden[t.ID] {
+			visible = append(visible, t)
+		}
+	}
+	return visible
+}
+
+// The sessions list holds only the sessions with a row the viewer sees, read
+// through the sections whose table they see.
+func TestAppSessions_ListOnlySessionsWithARowTheViewerSees(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", ownOnly: "t-order"}}
+	ws.memberRole = "member"
+	ws.perTableRole = true
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+		t.Fatalf("GetAppSessions: %v", appErr)
+	}
+
+	if len(ws.visible) != 1 || ws.visible[0].SectionID != "sec-form" || ws.visible[0].TableName != "t-order" || ws.visible[0].Rows.SQL == "" {
+		t.Errorf("listed through %+v, want only the order section, limited to the viewer's rows", ws.visible)
+	}
+}
+
+func TestAppSessions_ListEverySessionWhenTheViewerSeesEveryRow(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = nil
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
+		t.Fatalf("GetAppSessions: %v", appErr)
+	}
+
+	if ws.visible != nil {
+		t.Errorf("listed through %+v, want every session", ws.visible)
+	}
+}
+
+func exportHiddenItemsApp() (*App, *fakeAppExportStore) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "customer", Label: "Customer", Visible: true}},
+			},
+			{
+				ID: "sec-rep", Name: "Items", TableID: "t-items", SectionType: "repeating",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "line_total", Label: "Line Total", Visible: true}},
+			},
+		},
+	}
+	ws := &fakeAppExportStore{
+		app:      app,
+		sessions: []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{
+			{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"},
+			{ID: "sub2", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-1"},
+			{ID: "sub3", SessionID: "sess1", SectionID: "sec-rep", TaskID: "item-2"},
+		},
+		rows: map[string]map[string]interface{}{
+			"order-1": {"id": "order-1", "customer": "Acme Inc"},
+			"item-1":  {"id": "item-1", "line_total": "10"},
+			"item-2":  {"id": "item-2", "line_total": "5.5"},
+		},
+	}
+	a := exportAppTestApp(ws)
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items"}}
+	return a, ws
+}
+
+// Submissions show the viewer only the tables their roles let them see, the
+// same as Grid: a table they may only add to stays out of what they can read.
+func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
+	a, _ := exportHiddenItemsApp()
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("got %d CSV rows (incl. header), want header + 1, without the hidden items: %v", len(records), records)
+	}
+	for _, h := range records[0] {
+		if strings.HasPrefix(h, "Items:") {
+			t.Errorf("header has %q from a hidden table: %v", h, records[0])
+		}
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	for _, sec := range detail.Sections {
+		if sec.SectionID == "sec-rep" {
+			t.Errorf("session detail includes sec-rep from a hidden table")
+		}
+	}
+}
+
+// A table that shows the viewer only their own tasks in Grid shows them only
+// their own rows in the app's submissions too.
+func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items"}}
+	ws.seen = []string{"item-1"}
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+	if len(records) != 2 || records[1][len(records[1])-1] != "10" {
+		t.Fatalf("got %v, want header + only item-1 (assigned to the viewer)", records)
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	for _, sec := range detail.Sections {
+		if sec.SectionID == "sec-rep" && len(sec.Tasks) != 1 {
+			t.Errorf("items section has %d rows, want only the viewer's own", len(sec.Tasks))
+		}
+	}
+}
 
 func TestPublicApp_VisibleTableWithoutCreateIsHidden(t *testing.T) {
 	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
@@ -262,5 +443,27 @@ func TestPublicApp_IncompleteWhenADependencyIsDropped(t *testing.T) {
 				t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
 			}
 		})
+	}
+}
+
+func TestMySubmissions_OnlyTheUsersOwn(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true, "u2": true}}
+	fake.sessions = []*model.WorkspaceAppSession{
+		{ID: "mine", AppID: "app1", SubmittedBy: "u1"},
+		{ID: "theirs", AppID: "app1", SubmittedBy: "u2"},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	sessions, appErr := a.GetMyAppSubmissions(context.Background(), "tok", testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(sessions) != 1 || sessions[0].ID != "mine" {
+		t.Errorf("got %+v, want only the user's own session", sessions)
+	}
+
+	_, appErr = a.GetMyAppSubmission(context.Background(), "tok", "theirs", testAppUser)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("someone else's session: %v, want 404", appErr)
 	}
 }

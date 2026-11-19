@@ -6,7 +6,12 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"encoding/csv"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -386,6 +391,28 @@ func sectionDependencies(s model.WorkspaceAppSection, all []model.WorkspaceAppSe
 	return deps
 }
 
+// Unlike the app page, a table the user may only add to stays out: adding
+// to a table is not reading it.
+func (a *App) readableAppSections(user model.User, app *model.WorkspaceApp) ([]model.WorkspaceAppSection, map[string]map[string]bool) {
+	sections := a.filterAppSectionsByTableVisibility(user, sectionsWithWorkspace(app, app.Sections))
+	hiddenBySection := make(map[string]map[string]bool, len(sections))
+	for i, s := range sections {
+		hidden := a.hiddenFieldsFor(user, s.WorkspaceID, s.TableID)
+		hiddenBySection[s.ID] = hidden
+
+		fields := make([]model.WorkspaceAppSectionField, 0, len(s.Fields))
+		for _, f := range s.Fields {
+			if !hidden[f.HeaderName] {
+				fields = append(fields, f)
+			}
+		}
+
+		sections[i].Fields = fields
+	}
+
+	return sections, hiddenBySection
+}
+
 func sectionsWithWorkspace(app *model.WorkspaceApp, sections []model.WorkspaceAppSection) []model.WorkspaceAppSection {
 	withWorkspace := make([]model.WorkspaceAppSection, len(sections))
 	for i, s := range sections {
@@ -651,6 +678,77 @@ func (a *App) enforceAppAccess(ctx context.Context, app *model.WorkspaceApp, use
 	return appErr
 }
 
+// appSubmissions is what a viewer reads of an app's submissions: the
+// sections whose table they see in Grid, without the fields their roles hide,
+// and the rows Grid shows them.
+type appSubmissions struct {
+	app    *model.WorkspaceApp
+	hidden map[string]map[string]bool
+	rows   func(sec model.WorkspaceAppSection) model.SQLFilter
+	// The sections the sessions are listed through, nil when the viewer sees
+	// every row of every section.
+	visible []model.AppSessionScope
+}
+
+// loadAppSubmissions lets in whoever edits apps, and whoever may open the app
+// and sees one of its tables in Grid, as forms do. A section above their
+// level in the app is not theirs to read. Someone who may only add to the
+// app's tables sees only their own submissions, on the app page.
+func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string, user model.User) (*appSubmissions, *model.AppError) {
+	editor := a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp)
+	if !editor && !a.canUseAppWorkspace(user, workspaceID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	app, appErr := a.getAppForWorkspace(ctx, appID, workspaceID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	level := math.MaxInt
+	if !editor {
+		if level, appErr = a.enforceAppAccessAndLevel(ctx, app, &user); appErr != nil {
+			return nil, appErr
+		}
+	}
+
+	sections, hidden := a.readableAppSections(user, app)
+	sections = slices.DeleteFunc(sections, func(s model.WorkspaceAppSection) bool { return s.PermLevel > level })
+	if !editor && len(sections) == 0 {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	view := &appSubmissions{app: app, hidden: hidden, rows: a.ownRowsOnly(user)}
+
+	limited := len(sections) < len(app.Sections)
+	for _, sec := range sections {
+		limited = limited || view.rows(sec).SQL != ""
+	}
+
+	app.Sections = sections
+	if !limited {
+		return view, nil
+	}
+
+	view.visible = make([]model.AppSessionScope, 0, len(sections))
+	for _, sec := range sections {
+		tableName, err := a.Store.Workspace.GetTableName(sec.TableID)
+		if err != nil {
+			tlog.Errorw("Failed to get the table of an app section", "section_id", sec.ID, "table_id", sec.TableID, "error", err)
+			return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+		}
+
+		view.visible = append(view.visible, model.AppSessionScope{
+			SectionID: sec.ID,
+			TableName: tableName,
+			Rows:      view.rows(sec),
+			Picked:    sec.SectionType == "list",
+		})
+	}
+
+	return view, nil
+}
+
 func onlyWorkspaceLevelRoles(roles []model.ProjectWorkspaceRole) bool {
 	if len(roles) == 0 {
 		return false
@@ -663,6 +761,20 @@ func onlyWorkspaceLevelRoles(roles []model.ProjectWorkspaceRole) bool {
 	}
 
 	return true
+}
+
+func (a *App) getAppForWorkspace(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, *model.AppError) {
+	app, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve app for workspace", "app_id", appID, "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if app == nil {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	return app, nil
 }
 
 func (a *App) resolveUserFields(ctx context.Context, items []map[string]interface{}, headers []model.WorkspaceHeaders) {
@@ -1182,4 +1294,400 @@ func reduceAggregateValues(op string, values []float64) float64 {
 
 		return sum
 	}
+}
+
+func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model.User) ([]model.WorkspaceAppSession, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if _, appErr := a.enforceAppAccessAndLevel(ctx, app, user); appErr != nil {
+		return nil, appErr
+	}
+
+	sessions, err := a.Store.Workspace.GetAppSessionsBySubmitter(ctx, app.ID, user.ID, mySubmissionsLimit)
+	if err != nil {
+		tlog.Errorw("Failed to list the user's app submissions", "app_id", app.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	return sessions, nil
+}
+
+const mySubmissionsLimit = 100
+
+func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, user *model.User) (*model.SessionDetail, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if _, appErr := a.enforceAppAccessAndLevel(ctx, app, user); appErr != nil {
+		return nil, appErr
+	}
+
+	submitter, err := a.Store.Workspace.GetAppSessionSubmitter(ctx, sessionID, app.ID)
+	if err != nil {
+		tlog.Errorw("Failed to read who submitted an app session", "app_id", app.ID, "session_id", sessionID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	if submitter == "" || submitter != user.ID {
+		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+	}
+
+	sections, hidden := a.readableAppSections(*user, app)
+	app.Sections = sections
+
+	return a.buildSessionDetail(ctx, *user, app, sessionID, a.ownRowsOnly(*user), hidden)
+}
+
+func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, user model.User, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	view, appErr := a.loadAppSubmissions(ctx, appID, workspaceID, user)
+	if appErr != nil {
+		return nil, 0, appErr
+	}
+
+	sessions, total, err := a.Store.Workspace.GetAppSessions(ctx, appID, limit, offset, dateFrom, dateTo, view.visible)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve app sessions", "app_id", appID, "error", err)
+		return nil, 0, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	if sessions == nil {
+		return []model.WorkspaceAppSession{}, total, nil
+	}
+
+	return sessions, total, nil
+}
+
+func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceID string, user model.User) (*model.SessionDetail, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	view, appErr := a.loadAppSubmissions(ctx, appID, workspaceID, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	return a.buildSessionDetail(ctx, user, view.app, sessionID, view.rows, view.hidden)
+}
+
+// Grid's row scope per app section, worked out once however many sessions
+// are read.
+func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) model.SQLFilter {
+	known := make(map[string]model.SQLFilter)
+	return func(sec model.WorkspaceAppSection) model.SQLFilter {
+		scope, ok := known[sec.ID]
+		if !ok {
+			scope = a.rowScope(user, sec.WorkspaceID, sec.TableID)
+			known[sec.ID] = scope
+		}
+
+		return scope
+	}
+}
+
+func (a *App) inRowScope(ctx context.Context, tableName, taskID string, scope model.SQLFilter) bool {
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+	return err == nil && visible[taskID]
+}
+
+func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
+	appID := app.ID
+	subs, err := a.Store.Workspace.GetAppSessionSubmissions(ctx, sessionID, appID)
+	if err != nil {
+		tlog.Errorw("Failed to get session submissions", "session_id", sessionID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	links, err := a.Store.Workspace.GetAppSessionLinkedItems(ctx, sessionID, appID)
+	if err != nil {
+		tlog.Errorw("Failed to get session linked items", "session_id", sessionID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	rowsBySec := make(map[string][]string)
+	for _, s := range subs {
+		rowsBySec[s.SectionID] = append(rowsBySec[s.SectionID], s.TaskID)
+	}
+
+	for _, l := range links {
+		rowsBySec[l.SectionID] = append(rowsBySec[l.SectionID], l.RecordID)
+	}
+
+	detail := &model.SessionDetail{SessionID: sessionID}
+
+	for _, sec := range app.Sections {
+		sd := model.SessionDetailSection{
+			SectionID:   sec.ID,
+			SectionName: sec.Name,
+			SectionType: sec.SectionType,
+			WorkspaceID: sec.WorkspaceID,
+			TableID:     sec.TableID,
+			Headers:     sec.Fields,
+		}
+
+		sd.Tasks = a.sessionSectionRows(ctx, user, sec, rowsBySec[sec.ID], ownRowsOnly(sec))
+		stripHiddenValues(sd.Tasks, hiddenBySection[sec.ID])
+		detail.Sections = append(detail.Sections, sd)
+	}
+
+	return detail, nil
+}
+
+// sessionSectionRows reads a section's rows of a session as Grid shows them
+// to the user: only rows in their scope, with the linked records they may
+// not see sent without names.
+func (a *App) sessionSectionRows(ctx context.Context, user model.User, sec model.WorkspaceAppSection, rowIDs []string, scope model.SQLFilter) []map[string]interface{} {
+	if len(rowIDs) == 0 {
+		return nil
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(sec.TableID)
+	if err != nil || tableName == "" {
+		return nil
+	}
+
+	var rows []map[string]interface{}
+	for _, id := range rowIDs {
+		if scope.SQL != "" && !a.inRowScope(ctx, tableName, id, scope) {
+			continue
+		}
+
+		if row, err := a.Store.Workspace.GetAppSectionRow(ctx, tableName, id); err == nil && row != nil {
+			rows = append(rows, row)
+		}
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil || len(rows) == 0 {
+		return rows
+	}
+
+	headers := a.buildTableHeaders(sec.TableID, colTypes, true, true)
+	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
+	a.restrictLinkedItems(ctx, rows, headers, user, sec.WorkspaceID)
+	a.hydrateFileAttachments(ctx, rows, headers, sec.TableID)
+	a.resolveUserFields(ctx, rows, headers)
+
+	return rows
+}
+
+// Linked fields and files arrive as linked items, {id, name} maps, or slices
+// of them; print the names rather than Go's formatting. A linked record the user may
+// not see has no name to print.
+func csvCellText(v interface{}) string {
+	switch val := v.(type) {
+	case []model.LinkedItem:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			if !item.Restricted {
+				names = append(names, item.Name)
+			}
+		}
+
+		return strings.Join(names, ", ")
+	case *model.TaskOrderField:
+		if val == nil {
+			return ""
+		}
+
+		return val.Name
+	case map[string]interface{}:
+		if name, ok := val["name"].(string); ok {
+			return name
+		}
+	case []map[string]interface{}:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			names = append(names, csvCellText(item))
+		}
+
+		return strings.Join(names, ", ")
+	case []interface{}:
+		names := make([]string, 0, len(val))
+		for _, item := range val {
+			names = append(names, csvCellText(item))
+		}
+
+		return strings.Join(names, ", ")
+	}
+
+	return fmt.Sprintf("%v", v)
+}
+
+// Numbers print with two decimals, as the submission shows them.
+func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
+	text := csvCellText(v)
+
+	switch f.FieldType {
+	case "number", "decimal", "calculations":
+		if n, err := strconv.ParseFloat(text, 64); err == nil {
+			return strconv.FormatFloat(n, 'f', 2, 64)
+		}
+	}
+
+	return text
+}
+
+type AppSessionsExport struct {
+	*TaskExport
+	user     model.User
+	view     *appSubmissions
+	dateFrom int64
+	dateTo   int64
+	header   []string
+	columns  []appExportColumn
+}
+
+type appExportColumn struct{ section, field string }
+
+func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID string, user model.User, dateFrom, dateTo int64, timezone, clock string) (*AppSessionsExport, *model.AppError) {
+	dbCtx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	view, appErr := a.loadAppSubmissions(dbCtx, appID, workspaceID, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	// Sessions sent while the file is written would shift the pages it
+	// reads, so it ends at the moment it starts.
+	if dateTo == 0 {
+		dateTo = time.Now().Unix()
+	}
+
+	export := &AppSessionsExport{
+		TaskExport: a.newTaskExport(user, timezone, clock),
+		user:       user,
+		view:       view,
+		dateFrom:   dateFrom,
+		dateTo:     dateTo,
+		header:     []string{"Session ID", "Submitted At", "Submitter"},
+	}
+
+	for _, sec := range view.app.Sections {
+		for _, f := range sec.Fields {
+			if f.Visible {
+				export.columns = append(export.columns, appExportColumn{section: sec.ID, field: f.HeaderName})
+				export.header = append(export.header, inertCell(sec.Name+": "+f.Label))
+			}
+		}
+	}
+
+	return export, nil
+}
+
+func (e *AppSessionsExport) WriteCSV(ctx context.Context, w io.Writer, flush func()) error {
+	out := csv.NewWriter(w)
+	if err := out.Write(e.header); err != nil {
+		return err
+	}
+
+	for offset := 0; ; offset += taskExportChunk {
+		sessions, err := e.a.Store.Workspace.GetAppSessionsPage(ctx, e.view.app.ID, e.dateFrom, e.dateTo, e.view.visible, taskExportChunk, offset)
+		if err != nil {
+			return fmt.Errorf("read sessions: %w", err)
+		}
+
+		for _, s := range sessions {
+			if err := e.writeSession(ctx, out, s); err != nil {
+				return err
+			}
+		}
+
+		out.Flush()
+		if err := out.Error(); err != nil {
+			return err
+		}
+
+		if flush != nil {
+			flush()
+		}
+
+		if len(sessions) < taskExportChunk {
+			return nil
+		}
+	}
+}
+
+func (e *AppSessionsExport) writeSession(ctx context.Context, out *csv.Writer, s model.WorkspaceAppSession) error {
+	// The permission check and app load already ran once in Prepare.
+	detail, appErr := e.a.buildSessionDetail(ctx, e.user, e.view.app, s.ID, e.view.rows, e.view.hidden)
+	if appErr != nil {
+		return nil
+	}
+
+	submitter := ""
+	var info map[string]interface{}
+	if json.Unmarshal([]byte(s.SubmitterInfo), &info) == nil {
+		name, _ := info["name"].(string)
+		last, _ := info["lastname"].(string)
+		submitter = name + " " + last
+	}
+
+	// A form section has one row, repeated on every line; repeating and list
+	// sections give a line per row.
+	singleVals := map[appExportColumn]string{}
+	multiRowVals := make([][]map[appExportColumn]string, 0)
+	rowCount := 1
+	for _, sec := range detail.Sections {
+		if sec.SectionType != "repeating" && sec.SectionType != "list" {
+			for _, task := range sec.Tasks {
+				for _, f := range sec.Headers {
+					if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+						singleVals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+					}
+				}
+			}
+
+			continue
+		}
+
+		var perTaskVals []map[appExportColumn]string
+		for _, task := range sec.Tasks {
+			vals := map[appExportColumn]string{}
+			for _, f := range sec.Headers {
+				if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+					vals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+				}
+			}
+
+			perTaskVals = append(perTaskVals, vals)
+		}
+
+		rowCount = max(rowCount, len(perTaskVals))
+		multiRowVals = append(multiRowVals, perTaskVals)
+	}
+
+	for i := 0; i < rowCount; i++ {
+		row := []string{s.ID, e.formatTime(s.SubmittedAt), inertCell(submitter)}
+		for _, c := range e.columns {
+			val, ok := singleVals[c]
+			for _, perTaskVals := range multiRowVals {
+				if !ok && i < len(perTaskVals) {
+					val, ok = perTaskVals[i][c]
+				}
+			}
+
+			row = append(row, inertCell(val))
+		}
+
+		if err := out.Write(row); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

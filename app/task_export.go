@@ -186,6 +186,16 @@ func (a *App) newTaskExport(user model.User, timezone, clock string) *TaskExport
 	return export
 }
 
+// formatTime writes a moment in the export's time zone and clock.
+func (e *TaskExport) formatTime(unix int64) string {
+	layout := e.dateLayout + " 15:04"
+	if e.dateLayout == "01/02/2006" {
+		layout = e.dateLayout + " 3:04 PM"
+	}
+
+	return time.Unix(unix, 0).In(e.loc).Format(layout)
+}
+
 // FileName names the export after its workspace when it covers only one, with
 // the day it was made.
 func (e *TaskExport) FileName() string {

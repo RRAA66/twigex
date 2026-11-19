@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -61,6 +62,15 @@ func appMemberApp() (*App, *fakeAppMemberStore) {
 	return a, ws
 }
 
+func TestAppSubmissionsRefusedToAFormerWorkspaceMember(t *testing.T) {
+	a, _ := appMemberApp()
+
+	_, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "gone"}, 10, 0, 0, 0)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("want 403, got %v", appErr)
+	}
+}
+
 func TestDeleteWorkspaceMemberTakesThemOffTheApps(t *testing.T) {
 	a, ws := appMemberApp()
 
@@ -92,5 +102,23 @@ func TestDeleteWorkspaceMemberSucceedsWhenTheAppCleanupFails(t *testing.T) {
 
 	if _, appErr := a.DeleteWorkspaceMember("ws1", "gone", model.User{ID: "admin"}); appErr != nil {
 		t.Fatalf("got %v, want the member removed and the cleanup failure only logged", appErr)
+	}
+}
+
+func TestAppSubmissionsRefusedToAnAppMemberWithoutGrid(t *testing.T) {
+	ws := &fakeAppExportStore{
+		app:        &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"},
+		memberRole: noGridRole,
+		appMembers: map[string]int{"u2": 0},
+	}
+	a := exportAppTestApp(ws)
+	user := model.User{ID: "u2"}
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", user, 10, 0, 0, 0); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("sessions: want 403, got %v", appErr)
+	}
+
+	if _, appErr := exportAppCSV(a, user, 0, 0, "UTC", ""); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("export: want 403, got %v", appErr)
 	}
 }
