@@ -2224,6 +2224,18 @@
     "translation": "Nie udało się zaktualizować pola. Spróbuj ponownie."
   },
   {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Nie udało się pobrać uprawnień aplikacji. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Nie udało się zaktualizować uprawnień aplikacji. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "Uprawnienia aplikacji zawierają nieznaną aplikację, akcję lub poziom."
+  },
+  {
     "id": "workspace.row_rules_retrieval_failed",
     "translation": "Nie udało się pobrać reguł wierszy. Spróbuj ponownie."
   },
@@ -2334,6 +2346,10 @@
   {
     "id": "workspace.app_linked_not_found",
     "translation": "Nie znaleziono powiązanej tabeli"
+  },
+  {
+    "id": "workspace.app_access_failed",
+    "translation": "Nie udało się zweryfikować dostępu"
   },
   {
     "id": "workspace.app_section_locked",

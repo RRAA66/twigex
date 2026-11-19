@@ -17,6 +17,7 @@ vi.mock("@/services/workspaceService", () => {
             getTablesForRoleEditor: vi.fn(() =>
                 Promise.resolve({ data: { tables: [{ id: "t1", name: "Orders" }] } }),
             ),
+            getAppsForRoleEditor: vi.fn(ok),
             getWorkspaceRoles: vi.fn(() =>
                 Promise.resolve({
                     data: [{ id: "r1", name: "sales", permissions: [], per_table_mode: true }],
@@ -25,11 +26,13 @@ vi.mock("@/services/workspaceService", () => {
             getRoleTablePermissions: vi.fn(() =>
                 Promise.resolve({ data: [{ table_id: "t1", action: "view" }] }),
             ),
+            getRoleAppPermissions: vi.fn(ok),
             getRoleRowRules: vi.fn(ok),
             getRoleFieldPermissions: vi.fn(ok),
             getRoleStatusMoves: vi.fn(ok),
             updateWorkspaceRole: vi.fn(ok),
             updateRoleTablePermissions: vi.fn(ok),
+            updateRoleAppPermissions: vi.fn(ok),
             updateRoleFieldPermissions: vi.fn(ok),
             updateRoleStatusMoves: vi.fn(ok),
             updateRoleRowRules: vi.fn(ok),

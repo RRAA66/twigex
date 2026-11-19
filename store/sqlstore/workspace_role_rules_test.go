@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -15,20 +16,178 @@ func seedRoleRuleTargets(t *testing.T) *workspaceRepository {
 	t.Helper()
 	requireDB(t)
 	cleanTables(t,
+		"workspace_app_permissions",
 		"workspace_role_row_rules",
 		"workspace_field_permissions",
 		"workspace_role_status_moves",
 		"workspace_roles",
+		"workspace_apps",
 		"workspace_tables",
 	)
 
 	for _, r := range []struct{ id, workspace string }{{"role-a", "w1"}, {"role-b", "w1"}, {"role-c", "w2"}} {
 		mustExec(t, `INSERT INTO workspace_roles (id, workspace_id, name, permissions) VALUES (?, ?, ?, '')`, r.id, r.workspace, r.id)
 	}
+	for _, id := range []string{"app-1", "app-2"} {
+		mustExec(t, `INSERT INTO workspace_apps (id, workspace_id) VALUES (?, 'w1')`, id)
+	}
 	mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
 		VALUES ('t1', 'w1', 'zz_role_rules', '', 0, 0, '', 0, '', '', 0)`)
 
 	return &workspaceRepository{Db: testDB}
+}
+
+func TestUpdateAppPermissionsForRoleReplacesOnlyThatRolesRows(t *testing.T) {
+	w := seedRoleRuleTargets(t)
+	ctx := context.Background()
+
+	for _, role := range []string{"role-a", "role-b"} {
+		if err := w.UpdateAppPermissionsForRole(ctx, role, "w1", []model.AppPermission{{ID: "old-" + role, AppID: "app-1", Action: "view"}}); err != nil {
+			t.Fatalf("seed %s: %v", role, err)
+		}
+	}
+
+	next := []model.AppPermission{{ID: "new-1", AppID: "app-1", Action: "submit", Level: 2}, {ID: "new-2", AppID: "app-2", Action: "view"}}
+	if err := w.UpdateAppPermissionsForRole(ctx, "role-a", "w1", next); err != nil {
+		t.Fatalf("UpdateAppPermissionsForRole: %v", err)
+	}
+
+	got, err := w.GetAppPermissionsForRole(ctx, "role-a", "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 0, len(got))
+	for _, p := range got {
+		ids = append(ids, p.ID)
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []string{"new-1", "new-2"}) {
+		t.Errorf("role-a permissions = %v, want only the new ones", ids)
+	}
+
+	both, err := w.GetAppPermissionsForRoles(ctx, []string{"role-a", "role-b"}, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(both) != 3 {
+		t.Errorf("role-a and role-b hold %d permissions, want 3", len(both))
+	}
+
+	dup := []model.AppPermission{{ID: "d1", AppID: "app-1", Action: "view"}, {ID: "d2", AppID: "app-1", Action: "view"}}
+	if err := w.UpdateAppPermissionsForRole(ctx, "role-a", "w1", dup); err == nil {
+		t.Error("the same app action was stored twice")
+	}
+	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_permissions WHERE role_id = 'role-a'"); n != 2 {
+		t.Errorf("a refused update left role-a with %d permissions, want the 2 it had", n)
+	}
+}
+
+func TestRoleKeepsItsAppsCustomSetting(t *testing.T) {
+	w := seedRoleRuleTargets(t)
+	ctx := context.Background()
+
+	if _, err := w.CreateRole(model.ProjectWorkspaceRole{ID: "role-custom", Name: "custom", WorkspaceID: "w9", AppsCustom: true}); err != nil {
+		t.Fatalf("CreateRole: %v", err)
+	}
+
+	role, err := w.GetRoleByID("w9", "role-custom")
+	if err != nil {
+		t.Fatalf("GetRoleByID: %v", err)
+	}
+	if !role.AppsCustom {
+		t.Error("GetRoleByID lost the Custom apps setting")
+	}
+
+	all, err := w.GetRoles("w9")
+	if err != nil {
+		t.Fatalf("GetRoles: %v", err)
+	}
+	if i := slices.IndexFunc(all, func(r model.ProjectWorkspaceRole) bool { return r.ID == "role-custom" }); i < 0 || !all[i].AppsCustom {
+		t.Error("GetRoles lost the Custom apps setting")
+	}
+
+	byName, err := w.GetRolesByName([]string{"custom"}, "w9")
+	if err != nil {
+		t.Fatalf("GetRolesByName: %v", err)
+	}
+	if len(byName) != 1 || !byName[0].AppsCustom {
+		t.Error("GetRolesByName lost the Custom apps setting")
+	}
+
+	byWorkspace, err := w.GetRolesForWorkspaces(ctx, []string{"w9"})
+	if err != nil {
+		t.Fatalf("GetRolesForWorkspaces: %v", err)
+	}
+	if i := slices.IndexFunc(byWorkspace["w9"], func(r model.ProjectWorkspaceRole) bool { return r.ID == "role-custom" }); i < 0 || !byWorkspace["w9"][i].AppsCustom {
+		t.Error("GetRolesForWorkspaces lost the Custom apps setting")
+	}
+
+	role.AppsCustom = false
+	if err := w.UpdateRole("w9", role); err != nil {
+		t.Fatalf("UpdateRole: %v", err)
+	}
+
+	role, err = w.GetRoleByID("w9", "role-custom")
+	if err != nil {
+		t.Fatalf("GetRoleByID: %v", err)
+	}
+	if role.AppsCustom {
+		t.Error("switching the role to All apps was not saved")
+	}
+}
+
+func TestCustomAppsRoleStaysCustomWhenItsAppsAreDeleted(t *testing.T) {
+	w := seedRoleRuleTargets(t)
+	ctx := context.Background()
+
+	if _, err := w.CreateRole(model.ProjectWorkspaceRole{ID: "role-custom", Name: "custom", WorkspaceID: "w1", AppsCustom: true}); err != nil {
+		t.Fatalf("CreateRole: %v", err)
+	}
+
+	var appIDs []string
+	var perms []model.AppPermission
+	for i := range 10 {
+		id := fmt.Sprintf("app-c%d", i)
+		mustExec(t, `INSERT INTO workspace_apps (id, workspace_id) VALUES (?, 'w1')`, id)
+		appIDs = append(appIDs, id)
+		perms = append(perms, model.AppPermission{ID: model.NewID(), AppID: id, Action: model.AppActionView})
+	}
+
+	if err := w.UpdateAppPermissionsForRole(ctx, "role-custom", "w1", perms); err != nil {
+		t.Fatalf("UpdateAppPermissionsForRole: %v", err)
+	}
+
+	assertCustom := func(wantApps int) {
+		t.Helper()
+
+		role, err := w.GetRoleByID("w1", "role-custom")
+		if err != nil {
+			t.Fatalf("GetRoleByID: %v", err)
+		}
+		if !role.AppsCustom {
+			t.Errorf("with %d apps left the role is no longer Custom", wantApps)
+		}
+
+		got, err := w.GetAppPermissionsForRole(ctx, "role-custom", "w1")
+		if err != nil {
+			t.Fatalf("GetAppPermissionsForRole: %v", err)
+		}
+		if len(got) != wantApps {
+			t.Errorf("role holds %d app permissions, want %d", len(got), wantApps)
+		}
+	}
+
+	if _, err := w.DeleteApp(ctx, appIDs[0], "w1"); err != nil {
+		t.Fatalf("DeleteApp: %v", err)
+	}
+	assertCustom(9)
+
+	for _, id := range appIDs[1:] {
+		if _, err := w.DeleteApp(ctx, id, "w1"); err != nil {
+			t.Fatalf("DeleteApp: %v", err)
+		}
+	}
+	assertCustom(0)
 }
 
 func TestUpdateRowRulesForRoleReplacesOnlyThatRolesRowsInItsWorkspace(t *testing.T) {

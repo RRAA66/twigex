@@ -576,6 +576,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </table>
                         </div>
                     </div>
+
+                    <RoleAppPermissions
+                        v-if="appPermsLoaded && (workspaceApps.length > 0 || appsCustom)"
+                        v-model="appPerms"
+                        v-model:custom="appsCustom"
+                        :apps="workspaceApps"
+                    />
                 </div>
             </div>
         </div>
@@ -616,6 +623,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useVuelidate } from "@vuelidate/core";
 import { required } from "@vuelidate/validators";
 import ErrorDialog from "@/components/Collimato/Dialogs/ErrorDialog.vue";
+import RoleAppPermissions from "@/components/Projects/Members/RoleAppPermissions.vue";
 import RoleRowRules from "@/components/Projects/Members/RoleRowRules.vue";
 import RoleFieldAccess from "@/components/Projects/Members/RoleFieldAccess.vue";
 import RoleStatusMoves from "@/components/Projects/Members/RoleStatusMoves.vue";
@@ -766,6 +774,12 @@ const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
 // separate from the workspace-level permissions array.
 const tablePerms = ref([]);
 
+const workspaceApps = ref([]);
+const appPerms = ref([]);
+// Only app access shown as it is stored is saved: App Builder can become
+// available after mount, and saving the empty list then would clear it.
+const appPermsLoaded = ref(false);
+const appsCustom = ref(false);
 // Row rules, field access and status moves are read and saved only while
 // the AppBuilder flag is on, so turning it off leaves them as stored.
 const roleRulesLoaded = ref(false);
@@ -978,6 +992,7 @@ async function createWorkspaceRole() {
             description: description.value,
             permissions: permissions.value,
             per_table_mode: tableRestrictEnabled.value,
+            apps_custom: appsCustom.value,
         });
     } catch (err) {
         showError(extractErrorMessage(err, t.value("projects.create_role.create_failed")));
@@ -995,6 +1010,20 @@ async function createWorkspaceRole() {
             );
         } catch {
             showError(t.value("projects.create_role.table_permissions_not_saved"));
+
+            return;
+        }
+    }
+
+    if (appPermsLoaded.value && createdRoleId.value && appPerms.value.length > 0) {
+        try {
+            await workspaceService.updateRoleAppPermissions(
+                route.params.id,
+                createdRoleId.value,
+                appPerms.value,
+            );
+        } catch {
+            showError(t.value("projects.create_role.app_permissions_not_saved"));
 
             return;
         }
@@ -1049,6 +1078,7 @@ async function updateRole(roleId) {
     const patch = {
         permissions: permissions.value,
         per_table_mode: tableRestrictEnabled.value,
+        apps_custom: appsCustom.value,
     };
 
     if (!isBuiltIn.value) {
@@ -1064,6 +1094,14 @@ async function updateRole(roleId) {
             roleId,
             tablePerms.value,
         );
+        if (appPermsLoaded.value) {
+            await workspaceService.updateRoleAppPermissions(
+                route.params.id,
+                roleId,
+                appPerms.value,
+            );
+        }
+
         if (roleRulesLoaded.value) {
             await workspaceService.updateRoleFieldPermissions(
                 route.params.id,
@@ -1099,27 +1137,45 @@ onMounted(async () => {
         workspaceTables.value = [];
     }
 
+    if (appBuilderEnabled.value) {
+        try {
+            const res = await workspaceService.getAppsForRoleEditor(route.params.id);
+
+            workspaceApps.value = res.data || [];
+        } catch (err) {
+            workspaceApps.value = [];
+            showError(extractErrorMessage(err));
+        }
+    }
+
+    const appPermsAsked = appBuilderEnabled.value;
     const rulesAsked = appBuilderEnabled.value;
 
     if (route.params.rid !== undefined) {
         try {
-            const [rolesRes, tablePermsRes, rowRulesRes, fieldPermsRes, statusMovesRes] =
-                await Promise.all([
-                    workspaceService.getWorkspaceRoles(route.params.id),
-                    workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
-                    rulesAsked
-                        ? workspaceService.getRoleRowRules(route.params.id, route.params.rid)
-                        : { data: [] },
-                    rulesAsked
-                        ? workspaceService.getRoleFieldPermissions(
-                              route.params.id,
-                              route.params.rid,
-                          )
-                        : { data: [] },
-                    rulesAsked
-                        ? workspaceService.getRoleStatusMoves(route.params.id, route.params.rid)
-                        : { data: [] },
-                ]);
+            const [
+                rolesRes,
+                tablePermsRes,
+                appPermsRes,
+                rowRulesRes,
+                fieldPermsRes,
+                statusMovesRes,
+            ] = await Promise.all([
+                workspaceService.getWorkspaceRoles(route.params.id),
+                workspaceService.getRoleTablePermissions(route.params.id, route.params.rid),
+                appPermsAsked
+                    ? workspaceService.getRoleAppPermissions(route.params.id, route.params.rid)
+                    : { data: [] },
+                rulesAsked
+                    ? workspaceService.getRoleRowRules(route.params.id, route.params.rid)
+                    : { data: [] },
+                rulesAsked
+                    ? workspaceService.getRoleFieldPermissions(route.params.id, route.params.rid)
+                    : { data: [] },
+                rulesAsked
+                    ? workspaceService.getRoleStatusMoves(route.params.id, route.params.rid)
+                    : { data: [] },
+            ]);
             const roleData = (rolesRes.data || []).find((r) => r.id === route.params.rid);
 
             if (roleData) {
@@ -1130,6 +1186,12 @@ onMounted(async () => {
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
+                appPerms.value = (appPermsRes.data || []).map(({ app_id, action, level }) => ({
+                    app_id,
+                    action,
+                    level,
+                }));
+                appPermsLoaded.value = appPermsAsked;
                 roleRulesLoaded.value = rulesAsked;
                 fieldPerms.value = (fieldPermsRes.data || []).map(
                     ({ table_id, field_name, access }) => ({ table_id, field_name, access }),
@@ -1146,6 +1208,7 @@ onMounted(async () => {
                     ({ table_id, field_name, record_id }) => ({ table_id, field_name, record_id }),
                 );
                 tableRestrictEnabled.value = !!roleData.per_table_mode;
+                appsCustom.value = !!roleData.apps_custom;
                 tableVisibilityCustom.value = tablePerms.value.some(
                     (p) => p.action === "view" || p.action === "hidden",
                 );
@@ -1165,6 +1228,7 @@ onMounted(async () => {
             return;
         }
     } else {
+        appPermsLoaded.value = appPermsAsked;
         roleRulesLoaded.value = rulesAsked;
         permissions.value = [
             "views_grid",
