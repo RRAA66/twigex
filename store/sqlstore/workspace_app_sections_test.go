@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -48,6 +49,21 @@ func TestGetAppListSectionRowsRefusesAColumnThatIsNotAName(t *testing.T) {
 	rows, _, err := w.GetAppListSectionRows(context.Background(), "zz_app_sec_tasks", []string{"name`, (SELECT 'leak') AS `x"}, 1, 10, "", model.SQLFilter{})
 	if err == nil {
 		t.Errorf("a crafted column ran: %v", rows)
+	}
+}
+
+func TestInsertAppRowRefusesAColumnThatIsNotAName(t *testing.T) {
+	seedAppSectionTable(t)
+
+	tx, err := testDB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	row := model.AppRowWrite{ID: "r1", TableName: "zz_app_sec_tasks", CreatedAt: 1, Values: map[string]any{"name`, `status": "x"}}
+	if err := insertAppRowTx(context.Background(), tx, row); err == nil {
+		t.Error("a crafted column was written")
 	}
 }
 
@@ -138,6 +154,16 @@ func TestGetAppReadsAReusedLinkFieldNameOnce(t *testing.T) {
 
 	if seen["project"] != 1 || seen["client"] != 1 {
 		t.Errorf("want the saved and the newly added link field, got %v", seen)
+	}
+}
+
+func TestAppSubmissionTablesAreIndexedBySection(t *testing.T) {
+	requireDB(t)
+
+	for _, table := range []string{"workspace_app_submissions", "workspace_app_submission_links"} {
+		if got := tableIndexes(t, table); !strings.Contains(got, "(section_id)") {
+			t.Errorf("%s indexes = %s, want one on section_id", table, got)
+		}
 	}
 }
 

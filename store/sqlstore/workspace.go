@@ -2268,7 +2268,7 @@ func (w *workspaceRepository) GetTaskNameByID(workspaceID string, tableID string
 		return nil, err
 	}
 
-	query = fmt.Sprintf(`SELECT name FROM %s WHERE id = ?`, table)
+	query = fmt.Sprintf(`SELECT COALESCE(name, '') FROM %s WHERE id = ?`, table)
 	var taskName string
 	err = w.Db.QueryRow(query, taskID).Scan(&taskName)
 	if err != nil {
@@ -8280,6 +8280,21 @@ func (w *workspaceRepository) GetDataTableID(ctx context.Context, workspaceID, t
 	return id, err
 }
 
+func (w *workspaceRepository) NextAutoNumber(ctx context.Context, sectionID string) (int64, error) {
+	res, err := w.Db.ExecContext(ctx,
+		`INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, LAST_INSERT_ID(1))
+		 ON DUPLICATE KEY UPDATE current_val = LAST_INSERT_ID(current_val + 1)`,
+		sectionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+
+	// LAST_INSERT_ID is per connection, so read it from this statement's
+	// result rather than a second query the pool may run elsewhere.
+	return res.LastInsertId()
+}
+
 // DataTableBelongsToWorkspace is false for a link or single-select options
 // table, and for a deleted one.
 func (w *workspaceRepository) DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error) {
@@ -9022,6 +9037,49 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 	}
 
 	return n > 0, tx.Commit()
+}
+
+func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM %s WHERE id = ?", table), rowID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+
+	if !rows.Next() {
+		return nil, nil
+	}
+
+	vals := make([]interface{}, len(cols))
+	ptrs := make([]interface{}, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+
+	if err := rows.Scan(ptrs...); err != nil {
+		return nil, err
+	}
+
+	result := make(map[string]interface{}, len(cols))
+	for i, col := range cols {
+		if b, ok := vals[i].([]byte); ok {
+			result[col] = string(b)
+		} else {
+			result[col] = vals[i]
+		}
+	}
+
+	return result, nil
 }
 
 // Written once at App Builder submission for the fields the section owns;
