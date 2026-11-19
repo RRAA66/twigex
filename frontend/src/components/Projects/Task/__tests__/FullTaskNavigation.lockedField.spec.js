@@ -1,0 +1,117 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory, createRouter } from "vue-router";
+import FullTaskNavigation from "@/components/Projects/Task/FullTaskNavigation.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import workspaceService from "@/services/workspaceService";
+import { useWorkspaceStore } from "@/store/workspaces";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+
+vi.mock("@/services/workspaceService", () => {
+    const updateTask = vi.fn(() => Promise.resolve({ data: {} }));
+
+    return {
+        default: new Proxy(
+            {},
+            {
+                get: (_, name) =>
+                    name === "updateTask" ? updateTask : () => new Promise(() => {}),
+            },
+        ),
+    };
+});
+
+const header = (name) => ({
+    name,
+    display_name: name,
+    header_usage: "text",
+    header_type: "TEXT",
+    linked_id: "",
+});
+
+async function mountTask(permissions) {
+    globalThis.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    };
+
+    const pinia = createPinia();
+
+    setActivePinia(pinia);
+    useWorkspaceRolesStore().setUser({ permissions });
+
+    const store = useWorkspaceStore();
+
+    store.setFullViewHeaders([header("name"), header("notes")]);
+    store.setSelectedItem({ id: "r1", name: "A", notes: "kept", locked_fields: ["notes"] });
+
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: "/p/:id/grid/:tid", name: "grid-view", component: { template: "<div/>" } },
+        ],
+    });
+
+    await router.push("/p/ws/grid/t1");
+
+    const w = mount(FullTaskNavigation, {
+        global: { plugins: [pinia, router], stubs: { LinkedTableDialog: true } },
+        attachTo: document.body,
+    });
+
+    await flushPromises();
+
+    return w;
+}
+
+const notesButton = (w) => w.findAll("button").find((b) => b.text() === "kept");
+const lockButton = (w) => w.find("button[title='This field is locked']");
+
+describe("FullTaskNavigation locked fields", () => {
+    it("shows the lock and opens no editor for a role that may not edit locked fields", async () => {
+        const w = await mountTask(["update_task"]);
+
+        expect(lockButton(w).exists()).toBe(true);
+        expect(notesButton(w).attributes("disabled")).toBeDefined();
+
+        await lockButton(w).trigger("click");
+
+        expect(w.findComponent(ConfirmDialog).props("open")).toBe(false);
+        w.unmount();
+    });
+
+    it("lets a role that may edit locked fields edit one anyway and saves it as an override", async () => {
+        vi.useFakeTimers();
+        const w = await mountTask(["update_task", "edit_locked_fields"]);
+
+        await lockButton(w).trigger("click");
+
+        const dialog = w
+            .findAllComponents(ConfirmDialog)
+            .find((d) => d.props("title") === "Edit a locked field?");
+
+        expect(dialog.props("open")).toBe(true);
+
+        dialog.vm.$emit("confirm");
+        dialog.vm.$emit("after-leave");
+        vi.runAllTimers();
+        await flushPromises();
+
+        const input = w.find("#task-field-1");
+
+        await input.setValue("changed");
+        await input.trigger("blur");
+        await flushPromises();
+
+        expect(workspaceService.updateTask).toHaveBeenCalledWith(
+            expect.objectContaining({ field: "notes", value: "changed", override: true }),
+        );
+        vi.useRealTimers();
+        w.unmount();
+    });
+});

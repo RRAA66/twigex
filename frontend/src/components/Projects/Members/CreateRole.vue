@@ -223,7 +223,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             {{ t("projects.create_role.per_table.table_header") }}
                                         </th>
                                         <th
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-2 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider"
                                         >
@@ -236,7 +236,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             {{ t("projects.create_role.per_table.select_all") }}
                                         </td>
                                         <td
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-1.5 text-center"
                                         >
@@ -300,7 +300,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             </div>
                                         </td>
                                         <td
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-2 text-center"
                                         >
@@ -327,7 +327,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <tbody v-if="workspaceTables.length === 0">
                                     <tr>
                                         <td
-                                            :colspan="tableActions.length + 1"
+                                            :colspan="shownTableActions.length + 1"
                                             class="py-4 text-center text-sm text-gray-400"
                                         >
                                             {{ t("projects.create_role.per_table.no_tables") }}
@@ -728,6 +728,10 @@ const tableActions = [
         label: t.value("projects.create_role.per_table.action.manage_views"),
     },
     {
+        value: "edit_locked_fields",
+        label: t.value("projects.create_role.per_table.action.edit_locked_fields"),
+    },
+    {
         value: "show_assigned_tasks_only",
         label: t.value("projects.create_role.per_table.action.assigned_only"),
     },
@@ -736,6 +740,11 @@ const tableActions = [
         label: t.value("projects.create_role.per_table.action.created_only"),
     },
 ];
+
+// Locked fields come with the other role rules, behind the AppBuilder flag.
+const shownTableActions = computed(() =>
+    tableActions.filter((a) => a.value !== "edit_locked_fields" || roleRulesLoaded.value),
+);
 
 // A table shows a role either the tasks assigned to them or the ones they
 // created, never both at once.
@@ -783,18 +792,18 @@ function toggleAllTablesPerm(action, checked) {
 }
 
 function allActionsForTable(tableId) {
-    return tableActions
+    return shownTableActions.value
         .filter((a) => !rowScopeActions.includes(a.value))
         .every((a) => hasTablePerm(tableId, a.value));
 }
 
 function someActionsForTable(tableId) {
-    return tableActions.some((a) => hasTablePerm(tableId, a.value));
+    return shownTableActions.value.some((a) => hasTablePerm(tableId, a.value));
 }
 
 function toggleAllActionsForTable(tableId, checked) {
     if (checked) {
-        for (const action of tableActions) {
+        for (const action of shownTableActions.value) {
             if (rowScopeActions.includes(action.value)) continue;
             toggleTablePerm(tableId, action.value, true);
         }

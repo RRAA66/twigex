@@ -83,6 +83,7 @@ describe("normalizeTaskRow", () => {
             parent_task_id: "p1",
             _original_parent_task_id: "p1",
             _is_subtask: true,
+            locked_fields: [],
         });
     });
 
