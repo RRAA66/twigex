@@ -4,6 +4,14 @@
 import axios from "./api";
 
 const appService = {
+    getTableFieldsForApp(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/apps/table-fields/${tableId}`);
+    },
+
+    getAllTablesForUser(workspaceId) {
+        return axios.get(`/workspaces/${workspaceId}/apps/all-tables`);
+    },
+
     getWorkspaceApps(workspaceId) {
         return axios.get(`/workspaces/${workspaceId}/apps`);
     },

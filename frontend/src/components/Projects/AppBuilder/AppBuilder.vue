@@ -78,12 +78,43 @@
 
         <!-- Disabled, the fieldset turns every input under it read-only. -->
         <fieldset
-            v-if="activeTab === 'settings'"
+            v-if="activeTab === 'build' || activeTab === 'settings'"
             :disabled="!canUpdate"
-            class="flex min-h-0 min-w-0 flex-1 flex-col"
+            :class="[
+                'flex min-h-0 min-w-0 flex-1 flex-col',
+                !canUpdate &&
+                    '[&_.app-field-drag-handle]:hidden [&_.app-section-drag-handle]:hidden',
+            ]"
         >
-            <AppBuilderSettings :app="currentApp" @update="updateApp" />
+            <AppBuilderBuild
+                v-if="activeTab === 'build'"
+                :app="currentApp"
+                :workspace-id="workspaceId"
+                :tables="availableTables"
+                :loading-tables="loadingTables"
+                @add-section="addSection"
+                @reorder="reorderSections"
+                @update-section="updateSection"
+                @update-field="updateField"
+                @change-type="changeSectionType"
+                @move="moveSection"
+                @remove="removeSection"
+            />
+            <AppBuilderSettings v-else :app="currentApp" @update="updateApp" />
         </fieldset>
+
+        <FormDialog
+            :open="typeChangeConfirm.show"
+            :title="t('projects.app_builder.section_type_change_title')"
+            :confirm-label="t('projects.app_builder.section_type_change_confirm')"
+            destructive
+            @confirm="confirmTypeChange"
+            @close="cancelTypeChange"
+        >
+            <p class="text-sm text-gray-500">
+                {{ t("projects.app_builder.section_type_change_message") }}
+            </p>
+        </FormDialog>
 
         <ConfirmDialog
             :open="!!answerLeave"
@@ -110,6 +141,8 @@ import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import FormDialog from "@/components/FormDialog.vue";
+import AppBuilderBuild from "@/components/Projects/AppBuilder/AppBuilderBuild.vue";
 import AppBuilderSettings from "@/components/Projects/AppBuilder/AppBuilderSettings.vue";
 
 const props = defineProps({
@@ -130,14 +163,31 @@ const rolesStore = useWorkspaceRolesStore();
 const workspaceId = toRef(props, "workspaceId");
 const appId = toRef(props, "appId");
 
-const { currentApp, status, savePending, isDirty, load, updateApp, saveApp } = useAppBuilder(
-    workspaceId,
-    appId,
-);
+const {
+    currentApp,
+    status,
+    savePending,
+    isDirty,
+    availableTables,
+    loadingTables,
+    typeChangeConfirm,
+    load,
+    updateApp,
+    saveApp,
+    addSection,
+    updateSection,
+    updateField,
+    removeSection,
+    changeSectionType,
+    confirmTypeChange,
+    cancelTypeChange,
+    moveSection,
+    reorderSections,
+} = useAppBuilder(workspaceId, appId);
 
-const tabs = ["settings"];
+const tabs = ["build", "settings"];
 
-const activeTab = ref(tabs.includes(route.query.tab) ? route.query.tab : "settings");
+const activeTab = ref(tabs.includes(route.query.tab) ? route.query.tab : "build");
 const answerLeave = ref(null);
 
 const canUpdate = computed(() => rolesStore.hasPermission("update_app"));

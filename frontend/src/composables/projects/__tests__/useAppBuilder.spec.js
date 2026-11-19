@@ -12,6 +12,7 @@ import { useAlertStore } from "@/store/alerts";
 vi.mock("@/services/appService", () => ({
     default: {
         getWorkspaceApp: vi.fn(),
+        getAllTablesForUser: vi.fn().mockResolvedValue({ data: [] }),
         updateWorkspaceApp: vi.fn(),
         createWorkspaceApp: vi.fn(),
     },
@@ -151,10 +152,12 @@ describe("useAppBuilder", () => {
         const pending = builder.saveApp();
 
         builder.updateApp({ name: "Renamed" });
+        builder.updateField("s1", "qty", { label: "Quantity" });
         saving.resolve({ data: loaded });
         await pending;
 
         expect(builder.currentApp.value.name).toBe("Renamed");
+        expect(builder.currentApp.value.sections[0].fields[0].label).toBe("Quantity");
         expect(builder.isDirty.value).toBe(true);
     });
 
@@ -198,5 +201,81 @@ describe("useAppBuilder", () => {
         expect(appService.createWorkspaceApp.mock.calls[0][1].name).toBe("Orders");
         expect(appService.updateWorkspaceApp).toHaveBeenCalledWith("ws", "a9", expect.any(Object));
         expect(builder.currentApp.value.id).toBe("a9");
+    });
+
+    it("asks before changing a section type when another section has submissions", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({
+            data: {
+                id: "a1",
+                name: "App",
+                sections: [
+                    { id: "s1", table_id: "t1", has_submissions: true, fields: [] },
+                    { id: "s2", table_id: "t2", fields: [] },
+                ],
+            },
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+        builder.changeSectionType("s2", "repeating");
+
+        expect(builder.typeChangeConfirm.show).toBe(true);
+        expect(builder.currentApp.value.sections[1].sectionType).toBe("form");
+    });
+
+    it("keeps a table's calculation columns as fields", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        appService.getAllTablesForUser.mockResolvedValueOnce({
+            data: [
+                {
+                    id: "t1",
+                    name: "lines",
+                    headers: [
+                        { name: "qty", header_usage: "number" },
+                        {
+                            name: "total",
+                            header_usage: "calculations",
+                            formula: { name: "SUM", args: [] },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+
+        const [table] = builder.availableTables.value;
+
+        expect(table.headers.map((h) => h.name)).toEqual(["qty", "total"]);
+
+        builder.addSection(table);
+
+        expect(builder.currentApp.value.sections[0].fields[1]).toMatchObject({
+            name: "total",
+            fieldType: "calculations",
+            formula: { name: "SUM", args: [] },
+            required: false,
+        });
+    });
+
+    it("drops the tables of a workspace it has left", async () => {
+        const tables = deferred();
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        appService.getAllTablesForUser.mockReturnValueOnce(tables.promise);
+        appService.getAllTablesForUser.mockResolvedValueOnce({ data: [] });
+
+        const workspaceId = ref("ws");
+        const builder = useAppBuilder(workspaceId, ref("a1"));
+
+        workspaceId.value = "ws2";
+        await flushPromises();
+        tables.resolve({ data: [{ id: "t1", name: "old", headers: [] }] });
+        await flushPromises();
+
+        expect(builder.availableTables.value).toEqual([]);
     });
 });
