@@ -15,7 +15,7 @@ export function useDatePickerPopover({ canOpen, onOpen } = {}) {
     const colIndex = ref(null);
 
     function toggle(event, forItem, forColIndex) {
-        if (canOpen && !canOpen()) {
+        if (canOpen && !canOpen(forItem, forColIndex)) {
             useAlertStore().showError(t.value("projects.grid_view.no_permission_edit_fields"));
 
             return;

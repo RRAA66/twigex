@@ -7971,6 +7971,81 @@ func (w *workspaceRepository) GetRowRulesForRoleIDs(ctx context.Context, roleIDs
 	return scanRowRules(rows)
 }
 
+func scanFieldPermissions(rows *sql.Rows) ([]model.FieldPermission, error) {
+	defer rows.Close()
+
+	perms := make([]model.FieldPermission, 0)
+	for rows.Next() {
+		var p model.FieldPermission
+		if err := rows.Scan(&p.ID, &p.RoleID, &p.WorkspaceID, &p.TableID, &p.FieldName, &p.Access, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		perms = append(perms, p)
+	}
+
+	return perms, rows.Err()
+}
+
+func (w *workspaceRepository) GetFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.FieldPermission, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, access, created_at
+		FROM workspace_field_permissions
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanFieldPermissions(rows)
+}
+
+func (w *workspaceRepository) UpdateFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.FieldPermission) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_field_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, p := range perms {
+		if _, err = tx.ExecContext(ctx, `
+			INSERT INTO workspace_field_permissions (id, role_id, workspace_id, table_id, field_name, access, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, p.ID, roleID, workspaceID, p.TableID, p.FieldName, p.Access, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetFieldPermissionsForRoleIDs(ctx context.Context, roleIDs []string) ([]model.FieldPermission, error) {
+	if len(roleIDs) == 0 {
+		return []model.FieldPermission{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, access, created_at
+		FROM workspace_field_permissions
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanFieldPermissions(rows)
+}
+
 // filter is written against the table aliased as main.
 func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
 	table, err := quoteIdent(tableName)

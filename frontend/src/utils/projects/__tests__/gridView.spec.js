@@ -3,11 +3,14 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    keepServedColumns,
     parseViewSort,
     pickView,
+    readOnlyFieldNames,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
+    withReadOnly,
 } from "../gridView";
 
 const table = {
@@ -57,6 +60,53 @@ describe("viewHeaders", () => {
 
     it("keeps the headers as they are when the table sent none", () => {
         expect(viewHeaders({}, null)).toEqual({ headers: null, widths: [] });
+    });
+});
+
+describe("keepServedColumns", () => {
+    it("drops a column the server left out of the page, with its width", () => {
+        const kept = keepServedColumns(
+            table.headers,
+            [100, 200, 300],
+            [{ name: "name" }, { name: "c2" }],
+        );
+
+        expect(kept.headers.map((h) => h.name)).toEqual(["name", "c2"]);
+        expect(kept.widths).toEqual([100, 300]);
+    });
+
+    it("keeps every column when the page names no headers", () => {
+        const kept = keepServedColumns(table.headers, [100, 200, 300], undefined);
+
+        expect(kept.headers).toBe(table.headers);
+        expect(kept.widths).toEqual([100, 200, 300]);
+    });
+});
+
+describe("readOnlyFieldNames", () => {
+    it("names the fields the server marks read-only", () => {
+        const names = readOnlyFieldNames([
+            { name: "name" },
+            { name: "cost", read_only: true },
+            { name: "notes", read_only: false },
+        ]);
+
+        expect([...names]).toEqual(["cost"]);
+    });
+
+    it("names none when the page names no headers", () => {
+        expect(readOnlyFieldNames(undefined).size).toBe(0);
+    });
+});
+
+describe("withReadOnly", () => {
+    it("marks the named fields read-only and leaves the headers given unchanged", () => {
+        const headers = [{ name: "name" }, { name: "email" }];
+
+        const marked = withReadOnly(headers, new Set(["email"]));
+
+        expect(marked.map((h) => !!h.read_only)).toEqual([false, true]);
+        expect(headers[1].read_only).toBeUndefined();
     });
 });
 

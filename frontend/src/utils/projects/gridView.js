@@ -58,6 +58,35 @@ export function viewHeaders(table, view) {
     return { headers, widths };
 }
 
+// keepServedColumns keeps only the columns the server sent with a page of
+// rows. The table list a grid opens from can still name a field the user's
+// role hides, and the rows never carry it.
+export function keepServedColumns(headers, widths, served) {
+    if (!Array.isArray(served)) return { headers, widths };
+
+    const names = new Set(served.map((h) => h.name));
+    const keep = headers.map((h) => names.has(h.name));
+
+    if (keep.every(Boolean)) return { headers, widths };
+
+    return {
+        headers: headers.filter((_, i) => keep[i]),
+        widths: widths.filter((_, i) => keep[i]),
+    };
+}
+
+// readOnlyFieldNames are the fields the server marks the user's role as
+// seeing but not changing.
+export function readOnlyFieldNames(served) {
+    return new Set((served || []).filter((h) => h.read_only).map((h) => h.name));
+}
+
+// withReadOnly marks the headers the server named read-only, so the task
+// panel opened from a grid locks the same fields the grid does.
+export function withReadOnly(headers, names) {
+    return headers.map((h) => (names.has(h.name) ? { ...h, read_only: true } : h));
+}
+
 // tableDisplayNames maps each table's id to the name it is shown by.
 export function tableDisplayNames(tables) {
     const names = {};

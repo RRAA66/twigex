@@ -26,6 +26,24 @@ type RowRule struct {
 	CreatedAt   int64  `json:"created_at"`
 }
 
+// FieldPermission is one row in workspace_field_permissions: in TableID the
+// role may only read FieldName, or not see it at all. A field without a row
+// stays editable.
+type FieldPermission struct {
+	ID          string `json:"id"`
+	RoleID      string `json:"role_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+	FieldName   string `json:"field_name"`
+	Access      string `json:"access"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+const (
+	FieldAccessReadOnly = "read_only"
+	FieldAccessHidden   = "hidden"
+)
+
 // RowCondition is a table's row rule as the roles resolve it: the rows whose
 // link field Field links to any of RecordIDs.
 type RowCondition struct {

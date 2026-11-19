@@ -1,0 +1,126 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory, createRouter } from "vue-router";
+import GridView from "@/components/Projects/Grid/GridView.vue";
+import workspaceService from "@/services/workspaceService";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+
+vi.mock("@/services/workspaceService", () => {
+    const pending = () => new Promise(() => {});
+    const updateTask = vi.fn();
+
+    return {
+        default: new Proxy({}, { get: (_, key) => (key === "updateTask" ? updateTask : pending) }),
+    };
+});
+
+async function mountGrid(headers, row, permissions = []) {
+    globalThis.ResizeObserver = class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    };
+
+    const pinia = createPinia();
+
+    setActivePinia(pinia);
+    useWorkspaceRolesStore().setUser({ permissions });
+
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: "/p/:id/grid/:tid", name: "grid-view", component: { template: "<div/>" } },
+        ],
+    });
+
+    await router.push("/p/ws/grid/t1");
+
+    const w = mount(GridView, {
+        props: {
+            isDialog: true,
+            tableHeaders: headers,
+            tableData: [row],
+            columnWidths: headers.map(() => 200),
+        },
+        global: { plugins: [pinia, router] },
+        attachTo: document.body,
+    });
+
+    await flushPromises();
+
+    return w;
+}
+
+describe("GridView", () => {
+    it("puts the cell back when the server refuses the value", async () => {
+        workspaceService.updateTask.mockRejectedValue({
+            response: {
+                status: 403,
+                data: {
+                    id: "workspace.field_not_editable",
+                    error: "You cannot change this field.",
+                },
+            },
+        });
+
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "before" });
+
+        await w.find("[data-id='r1'] [data-column-index='1'] .clickable-area").trigger("click");
+
+        const input = w.find("[data-id='r1'] [data-column-index='1'] input");
+
+        await input.setValue("refused");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+
+        expect(workspaceService.updateTask).toHaveBeenCalled();
+        expect(w.find("[data-id='r1'] [data-column-index='1'] input").exists()).toBe(false);
+        expect(w.find("[data-id='r1'] [data-column-index='1']").text()).toContain("before");
+        w.unmount();
+    });
+
+    it("opens no editor on a field the role may only read", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text", read_only: true },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "kept" });
+        const cell = w.find("[data-id='r1'] [data-column-index='1'] .clickable-area");
+
+        await cell.trigger("click");
+
+        expect(w.find("[data-id='r1'] [data-column-index='1'] input").exists()).toBe(false);
+        expect(cell.classes()).toContain("cursor-not-allowed");
+        w.unmount();
+    });
+
+    it("offers adding and deleting rows only to a role that may", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const row = { id: "r1", name: "A", notes: "x" };
+
+        const viewer = await mountGrid(headers, row, ["view_grid"]);
+
+        expect(viewer.find("[title='Add subtask']").exists()).toBe(false);
+        expect(viewer.find("[aria-label='Add task']").exists()).toBe(false);
+        expect(viewer.find("[data-id='r1'] .ml-2 svg").exists()).toBe(false);
+        viewer.unmount();
+
+        const editor = await mountGrid(headers, row, ["view_grid", "create_task", "delete_task"]);
+
+        expect(editor.find("[title='Add subtask']").exists()).toBe(true);
+        expect(editor.find("[aria-label='Add task']").exists()).toBe(true);
+        expect(editor.find("[data-id='r1'] .ml-2 svg").exists()).toBe(true);
+        editor.unmount();
+    });
+});

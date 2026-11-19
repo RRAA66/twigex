@@ -24,6 +24,7 @@ func (openAccess) VisibleTables(tables []model.WorkspaceTable) []model.Workspace
 func (openAccess) AssignedOnlyAll() bool                                              { return false }
 func (openAccess) RowScopes(_ string) []model.RowScope                                { return nil }
 func (openAccess) RecordLimits() map[string][]string                                  { return nil }
+func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 
@@ -91,6 +92,10 @@ func (f *fakeAccessWorkspaceStore) GetRolesByName(names []string, _ string) ([]m
 	return out, nil
 }
 func (*fakeAccessWorkspaceStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
 	return nil, nil
 }
 

@@ -48,6 +48,9 @@ func TestAppRoutesAreRegisteredWithAppBuilderOn(t *testing.T) {
 		"GET /{id}/table/{tid}/link-fields-for-role-editor",
 		"GET /{id}/member/role/{rid}/row-rules",
 		"PUT /{id}/member/role/{rid}/row-rules",
+		"GET /{id}/table/{tid}/fields-for-role-editor",
+		"GET /{id}/member/role/{rid}/field-permissions",
+		"PUT /{id}/member/role/{rid}/field-permissions",
 	}
 
 	slices.Sort(want)

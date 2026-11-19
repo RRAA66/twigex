@@ -2232,6 +2232,22 @@
     "translation": "Rindu noteikums norāda tabulu, lauku vai ierakstu, kas šeit nav derīgs."
   },
   {
+    "id": "workspace.field_permissions_retrieval_failed",
+    "translation": "Neizdevās iegūt lauku piekļuvi. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.field_permissions_update_failed",
+    "translation": "Neizdevās atjaunināt lauku piekļuvi. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.field_permissions_invalid",
+    "translation": "Lauku piekļuve norāda tabulu, lauku vai iestatījumu, kas šeit nav derīgs."
+  },
+  {
+    "id": "workspace.field_not_editable",
+    "translation": "Jūs nevarat mainīt šo lauku."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
   }

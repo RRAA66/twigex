@@ -9,6 +9,7 @@ type AccessInput struct {
 	Roles      []model.ProjectWorkspaceRole
 	TablePerms []model.TablePermission
 	RowRules   []model.RowRule
+	FieldPerms []model.FieldPermission
 	// Unread marks an input whose roles or rules could not be read, which
 	// grants no access at all.
 	Unread bool
@@ -24,6 +25,9 @@ type WorkspaceAccess interface {
 	// RecordLimits maps each table whose records every role limits to the
 	// record ids the user may see; links to such a table must point at them.
 	RecordLimits() map[string][]string
+	// RestrictedFields maps the table's fields the user may not edit to
+	// read_only or hidden; editable fields are left out.
+	RestrictedFields(tableID string) map[string]string
 	CanPerformRowAction(tableID, workspacePerm, tableAction string) bool
 	TableHasPermission(tableID, action string) bool
 }
