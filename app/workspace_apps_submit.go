@@ -1,0 +1,872 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
+)
+
+const maxRepeatingRows = 50
+
+// appSubmitSection is a section of the app the submitter may reach, with
+// what a submission may write to its table.
+type appSubmitSection struct {
+	model.WorkspaceAppSection
+	allowed      map[string]bool
+	required     []model.WorkspaceAppSectionField
+	fieldTypes   map[string]string
+	fileFieldIDs map[string]string
+	restricted   map[string]string
+	// Link fields to a table the submitter does not see in Grid.
+	unseen map[string]bool
+	// The junction-backed link fields, by name, with the table each links to.
+	linkFields  map[string]string
+	singleLinks map[string]bool
+}
+
+// appSubmitRow is a row the submission adds, or the records a list section
+// picked.
+type appSubmitRow struct {
+	section *appSubmitSection
+	fields  map[string]interface{}
+	files   []model.WorkspaceAttachment
+	picked  []string
+	// Set once the row is worked out.
+	id string
+	// Its status is one a move locks the row on.
+	locks bool
+}
+
+// A filled honeypot is dropped without an error and answered with a made-up
+// id, so a bot cannot tell it was caught.
+func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSubmitRequest, user *model.User, _ string) (string, *model.AppError) {
+	if req.Honeypot != "" {
+		return model.NewID(), nil
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	app, appErr := a.loadPublicApp(ctx, token, user)
+	if appErr != nil {
+		return "", appErr
+	}
+	// Counted once the app is known, so made-up tokens add no counters.
+	if appErr := a.checkSubmitRateLimit(a.appSubmitLimiter(), user.ID, app.ID, "Failed to check app submit rate limit"); appErr != nil {
+		return "", appErr
+	}
+
+	level, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
+	if appErr != nil {
+		return "", appErr
+	}
+
+	sections, appErr := a.appSubmitSections(ctx, *user, app, level)
+	if appErr != nil {
+		return "", appErr
+	}
+
+	rows, appErr := a.checkAppSubmission(ctx, *user, app, sections, req)
+	if appErr != nil {
+		return "", appErr
+	}
+
+	write, appErr := a.appSessionWrite(ctx, *user, app, rows)
+	if appErr != nil {
+		return "", appErr
+	}
+
+	if appErr := a.recordAppSubmission(ctx, *user, app, write); appErr != nil {
+		return "", appErr
+	}
+
+	for _, row := range rows {
+		if row.locks {
+			a.lockRowOnArrival(ctx, row.section.WorkspaceID, row.section.TableID, row.id)
+		}
+	}
+
+	return write.Session.ID, nil
+}
+
+func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model.WorkspaceApp, level int) (map[string]*appSubmitSection, *model.AppError) {
+	reachable := make([]model.WorkspaceAppSection, 0, len(app.Sections))
+	for _, s := range app.Sections {
+		if s.PermLevel <= level {
+			reachable = append(reachable, s)
+		}
+	}
+
+	if _, incomplete := a.sectionsForUser(ctx, &user, app, reachable); incomplete {
+		return nil, model.NewAppError("workspace.app_submit_incomplete_access", http.StatusForbidden)
+	}
+
+	sections := make(map[string]*appSubmitSection, len(reachable))
+	for _, s := range sectionsWithWorkspace(app, reachable) {
+		sections[s.ID] = newAppSubmitSection(s, a.restrictedFieldsFor(user, s.WorkspaceID, s.TableID), a.unseenLinkFields(ctx, user, s))
+	}
+
+	return sections, nil
+}
+
+// A field the submitter may only read, or not see, is neither taken from them
+// nor required of them, and neither is a link to a table they do not see.
+// What the server works out is still written there.
+func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]string, unseen map[string]bool) *appSubmitSection {
+	section := &appSubmitSection{
+		WorkspaceAppSection: s,
+		allowed:             map[string]bool{"name": true},
+		fieldTypes:          make(map[string]string, len(s.Fields)),
+		fileFieldIDs:        map[string]string{},
+		restricted:          restricted,
+		unseen:              unseen,
+		linkFields:          map[string]string{},
+		singleLinks:         map[string]bool{},
+	}
+
+	for _, f := range s.Fields {
+		section.fieldTypes[f.HeaderName] = f.FieldType
+		if _, limited := restricted[f.HeaderName]; f.Visible && !limited && !unseen[f.HeaderName] {
+			section.allowed[f.HeaderName] = true
+			if f.Required {
+				section.required = append(section.required, f)
+			}
+
+			if f.FieldType == "file" {
+				section.fileFieldIDs[f.HeaderName] = f.WorkspaceFieldID
+			}
+		}
+		// Tracked even when hidden: the link to the parent row is filled in.
+		// A single_link field still uses the junction table.
+		if isAppLinkField(f) {
+			section.linkFields[f.HeaderName] = f.ParentTableID
+			section.singleLinks[f.HeaderName] = f.SingleSelect
+		}
+
+		if f.FieldType == "calculations" && !model.IsServerKeptColumn(f.HeaderName) {
+			section.allowed[f.HeaderName] = true
+		}
+	}
+
+	for _, rule := range s.AggregationRules {
+		if !model.IsServerKeptColumn(rule.TargetField) {
+			section.allowed[rule.TargetField] = true
+		}
+	}
+
+	return section
+}
+
+// A repeating row's parent is unambiguous only when the submission has
+// exactly one form section.
+func appParentTableID(submitted []model.AppSectionSubmit, sections map[string]*appSubmitSection) string {
+	forms := map[string]string{}
+	for _, sec := range submitted {
+		if s, ok := sections[sec.SectionID]; ok && s.SectionType == "form" {
+			forms[s.ID] = s.TableID
+		}
+	}
+
+	if len(forms) != 1 {
+		return ""
+	}
+
+	for _, tableID := range forms {
+		return tableID
+	}
+
+	return ""
+}
+
+// fillsParentLink answers whether col is the link of a repeating row that the
+// server fills in with the row the app's one form creates.
+func (s *appSubmitSection) fillsParentLink(col, parentTableID string) bool {
+	linkedTableID, isLink := s.linkFields[col]
+	_, limited := s.restricted[col]
+
+	return s.SectionType == "repeating" && parentTableID != "" && isLink && linkedTableID == parentTableID && !limited
+}
+
+// checkAppSubmission refuses a submission the user may not make, before
+// anything is written.
+func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *model.WorkspaceApp, sections map[string]*appSubmitSection, req model.AppSubmitRequest) ([]*appSubmitRow, *model.AppError) {
+	repeating := map[string]int{}
+	canCreate := map[string]bool{}
+	limitsByWorkspace := map[string]map[string][]string{}
+	sentFiles := map[string]bool{}
+	parentTableID := appParentTableID(req.Sections, sections)
+
+	rows := make([]*appSubmitRow, 0, len(req.Sections))
+	for _, sec := range req.Sections {
+		section, ok := sections[sec.SectionID]
+		if !ok {
+			return nil, model.NewAppError("workspace.app_submit_invalid", http.StatusBadRequest)
+		}
+
+		if !a.canUseAppWorkspace(user, section.WorkspaceID) {
+			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+
+		fields := maps.Clone(sec.Fields)
+		maps.DeleteFunc(fields, func(col string, _ interface{}) bool { return section.fillsParentLink(col, parentTableID) })
+
+		row := &appSubmitRow{section: section, fields: fields}
+		if row.fields == nil {
+			row.fields = map[string]interface{}{}
+		}
+
+		if section.SectionType == "list" {
+			if !a.canReadTable(ctx, user, section.WorkspaceID, section.TableID) {
+				return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+			}
+
+			row.picked = sec.LinkedItems
+			rows = append(rows, row)
+			continue
+		}
+
+		answers := section.answers(row.fields, nil)
+		fetched, appErr := a.fetchRestrictedValues(ctx, user, section, answers)
+		if appErr != nil {
+			return nil, appErr
+		}
+
+		if len(fetched) > 0 {
+			answers = section.answers(row.fields, fetched)
+		}
+
+		row.fields = answers
+
+		limits, ok := limitsByWorkspace[section.WorkspaceID]
+		if !ok {
+			var appErr *model.AppError
+			if limits, appErr = a.appRecordLimits(user, section.WorkspaceID); appErr != nil {
+				return nil, appErr
+			}
+
+			limitsByWorkspace[section.WorkspaceID] = limits
+		}
+
+		for col, linkedTableID := range section.linkFields {
+			ids := linkIDs(row.fields[col])
+			if section.singleLinks[col] && len(ids) > 1 {
+				return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+
+			allowed := limits[linkedTableID]
+			if len(allowed) == 0 {
+				continue
+			}
+
+			for _, id := range ids {
+				if !slices.Contains(allowed, id) {
+					return nil, model.NewAppError("workspace.record_not_allowed", http.StatusForbidden)
+				}
+			}
+		}
+
+		if status, _ := row.fields["status"].(string); status != "" && section.allowed["status"] {
+			allowed, locks := a.statusMoveAllowed(user, section.WorkspaceID, section.TableID, "", status)
+			if !allowed {
+				return nil, model.NewAppError("workspace.status_move_not_allowed", http.StatusForbidden)
+			}
+
+			row.locks = locks
+		}
+
+		if !section.AllowCreate {
+			return nil, model.NewAppError("workspace.app_submit_create_disabled", http.StatusForbidden)
+		}
+
+		allowed, checked := canCreate[section.ID]
+		if !checked {
+			allowed = a.canCreateInAppSection(ctx, user, section.WorkspaceID, section.TableID)
+			canCreate[section.ID] = allowed
+		}
+
+		if !allowed {
+			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+
+		for _, f := range section.required {
+			if section.fillsParentLink(f.HeaderName, parentTableID) {
+				continue
+			}
+			// Evaluated against the submission, so a client cannot skip a
+			// requirement by lying about the trigger field's value.
+			if requiredFieldMissing(f.VisibilityRule, row.fields, f.HeaderName) {
+				return nil, model.NewAppError("workspace.app_submit_required_field", http.StatusBadRequest)
+			}
+		}
+
+		if appErr := a.checkAppRowValues(ctx, user, section, row.fields); appErr != nil {
+			return nil, appErr
+		}
+
+		if section.SectionType == "repeating" {
+			repeating[section.ID]++
+			if repeating[section.ID] > maxRepeatingRows {
+				return nil, model.NewAppError("workspace.app_submit_too_many_rows", http.StatusBadRequest)
+			}
+		}
+
+		if len(section.fileFieldIDs) > 0 {
+			storageID, err := a.primaryStorageID()
+			if err != nil {
+				tlog.Errorw("Failed to get primary storage", "app_id", app.ID, "error", err)
+				return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+			}
+
+			files, appErr := a.appRowFiles(ctx, storageID, app.ID, user.ID, row.fields, section.fileFieldIDs, sentFiles)
+			if appErr != nil {
+				return nil, appErr
+			}
+
+			row.files = files
+		}
+
+		rows = append(rows, row)
+	}
+
+	return rows, nil
+}
+
+// checkAppRowValues refuses an answer its table's field would not take,
+// checked as a form's answer is.
+func (a *App) checkAppRowValues(ctx context.Context, user model.User, section *appSubmitSection, fields map[string]interface{}) *model.AppError {
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(section.TableID)
+	if err != nil {
+		tlog.Errorw("Failed to load the fields of an app section's table", "section_id", section.ID, "table_id", section.TableID, "error", err)
+		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	linkTables := map[string]bool{}
+	tables, appErr := a.appMasterLinkTables(ctx, user, []model.WorkspaceAppSection{section.WorkspaceAppSection})
+	if appErr != nil {
+		return appErr
+	}
+
+	for _, t := range tables {
+		linkTables[t.ID] = true
+	}
+
+	scratch := model.FormTask{Values: map[string]any{}, Links: map[string][]string{}, Selects: map[string]string{}}
+	for name, value := range fields {
+		if !section.allowed[name] || section.fileFieldIDs[name] != "" || section.fieldTypes[name] == "calculations" {
+			continue
+		}
+		// A field the table no longer has is refused by the insert itself.
+		field := model.WorkspaceFormField{HeaderName: name}
+		if !meta.DescribeFormField(section.TableID, &field) {
+			continue
+		}
+
+		if appErr := a.setFormValue(ctx, section.WorkspaceID, field, value, linkTables, &scratch); appErr != nil {
+			return appErr
+		}
+	}
+
+	return nil
+}
+
+// answers keeps what the submitter may answer and the app shows them, with
+// the values the server fetched for them. A calculation is never taken from
+// the client: it is worked out from the shown answers, as the app shows it.
+func (s *appSubmitSection) answers(sent, fetched map[string]interface{}) map[string]interface{} {
+	answers := make(map[string]interface{}, len(sent)+len(fetched))
+	for name, value := range sent {
+		if _, limited := s.restricted[name]; !limited && !s.unseen[name] && s.fieldTypes[name] != "calculations" {
+			answers[name] = value
+		}
+	}
+
+	maps.Copy(answers, fetched)
+
+	shown := appFieldShown(s.Fields, answers)
+
+	kept := make(map[string]interface{}, len(answers))
+	for name, value := range answers {
+		if shown(name) {
+			kept[name] = value
+		}
+	}
+
+	return kept
+}
+
+// fetchRestrictedValues fetches the value of each fetch-from field the role
+// restricts from the record the submitter picked, as the app showed it them:
+// they could not type it, so the server copies it. A column the role hides
+// in the linked table, or a record outside the rows it shows, gives nothing.
+func (a *App) fetchRestrictedValues(ctx context.Context, user model.User, section *appSubmitSection, answers map[string]interface{}) (map[string]interface{}, *model.AppError) {
+	fetched := map[string]interface{}{}
+	for _, f := range section.Fields {
+		if f.FetchFromField == "" || f.FetchFromCol == "" || model.IsServerKeptColumn(f.HeaderName) {
+			continue
+		}
+
+		if _, limited := section.restricted[f.HeaderName]; !limited {
+			continue
+		}
+
+		linkedTableID, isLink := section.linkFields[f.FetchFromField]
+		ids := linkIDs(answers[f.FetchFromField])
+		if !isLink || !section.allowed[f.FetchFromField] || len(ids) == 0 {
+			continue
+		}
+
+		value, appErr := a.appFetchedValue(ctx, user, section.WorkspaceID, linkedTableID, ids[len(ids)-1], f.FetchFromCol)
+		if appErr != nil {
+			return nil, appErr
+		}
+
+		if value != "" {
+			fetched[f.HeaderName] = value
+			section.allowed[f.HeaderName] = true
+		}
+	}
+
+	return fetched, nil
+}
+
+func (a *App) appFetchedValue(ctx context.Context, user model.User, workspaceID, tableID, recordID, col string) (string, *model.AppError) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) || a.hiddenFieldsFor(user, workspaceID, tableID)[col] {
+		return "", nil
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to get the table an app field fetches from", "table_id", tableID, "error", err)
+		return "", model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	filter := model.SQLFilter{SQL: "main.id = ?", Args: []any{recordID}}.And(a.rowScope(user, workspaceID, tableID))
+	records, err := a.Store.Workspace.GetTableRowsFiltered(ctx, tableName, filter)
+	if err != nil {
+		tlog.Errorw("Failed to read the record an app field fetches from", "table_id", tableID, "error", err)
+		return "", model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	if len(records) == 0 || records[0][col] == nil {
+		return "", nil
+	}
+
+	return fmt.Sprint(records[0][col]), nil
+}
+
+// appFieldShown answers whether a field's visibility rule shows it. A rule
+// watching a hidden field sees it empty, as the app shows it.
+func appFieldShown(fields []model.WorkspaceAppSectionField, answers map[string]interface{}) func(name string) bool {
+	rules := make(map[string]*model.AppVisibilityRule, len(fields))
+	for _, f := range fields {
+		if f.VisibilityRule != nil {
+			rules[f.HeaderName] = f.VisibilityRule
+		}
+	}
+
+	const (
+		checking = iota + 1
+		shown
+		hidden
+	)
+
+	state := make(map[string]int, len(rules))
+
+	var isShown func(name string) bool
+	isShown = func(name string) bool {
+		rule := rules[name]
+		if rule == nil {
+			return true
+		}
+
+		switch state[name] {
+		case shown:
+			return true
+		case hidden, checking:
+			return false
+		}
+
+		state[name] = checking
+		seen := map[string]interface{}{}
+		for _, trigger := range ruleTriggers(rule) {
+			if isShown(trigger) {
+				seen[trigger] = answers[trigger]
+			}
+		}
+
+		state[name] = hidden
+		if visibilityRuleMet(rule, seen) {
+			state[name] = shown
+		}
+
+		return state[name] == shown
+	}
+
+	return isShown
+}
+
+func ruleTriggers(rule *model.AppVisibilityRule) []string {
+	if len(rule.Conditions) == 0 {
+		return []string{rule.TriggerField}
+	}
+
+	triggers := make([]string, 0, len(rule.Conditions))
+	for _, c := range rule.Conditions {
+		triggers = append(triggers, c.TriggerField)
+	}
+
+	return triggers
+}
+
+func (a *App) appRecordLimits(user model.User, workspaceID string) (map[string][]string, *model.AppError) {
+	in := a.buildAccessInput(user, workspaceID)
+	if in.Unread {
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	return a.resolveAccess(in).RecordLimits(), nil
+}
+
+// appSessionWrite works out the rows a checked submission adds: their
+// totals, numbers, names and links to the row they belong to.
+func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.WorkspaceApp, rows []*appSubmitRow) (model.AppSessionWrite, *model.AppError) {
+	now := time.Now().Unix()
+	write := model.AppSessionWrite{
+		Session: model.WorkspaceAppSession{ID: model.NewID(), AppID: app.ID, SubmittedBy: user.ID, SubmittedAt: now},
+	}
+
+	if info, err := json.Marshal(map[string]interface{}{
+		"id": user.ID, "name": user.Name, "lastname": user.LastName, "photo": user.Photo,
+	}); err == nil {
+		write.Session.SubmitterInfo = info
+	}
+
+	aggregateAppTotals(rows)
+
+	var forms []*appSubmitRow
+	seenForm := map[string]bool{}
+	for _, row := range rows {
+		if row.section.SectionType != "form" || seenForm[row.section.ID] {
+			continue
+		}
+
+		seenForm[row.section.ID] = true
+		forms = append(forms, row)
+	}
+
+	for _, row := range forms {
+		if appErr := a.numberAppRow(ctx, row); appErr != nil {
+			return write, appErr
+		}
+
+		rowWrite, appErr := a.appRowWrite(user, row, now)
+		if appErr != nil {
+			return write, appErr
+		}
+
+		write.Rows = append(write.Rows, rowWrite)
+		write.Submissions = append(write.Submissions, appSubmission(write.Session, row.section.ID, rowWrite.ID, ""))
+	}
+
+	// A repeating row's parent is unambiguous only when the app has exactly
+	// one form section.
+	var parentID, parentTableID string
+	if len(forms) == 1 {
+		parentID, parentTableID = write.Rows[0].ID, write.Rows[0].TableID
+	}
+
+	for _, row := range rows {
+		if row.section.SectionType != "repeating" {
+			continue
+		}
+
+		fillAppRowName(row, rows)
+
+		rowWrite, appErr := a.appRowWrite(user, row, now)
+		if appErr != nil {
+			return write, appErr
+		}
+
+		// The client can't submit this link: the parent row doesn't exist
+		// until this request creates it.
+		for col := range row.section.linkFields {
+			if row.section.fillsParentLink(col, parentTableID) {
+				rowWrite.Links[col] = []string{parentID}
+			}
+		}
+
+		write.Rows = append(write.Rows, rowWrite)
+		write.Submissions = append(write.Submissions, appSubmission(write.Session, row.section.ID, rowWrite.ID, parentID))
+	}
+
+	for _, row := range rows {
+		links, appErr := a.appSubmissionLinks(ctx, user, write.Session, row)
+		if appErr != nil {
+			return write, appErr
+		}
+
+		write.Links = append(write.Links, links...)
+	}
+
+	return write, nil
+}
+
+// The client's total is only a preview, so it is not stored.
+func aggregateAppTotals(rows []*appSubmitRow) {
+	for _, row := range rows {
+		for _, rule := range row.section.AggregationRules {
+			delete(row.fields, rule.TargetField)
+		}
+	}
+}
+
+func (a *App) numberAppRow(ctx context.Context, row *appSubmitRow) *model.AppError {
+	section := row.section
+	if !section.AutoNumberEnabled || section.AutoNumberField == "" || model.IsServerKeptColumn(section.AutoNumberField) {
+		return nil
+	}
+
+	n, err := a.Store.Workspace.NextAutoNumber(ctx, section.ID)
+	if err != nil {
+		tlog.Errorw("Failed to generate auto-number", "section_id", section.ID, "error", err)
+		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	padding := section.AutoNumberPadding
+	if padding <= 0 {
+		padding = 4
+	}
+
+	formatted := fmt.Sprintf("%s%0*d", section.AutoNumberPrefix, padding, n)
+	row.fields[section.AutoNumberField] = formatted
+	// The grid shows name as the record title.
+	if name, _ := row.fields["name"].(string); name == "" {
+		row.fields["name"] = formatted
+	}
+
+	section.allowed[section.AutoNumberField] = true
+
+	return nil
+}
+
+func fillAppRowName(row *appSubmitRow, rows []*appSubmitRow) {
+	section := row.section
+	if section.NameFillSectionID == "" || section.NameFillField == "" {
+		return
+	}
+
+	if name, _ := row.fields["name"].(string); name != "" {
+		return
+	}
+
+	for _, src := range rows {
+		if src.section.ID != section.NameFillSectionID {
+			continue
+		}
+
+		if name := nameFillDisplayValue(src.fields[section.NameFillField]); name != "" {
+			row.fields["name"] = name
+		}
+
+		return
+	}
+}
+
+func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.AppRowWrite, *model.AppError) {
+	section := row.section
+	tableName, err := a.Store.Workspace.GetTableName(section.TableID)
+	if err != nil {
+		tlog.Errorw("Failed to get the table of an app section", "section_id", section.ID, "table_id", section.TableID, "error", err)
+		return model.AppRowWrite{}, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	row.id = model.NewID()
+	write := model.AppRowWrite{
+		ID:          row.id,
+		WorkspaceID: section.WorkspaceID,
+		TableID:     section.TableID,
+		TableName:   tableName,
+		CreatedAt:   now,
+		Values:      map[string]any{"created_by": user.ID},
+		Links:       map[string][]string{},
+	}
+
+	for col, val := range row.fields {
+		if !section.allowed[col] || section.fileFieldIDs[col] != "" || col == "parent_task_id" || col == "created_by" {
+			continue
+		}
+
+		if _, isLink := section.linkFields[col]; isLink {
+			if ids := linkIDs(val); len(ids) > 0 {
+				write.Links[col] = ids
+			}
+
+			continue
+		}
+		// Integer and date columns refuse '' and want NULL, and an answer of
+		// spaces is no answer.
+		if s, ok := val.(string); ok && strings.TrimSpace(s) == "" {
+			continue
+		}
+		// start_date and due_date are columns of every task, not workspace
+		// fields, so their type is not among the section's.
+		fieldType := section.fieldTypes[col]
+		if col == "start_date" || col == "due_date" {
+			fieldType = "default_date"
+		}
+
+		if v := coerceFieldValue(fieldType, val); v != nil {
+			write.Values[col] = v
+		}
+	}
+
+	// Locked so a later Grid edit can't diverge from what the submission
+	// recorded; fields outside this section stay editable.
+	for col := range section.allowed {
+		write.LockFields = append(write.LockFields, col)
+	}
+
+	slices.Sort(write.LockFields)
+
+	for _, f := range row.files {
+		f.WorkspaceID = section.WorkspaceID
+		f.TableID = section.TableID
+		f.TaskID = write.ID
+		f.CreatedAt = now
+		f.UpdatedAt = now
+		write.Attachments = append(write.Attachments, f)
+	}
+
+	return write, nil
+}
+
+func linkIDs(val interface{}) []string {
+	raw, _ := val.(string)
+
+	var ids []string
+	for _, id := range strings.Split(raw, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+
+	return ids
+}
+
+func appSubmission(session model.WorkspaceAppSession, sectionID, taskID, parentTaskID string) model.WorkspaceAppSubmission {
+	return model.WorkspaceAppSubmission{
+		ID:           model.NewID(),
+		SessionID:    session.ID,
+		AppID:        session.AppID,
+		SectionID:    sectionID,
+		TaskID:       taskID,
+		ParentTaskID: parentTaskID,
+		SubmittedBy:  session.SubmittedBy,
+		SubmittedAt:  session.SubmittedAt,
+	}
+}
+
+const maxPickedRecords = 200
+
+// A picked record the user may not see in Grid, or one that is gone, is left
+// out.
+func (a *App) appSubmissionLinks(ctx context.Context, user model.User, session model.WorkspaceAppSession, row *appSubmitRow) ([]model.WorkspaceAppSubmissionLink, *model.AppError) {
+	if len(row.picked) == 0 {
+		return nil, nil
+	}
+
+	section := row.section
+	tableName, err := a.Store.Workspace.GetTableName(section.TableID)
+	if err != nil {
+		tlog.Errorw("Failed to get the table of an app list section", "section_id", section.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	picked := row.picked[:min(len(row.picked), maxPickedRecords)]
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, picked, a.rowScope(user, section.WorkspaceID, section.TableID))
+	if err != nil {
+		tlog.Errorw("Failed to check the records an app list section picked", "section_id", section.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	var links []model.WorkspaceAppSubmissionLink
+	for _, recordID := range picked {
+		if !visible[recordID] {
+			continue
+		}
+
+		links = append(links, model.WorkspaceAppSubmissionLink{
+			ID:          model.NewID(),
+			SessionID:   session.ID,
+			AppID:       session.AppID,
+			SectionID:   section.ID,
+			WorkspaceID: section.WorkspaceID,
+			TableID:     section.TableID,
+			RecordID:    recordID,
+			CreatedAt:   session.SubmittedAt,
+		})
+	}
+
+	return links, nil
+}
+
+// recordAppSubmission writes the submission in one transaction. Files cannot
+// be part of it, so they are moved first and moved back when it fails.
+func (a *App) recordAppSubmission(ctx context.Context, user model.User, app *model.WorkspaceApp, write model.AppSessionWrite) *model.AppError {
+	var files []model.WorkspaceAttachment
+	for _, row := range write.Rows {
+		files = append(files, row.Attachments...)
+	}
+
+	if err := a.promoteAppFiles(ctx, app.ID, files); err != nil {
+		tlog.Errorw("Failed to move an app's uploaded files to their rows", "app_id", app.ID, "error", err)
+		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	err := a.Store.Workspace.CreateAppSession(ctx, write)
+	if err != nil {
+		a.demoteAppFiles(ctx, app.ID, files)
+	}
+
+	switch {
+	case errors.Is(err, model.ErrLinkTargetMissing), errors.Is(err, model.ErrValueRejected):
+		return model.NewAppError("request.invalid", http.StatusBadRequest)
+	case err != nil:
+		tlog.Errorw("Failed to record an app submission", "app_id", app.ID, "error", err)
+		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
+	a.dropPendingAppFiles(ctx, app.ID, files)
+
+	for _, row := range write.Rows {
+		a.publishTaskRow(ctx, "task_created", row.WorkspaceID, row.TableID, row.ID)
+
+		name, _ := row.Values["name"].(string)
+		assignee, _ := row.Values["assignee"].(string)
+		// The submission is saved, so a failed announcement must not report it
+		// as failed and invite a second one.
+		_ = a.announceTaskCreated(row.WorkspaceID, row.TableID, row.ID, name, assignee, user)
+	}
+
+	go a.createProjectNotification(app.WorkspaceID, user, model.NOTIFICATION_APP_SUBMISSION, map[string]interface{}{
+		"userID":        app.CreatedBy,
+		"appID":         app.ID,
+		"appName":       app.Name,
+		"sessionID":     write.Session.ID,
+		"submitterName": user.Name + " " + user.LastName,
+	})
+
+	return nil
+}
