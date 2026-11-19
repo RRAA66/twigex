@@ -183,6 +183,26 @@ export default function useNotificationOperations() {
                 break;
             }
 
+            case "app_submission": {
+                const workspaceId = details.workspace_id;
+                const appId = details.appID;
+
+                router
+                    .push(
+                        appId
+                            ? {
+                                  name: "app-builder",
+                                  params: { id: workspaceId, appId },
+                                  query: { tab: "submissions" },
+                              }
+                            : { name: "app-builder", params: { id: workspaceId } },
+                    )
+                    .finally(() => {
+                        notificationRedirect.value = false;
+                    });
+                break;
+            }
+
             case "project_deleted":
                 notificationRedirect.value = true;
                 router

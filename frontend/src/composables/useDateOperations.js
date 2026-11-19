@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useUserStore } from "@/store/user";
-import moment from "moment";
+import moment from "moment-timezone";
 
 export default function useDateOperations() {
     const getDate = (tstamp) => {

@@ -20,6 +20,7 @@ import settingsService from "@/services/settingsService";
 const appPages = [
     { name: "app-builder", params: { id: "w1" } },
     { name: "app-builder", params: { id: "w1", appId: "a1" } },
+    { name: "public-app", params: { token: "token-1" } },
 ];
 
 describe("app pages", () => {

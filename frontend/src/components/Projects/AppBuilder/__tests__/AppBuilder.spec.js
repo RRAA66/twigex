@@ -8,6 +8,7 @@ import { h } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import AppBuilder from "@/components/Projects/AppBuilder/AppBuilder.vue";
 import AppSectionCard from "@/components/Projects/AppBuilder/AppSectionCard.vue";
+import AppShareDialog from "@/components/Projects/AppBuilder/AppShareDialog.vue";
 import AppBuilderView from "@/views/Projects/AppBuilderView.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormDialog from "@/components/FormDialog.vue";
@@ -22,7 +23,11 @@ vi.mock("@/services/appService", () => ({
         getTableFieldsForApp: vi.fn(),
         updateWorkspaceApp: vi.fn(),
         createWorkspaceApp: vi.fn(),
+        getPublicAppListSection: vi.fn(),
     },
+}));
+vi.mock("@/services/workspaceService", () => ({
+    default: { searchWorkspaceMembers: vi.fn().mockResolvedValue({ data: [] }) },
 }));
 
 const savedApp = {
@@ -55,6 +60,7 @@ async function mountBuilder({
         history: createMemoryHistory(),
         routes: [
             { path: "/p/:id/app-builder/:appId?", name: "app-builder", component: AppBuilder },
+            { path: "/app/:token", name: "public-app", component: AppBuilder },
         ],
     });
 
@@ -128,13 +134,13 @@ describe("AppBuilder", () => {
         const w = await mountBuilder();
         const tabs = w.findAll("nav button");
 
-        expect(tabs.map((b) => b.text())).toEqual(["Build", "Settings"]);
+        expect(tabs.map((b) => b.text())).toEqual(["Build", "Preview", "Settings"]);
         expect(tabs[0].attributes("aria-current")).toBe("page");
         expect(w.text()).toContain("Lines");
 
-        await tabs[1].trigger("click");
+        await tabs[2].trigger("click");
 
-        expect(tabs[1].attributes("aria-current")).toBe("page");
+        expect(tabs[2].attributes("aria-current")).toBe("page");
         expect(tabs[0].attributes("aria-current")).toBeUndefined();
         expect(w.find("textarea").exists()).toBe(true);
         w.unmount();
@@ -145,7 +151,7 @@ describe("AppBuilder", () => {
 
         await flushPromises();
 
-        expect(w.findAll("nav button")[1].attributes("aria-current")).toBe("page");
+        expect(w.findAll("nav button")[2].attributes("aria-current")).toBe("page");
         w.unmount();
     });
 
@@ -212,7 +218,7 @@ describe("AppBuilder", () => {
         expect(w.find("fieldset").attributes("disabled")).toBeDefined();
         expect(w.find("fieldset").text()).toContain("Lines");
 
-        await w.findAll("nav button")[1].trigger("click");
+        await w.findAll("nav button")[2].trigger("click");
 
         expect(w.find("textarea").element.matches(":disabled")).toBe(true);
         w.unmount();
@@ -223,7 +229,7 @@ describe("AppBuilder", () => {
 
         const w = await mountBuilder();
 
-        await w.findAll("nav button")[1].trigger("click");
+        await w.findAll("nav button")[2].trigger("click");
         await w.find("input[type='text']").setValue("Bills");
 
         expect(w.find("span.truncate").text()).toBe("Bills");
@@ -283,10 +289,24 @@ describe("AppBuilder", () => {
         w.unmount();
     });
 
+    it("shares the app's public link", async () => {
+        const w = await mountBuilder();
+
+        await button(w, "App link").trigger("click");
+
+        const dialog = w.findComponent(AppShareDialog);
+
+        expect(dialog.props("open")).toBe(true);
+        expect(document.body.querySelector("input[readonly]").value).toBe(
+            `${window.location.origin}/app/tok`,
+        );
+        w.unmount();
+    });
+
     it("asks before leaving an app with unsaved changes", async () => {
         const { w, router } = await mountRoutedBuilder();
 
-        await w.findAll("nav button")[1].trigger("click");
+        await w.findAll("nav button")[2].trigger("click");
         await w.find("input[type='text']").setValue("Renamed");
 
         router.push("/elsewhere");
@@ -333,7 +353,7 @@ describe("AppBuilder", () => {
 
         expect(unload()).toBe(false);
 
-        await w.findAll("nav button")[1].trigger("click");
+        await w.findAll("nav button")[2].trigger("click");
         await w.find("input[type='text']").setValue("Renamed");
 
         expect(unload()).toBe(true);

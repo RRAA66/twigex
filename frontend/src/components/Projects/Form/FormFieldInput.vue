@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-if="!labelledBySelect"
             :id="labelId"
             :for="id"
-            class="mb-1 block text-xs font-medium text-gray-600"
+            :class="hideLabel ? 'sr-only' : 'mb-1 block text-xs font-medium text-gray-600'"
         >
             {{ label }}
             <span v-if="asksAnswer" class="text-red-500">*</span>
@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <p
             v-if="field.description && !labelledBySelect"
             :id="descriptionId"
-            class="mb-1 text-xs text-gray-400"
+            :class="hideLabel ? 'sr-only' : 'mb-1 text-xs text-gray-400'"
         >
             {{ field.description }}
         </p>
@@ -35,7 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             <FormSubmissionValue v-else :field="field" :value="readOnlyValue" />
         </div>
         <div
-            v-else-if="type === 'calculated'"
+            v-else-if="type === 'calculated' || readOnlyText !== null"
             :id="id"
             role="textbox"
             aria-readonly="true"
@@ -43,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             aria-live="polite"
             class="flex min-h-9 items-center rounded-md bg-gray-50 px-3 py-1.5 text-sm text-gray-900 ring-1 ring-inset ring-gray-200"
         >
-            {{ calculatedAnswer(field, answers, fields) || "–" }}
+            {{ (readOnlyText ?? calculatedAnswer(field, answers, fields)) || "–" }}
         </div>
         <div v-else-if="type === 'checkbox'" class="flex items-center gap-x-2">
             <input
@@ -120,6 +120,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :id="id"
             :model-value="modelValue || ''"
             :workspace-id="workspaceId"
+            :members="members"
             :placeholder="field.placeholder || t('projects.form_view.placeholder.select_person')"
             :error="Boolean(error)"
             :aria-labelledby="labelId"
@@ -132,6 +133,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :options="tableOptions"
             :label="label"
             label-class="mb-1 block text-xs font-medium text-gray-600"
+            :hide-label="hideLabel"
             :error="Boolean(error)"
             :placeholder="field.placeholder || t('projects.form_view.placeholder.select_table')"
             @update:model-value="update"
@@ -146,6 +148,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :id="id"
             :model-value="modelValue"
             :token="token"
+            :uploader="uploader"
             :aria-describedby="aria['aria-describedby']"
             :aria-invalid="aria['aria-invalid']"
             @update:model-value="update"
@@ -208,6 +211,12 @@ const props = defineProps({
     // Lists a linked field's options in place of the form link, as the
     // builder does for a default.
     rowsLoader: { type: Function, default: null },
+    uploader: { type: Function, default: null },
+    members: { type: Array, default: null },
+    // A value worked out by the caller, shown in place of an input.
+    readOnlyText: { type: String, default: null },
+    // In a table the column heading names the field.
+    hideLabel: { type: Boolean, default: false },
     answers: { type: Object, default: () => ({}) },
     // The form's fields, which an advanced formula names.
     fields: { type: Array, default: () => [] },

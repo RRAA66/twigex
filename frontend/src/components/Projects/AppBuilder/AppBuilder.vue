@@ -63,6 +63,15 @@
                     {{ t(`projects.app_builder.tab_${tab}`) }}
                 </button>
             </nav>
+            <BaseButton
+                v-if="currentApp.public_token"
+                size="small"
+                variant="secondary"
+                :prepend-icon="LinkIcon"
+                @click="shareOpen = true"
+            >
+                {{ t("projects.app_builder.share.title") }}
+            </BaseButton>
             <BaseButton v-if="canUpdate" size="small" :is-loading="savePending" @click="save">
                 {{ t("common.button.save") }}
             </BaseButton>
@@ -105,6 +114,22 @@
             />
             <AppBuilderSettings v-else :app="currentApp" @update="updateApp" />
         </fieldset>
+        <AppBuilderPreview
+            v-if="previewOpened"
+            v-show="activeTab === 'preview'"
+            :app="currentApp"
+            :workspace-id="workspaceId"
+            :members="previewMembers"
+            :tables="availableTables"
+            :saved-section-ids="savedSectionIds"
+        />
+
+        <AppShareDialog
+            v-if="currentApp.public_token"
+            :open="shareOpen"
+            :token="currentApp.public_token"
+            @close="shareOpen = false"
+        />
 
         <FormDialog
             :open="typeChangeConfirm.show"
@@ -131,13 +156,14 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, toRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import {
     ArrowLeftIcon,
     DocumentMagnifyingGlassIcon,
     LockClosedIcon,
 } from "@heroicons/vue/24/outline";
+import { LinkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { NEW_APP_ID, useAppBuilder } from "@/composables/projects/useAppBuilder";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
@@ -146,7 +172,9 @@ import BaseSpinner from "@/components/BaseSpinner.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FormDialog from "@/components/FormDialog.vue";
 import AppBuilderBuild from "@/components/Projects/AppBuilder/AppBuilderBuild.vue";
+import AppBuilderPreview from "@/components/Projects/AppBuilder/AppBuilderPreview.vue";
 import AppBuilderSettings from "@/components/Projects/AppBuilder/AppBuilderSettings.vue";
+import AppShareDialog from "@/components/Projects/AppBuilder/AppShareDialog.vue";
 
 const props = defineProps({
     workspaceId: {
@@ -171,10 +199,12 @@ const {
     status,
     savePending,
     isDirty,
+    savedSectionIds,
     fieldExpandRequest,
     nameFillErrors,
     availableTables,
     loadingTables,
+    previewMembers,
     typeChangeConfirm,
     load,
     updateApp,
@@ -191,9 +221,11 @@ const {
     reorderSections,
 } = useAppBuilder(workspaceId, appId);
 
-const tabs = ["build", "settings"];
+const tabs = ["build", "preview", "settings"];
 
 const activeTab = ref(tabs.includes(route.query.tab) ? route.query.tab : "build");
+const shareOpen = ref(false);
+const previewOpened = ref(false);
 const answerLeave = ref(null);
 
 const canUpdate = computed(() => rolesStore.hasPermission("update_app"));
@@ -226,6 +258,10 @@ function warnBeforeUnload(event) {
     event.preventDefault();
     event.returnValue = "";
 }
+
+watch(activeTab, (tab) => {
+    if (tab === "preview") previewOpened.value = true;
+});
 
 onBeforeRouteLeave(confirmLeave);
 

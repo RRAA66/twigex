@@ -34,13 +34,18 @@ var everOpened = false;
 var retries = 0;
 var retryTimer = null;
 var initialized = false;
+// Set only by callers that run chat (MainLayout). A public app page connects
+// without it, so handleEvent must not touch chat state.
+var chatInitialized = false;
 
 const MAX_BACKOFF = 30000;
 
 export var connection = null;
 
-export function initialize() {
-    if (!initialized) {
+export function initialize({ chat = true } = {}) {
+    // Guarded apart from initialized: a page without chat may be followed in the
+    // same tab by one that needs it.
+    if (chat && !chatInitialized) {
         const {
             getCurrentChannel: getCurrentChannelFunc,
             addPostsToChannel: addPostsToChannelFunc,
@@ -59,9 +64,10 @@ export function initialize() {
         notificationsStore = useNotificationsStore();
         userStore = useUserStore();
 
-        initialized = true;
+        chatInitialized = true;
     }
 
+    initialized = true;
     closed = false;
     everOpened = false;
     retries = 0;
@@ -108,15 +114,17 @@ function connect() {
         retries = 0;
 
         if (reconnecting) {
-            loadUnreadPosts();
+            if (chatInitialized) {
+                loadUnreadPosts();
 
-            notificationService.notifications().then((res) => {
-                notificationsStore.setNotifications(res.data);
-            });
+                notificationService.notifications().then((res) => {
+                    notificationsStore.setNotifications(res.data);
+                });
 
-            userService.statuses().then((response) => {
-                userStore.setStatuses(response.data);
-            });
+                userService.statuses().then((response) => {
+                    userStore.setStatuses(response.data);
+                });
+            }
 
             reconnectListeners.forEach((listener) => listener());
         }
@@ -202,10 +210,55 @@ export function onReconnect(listener) {
 
 // Exported for tests.
 export function handleEvent(msg) {
+    if (msg.event === "project_change") {
+        projectChangeListeners.forEach((listener) => listener(msg.data));
+
+        return;
+    }
+
+    // Calls and meeting updates only touch their own stores, so they work on a
+    // connection opened without chat.
     switch (msg.event) {
-        case "project_change":
-            projectChangeListeners.forEach((listener) => listener(msg.data));
-            break;
+        case "meeting_started":
+        case "meeting_ended":
+        case "meetings_refresh":
+            handleMeetingLiveUpdate();
+
+            return;
+        case "meeting_presence":
+            useMeetingsStore().updateParticipants(msg.data.meeting_id, msg.data.participants);
+
+            return;
+        case "incoming_call":
+            handleIncomingCall(msg);
+
+            return;
+        case "call_connected":
+            handleCallConnected(msg);
+
+            return;
+        case "call_declined":
+            handleCallDeclined(msg);
+
+            return;
+        case "call_cancelled":
+            handleCallCancelled(msg);
+
+            return;
+        case "call_handled":
+            handleCallHandled(msg);
+
+            return;
+    }
+
+    // Everything below assumes the chat/notifications state initialize({chat:
+    // true}) sets up; a connection opened without it only cares about the
+    // cases already handled above.
+    if (!chatInitialized) {
+        return;
+    }
+
+    switch (msg.event) {
         case "file_create":
         case "file_share":
         case "file_upload":
@@ -230,29 +283,6 @@ export function handleEvent(msg) {
         case "meeting_updated":
         case "meeting_cancelled":
             handleMeetingNotification(msg);
-            break;
-        case "meeting_started":
-        case "meeting_ended":
-        case "meetings_refresh":
-            handleMeetingLiveUpdate();
-            break;
-        case "meeting_presence":
-            useMeetingsStore().updateParticipants(msg.data.meeting_id, msg.data.participants);
-            break;
-        case "incoming_call":
-            handleIncomingCall(msg);
-            break;
-        case "call_connected":
-            handleCallConnected(msg);
-            break;
-        case "call_declined":
-            handleCallDeclined(msg);
-            break;
-        case "call_cancelled":
-            handleCallCancelled(msg);
-            break;
-        case "call_handled":
-            handleCallHandled(msg);
             break;
         case "post":
             handlePost(msg);
@@ -311,7 +341,7 @@ function handleIncomingCall(msg) {
     // that's our own glare, which the backend resolves into one room.
     const busyOnChannel =
         calls.outgoing?.channelId === d.channel_id ||
-        (channelsStore.videoIsOpen && channelsStore.currentMeeting?.channel_id === d.channel_id);
+        (channelsStore?.videoIsOpen && channelsStore?.currentMeeting?.channel_id === d.channel_id);
 
     if (busyOnChannel) return;
 
@@ -344,7 +374,7 @@ function handleCallConnected(msg) {
 
     calls.clearOutgoing();
     calls.clearIncoming();
-    channelsStore.openVideoChat({
+    channelsStore?.openVideoChat({
         id: d.meeting_id,
         channel_id: d.channel_id,
         title: d.title,
