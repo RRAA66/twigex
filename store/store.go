@@ -791,7 +791,9 @@ type WorkspaceStore interface {
 	// visible keeps the sessions holding a row of one of its sections; nil
 	// keeps every session.
 	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error)
-	GetAllAppSessions(ctx context.Context, appID string, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error)
+	// GetAppSessionsPage reads one page of sessions, newest first, without
+	// counting them.
+	GetAppSessionsPage(ctx context.Context, appID string, dateFrom, dateTo int64, visible []model.AppSessionScope, limit, offset int) ([]model.WorkspaceAppSession, error)
 	GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error)
 	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error)
 	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error)

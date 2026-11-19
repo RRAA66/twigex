@@ -91,7 +91,7 @@ func TestSubmissions_ShowOnlyRowsTheViewerCreatedWhereGridDoes(t *testing.T) {
 	a.WorkspaceRoles = fixedRoles{createdOnlySubmissionsAccess{stubAppAccess{viewSubs: true}}}
 	ws.seen = []string{"item-2"}
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}

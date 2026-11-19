@@ -262,6 +262,41 @@ func TestGetAppSessionsClampsLimitAndOffset(t *testing.T) {
 	}
 }
 
+func TestGetAppSessionsPageReadsOnePageOfTheDateRange(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_app_sessions")
+	for i := 1; i <= 5; i++ {
+		mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at) VALUES (?, 'app-s', 'u1', ?)", "s"+strconv.Itoa(i), i*10)
+	}
+
+	w := &workspaceRepository{Db: testDB}
+	for _, tc := range []struct {
+		from, to      int64
+		limit, offset int
+		want          string
+	}{
+		{0, 0, 2, 0, "s5,s4"},
+		{0, 0, 2, 2, "s3,s2"},
+		{0, 0, 2, 4, "s1"},
+		{0, 0, 2, 6, ""},
+		{20, 40, 10, 0, "s4,s3,s2"},
+		{20, 40, 2, 2, "s2"},
+	} {
+		sessions, err := w.GetAppSessionsPage(context.Background(), "app-s", tc.from, tc.to, nil, tc.limit, tc.offset)
+		if err != nil {
+			t.Fatalf("GetAppSessionsPage: %v", err)
+		}
+
+		var got []string
+		for _, s := range sessions {
+			got = append(got, s.ID)
+		}
+		if strings.Join(got, ",") != tc.want {
+			t.Errorf("%d-%d limit %d offset %d: got %v, want %s", tc.from, tc.to, tc.limit, tc.offset, got, tc.want)
+		}
+	}
+}
+
 func TestGetAppSessionsKeepsTheSessionsWithARowTheViewerSees(t *testing.T) {
 	seedAppSectionTable(t)
 	cleanTables(t, "workspace_app_sessions", "workspace_app_submissions", "workspace_app_submission_links")
@@ -302,12 +337,12 @@ func TestGetAppSessionsKeepsTheSessionsWithARowTheViewerSees(t *testing.T) {
 				t.Errorf("got %v (total %d), want %v", got, total, tc.want)
 			}
 
-			all, err := w.GetAllAppSessions(context.Background(), "app-s", tc.visible)
+			page, err := w.GetAppSessionsPage(context.Background(), "app-s", 0, 0, tc.visible, 50, 0)
 			if err != nil {
-				t.Fatalf("GetAllAppSessions: %v", err)
+				t.Fatalf("GetAppSessionsPage: %v", err)
 			}
-			if len(all) != len(tc.want) {
-				t.Errorf("GetAllAppSessions gave %d sessions, want %d", len(all), len(tc.want))
+			if len(page) != len(tc.want) {
+				t.Errorf("GetAppSessionsPage gave %d sessions, want %d", len(page), len(tc.want))
 			}
 		})
 	}

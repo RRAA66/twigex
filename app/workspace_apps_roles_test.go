@@ -469,7 +469,7 @@ func exportHiddenItemsApp() (*App, *fakeAppExportStore) {
 func TestSubmissions_LeaveOutTablesTheViewerCannotSee(t *testing.T) {
 	a, _ := exportHiddenItemsApp()
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
@@ -504,7 +504,7 @@ func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items", viewSubs: true}}
 	ws.seen = []string{"item-1"}
 
-	data, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}

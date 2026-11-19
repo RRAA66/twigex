@@ -3053,7 +3053,7 @@ func (a *API) exportAppSessionsCSV(w http.ResponseWriter, r *http.Request) {
 	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
 	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)
 
-	data, appErr := a.app.ExportAppSessionsCSV(r.Context(), params["appId"], params["id"], *user, dateFrom, dateTo, r.URL.Query().Get("tz"), r.URL.Query().Get("clock"))
+	export, appErr := a.app.PrepareAppSessionsExport(r.Context(), params["appId"], params["id"], *user, dateFrom, dateTo, r.URL.Query().Get("tz"), r.URL.Query().Get("clock"))
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -3061,9 +3061,16 @@ func (a *API) exportAppSessionsCSV(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", `attachment; filename="submissions.csv"`)
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(data); err != nil {
-		tlog.Errorw("Failed to write response", "error", err)
+
+	flusher, _ := w.(http.Flusher)
+	flush := func() {
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
+	if err := export.WriteCSV(r.Context(), w, flush); err != nil {
+		tlog.Errorw("Failed to export app submissions", "app_id", params["appId"], "user_id", user.ID, "error", err)
 	}
 }
 

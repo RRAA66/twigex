@@ -4,13 +4,13 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -1563,114 +1563,155 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
 	return text
 }
 
-func (a *App) ExportAppSessionsCSV(ctx context.Context, appID, workspaceID string, user model.User, dateFrom, dateTo int64, timezone, clock string) ([]byte, *model.AppError) {
-	ctx, cancel := a.dbCtx(ctx)
+type AppSessionsExport struct {
+	*TaskExport
+	user     model.User
+	view     *appSubmissions
+	dateFrom int64
+	dateTo   int64
+	header   []string
+	columns  []appExportColumn
+}
+
+type appExportColumn struct{ section, field string }
+
+func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID string, user model.User, dateFrom, dateTo int64, timezone, clock string) (*AppSessionsExport, *model.AppError) {
+	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	view, appErr := a.loadAppSubmissions(ctx, appID, workspaceID, user)
+	view, appErr := a.loadAppSubmissions(dbCtx, appID, workspaceID, user)
 	if appErr != nil {
 		return nil, appErr
 	}
 
-	app := view.app
-	sessions, err := a.Store.Workspace.GetAllAppSessions(ctx, appID, view.visible)
-	if err != nil {
-		tlog.Errorw("Failed to retrieve app sessions for CSV export", "app_id", appID, "error", err)
-		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	// Sessions sent while the file is written would shift the pages it
+	// reads, so it ends at the moment it starts.
+	if dateTo == 0 {
+		dateTo = time.Now().Unix()
 	}
 
-	sessions = slices.DeleteFunc(sessions, func(s model.WorkspaceAppSession) bool {
-		return (dateFrom > 0 && s.SubmittedAt < dateFrom) || (dateTo > 0 && s.SubmittedAt > dateTo)
-	})
+	export := &AppSessionsExport{
+		TaskExport: a.newTaskExport(user, timezone, clock),
+		user:       user,
+		view:       view,
+		dateFrom:   dateFrom,
+		dateTo:     dateTo,
+		header:     []string{"Session ID", "Submitted At", "Submitter"},
+	}
 
-	times := a.newTaskExport(user, timezone, clock)
-
-	type colDef struct{ section, field string }
-	var colDefs []colDef
-
-	var buf bytes.Buffer
-	w := csv.NewWriter(&buf)
-
-	header := []string{"Session ID", "Submitted At", "Submitter"}
-	for _, sec := range app.Sections {
+	for _, sec := range view.app.Sections {
 		for _, f := range sec.Fields {
 			if f.Visible {
-				colDefs = append(colDefs, colDef{section: sec.ID, field: f.HeaderName})
-				header = append(header, inertCell(sec.Name+": "+f.Label))
+				export.columns = append(export.columns, appExportColumn{section: sec.ID, field: f.HeaderName})
+				export.header = append(export.header, inertCell(sec.Name+": "+f.Label))
 			}
 		}
 	}
 
-	_ = w.Write(header)
+	return export, nil
+}
 
-	for _, s := range sessions {
-		// The permission check and app load already ran once above.
-		detail, appErr := a.buildSessionDetail(ctx, user, app, s.ID, view.rows, view.hidden)
-		if appErr != nil {
+func (e *AppSessionsExport) WriteCSV(ctx context.Context, w io.Writer, flush func()) error {
+	out := csv.NewWriter(w)
+	if err := out.Write(e.header); err != nil {
+		return err
+	}
+
+	for offset := 0; ; offset += taskExportChunk {
+		sessions, err := e.a.Store.Workspace.GetAppSessionsPage(ctx, e.view.app.ID, e.dateFrom, e.dateTo, e.view.visible, taskExportChunk, offset)
+		if err != nil {
+			return fmt.Errorf("read sessions: %w", err)
+		}
+
+		for _, s := range sessions {
+			if err := e.writeSession(ctx, out, s); err != nil {
+				return err
+			}
+		}
+
+		out.Flush()
+		if err := out.Error(); err != nil {
+			return err
+		}
+
+		if flush != nil {
+			flush()
+		}
+
+		if len(sessions) < taskExportChunk {
+			return nil
+		}
+	}
+}
+
+func (e *AppSessionsExport) writeSession(ctx context.Context, out *csv.Writer, s model.WorkspaceAppSession) error {
+	// The permission check and app load already ran once in Prepare.
+	detail, appErr := e.a.buildSessionDetail(ctx, e.user, e.view.app, s.ID, e.view.rows, e.view.hidden)
+	if appErr != nil {
+		return nil
+	}
+
+	submitter := ""
+	var info map[string]interface{}
+	if json.Unmarshal([]byte(s.SubmitterInfo), &info) == nil {
+		name, _ := info["name"].(string)
+		last, _ := info["lastname"].(string)
+		submitter = name + " " + last
+	}
+
+	// A form section has one row, repeated on every line; repeating and list
+	// sections give a line per row.
+	singleVals := map[appExportColumn]string{}
+	multiRowVals := make([][]map[appExportColumn]string, 0)
+	rowCount := 1
+	for _, sec := range detail.Sections {
+		if sec.SectionType != "repeating" && sec.SectionType != "list" {
+			for _, task := range sec.Tasks {
+				for _, f := range sec.Headers {
+					if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+						singleVals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+					}
+				}
+			}
+
 			continue
 		}
 
-		submitter := ""
-		var info map[string]interface{}
-		if json.Unmarshal([]byte(s.SubmitterInfo), &info) == nil {
-			name, _ := info["name"].(string)
-			last, _ := info["lastname"].(string)
-			submitter = name + " " + last
+		var perTaskVals []map[appExportColumn]string
+		for _, task := range sec.Tasks {
+			vals := map[appExportColumn]string{}
+			for _, f := range sec.Headers {
+				if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
+					vals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+				}
+			}
+
+			perTaskVals = append(perTaskVals, vals)
 		}
 
-		// A form section has one row, repeated on every line; repeating and list
-		// sections give a line per row.
-		singleVals := map[colDef]string{}
-		multiRowVals := make([][]map[colDef]string, 0)
-		rowCount := 1
-		for _, sec := range detail.Sections {
-			if sec.SectionType != "repeating" && sec.SectionType != "list" {
-				for _, task := range sec.Tasks {
-					for _, f := range sec.Headers {
-						if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
-							singleVals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
-						}
-					}
-				}
+		rowCount = max(rowCount, len(perTaskVals))
+		multiRowVals = append(multiRowVals, perTaskVals)
+	}
 
-				continue
+	for i := 0; i < rowCount; i++ {
+		row := []string{s.ID, e.formatTime(s.SubmittedAt), inertCell(submitter)}
+		for _, c := range e.columns {
+			val, ok := singleVals[c]
+			for _, perTaskVals := range multiRowVals {
+				if !ok && i < len(perTaskVals) {
+					val, ok = perTaskVals[i][c]
+				}
 			}
 
-			var perTaskVals []map[colDef]string
-			for _, task := range sec.Tasks {
-				vals := map[colDef]string{}
-				for _, f := range sec.Headers {
-					if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
-						vals[colDef{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
-					}
-				}
-
-				perTaskVals = append(perTaskVals, vals)
-			}
-
-			rowCount = max(rowCount, len(perTaskVals))
-			multiRowVals = append(multiRowVals, perTaskVals)
+			row = append(row, inertCell(val))
 		}
 
-		for i := 0; i < rowCount; i++ {
-			row := []string{s.ID, times.formatTime(s.SubmittedAt), inertCell(submitter)}
-			for _, c := range colDefs {
-				val, ok := singleVals[c]
-				for _, perTaskVals := range multiRowVals {
-					if !ok && i < len(perTaskVals) {
-						val, ok = perTaskVals[i][c]
-					}
-				}
-
-				row = append(row, inertCell(val))
-			}
-
-			_ = w.Write(row)
+		if err := out.Write(row); err != nil {
+			return err
 		}
 	}
 
-	w.Flush()
-	return buf.Bytes(), nil
+	return nil
 }
 
 func (a *App) GetRoleAppPermissions(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.AppPermission, *model.AppError) {

@@ -88,7 +88,7 @@ func TestSessionDetailHidesLinkedRecordsTheViewerMayNotSee(t *testing.T) {
 func TestExportAppSessionsCSVHidesLinkedRecordsTheViewerMayNotSee(t *testing.T) {
 	a := linkedSubmissionApp(t)
 
-	out, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 0, 0, "UTC", "")
+	out, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
 	if appErr != nil {
 		t.Fatalf("ExportAppSessionsCSV: %v", appErr)
 	}

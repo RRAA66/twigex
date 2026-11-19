@@ -95,7 +95,7 @@ func TestAppSubmissionsRefusedToAnAppMemberWithoutGrid(t *testing.T) {
 		t.Errorf("sessions: want 403, got %v", appErr)
 	}
 
-	if _, appErr := a.ExportAppSessionsCSV(context.Background(), "app1", "ws1", user, 0, 0, "UTC", ""); appErr == nil || appErr.Status != http.StatusForbidden {
+	if _, appErr := exportAppCSV(a, user, 0, 0, "UTC", ""); appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Errorf("export: want 403, got %v", appErr)
 	}
 }
