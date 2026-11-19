@@ -573,3 +573,19 @@ func TestUpdateTableIconAsksWhatRenamingTheTableAsks(t *testing.T) {
 		})
 	}
 }
+
+func TestAFormulaThatCannotWorkIsRefused(t *testing.T) {
+	a, _ := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}
+
+	for _, formula := range []*model.FormulaSpec{
+		{},
+		{Type: "expression"},
+		{Type: "script", Source: "1"},
+	} {
+		appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", formula, workspaceAdmin)
+		if appErr == nil || appErr.ID != "workspace.field_formula_invalid" {
+			t.Errorf("formula %+v: got %v, want workspace.field_formula_invalid", formula, appErr)
+		}
+	}
+}

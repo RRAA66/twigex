@@ -43,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             aria-live="polite"
             class="flex min-h-9 items-center rounded-md bg-gray-50 px-3 py-1.5 text-sm text-gray-900 ring-1 ring-inset ring-gray-200"
         >
-            {{ calculatedAnswer(field, answers) || "–" }}
+            {{ calculatedAnswer(field, answers, fields) || "–" }}
         </div>
         <div v-else-if="type === 'checkbox'" class="flex items-center gap-x-2">
             <input
@@ -209,6 +209,8 @@ const props = defineProps({
     // builder does for a default.
     rowsLoader: { type: Function, default: null },
     answers: { type: Object, default: () => ({}) },
+    // The form's fields, which an advanced formula names.
+    fields: { type: Array, default: () => [] },
     linkTables: { type: Array, default: () => [] },
     error: { type: String, default: "" },
 });

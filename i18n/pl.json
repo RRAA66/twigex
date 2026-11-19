@@ -1752,6 +1752,10 @@
     "translation": "Nie udało się zaktualizować formuły pola. Spróbuj ponownie."
   },
   {
+    "id": "workspace.field_formula_invalid",
+    "translation": "Formuła jest niekompletna lub nieprawidłowa."
+  },
+  {
     "id": "workspace.task_page_retrieval_failed",
     "translation": "Nie udało się pobrać strony zadania. Spróbuj ponownie."
   },

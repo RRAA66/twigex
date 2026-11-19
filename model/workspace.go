@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // ErrLinkTargetMissing is returned when a task is to be linked to a row that
@@ -527,9 +528,29 @@ type FormulaArg struct {
 	Value string `json:"value"`
 }
 
+// FormulaSourceMaxLength caps an advanced formula's text.
+const FormulaSourceMaxLength = 4000
+
+// FormulaSpec is a calculation field's formula: a function over Args, or,
+// when Type is "expression", an advanced formula in Source whose [references]
+// name fields by their internal names.
 type FormulaSpec struct {
-	Name string       `json:"name"`
-	Args []FormulaArg `json:"args,omitempty"`
+	Type   string       `json:"type,omitempty"`
+	Source string       `json:"source,omitempty"`
+	Name   string       `json:"name,omitempty"`
+	Args   []FormulaArg `json:"args,omitempty"`
+}
+
+func (f FormulaSpec) IsValid() bool {
+	switch f.Type {
+	case "":
+		return f.Name != ""
+	case "expression":
+		source := strings.TrimSpace(f.Source)
+		return source != "" && utf8.RuneCountInString(source) <= FormulaSourceMaxLength
+	default:
+		return false
+	}
 }
 
 type ProjectFileMetadata struct {

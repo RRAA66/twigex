@@ -470,9 +470,27 @@ const {
     chosenFormula,
     formulaArgs,
     useMultipleFields,
+    mode: formulaMode,
+    expressionSource,
+    expressionValidation,
     allHeaders,
     payload: getFormulaPayload,
 } = formulaEditor;
+
+// A formula spec is complete once it names a simple-mode function or holds
+// an Advanced-mode expression — the two shapes payload() can return.
+const isValidFormulaSpec = (spec) => !!spec && (!!spec.name || spec.type === "expression");
+
+// Why the formula cannot be saved, or "" when it can.
+function formulaProblem(spec) {
+    if (!isValidFormulaSpec(spec)) return t.value("projects.grid_view.pick_formula_alert");
+
+    const { ok, error } = expressionValidation.value;
+
+    if (spec.type === "expression" && !ok) return t.value(error.key, error.params);
+
+    return "";
+}
 
 function createNewField() {
     if (!props.canManageFields) {
@@ -487,9 +505,10 @@ function createNewField() {
     // field has one.
     const linkedTableID = selected.value.value === "link" ? selectedTable.value?.id || null : null;
     const formulaSpec = isCalculations ? getFormulaPayload() : null;
+    const problem = isCalculations ? formulaProblem(formulaSpec) : "";
 
-    if (isCalculations && (!formulaSpec || !formulaSpec.name)) {
-        useAlertStore().showError(t.value("projects.grid_view.pick_formula_alert"));
+    if (problem) {
+        useAlertStore().showError(problem);
 
         return;
     }
@@ -639,13 +658,22 @@ async function handleEditField(field, anchor) {
     let pendingFormulaArgs = [];
 
     const spec = usage === "calculations" ? normalizeFormulaSpec(field.formula) : null;
-    const formula = spec?.name ? POPULAR_FORMULAS.find((f) => f.name === spec.name) : null;
 
-    if (formula) {
-        chosenFormula.value = formula;
-        if (spec.args?.length) {
-            pendingUseMultipleFields = formula.arity === "variadic";
-            pendingFormulaArgs = formulaArgsFor(formula, spec, allHeaders.value);
+    if (spec?.type === "expression") {
+        formulaMode.value = "advanced";
+        formulaEditor.loadExpression(spec.source);
+    } else {
+        formulaMode.value = "simple";
+        expressionSource.value = "";
+
+        const formula = spec?.name ? POPULAR_FORMULAS.find((f) => f.name === spec.name) : null;
+
+        if (formula) {
+            chosenFormula.value = formula;
+            if (spec.args?.length) {
+                pendingUseMultipleFields = formula.arity === "variadic";
+                pendingFormulaArgs = formulaArgsFor(formula, spec, allHeaders.value);
+            }
         }
     }
 
@@ -692,9 +720,10 @@ async function saveDisplayNameIfChanged() {
 
 async function saveFieldFormula() {
     const formulaSpec = getFormulaPayload();
+    const problem = formulaProblem(formulaSpec);
 
-    if (!formulaSpec || !formulaSpec.name) {
-        useAlertStore().showError(t.value("projects.grid_view.pick_formula_alert"));
+    if (problem) {
+        useAlertStore().showError(problem);
 
         return;
     }

@@ -1752,6 +1752,10 @@
     "translation": "Neizdevās atjaunināt lauka formulu. Lūdzu, mēdziniet vēlreiz."
   },
   {
+    "id": "workspace.field_formula_invalid",
+    "translation": "Formula ir nepilnīga vai nederīga."
+  },
+  {
     "id": "workspace.task_page_retrieval_failed",
     "translation": "Neizdevās iegūt uzdevuma lapu. Lūdzu, mēģiniet vēlreiz."
   },

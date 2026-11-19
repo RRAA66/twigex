@@ -268,8 +268,9 @@ export function calculationAnswers(fields, values) {
 }
 
 // A calculation's result from the form's answers, worked out as the grid
-// does from a row: a picked row or option counts by its name.
-export function calculatedAnswer(field, values) {
+// does from a row: a picked row or option counts by its name. fields are the
+// form's, for an advanced formula's [references].
+export function calculatedAnswer(field, values, fields = []) {
     const row = Object.fromEntries(
         Object.entries(values || {}).map(([name, value]) => {
             if (Array.isArray(value)) return [name, value.map((item) => item.name).join(", ")];
@@ -281,6 +282,7 @@ export function calculatedAnswer(field, values) {
     const result = calculateRowValueForRow(
         { header_usage: "calculations", formula: field.formula },
         row,
+        fields,
     );
 
     return result === "" ? "" : formatCellValue(result).trim();

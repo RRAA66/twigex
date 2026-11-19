@@ -1,0 +1,982 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Advanced-mode formulas, stored as {type: "expression", source}, for what the
+// flat function calls in formulas.js cannot express, such as
+// "([Price] - [Discount]) * [Qty] * (1 + [TaxRate] / 100)".
+//
+// Grammar (standard precedence, lowest to highest binding):
+//   expression := logicalOr
+//   logicalOr   := logicalAnd ("||" logicalAnd)*
+//   logicalAnd  := equality ("&&" equality)*
+//   equality    := comparison (("="|"=="|"<>"|"!=") comparison)*
+//   comparison  := concat (("<"|"<="|">"|">=") concat)*
+//   concat      := additive ("&" additive)*
+//   additive    := multiplicative (("+"|"-") multiplicative)*
+//   multiplicative := unary (("*"|"/"|"%") unary)*
+//   unary       := ("-"|"!")? primary
+//   primary     := NUMBER | STRING | TRUE | FALSE | "[" field name "]"
+//                | IDENT "(" args ")" | "(" expression ")"
+//
+// Field references use bracket syntax — [Field Name] — since header names
+// may contain spaces and punctuation that bare identifiers can't.
+//
+// Values follow spreadsheet rules: an empty or unanswered field is blank, a
+// problem such as dividing by zero gives an error value (#DIV/0!, #VALUE!,
+// #NUM!) that passes through what uses it. Field values come as text, so text
+// that reads as a number counts as one.
+
+import { coerceDate, datedif } from "./dateCoercion";
+
+const DAY_MS = 86400000;
+// Day 0 of spreadsheet day numbers.
+const SERIAL_EPOCH = Date.UTC(1899, 11, 30);
+
+class FormulaError {
+    constructor(code) {
+        this.code = code;
+    }
+
+    toString() {
+        return this.code;
+    }
+}
+
+const DIV0 = new FormulaError("#DIV/0!");
+const VALUE = new FormulaError("#VALUE!");
+const NUM = new FormulaError("#NUM!");
+
+export const isFormulaError = (v) => v instanceof FormulaError;
+
+const isBlank = (v) => v === null || v === undefined;
+
+const firstError = (values) => values.find(isFormulaError);
+
+// A number result; -0 is 0, and what is not finite is #NUM!.
+const finite = (n) => (Number.isFinite(n) ? n || 0 : NUM);
+
+const CURRENCIES = ["€", "$", "£"];
+
+const allDigits = (s) => /^\d*$/.test(s);
+
+// The whole part with its thousands separators taken out, or null where the
+// groups are not of three digits.
+function ungroup(whole, sep) {
+    const groups = whole.split(sep);
+
+    if (!/^\d{1,3}$/.test(groups[0]) || groups.slice(1).some((g) => !/^\d{3}$/.test(g))) {
+        return null;
+    }
+
+    return groups.join("");
+}
+
+// readNumber reads text as a number the way a spreadsheet reads a typed
+// value: spaces, a currency sign and a trailing % are allowed; with both a
+// comma and a point the last is the decimal one, a single comma or point is
+// decimal, and one repeated separates thousands. NaN where it is not a number.
+export function readNumber(text) {
+    let s = String(text).replace(/\s/g, "");
+    let scale = 1;
+
+    if (s.endsWith("%")) {
+        scale = 100;
+        s = s.slice(0, -1);
+    }
+
+    let currency = CURRENCIES.find((c) => s.startsWith(c) || s.endsWith(c));
+
+    if (currency) s = s.startsWith(currency) ? s.slice(1) : s.slice(0, -1);
+    let sign = 1;
+
+    if (s.startsWith("-") || s.startsWith("+")) {
+        sign = s[0] === "-" ? -1 : 1;
+        s = s.slice(1);
+    }
+
+    if (!currency) {
+        currency = CURRENCIES.find((c) => s.startsWith(c));
+        if (currency) s = s.slice(1);
+    }
+
+    let exponent = "0";
+    const e = s.search(/[eE]/);
+
+    if (e >= 0) {
+        exponent = s.slice(e + 1);
+        s = s.slice(0, e);
+        if (!/^[+-]?\d+$/.test(exponent)) return NaN;
+    }
+
+    if (!/^[\d.,]*$/.test(s) || !/\d/.test(s)) return NaN;
+    const dots = s.split(".").length - 1;
+    const commas = s.split(",").length - 1;
+    let whole = s;
+    let fraction = "";
+
+    if (dots && commas) {
+        const decimal = s.lastIndexOf(".") > s.lastIndexOf(",") ? "." : ",";
+
+        if ((decimal === "." ? dots : commas) !== 1) return NaN;
+        [whole, fraction] = s.split(decimal);
+        whole = ungroup(whole, decimal === "." ? "," : ".");
+    } else if (dots + commas > 1) {
+        whole = ungroup(s, dots ? "." : ",");
+    } else if (dots + commas === 1) {
+        [whole, fraction] = s.split(dots ? "." : ",");
+    }
+
+    if (whole === null || !allDigits(whole) || !allDigits(fraction)) return NaN;
+    const n = Number(`${whole || "0"}.${fraction || "0"}e${exponent}`);
+
+    return Number.isFinite(n) ? (sign * n) / scale || 0 : NaN;
+}
+
+// A date field's value is text such as "2026-03-15", which would otherwise
+// not read as a number.
+function asDate(v) {
+    if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v.trim())) return coerceDate(v);
+
+    return null;
+}
+
+// A date's spreadsheet day number: days since 1899-12-30 on the wall clock,
+// with the time of day as a fraction.
+function serial(d) {
+    const wall = Date.UTC(
+        d.getFullYear(),
+        d.getMonth(),
+        d.getDate(),
+        d.getHours(),
+        d.getMinutes(),
+        d.getSeconds(),
+        d.getMilliseconds(),
+    );
+
+    return (wall - SERIAL_EPOCH) / DAY_MS;
+}
+
+const pad = (n) => String(n).padStart(2, "0");
+
+export function dateText(d) {
+    const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+    if (!d.getHours() && !d.getMinutes() && !d.getSeconds() && !d.getMilliseconds()) return day;
+
+    return `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// A number as text keeps 15 significant digits, so 0.1 + 0.2 is "0.3".
+const numberText = (n) => String(Number(n.toPrecision(15)));
+
+function toNum(v) {
+    if (isFormulaError(v)) return v;
+    if (isBlank(v)) return 0;
+    if (typeof v === "number") return v;
+    if (typeof v === "boolean") return v ? 1 : 0;
+    if (v instanceof Date) return serial(v);
+
+    const n = readNumber(v);
+
+    if (!Number.isNaN(n)) return n;
+    const d = asDate(v);
+
+    return d ? serial(d) : VALUE;
+}
+
+function toText(v) {
+    if (isFormulaError(v)) return v;
+    if (isBlank(v)) return "";
+    if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
+    if (typeof v === "number") return numberText(v);
+    if (v instanceof Date) return dateText(v);
+
+    return String(v);
+}
+
+function toBool(v) {
+    if (isFormulaError(v)) return v;
+    if (isBlank(v)) return false;
+    if (typeof v === "boolean") return v;
+    if (typeof v === "number") return v !== 0;
+    if (v instanceof Date) return true;
+
+    const word = String(v).trim().toUpperCase();
+
+    if (word === "TRUE" || word === "FALSE") return word === "TRUE";
+    const n = readNumber(v);
+
+    return Number.isNaN(n) ? VALUE : n !== 0;
+}
+
+// A date argument: a blank or a yes/no is not one, nor text other than a
+// day count or one starting as a date field's value does, which the
+// browser's own date reading would otherwise guess at.
+function toDate(v) {
+    if (isFormulaError(v)) return v;
+    if (isBlank(v) || typeof v === "boolean") return VALUE;
+    if (typeof v === "string" && !/^\s*["']?(-?\d+(\.\d+)?\s*["']?\s*$|\d{4}-\d{2})/.test(v)) {
+        return VALUE;
+    }
+
+    return coerceDate(v) || VALUE;
+}
+
+// An argument's whole number, or its fallback when it is left out.
+function wholeArg(args, i, fallback) {
+    if (i >= args.length) return fallback;
+    const n = toNum(args[i]);
+
+    return isFormulaError(n) ? n : Math.trunc(n);
+}
+
+const pow10 = (k) => Number(`1e${k}`);
+
+// Rounds to digits places as a spreadsheet does: half away from zero, on the
+// number cut to 15 significant digits, so 2.345 is 2.35.
+function roundTo(n, digits, mode) {
+    const p = pow10(Math.abs(digits));
+    const scaled = digits >= 0 ? Math.abs(n) * p : Math.abs(n) / p;
+
+    if (!Number.isFinite(scaled) || scaled === 0) return finite(n);
+    const x = Number(scaled.toPrecision(15));
+    let r = Math.floor(x + 0.5);
+
+    if (mode === "up") r = Math.ceil(x);
+    if (mode === "down") r = Math.floor(x);
+
+    return finite(Math.sign(n) * (digits >= 0 ? r / p : r * p));
+}
+
+function roundFn(mode) {
+    return (args) => {
+        const n = toNum(args[0]);
+        const digits = wholeArg(args, 1, 0);
+        const err = firstError([n, digits]);
+
+        return err || roundTo(n, digits, mode);
+    };
+}
+
+// The numbers a SUM-like function works on. A field's blank or text is
+// skipped, as a spreadsheet skips them in a cell range; a value written in
+// the formula must be a number.
+function numbersOf(args, nodes) {
+    const nums = [];
+
+    for (const [i, v] of args.entries()) {
+        if (isFormulaError(v)) return v;
+        if (nodes[i]?.type === "field") {
+            const n = typeof v === "string" ? readNumber(v) : v;
+
+            if (typeof n === "number" && !Number.isNaN(n)) nums.push(n);
+            continue;
+        }
+
+        const n = toNum(v);
+
+        if (isFormulaError(n)) return n;
+        nums.push(n);
+    }
+
+    return nums;
+}
+
+// The yes/no values AND and OR work on, skipping a field's blank or text as
+// numbersOf does. #VALUE! when there are none.
+function logicalsOf(args, nodes) {
+    const values = [];
+
+    for (const [i, v] of args.entries()) {
+        const b = toBool(v);
+
+        if (nodes[i]?.type === "field" && !isFormulaError(v)) {
+            if (!isBlank(v) && !isFormulaError(b)) values.push(b);
+            continue;
+        }
+
+        if (isFormulaError(b)) return b;
+        values.push(b);
+    }
+
+    return values.length ? values : VALUE;
+}
+
+function aggregate(reduce) {
+    return (args, nodes) => {
+        const nums = numbersOf(args, nodes);
+
+        return isFormulaError(nums) ? nums : finite(reduce(nums));
+    };
+}
+
+function textFn(fn) {
+    return (args) => {
+        const s = toText(args[0]);
+
+        return isFormulaError(s) ? s : fn(s);
+    };
+}
+
+function joinTexts(args) {
+    const texts = args.map(toText);
+
+    return firstError(texts) || texts.join("");
+}
+
+function taxFn(factor) {
+    return (args) => {
+        const nums = [0, 1, 2].map((i) => toNum(args[i]));
+        const err = firstError(nums);
+
+        if (err) return err;
+        const [qty, price, rate] = nums;
+
+        return roundTo(qty * price * factor(rate), 2);
+    };
+}
+
+function datePart(part) {
+    return (args) => {
+        const d = toDate(args[0]);
+
+        return isFormulaError(d) ? d : part(d);
+    };
+}
+
+// WEEKDAY's types: the day of the week, Sunday being 0, that counts as 1.
+const WEEK_STARTS = { 1: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6, 17: 0 };
+
+const BUILTIN_FUNCTIONS = {
+    ROUND: roundFn(),
+    ROUNDUP: roundFn("up"),
+    ROUNDDOWN: roundFn("down"),
+    ABS: (args) => {
+        const n = toNum(args[0]);
+
+        return isFormulaError(n) ? n : Math.abs(n);
+    },
+    MIN: aggregate((nums) => (nums.length ? Math.min(...nums) : 0)),
+    MAX: aggregate((nums) => (nums.length ? Math.max(...nums) : 0)),
+    SUM: aggregate((nums) => nums.reduce((a, b) => a + b, 0)),
+    AVERAGE: (args, nodes) => {
+        const nums = numbersOf(args, nodes);
+
+        if (isFormulaError(nums)) return nums;
+
+        return nums.length ? finite(nums.reduce((a, b) => a + b, 0) / nums.length) : DIV0;
+    },
+    PRODUCT: aggregate((nums) => (nums.length ? nums.reduce((a, b) => a * b, 1) : 0)),
+    POWER: (args) => {
+        const [base, exp] = [toNum(args[0]), toNum(args[1])];
+        const err = firstError([base, exp]);
+
+        if (err) return err;
+        if (base === 0 && exp < 0) return DIV0;
+
+        // Cut to 15 digits, where the browser's and the server's powers can
+        // differ in the last.
+        return finite(Number((base ** exp).toPrecision(15)));
+    },
+    SQRT: (args) => {
+        const n = toNum(args[0]);
+
+        if (isFormulaError(n)) return n;
+
+        return n < 0 ? NUM : Math.sqrt(n);
+    },
+    IF: (args) => {
+        const test = toBool(args[0]);
+
+        if (isFormulaError(test)) return test;
+        const i = test ? 1 : 2;
+
+        return i < args.length ? args[i] : false;
+    },
+    AND: (args, nodes) => {
+        const values = logicalsOf(args, nodes);
+
+        return isFormulaError(values) ? values : values.every(Boolean);
+    },
+    OR: (args, nodes) => {
+        const values = logicalsOf(args, nodes);
+
+        return isFormulaError(values) ? values : values.some(Boolean);
+    },
+    NOT: (args) => {
+        const b = toBool(args[0]);
+
+        return isFormulaError(b) ? b : !b;
+    },
+    TRUE: () => true,
+    FALSE: () => false,
+    CONCAT: joinTexts,
+    CONCATENATE: joinTexts,
+    LEN: textFn((s) => s.length),
+    TRIM: textFn((s) => s.trim().replace(/\s+/g, " ")),
+    UPPER: textFn((s) => s.toUpperCase()),
+    LOWER: textFn((s) => s.toLowerCase()),
+    LEFT: (args) => {
+        const s = toText(args[0]);
+        const n = wholeArg(args, 1, 1);
+        const err = firstError([s, n]);
+
+        if (err) return err;
+
+        return n < 0 ? VALUE : s.slice(0, n);
+    },
+    RIGHT: (args) => {
+        const s = toText(args[0]);
+        const n = wholeArg(args, 1, 1);
+        const err = firstError([s, n]);
+
+        if (err) return err;
+        if (n < 0) return VALUE;
+
+        return n === 0 ? "" : s.slice(-n);
+    },
+    MID: (args) => {
+        const s = toText(args[0]);
+        const start = wholeArg(args, 1, 1);
+        const len = wholeArg(args, 2, 1);
+        const err = firstError([s, start, len]);
+
+        if (err) return err;
+        if (start < 1 || len < 0) return VALUE;
+
+        return s.substring(start - 1, start - 1 + len);
+    },
+    TAX_TOTAL: taxFn((rate) => 1 + rate / 100),
+    TAX_AMOUNT: taxFn((rate) => rate / 100),
+    TODAY: () => {
+        const d = new Date();
+
+        d.setHours(0, 0, 0, 0);
+
+        return d;
+    },
+    NOW: () => new Date(),
+    DATE: (args) => {
+        const parts = [0, 1, 2].map((i) => wholeArg(args, i, 0));
+        const err = firstError(parts);
+
+        if (err) return err;
+        let [y, m, d] = parts;
+
+        if (y < 0 || y >= 10000 || Math.abs(m) > 120000 || Math.abs(d) > 3700000) return NUM;
+        if (y < 1900) y += 1900;
+        const dt = new Date(y, m - 1, d);
+        const year = dt.getFullYear();
+
+        return year >= 1900 && year <= 9999 ? dt : NUM;
+    },
+    YEAR: datePart((d) => d.getFullYear()),
+    MONTH: datePart((d) => d.getMonth() + 1),
+    DAY: datePart((d) => d.getDate()),
+    DATEDIF: (args) => {
+        const start = toDate(args[0]);
+        const end = toDate(args[1]);
+        const unit = isBlank(args[2]) ? "D" : toText(args[2]);
+        const err = firstError([start, end, unit]);
+
+        if (err) return err;
+        if (serial(start) > serial(end)) return NUM;
+        const out = datedif(start, end, unit || "D");
+
+        return out == null ? NUM : out;
+    },
+    WEEKDAY: (args) => {
+        const d = toDate(args[0]);
+        const type = isBlank(args[1]) ? 1 : wholeArg(args, 1, 1);
+        const err = firstError([d, type]);
+
+        if (err) return err;
+        if (type === 3) return (d.getDay() + 6) % 7;
+        const start = WEEK_STARTS[type];
+
+        return start === undefined ? NUM : ((d.getDay() - start + 7) % 7) + 1;
+    },
+};
+
+// A field's value as a formula reads it: nothing typed is blank, and a list
+// of choices is its items joined by commas.
+function fieldValue(v) {
+    if (Array.isArray(v)) v = v.map((item) => (item == null ? "" : String(item))).join(",");
+    if (isBlank(v) || v === "") return null;
+    if (typeof v === "object" && !(v instanceof Date)) return String(v);
+
+    return v;
+}
+
+function addDays(date, days) {
+    const whole = Math.floor(days);
+
+    if (Math.abs(whole) > 3700000) return NUM;
+    const moved = new Date(date);
+
+    moved.setDate(moved.getDate() + whole);
+    if (days !== whole) {
+        moved.setMilliseconds(moved.getMilliseconds() + Math.round((days - whole) * DAY_MS));
+    }
+
+    const year = moved.getFullYear();
+
+    return year >= 1900 && year <= 9999 ? moved : NUM;
+}
+
+// Dates subtract as days and move by a number of days, as in a spreadsheet.
+// undefined where the operation is not one on dates.
+function dateArithmetic(op, left, right) {
+    if (op !== "+" && op !== "-") return undefined;
+    const l = asDate(left);
+    const r = asDate(right);
+
+    if (l && r) return op === "-" ? serial(l) - serial(r) : undefined;
+    if (l) {
+        const n = toNum(right);
+
+        return isFormulaError(n) ? n : addDays(l, op === "+" ? n : -n);
+    }
+
+    if (r && op === "+") {
+        const n = toNum(left);
+
+        return isFormulaError(n) ? n : addDays(r, n);
+    }
+
+    return undefined;
+}
+
+// A value placed for comparing: numbers sort before text, text before
+// TRUE/FALSE, and a blank is 0, "" or FALSE to match the other side.
+function comparable(v) {
+    if (isBlank(v)) return null;
+    if (typeof v === "boolean") return [2, v];
+    if (typeof v === "number") return [0, v];
+
+    const d = asDate(v);
+
+    if (d) return [0, serial(d)];
+    const n = readNumber(v);
+
+    return Number.isNaN(n) ? [1, String(v).toLowerCase()] : [0, n];
+}
+
+const BLANK_AS = [0, "", false];
+
+function compare(left, right) {
+    let l = comparable(left);
+    let r = comparable(right);
+
+    if (!l && !r) return 0;
+    l = l || [r[0], BLANK_AS[r[0]]];
+    r = r || [l[0], BLANK_AS[l[0]]];
+    if (l[0] !== r[0]) return l[0] - r[0];
+    if (l[1] === r[1]) return 0;
+
+    return l[1] < r[1] ? -1 : 1;
+}
+
+const COMPARISONS = {
+    "=": (c) => c === 0,
+    "==": (c) => c === 0,
+    "<>": (c) => c !== 0,
+    "!=": (c) => c !== 0,
+    "<": (c) => c < 0,
+    "<=": (c) => c <= 0,
+    ">": (c) => c > 0,
+    ">=": (c) => c >= 0,
+};
+
+function binary(op, left, right) {
+    const err = firstError([left, right]);
+
+    if (err) return err;
+    if (op === "&") return toText(left) + toText(right);
+    if (COMPARISONS[op]) return COMPARISONS[op](compare(left, right));
+
+    const dated = dateArithmetic(op, left, right);
+
+    if (dated !== undefined) return typeof dated === "number" ? finite(dated) : dated;
+    const a = toNum(left);
+    const b = toNum(right);
+    const numErr = firstError([a, b]);
+
+    if (numErr) return numErr;
+    if ((op === "/" || op === "%") && b === 0) return DIV0;
+
+    switch (op) {
+        case "+":
+            return finite(a + b);
+        case "-":
+            return finite(a - b);
+        case "*":
+            return finite(a * b);
+        case "/":
+            return finite(a / b);
+        default:
+            return finite(a - b * Math.floor(a / b));
+    }
+}
+
+const TOKEN_PATTERN =
+    /\s*(?:(\d+\.?\d*)|(\[[^\]]*\])|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|([A-Za-z_][A-Za-z0-9_]*)|(==|!=|<=|>=|<>|&&|\|\||[-+*/%()<>,!=&]))/y;
+
+class ParseError extends Error {
+    constructor(key, params = {}) {
+        super(key);
+        this.key = `projects.grid_view.formula_error.${key}`;
+        this.params = params;
+    }
+}
+
+function tokenize(source) {
+    const tokens = [];
+    let pos = 0;
+
+    TOKEN_PATTERN.lastIndex = 0;
+    while (pos < source.length) {
+        TOKEN_PATTERN.lastIndex = pos;
+        const m = TOKEN_PATTERN.exec(source);
+
+        if (!m || m.index !== pos) {
+            if (/\s/.test(source[pos])) {
+                pos++;
+                continue;
+            }
+
+            throw new ParseError("unexpected_character", { char: source[pos], position: pos });
+        }
+
+        const [full, number, field, string, ident, op] = m;
+
+        if (number !== undefined) tokens.push({ type: "number", value: parseFloat(number) });
+        else if (field !== undefined) tokens.push({ type: "field", value: field.slice(1, -1) });
+        else if (string !== undefined) {
+            tokens.push({
+                type: "string",
+                value: string.slice(1, -1).replace(/\\(.)/g, "$1"),
+            });
+        } else if (ident !== undefined) tokens.push({ type: "ident", value: ident });
+        else if (op !== undefined) tokens.push({ type: "op", value: op });
+        pos += full.length;
+    }
+
+    tokens.push({ type: "eof", value: null });
+
+    return tokens;
+}
+
+function parse(tokens) {
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const advance = () => tokens[pos++];
+
+    function expect(type, value) {
+        const t = peek();
+
+        if (t.type !== type || (value !== undefined && t.value !== value)) {
+            if (type === "eof") throw new ParseError("unexpected_token", { token: t.value });
+
+            throw new ParseError("expected", { expected: value });
+        }
+
+        return advance();
+    }
+
+    function parseExpression() {
+        return parseLogicalOr();
+    }
+
+    function parseLogicalOr() {
+        let left = parseLogicalAnd();
+
+        while (peek().type === "op" && peek().value === "||") {
+            advance();
+            left = { type: "logical", op: "||", left, right: parseLogicalAnd() };
+        }
+
+        return left;
+    }
+
+    function parseLogicalAnd() {
+        let left = parseEquality();
+
+        while (peek().type === "op" && peek().value === "&&") {
+            advance();
+            left = { type: "logical", op: "&&", left, right: parseEquality() };
+        }
+
+        return left;
+    }
+
+    function parseEquality() {
+        let left = parseComparison();
+
+        while (peek().type === "op" && ["=", "==", "<>", "!="].includes(peek().value)) {
+            const op = advance().value;
+
+            left = { type: "binary", op, left, right: parseComparison() };
+        }
+
+        return left;
+    }
+
+    function parseComparison() {
+        let left = parseConcat();
+
+        while (peek().type === "op" && ["<", "<=", ">", ">="].includes(peek().value)) {
+            const op = advance().value;
+
+            left = { type: "binary", op, left, right: parseConcat() };
+        }
+
+        return left;
+    }
+
+    function parseConcat() {
+        let left = parseAdditive();
+
+        while (peek().type === "op" && peek().value === "&") {
+            advance();
+            left = { type: "binary", op: "&", left, right: parseAdditive() };
+        }
+
+        return left;
+    }
+
+    function parseAdditive() {
+        let left = parseMultiplicative();
+
+        while (peek().type === "op" && ["+", "-"].includes(peek().value)) {
+            const op = advance().value;
+
+            left = { type: "binary", op, left, right: parseMultiplicative() };
+        }
+
+        return left;
+    }
+
+    function parseMultiplicative() {
+        let left = parseUnary();
+
+        while (peek().type === "op" && ["*", "/", "%"].includes(peek().value)) {
+            const op = advance().value;
+
+            left = { type: "binary", op, left, right: parseUnary() };
+        }
+
+        return left;
+    }
+
+    function parseUnary() {
+        if (peek().type === "op" && (peek().value === "-" || peek().value === "!")) {
+            const op = advance().value;
+
+            return { type: "unary", op, operand: parseUnary() };
+        }
+
+        return parsePrimary();
+    }
+
+    function parsePrimary() {
+        const t = peek();
+
+        if (t.type === "number") {
+            advance();
+
+            return { type: "literal", value: t.value };
+        }
+
+        if (t.type === "string") {
+            advance();
+
+            return { type: "literal", value: t.value };
+        }
+
+        if (t.type === "field") {
+            advance();
+
+            return { type: "field", name: t.value };
+        }
+
+        if (t.type === "ident") {
+            advance();
+            const word = t.value.toUpperCase();
+
+            if (
+                (word === "TRUE" || word === "FALSE") &&
+                !(peek().type === "op" && peek().value === "(")
+            ) {
+                return { type: "literal", value: word === "TRUE" };
+            }
+
+            expect("op", "(");
+            const args = [];
+
+            if (!(peek().type === "op" && peek().value === ")")) {
+                args.push(parseExpression());
+                while (peek().type === "op" && peek().value === ",") {
+                    advance();
+                    args.push(parseExpression());
+                }
+            }
+
+            expect("op", ")");
+
+            return { type: "call", name: t.value.toUpperCase(), args };
+        }
+
+        if (t.type === "op" && t.value === "(") {
+            advance();
+            const inner = parseExpression();
+
+            expect("op", ")");
+
+            return inner;
+        }
+
+        throw new ParseError("unexpected_token", { token: t.value ?? "" });
+    }
+
+    const ast = parseExpression();
+
+    expect("eof");
+
+    return ast;
+}
+
+function evaluateNode(node, resolveField) {
+    switch (node.type) {
+        case "literal":
+            return node.value;
+        case "field":
+            return fieldValue(resolveField(node.name));
+        case "unary": {
+            const v = evaluateNode(node.operand, resolveField);
+
+            if (node.op === "-") {
+                const n = toNum(v);
+
+                return isFormulaError(n) ? n : finite(-n);
+            }
+
+            const b = toBool(v);
+
+            return isFormulaError(b) ? b : !b;
+        }
+
+        case "logical": {
+            const left = toBool(evaluateNode(node.left, resolveField));
+            const right = toBool(evaluateNode(node.right, resolveField));
+            const err = firstError([left, right]);
+
+            if (err) return err;
+
+            return node.op === "&&" ? left && right : left || right;
+        }
+
+        case "binary":
+            return binary(
+                node.op,
+                evaluateNode(node.left, resolveField),
+                evaluateNode(node.right, resolveField),
+            );
+
+        case "call": {
+            const fn = BUILTIN_FUNCTIONS[node.name];
+
+            if (!fn) throw new ParseError("unknown_function", { name: node.name });
+            const result = fn(
+                node.args.map((a) => evaluateNode(a, resolveField)),
+                node.args,
+            );
+
+            return typeof result === "number" ? finite(result) : result;
+        }
+
+        default:
+            throw new ParseError("unexpected_token", { token: node.type });
+    }
+}
+
+function errorOf(err) {
+    if (err instanceof ParseError) return { key: err.key, params: err.params };
+
+    return { key: "projects.grid_view.formula_error.invalid", params: {} };
+}
+
+function checkNode(node, isField) {
+    if (node.type === "call" && !BUILTIN_FUNCTIONS[node.name]) {
+        throw new ParseError("unknown_function", { name: node.name });
+    }
+
+    if (node.type === "field" && isField && !isField(node.name)) {
+        throw new ParseError("unknown_field", { name: node.name });
+    }
+
+    for (const child of [node.operand, node.left, node.right, ...(node.args || [])]) {
+        if (child) checkNode(child, isField);
+    }
+}
+
+// Never throws, so a bad formula cannot break the UI it renders in. An
+// error is {key, params}, a translation key and its values.
+export function evaluateExpression(source, resolveField) {
+    try {
+        const ast = parse(tokenize(source));
+        const value = evaluateNode(ast, resolveField || (() => undefined));
+
+        return { ok: true, value };
+    } catch (err) {
+        return { ok: false, error: errorOf(err) };
+    }
+}
+
+// isField, when given, says whether a [reference] names a field.
+export function validateExpression(source, isField) {
+    try {
+        checkNode(parse(tokenize(source)), isField);
+
+        return { ok: true };
+    } catch (err) {
+        return { ok: false, error: errorOf(err) };
+    }
+}
+
+// mapFieldRefs rewrites each [reference] with mapRef's answer and leaves the
+// rest of the text, quoted strings included, as it was.
+export function mapFieldRefs(source, mapRef) {
+    let out = "";
+    let pos = 0;
+
+    while (pos < source.length) {
+        const ch = source[pos];
+
+        if (ch === '"' || ch === "'") {
+            let end = pos + 1;
+
+            while (end < source.length && source[end] !== ch) {
+                end += source[end] === "\\" ? 2 : 1;
+            }
+
+            out += source.slice(pos, end + 1);
+            pos = end + 1;
+            continue;
+        }
+
+        const close = ch === "[" ? source.indexOf("]", pos) : -1;
+
+        if (close === -1) {
+            out += ch;
+            pos++;
+            continue;
+        }
+
+        out += `[${mapRef(source.slice(pos + 1, close))}]`;
+        pos = close + 1;
+    }
+
+    return out;
+}

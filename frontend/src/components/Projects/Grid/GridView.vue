@@ -949,7 +949,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         class="text-xs text-gray-600 truncate"
                                         style="padding-left: 6px"
                                     >
-                                        {{ columnTotal(getHeaderType(colIndex), tableData) }}
+                                        {{
+                                            columnTotal(
+                                                getHeaderType(colIndex),
+                                                tableData,
+                                                tableHeaders,
+                                            )
+                                        }}
                                     </span>
                                 </template>
                             </div>
@@ -2764,7 +2770,7 @@ const getCellDisplayValue = (header, row) => {
     const usage = (header?.header_usage || "").toLowerCase();
 
     if (usage === "calculations") {
-        return formatCellValue(calculateRowValueForRow(header, row), header);
+        return formatCellValue(calculateRowValueForRow(header, row, tableHeaders.value), header);
     }
 
     const key = headerKey(header);

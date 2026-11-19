@@ -1812,6 +1812,10 @@
     "translation": "Failed to update field formula. Please try again."
   },
   {
+    "id": "workspace.field_formula_invalid",
+    "translation": "The formula is incomplete or not valid."
+  },
+  {
     "id": "workspace.task_page_retrieval_failed",
     "translation": "Failed to retrieve task page. Please try again."
   },

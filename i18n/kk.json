@@ -1752,6 +1752,10 @@
     "translation": "Өріс формуласын жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   },
   {
+    "id": "workspace.field_formula_invalid",
+    "translation": "Формула толық емес немесе жарамсыз."
+  },
+  {
     "id": "workspace.task_page_retrieval_failed",
     "translation": "Тапсырма бетін алу сәтсіз аяқталды. Қайталап көріңіз."
   },

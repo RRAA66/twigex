@@ -1,0 +1,1357 @@
+[
+    {
+        "name": "precedence",
+        "source": "2 + 3 * 4",
+        "ok": true,
+        "want": 14
+    },
+    {
+        "name": "parentheses",
+        "source": "(2 + 3) * 4",
+        "ok": true,
+        "want": 20
+    },
+    {
+        "name": "left associative",
+        "source": "10 - 3 - 2",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "unary minus binds tighter than times",
+        "source": "-2 * 3",
+        "ok": true,
+        "want": -6
+    },
+    {
+        "name": "double unary minus",
+        "source": "- -3",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "thousands space and decimal comma",
+        "source": "[price] * [qty]",
+        "fields": {
+            "price": "1 200,50",
+            "qty": "2"
+        },
+        "ok": true,
+        "want": 2401
+    },
+    {
+        "name": "currency sign",
+        "source": "[price] + 1",
+        "fields": {
+            "price": "€12"
+        },
+        "ok": true,
+        "want": 13
+    },
+    {
+        "name": "decimal commas",
+        "source": "[a] + [b]",
+        "fields": {
+            "a": "1,5",
+            "b": "2,25"
+        },
+        "ok": true,
+        "want": 3.75
+    },
+    {
+        "name": "comma thousands and a decimal point",
+        "source": "[a] * 1",
+        "fields": {
+            "a": "1,200.50"
+        },
+        "ok": true,
+        "want": 1200.5
+    },
+    {
+        "name": "comma thousands",
+        "source": "[a] * 1",
+        "fields": {
+            "a": "1,234,567"
+        },
+        "want": 1234567,
+        "ok": true
+    },
+    {
+        "name": "one comma is a decimal comma",
+        "source": "[a] * 1",
+        "fields": {
+            "a": "1,200"
+        },
+        "want": 1.2,
+        "ok": true
+    },
+    {
+        "name": "percent text",
+        "source": "[a] * 1",
+        "fields": {
+            "a": "50%"
+        },
+        "want": 0.5,
+        "ok": true
+    },
+    {
+        "name": "text after a number is not a number",
+        "source": "[a] * 2",
+        "fields": {
+            "a": "12 pcs"
+        },
+        "want": {
+            "error": "#VALUE!"
+        },
+        "ok": true
+    },
+    {
+        "name": "JSON number and boolean",
+        "source": "[a] + [b]",
+        "fields": {
+            "a": 1,
+            "b": true
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "empty field counts as zero",
+        "source": "[a] * 2",
+        "fields": {
+            "a": ""
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "unanswered field counts as zero",
+        "source": "[a] + 1",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "empty field shows nothing",
+        "source": "[a]",
+        "fields": {
+            "a": ""
+        },
+        "want": {
+            "blank": true
+        },
+        "ok": true
+    },
+    {
+        "name": "unanswered field shows nothing",
+        "source": "[a]",
+        "unset": [
+            "a"
+        ],
+        "want": {
+            "blank": true
+        },
+        "ok": true
+    },
+    {
+        "name": "numeric texts add",
+        "source": "\"5\" + \"3\"",
+        "ok": true,
+        "want": 8
+    },
+    {
+        "name": "plus does not join text",
+        "source": "\"Total: \" + [n]",
+        "fields": {
+            "n": "5"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "ampersand joins text",
+        "source": "\"Total: \" & [n]",
+        "fields": {
+            "n": "5"
+        },
+        "want": "Total: 5",
+        "ok": true
+    },
+    {
+        "name": "number then text",
+        "source": "[n] & \" pcs\"",
+        "fields": {
+            "n": 5
+        },
+        "ok": true,
+        "want": "5 pcs"
+    },
+    {
+        "name": "text plus empty is not a number",
+        "source": "[a] + [b]",
+        "fields": {
+            "a": "x",
+            "b": ""
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "text and empty",
+        "source": "[a] & [b]",
+        "fields": {
+            "a": "x",
+            "b": ""
+        },
+        "want": "x",
+        "ok": true
+    },
+    {
+        "name": "blank joins as nothing",
+        "source": "[x] & \"a\"",
+        "fields": {
+            "x": null
+        },
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "boolean concatenates",
+        "source": "\"x\" & (1 < 2)",
+        "ok": true,
+        "want": "xTRUE"
+    },
+    {
+        "name": "division by zero",
+        "source": "10 / 0",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "zero by zero",
+        "source": "0 / 0",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "modulo by zero",
+        "source": "10 % 0",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "division by a blank field",
+        "source": "1 / [a]",
+        "fields": {
+            "a": null
+        },
+        "want": {
+            "error": "#DIV/0!"
+        },
+        "ok": true
+    },
+    {
+        "name": "modulo takes the divisor's sign",
+        "source": "-7 % 3",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "an error passes through",
+        "source": "1 / 0 + 1",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "the left error comes first",
+        "source": "(1 / 0) * SQRT(-1)",
+        "want": {
+            "error": "#DIV/0!"
+        },
+        "ok": true
+    },
+    {
+        "name": "an error passes through a function",
+        "source": "ROUND(1 / 0, 2)",
+        "want": {
+            "error": "#DIV/0!"
+        },
+        "ok": true
+    },
+    {
+        "name": "float sum",
+        "source": "0.1 + 0.2",
+        "ok": true,
+        "want": 0.30000000000000004
+    },
+    {
+        "name": "large number as text",
+        "source": "CONCAT(1000000 * 1000000 * 1000000000)",
+        "ok": true,
+        "want": "1e+21"
+    },
+    {
+        "name": "small number as text",
+        "source": "CONCAT(0.0000001)",
+        "ok": true,
+        "want": "1e-7"
+    },
+    {
+        "name": "third as text",
+        "source": "CONCAT(1 / 3)",
+        "ok": true,
+        "want": "0.333333333333333"
+    },
+    {
+        "name": "float sum as text",
+        "source": "\"\" & (0.1 + 0.2)",
+        "want": "0.3",
+        "ok": true
+    },
+    {
+        "name": "& binds looser than +",
+        "source": "1 + 2 & 3",
+        "want": "33",
+        "ok": true
+    },
+    {
+        "name": "date minus date is days",
+        "source": "[end] - [start]",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "date plus days",
+        "source": "[start] + 10",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-25"
+        }
+    },
+    {
+        "name": "date minus days",
+        "source": "[start] - 20",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-23"
+        }
+    },
+    {
+        "name": "days plus date",
+        "source": "3 + [start]",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-18"
+        }
+    },
+    {
+        "name": "fractional days are part of a day",
+        "source": "[start] + 1.5",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-16 12:00"
+        }
+    },
+    {
+        "name": "fractional days back",
+        "source": "[start] - 1.5",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-13 12:00"
+        }
+    },
+    {
+        "name": "date plus numeric text",
+        "source": "[start] + \"2\"",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-17"
+        }
+    },
+    {
+        "name": "date and time plus a day",
+        "source": "[t] + 1",
+        "fields": {
+            "t": "2026-03-15T10:30:00"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-16 10:30"
+        }
+    },
+    {
+        "name": "dates compare",
+        "source": "[end] > [start]",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "date equals its text",
+        "source": "[end] == \"2026-03-20\"",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "dates differ",
+        "source": "[end] != [start]",
+        "fields": {
+            "start": "2026-03-15",
+            "end": "2026-03-20"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "date difference across summer time",
+        "source": "[b] - [a]",
+        "fields": {
+            "a": "2026-03-01",
+            "b": "2026-04-01"
+        },
+        "ok": true,
+        "want": 31
+    },
+    {
+        "name": "two dates added are day numbers",
+        "source": "\"2026-03-15\" + \"2026-03-20\"",
+        "ok": true,
+        "want": 92197
+    },
+    {
+        "name": "a date compares as its day number",
+        "source": "[d] > 46000",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "past date before today",
+        "source": "[d] < TODAY()",
+        "fields": {
+            "d": "2000-01-01"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "datedif days across summer time",
+        "source": "DATEDIF([a], [b], \"D\")",
+        "fields": {
+            "a": "2026-03-01",
+            "b": "2026-04-01"
+        },
+        "ok": true,
+        "want": 31
+    },
+    {
+        "name": "datedif days default unit",
+        "source": "DATEDIF([a], [b])",
+        "fields": {
+            "a": "2026-10-01",
+            "b": "2026-11-01"
+        },
+        "ok": true,
+        "want": 31
+    },
+    {
+        "name": "datedif months",
+        "source": "DATEDIF(\"2026-01-31\", \"2026-03-15\", \"M\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "datedif years",
+        "source": "DATEDIF(\"2020-05-10\", \"2026-05-09\", \"y\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "datedif unknown unit",
+        "source": "DATEDIF(\"2020-05-10\", \"2026-05-09\", \"W\")",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "datedif of no date",
+        "source": "DATEDIF(\"\", \"2026-05-09\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "datedif start after end",
+        "source": "DATEDIF(\"2026-05-09\", \"2026-05-01\")",
+        "want": {
+            "error": "#NUM!"
+        },
+        "ok": true
+    },
+    {
+        "name": "year and month",
+        "source": "YEAR([d]) * 100 + MONTH([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 202603
+    },
+    {
+        "name": "day of a UTC midnight",
+        "source": "DAY(\"2026-03-15T00:00:00.000Z\")",
+        "ok": true,
+        "want": 15
+    },
+    {
+        "name": "day of no date",
+        "source": "DAY([d])",
+        "fields": {
+            "d": ""
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "day of text that is not a date",
+        "source": "DAY([d])",
+        "fields": {
+            "d": "1,5"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "year of a day count",
+        "source": "YEAR(\"1000000000\")",
+        "ok": true,
+        "want": 2001
+    },
+    {
+        "name": "weekday Sunday first",
+        "source": "WEEKDAY(\"2026-03-15\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "weekday Monday first",
+        "source": "WEEKDAY(\"2026-03-15\", 2)",
+        "ok": true,
+        "want": 7
+    },
+    {
+        "name": "weekday Monday zero",
+        "source": "WEEKDAY(\"2026-03-15\", 3)",
+        "want": 6,
+        "ok": true
+    },
+    {
+        "name": "weekday type 11",
+        "source": "WEEKDAY(\"2026-03-16\", 11)",
+        "want": 1,
+        "ok": true
+    },
+    {
+        "name": "weekday type 13 starts Wednesday",
+        "source": "WEEKDAY(\"2026-03-16\", 13)",
+        "want": 6,
+        "ok": true
+    },
+    {
+        "name": "weekday type 17",
+        "source": "WEEKDAY(\"2026-03-15\", 17)",
+        "want": 1,
+        "ok": true
+    },
+    {
+        "name": "weekday unknown type",
+        "source": "WEEKDAY(\"2026-03-15\", 4)",
+        "want": {
+            "error": "#NUM!"
+        },
+        "ok": true
+    },
+    {
+        "name": "date runs over the month",
+        "source": "DATE(2026, 2, 30)",
+        "ok": true,
+        "want": {
+            "date": "2026-03-02"
+        }
+    },
+    {
+        "name": "two digit year",
+        "source": "DATE(26, 1, 1)",
+        "ok": true,
+        "want": {
+            "date": "1926-01-01"
+        }
+    },
+    {
+        "name": "year before 1900",
+        "source": "DATE(1850, 1, 1)",
+        "want": {
+            "date": "3750-01-01"
+        },
+        "ok": true
+    },
+    {
+        "name": "month zero is the month before",
+        "source": "DATE(2026, 0, 1)",
+        "want": {
+            "date": "2025-12-01"
+        },
+        "ok": true
+    },
+    {
+        "name": "year past 9999",
+        "source": "DATE(10000, 1, 1)",
+        "want": {
+            "error": "#NUM!"
+        },
+        "ok": true
+    },
+    {
+        "name": "year of a built date",
+        "source": "YEAR(DATE(2026, 13, 1))",
+        "ok": true,
+        "want": 2027
+    },
+    {
+        "name": "if true",
+        "source": "IF([qty] > 10, \"bulk\", \"single\")",
+        "fields": {
+            "qty": "12"
+        },
+        "ok": true,
+        "want": "bulk"
+    },
+    {
+        "name": "if text zero is false",
+        "source": "IF([flag], 1, 2)",
+        "fields": {
+            "flag": "0"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "if on text",
+        "source": "IF([name], 1, 2)",
+        "fields": {
+            "name": "abc"
+        },
+        "want": {
+            "error": "#VALUE!"
+        },
+        "ok": true
+    },
+    {
+        "name": "if on TRUE text",
+        "source": "IF([flag], 1, 2)",
+        "fields": {
+            "flag": "true"
+        },
+        "want": 1,
+        "ok": true
+    },
+    {
+        "name": "if leaves out the other branch's error",
+        "source": "IF(1, 2, 1 / 0)",
+        "want": 2,
+        "ok": true
+    },
+    {
+        "name": "if without else",
+        "source": "IF([flag], 1)",
+        "fields": {
+            "flag": ""
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "nested functions",
+        "source": "ROUND(SUM([a], MAX([b], 3)) / 2, 1)",
+        "fields": {
+            "a": "1",
+            "b": "10"
+        },
+        "ok": true,
+        "want": 5.5
+    },
+    {
+        "name": "if inside round",
+        "source": "ROUND(IF([a] > 0, [a] * 1.21, 0), 2)",
+        "fields": {
+            "a": "100"
+        },
+        "ok": true,
+        "want": 121
+    },
+    {
+        "name": "round half up at two places",
+        "source": "ROUND(2.345, 2)",
+        "ok": true,
+        "want": 2.35
+    },
+    {
+        "name": "round half away from zero",
+        "source": "ROUND(-2.5)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "round to tens",
+        "source": "ROUND(1234, -1)",
+        "ok": true,
+        "want": 1230
+    },
+    {
+        "name": "roundup",
+        "source": "ROUNDUP(1.231, 2)",
+        "ok": true,
+        "want": 1.24
+    },
+    {
+        "name": "rounddown goes toward zero",
+        "source": "ROUNDDOWN(-1.231, 2)",
+        "ok": true,
+        "want": -1.23
+    },
+    {
+        "name": "roundup goes away from zero",
+        "source": "ROUNDUP(-1.231, 2)",
+        "want": -1.24,
+        "ok": true
+    },
+    {
+        "name": "roundup to hundreds",
+        "source": "ROUNDUP(1201, -2)",
+        "want": 1300,
+        "ok": true
+    },
+    {
+        "name": "round of 1.005",
+        "source": "ROUND(1.005, 2)",
+        "want": 1.01,
+        "ok": true
+    },
+    {
+        "name": "round of text",
+        "source": "ROUND(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "min",
+        "source": "MIN(3, [a], 1)",
+        "fields": {
+            "a": "2"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "max of nothing",
+        "source": "MAX()",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "min with text",
+        "source": "MIN(1, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "min skips a text field",
+        "source": "MIN(5, [t])",
+        "fields": {
+            "t": "x"
+        },
+        "want": 5,
+        "ok": true
+    },
+    {
+        "name": "sum skips blank and text fields",
+        "source": "SUM([a], [b], [c])",
+        "fields": {
+            "a": "2",
+            "b": "",
+            "c": "x"
+        },
+        "want": 2,
+        "ok": true
+    },
+    {
+        "name": "average skips blank fields",
+        "source": "AVERAGE([a], [b])",
+        "fields": {
+            "a": "4",
+            "b": ""
+        },
+        "want": 4,
+        "ok": true
+    },
+    {
+        "name": "sum of an error",
+        "source": "SUM(1, 1 / 0)",
+        "want": {
+            "error": "#DIV/0!"
+        },
+        "ok": true
+    },
+    {
+        "name": "sum reads comparisons",
+        "source": "SUM(1, \"2\", 1 < 2)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "TRUE is a word",
+        "source": "SUM(true)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "false is a word in any case",
+        "source": "false & \"\"",
+        "want": "FALSE",
+        "ok": true
+    },
+    {
+        "name": "TRUE() is a function",
+        "source": "TRUE()",
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "average of nothing",
+        "source": "AVERAGE()",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "average",
+        "source": "AVERAGE(1, 2, 6)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "product",
+        "source": "PRODUCT(2, 3)",
+        "ok": true,
+        "want": 6
+    },
+    {
+        "name": "power",
+        "source": "POWER(2, 10)",
+        "ok": true,
+        "want": 1024
+    },
+    {
+        "name": "power to a blank field",
+        "source": "POWER(1, [x])",
+        "fields": {
+            "x": ""
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "power of zero to a negative",
+        "source": "POWER(0, -1)",
+        "want": {
+            "error": "#DIV/0!"
+        },
+        "ok": true
+    },
+    {
+        "name": "fractional power of a negative",
+        "source": "POWER(-8, 0.5)",
+        "want": {
+            "error": "#NUM!"
+        },
+        "ok": true
+    },
+    {
+        "name": "fractional power is cut to 15 digits",
+        "source": "POWER(1.5, 1.5)",
+        "ok": true,
+        "want": 1.83711730708738
+    },
+    {
+        "name": "sqrt",
+        "source": "SQRT(16)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "sqrt of a negative",
+        "source": "SQRT(-1)",
+        "want": {
+            "error": "#NUM!"
+        },
+        "ok": true
+    },
+    {
+        "name": "abs",
+        "source": "ABS(-3)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "and with text zero",
+        "source": "AND(1, \"0\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "or of plain text",
+        "source": "OR(\"\", 0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "or skips text fields",
+        "source": "OR([t], 1)",
+        "fields": {
+            "t": "x"
+        },
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "and of no logical values",
+        "source": "AND([t])",
+        "fields": {
+            "t": "x"
+        },
+        "want": {
+            "error": "#VALUE!"
+        },
+        "ok": true
+    },
+    {
+        "name": "not of text zero",
+        "source": "NOT(\"0\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "concat skips missing",
+        "source": "CONCAT(\"a\", [n], [m])",
+        "fields": {
+            "n": "5"
+        },
+        "unset": [
+            "m"
+        ],
+        "ok": true,
+        "want": "a5"
+    },
+    {
+        "name": "concatenate null",
+        "source": "CONCATENATE([x], \"b\")",
+        "fields": {
+            "x": null
+        },
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "array field",
+        "source": "CONCAT([tags])",
+        "fields": {
+            "tags": [
+                "a",
+                "b"
+            ]
+        },
+        "ok": true,
+        "want": "a,b"
+    },
+    {
+        "name": "array length",
+        "source": "LEN([tags])",
+        "fields": {
+            "tags": [
+                "a",
+                "b"
+            ]
+        },
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "len counts accents once",
+        "source": "LEN(\"héllo\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "len counts an emoji twice",
+        "source": "LEN(\"😀\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "len of a number",
+        "source": "LEN(1.50)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "trim",
+        "source": "TRIM(\"  a   b  \")",
+        "ok": true,
+        "want": "a b"
+    },
+    {
+        "name": "upper and lower",
+        "source": "UPPER(\"abc\") & LOWER(\"DEF\")",
+        "ok": true,
+        "want": "ABCdef"
+    },
+    {
+        "name": "left",
+        "source": "LEFT(\"abcdef\", 3)",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "left of zero is nothing",
+        "source": "LEFT(\"abc\", 0)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "left of negative",
+        "source": "LEFT(\"abc\", -1)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "right",
+        "source": "RIGHT(\"abcdef\", 2)",
+        "ok": true,
+        "want": "ef"
+    },
+    {
+        "name": "right of negative",
+        "source": "RIGHT(\"abc\", -1)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "right past the length",
+        "source": "RIGHT(\"abc\", 10)",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "mid",
+        "source": "MID(\"abcdef\", 2, 3)",
+        "ok": true,
+        "want": "bcd"
+    },
+    {
+        "name": "mid past the end",
+        "source": "MID(\"abc\", 10, 2)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "mid from zero",
+        "source": "MID(\"abc\", 0, 1)",
+        "want": {
+            "error": "#VALUE!"
+        },
+        "ok": true
+    },
+    {
+        "name": "tax total",
+        "source": "TAX_TOTAL(2, 100, 21)",
+        "ok": true,
+        "want": 242
+    },
+    {
+        "name": "tax amount",
+        "source": "TAX_AMOUNT(2, 9.99, 21)",
+        "ok": true,
+        "want": 4.2
+    },
+    {
+        "name": "tax with no rate",
+        "source": "TAX_TOTAL(2, 100)",
+        "ok": true,
+        "want": 200
+    },
+    {
+        "name": "and returns a side",
+        "source": "1 < 2 && 3 > 4",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "or of text is an error",
+        "source": "0 || \"x\"",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "or gives TRUE or FALSE",
+        "source": "0 || 2",
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "and gives TRUE or FALSE",
+        "source": "\"TRUE\" && 5",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "not",
+        "source": "!0",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "negate a field",
+        "source": "-[a]",
+        "fields": {
+            "a": "5"
+        },
+        "ok": true,
+        "want": -5
+    },
+    {
+        "name": "texts equal",
+        "source": "\"a\" == \"a\"",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "number text equals number",
+        "source": "\"1.0\" == 1",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "two unanswered fields are equal",
+        "source": "[a] == [b]",
+        "unset": [
+            "a",
+            "b"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "unanswered field equals empty text",
+        "source": "[a] == \"\"",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "blank field equals zero",
+        "source": "[a] == 0",
+        "fields": {
+            "a": ""
+        },
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "texts order",
+        "source": "\"abc\" < \"abd\"",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "texts compare ignoring case",
+        "source": "\"a\" = \"A\"",
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "a number is below text",
+        "source": "5 < \"a\"",
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "not equal sign",
+        "source": "1 <> 2",
+        "want": true,
+        "ok": true
+    },
+    {
+        "name": "escaped quote",
+        "source": "'it\\'s' & \"!\"",
+        "ok": true,
+        "want": "it's!"
+    },
+    {
+        "name": "escaped double quote",
+        "source": "\"a\\\"b\"",
+        "ok": true,
+        "want": "a\"b"
+    },
+    {
+        "name": "field reference with spaces",
+        "source": "[ qty ] * 2",
+        "fields": {
+            "qty": "3"
+        },
+        "ok": true,
+        "want": 6
+    },
+    {
+        "name": "case of a function name",
+        "source": "round(1.26, 1)",
+        "ok": true,
+        "want": 1.3
+    },
+    {
+        "name": "unfinished",
+        "source": "1 +",
+        "ok": false
+    },
+    {
+        "name": "unclosed reference",
+        "source": "[a",
+        "fields": {
+            "a": "1"
+        },
+        "ok": false
+    },
+    {
+        "name": "unknown function",
+        "source": "FOO(1)",
+        "ok": false
+    },
+    {
+        "name": "unknown field",
+        "source": "[nope] + 1",
+        "fields": {
+            "a": "1"
+        },
+        "ok": false
+    },
+    {
+        "name": "single equals compares",
+        "source": "1 = 1",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "name without call",
+        "source": "SUM 1",
+        "ok": false
+    },
+    {
+        "name": "unclosed parenthesis",
+        "source": "(1",
+        "ok": false
+    },
+    {
+        "name": "empty formula",
+        "source": "",
+        "ok": false
+    },
+    {
+        "name": "exponent is not a number",
+        "source": "1e3",
+        "ok": false
+    },
+    {
+        "name": "leading point",
+        "source": "[a] * .5",
+        "fields": {
+            "a": "1"
+        },
+        "ok": false
+    },
+    {
+        "name": "unclosed string",
+        "source": "\"abc",
+        "ok": false
+    }
+]
