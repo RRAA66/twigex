@@ -22,7 +22,8 @@ type openAccess struct{}
 
 func (openAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable { return tables }
 func (openAccess) AssignedOnlyAll() bool                                              { return false }
-func (openAccess) AssignedOnly(_ string) bool                                         { return false }
+func (openAccess) RowScopes(_ string) []model.RowScope                                { return nil }
+func (openAccess) RecordLimits() map[string][]string                                  { return nil }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 
@@ -80,6 +81,10 @@ func (f *fakeAccessWorkspaceStore) GetRolesByName(names []string, _ string) ([]m
 	}
 	return out, nil
 }
+func (*fakeAccessWorkspaceStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetTablePermissionsForRoles(_ []string, _ string) ([]model.TablePermission, error) {
 	return f.tablePerms, nil
 }
@@ -249,7 +254,7 @@ func TestWithoutEnterpriseAWorkspaceRoleNextToAPerTableRoleStillApplies(t *testi
 	}
 
 	access := a.resolveAccess(in)
-	if !access.AssignedOnly(tbl1) || access.AssignedOnly(tbl2) {
+	if len(access.RowScopes(tbl1)) == 0 || len(access.RowScopes(tbl2)) > 0 {
 		t.Errorf("assigned-only: want only %s restricted", tbl1)
 	}
 }

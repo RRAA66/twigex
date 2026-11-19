@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -21,6 +22,7 @@ type fakeBatchAccessStore struct {
 	roles       []model.ProjectWorkspaceRole
 	tablePerms  []model.TablePermission
 	shared      map[string][]string
+	rulesErr    error
 }
 
 func (f fakeBatchAccessStore) GetUserByUserID(userID, _ string) (*model.WorkspaceMember, error) {
@@ -54,6 +56,10 @@ func (f fakeBatchAccessStore) GetRolesByName(names []string, _ string) ([]model.
 		}
 	}
 	return out, nil
+}
+
+func (f fakeBatchAccessStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, f.rulesErr
 }
 
 func (f fakeBatchAccessStore) GetTablePermissionsForRoles(roleIDs []string, _ string) ([]model.TablePermission, error) {
@@ -127,6 +133,25 @@ func TestBuildAccessInputsMatchesBuildAccessInput(t *testing.T) {
 	}
 	if perms := got["viewer"].TablePerms; perms != nil {
 		t.Errorf("viewer has no per-table role, so no table permissions, got %+v", perms)
+	}
+}
+
+// A store failure must not read as having no roles, which grants every
+// table to a user of a workspace without enterprise roles.
+func TestAccessInputsAreUnreadWhenTheRulesCannotBeLoaded(t *testing.T) {
+	ws := fakeBatchAccessStore{
+		memberRoles: map[string]string{"per": "per"},
+		roles:       []model.ProjectWorkspaceRole{{ID: "r-per", Name: "per", PerTableMode: true}},
+		rulesErr:    errors.New("down"),
+	}
+	app := batchAccessApp(ws)
+	user := model.User{ID: "per", Role: model.SystemUserRoleId}
+
+	if in := app.buildAccessInput(user, "ws"); !in.Unread {
+		t.Errorf("single: got %+v, want unread", in)
+	}
+	if in := app.buildAccessInputs(context.Background(), []model.User{user}, "ws")["per"]; !in.Unread {
+		t.Errorf("batched: got %+v, want unread", in)
 	}
 }
 

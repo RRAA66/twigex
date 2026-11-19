@@ -8,12 +8,22 @@ import "github.com/twigex/twigex/model"
 type AccessInput struct {
 	Roles      []model.ProjectWorkspaceRole
 	TablePerms []model.TablePermission
+	RowRules   []model.RowRule
+	// Unread marks an input whose roles or rules could not be read, which
+	// grants no access at all.
+	Unread bool
 }
 
 type WorkspaceAccess interface {
 	VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable
 	AssignedOnlyAll() bool
-	AssignedOnly(tableID string) bool
+	// RowScopes lists the rows each role showing the table shows; a row is
+	// shown when it is in any one. None when one of those roles shows every
+	// row.
+	RowScopes(tableID string) []model.RowScope
+	// RecordLimits maps each table whose records every role limits to the
+	// record ids the user may see; links to such a table must point at them.
+	RecordLimits() map[string][]string
 	CanPerformRowAction(tableID, workspacePerm, tableAction string) bool
 	TableHasPermission(tableID, action string) bool
 }

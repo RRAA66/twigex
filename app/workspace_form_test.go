@@ -136,12 +136,12 @@ func (r formRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess
 }
 
 type formAccess struct {
+	openAccess
 	hiddenTable string
 	in          interfaces.AccessInput
 }
 
 func (formAccess) AssignedOnlyAll() bool               { return false }
-func (formAccess) AssignedOnly(string) bool            { return false }
 func (formAccess) TableHasPermission(_, _ string) bool { return false }
 func (f formAccess) CanPerformRowAction(tableID, workspacePerm, tableAction string) bool {
 	return rolesAddUp(f.in, tableID, workspacePerm, tableAction)

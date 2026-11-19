@@ -252,6 +252,8 @@ func (f *fakeKanbanOrderStore) GetKanbanRestIDs(_ context.Context, _ string, fil
 	return f.rest, nil
 }
 
+func (f *fakeKanbanOrderStore) GetTaskAssigneeID(string, string) (string, error) { return "", nil }
+
 func (f *fakeKanbanOrderStore) UpdateViewName(_, _, _, name string) error {
 	f.renamed = name
 	return nil

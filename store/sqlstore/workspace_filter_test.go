@@ -427,17 +427,17 @@ func TestDeleteTaskTxDeletesTheTasksTogether(t *testing.T) {
 	}
 }
 
-func TestTaskAssigneesAndAPickerLimitedToOwnTasks(t *testing.T) {
+func TestOwnTasksMatchAndAPickerLimitedToThem(t *testing.T) {
 	w := setupFilterTables(t)
 	mustExec(t, "UPDATE `"+filterTaskTable+"` SET assignee = CASE id WHEN 't1' THEN 'anna' WHEN 't2' THEN 'bob' ELSE NULL END")
 	ctx := context.Background()
+	anna := model.SQLFilter{SQL: "`assignee` = ?", Args: []any{"anna"}}
 
-	owners, err := w.GetTaskAssignees(ctx, filterTaskTable, []string{"t1", "t2", "t3", "missing"})
-	if err != nil || owners["t1"] != "anna" || owners["t2"] != "bob" || owners["t3"] != "" || len(owners) != 3 {
-		t.Errorf("assignees = %v, %v; want t1 anna, t2 bob, t3 no one", owners, err)
+	visible, err := w.RowsMatching(ctx, filterTaskTable, []string{"t1", "t2", "t3", "missing"}, anna)
+	if err != nil || !visible["t1"] || len(visible) != 1 {
+		t.Errorf("anna's tasks = %v, %v; want only t1", visible, err)
 	}
 
-	anna := model.SQLFilter{SQL: "`assignee` = ?", Args: []any{"anna"}}
 	rows, err := w.GetLinkedRecordsLite(ctx, filterTaskTable, "", nil, 10, 0, anna)
 	if got := rowIDs(rows); err != nil || !slices.Equal(got, []string{"t1"}) {
 		t.Errorf("anna's picker = %v, %v; want only her t1", got, err)

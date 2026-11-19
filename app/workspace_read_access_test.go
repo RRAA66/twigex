@@ -227,3 +227,43 @@ func TestRowActionsNeedMembershipWithoutEnterpriseRoles(t *testing.T) {
 		})
 	}
 }
+
+type rowsLiteStore struct {
+	*fakeTaskWriteStore
+	read []string
+}
+
+func (r *rowsLiteStore) GetLinkedRecordsLite(_ context.Context, tableName, _ string, _ []string, _, _ int, _ model.SQLFilter) ([]map[string]any, error) {
+	r.read = append(r.read, tableName)
+	return []map[string]any{{"id": "r1", "name": "Secret"}}, nil
+}
+
+func (r *rowsLiteStore) GetTableParentID(string) string { return "t-a" }
+
+func TestRowsLiteNamesOnlyRowsOfATableTheUserSees(t *testing.T) {
+	cases := []struct {
+		name, table, hidden string
+		ok                  bool
+	}{
+		{"a table the user sees", "t-a", "", true},
+		{"a table the role hides", "t-secret", "t-secret", false},
+		{"the options of a table the user sees", "t-priority", "t-priority", true},
+		{"the options of a table the role hides", "t-priority", "t-a", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ws := taskWriteApp()
+			fake := &rowsLiteStore{fakeTaskWriteStore: ws}
+			a.Store.Workspace = fake
+			a.WorkspaceRoles = fixedRoles{stubAppAccess{hiddenTable: tc.hidden}}
+
+			_, appErr := a.GetLinkedRecordsLite(context.Background(), "ws", tc.table, "", nil, 50, 0, workspaceAdmin)
+			if tc.ok && appErr != nil {
+				t.Fatalf("got %v, want the rows", appErr)
+			}
+			if !tc.ok && (appErr == nil || appErr.Status != http.StatusForbidden || len(fake.read) != 0) {
+				t.Fatalf("got %v after reading %v, want 403 and nothing read", appErr, fake.read)
+			}
+		})
+	}
+}

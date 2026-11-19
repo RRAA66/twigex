@@ -404,6 +404,10 @@ func (f *fakeFormImageReaders) GetTaskAssigneeID(string, string) (string, error)
 	return "someone-else", nil
 }
 
+func (f *fakeFormImageReaders) RowsMatching(context.Context, string, []string, model.SQLFilter) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+
 func (f *fakeFormImageReaders) IsTableSingleSelect(string) (bool, error) {
 	return false, nil
 }

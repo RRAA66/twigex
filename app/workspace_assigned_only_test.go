@@ -29,7 +29,12 @@ type assignedOnlyAccess struct {
 	tables map[string]bool
 }
 
-func (a assignedOnlyAccess) AssignedOnly(tableID string) bool { return a.tables[tableID] }
+func (a assignedOnlyAccess) RowScopes(tableID string) []model.RowScope {
+	if a.tables[tableID] {
+		return []model.RowScope{{OwnerColumn: "assignee"}}
+	}
+	return nil
+}
 
 type fakeAssignedOnlyStore struct {
 	fakeReadAccessStore
@@ -247,22 +252,30 @@ func TestAssignedOnlyLeavesOptionTablesWhole(t *testing.T) {
 	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
 	a, _ := assignedOnlyApp(map[string]bool{"t-mine": true, "t-statuses": true})
 
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-statuses"); got.SQL != "" {
+	if got := a.rowScope(anna, "ws-a", "t-statuses"); got.SQL != "" {
 		t.Errorf("status options filtered by %q, want every option shown", got.SQL)
 	}
-	if got := a.assignedOnlyFilter(anna, "ws-a", "t-mine"); got.SQL != "`assignee` = ?" {
+	if got := a.rowScope(anna, "ws-a", "t-mine"); got.SQL != "`assignee` = ?" {
 		t.Errorf("task table filter = %q, want her tasks only", got.SQL)
 	}
 }
 
-func (f *fakeAssignedOnlyStore) GetTaskAssignees(_ context.Context, _ string, ids []string) (map[string]string, error) {
-	owners := map[string]string{}
+// RowsMatching cannot run the filter, so it answers that anna, the one user
+// these tests limit, sees her own task.
+func (f *fakeAssignedOnlyStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	return matchingIDs(ids, "own"), nil
+}
+
+// matchingIDs is a fake RowsMatching's answer: the asked ids among those the
+// test says the user sees.
+func matchingIDs(ids []string, seen ...string) map[string]bool {
+	visible := map[string]bool{}
 	for _, id := range ids {
-		if assignee, err := f.GetTaskAssigneeID("", id); err == nil {
-			owners[id] = assignee
+		if slices.Contains(seen, id) {
+			visible[id] = true
 		}
 	}
-	return owners, nil
+	return visible
 }
 
 func TestLinksToOthersTasksLoseTheirNames(t *testing.T) {

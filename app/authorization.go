@@ -145,10 +145,23 @@ func (a *App) holdsCollimatoWorkspaceAdmin(user model.User, workspaceID string) 
 // Combines a user's direct workspace roles with the roles from any groups they
 // belong to, deduplicated.
 func (a *App) effectiveWorkspaceRoleNames(userID, workspaceID string) ([]string, bool) {
+	roles, err := a.workspaceRoleNames(userID, workspaceID)
+	if err != nil {
+		return nil, false
+	}
+
+	return roles, len(roles) > 0
+}
+
+func (a *App) workspaceRoleNames(userID, workspaceID string) ([]string, error) {
 	seen := map[string]bool{}
 	var roles []string
 
-	workspaceUser, _ := a.Store.Workspace.GetUserByUserID(userID, workspaceID)
+	workspaceUser, err := a.Store.Workspace.GetUserByUserID(userID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
 	if workspaceUser != nil {
 		for _, r := range strings.Split(workspaceUser.Role, " ") {
 			if !seen[r] {
@@ -158,7 +171,11 @@ func (a *App) effectiveWorkspaceRoleNames(userID, workspaceID string) ([]string,
 		}
 	}
 
-	groupRoles, _ := a.Store.Workspace.GetGroupRolesForUser(userID, workspaceID)
+	groupRoles, err := a.Store.Workspace.GetGroupRolesForUser(userID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, r := range groupRoles {
 		if !seen[r] {
 			seen[r] = true
@@ -166,7 +183,7 @@ func (a *App) effectiveWorkspaceRoleNames(userID, workspaceID string) ([]string,
 		}
 	}
 
-	return roles, len(roles) > 0
+	return roles, nil
 }
 
 func (a *App) ProjectWorkspaceGrantPermission(user model.User, workspaceId, permissionId string) bool {
@@ -234,7 +251,8 @@ func (a *App) CanPerformRowAction(user model.User, workspaceID, tableID, workspa
 // named by its id. A task that does not exist is refused the same way, so
 // the answer does not tell which ids are tasks.
 func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID string) *model.AppError {
-	if a.assignedOnlyFilter(user, workspaceID, tableID).SQL == "" {
+	scope := a.rowScope(user, workspaceID, tableID)
+	if scope.SQL == "" {
 		return nil
 	}
 
@@ -243,8 +261,11 @@ func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID st
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	assignee, err := a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
-	if err != nil || assignee != user.ID {
+	ctx, cancel := a.dbCtx(context.Background())
+	defer cancel()
+
+	visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+	if err != nil || !visible[taskID] {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
@@ -257,18 +278,19 @@ func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID st
 // sent without its name. A cell whose owners cannot be read is hidden whole.
 func (a *App) restrictLinkedItems(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, user model.User, workspaceID string) {
 	access := a.resolveAccess(a.buildAccessInput(user, workspaceID))
-	a.hideUnseenLinks(ctx, rows, headers, user.ID, access.AssignedOnly)
+	a.hideUnseenLinks(ctx, rows, headers, user.ID, func(tableID string) model.SQLFilter {
+		return a.rowScopeFilter(access, user.ID, tableID)
+	})
 }
 
-// hideUnseenLinks is restrictLinkedItems for a caller that already knows
-// which tables show the user only their own tasks.
-func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, userID string, ownTasksOnly func(tableID string) bool) {
+func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, userID string, rowScope func(tableID string) model.SQLFilter) {
 	for _, header := range headers {
 		if header.LinkedID == "" || header.SingleSelect || header.ParentTableID == "" {
 			continue
 		}
 
-		if !ownTasksOnly(header.ParentTableID) {
+		scope := rowScope(header.ParentTableID)
+		if scope.SQL == "" {
 			continue
 		}
 
@@ -284,10 +306,10 @@ func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}
 			continue
 		}
 
-		owners := map[string]string{}
+		visible := map[string]bool{}
 		tableName, err := a.Store.Workspace.GetTableName(header.ParentTableID)
 		if err == nil {
-			owners, err = a.Store.Workspace.GetTaskAssignees(ctx, tableName, ids)
+			visible, err = a.Store.Workspace.RowsMatching(ctx, tableName, ids, scope)
 		}
 
 		if err != nil {
@@ -302,7 +324,7 @@ func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}
 
 			shown := make([]model.LinkedItem, len(links))
 			for i, link := range links {
-				if err == nil && owners[link.ID] == userID {
+				if err == nil && visible[link.ID] {
 					shown[i] = link
 				} else {
 					shown[i] = model.LinkedItem{ID: link.ID, Restricted: true}
