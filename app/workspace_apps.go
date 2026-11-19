@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
@@ -230,6 +231,11 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	access, appErr := a.appAccess(ctx, user, workspaceID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
 	// Membership and grid access of the apps' own workspace were checked
 	// above.
 	filter := a.newAppSectionFilter(user)
@@ -237,8 +243,10 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 
 	visible := make([]model.WorkspaceApp, 0, len(apps))
 	for _, app := range apps {
-		app.Sections = filter.sections(app.Sections)
-		visible = append(visible, app)
+		if access.AppVisible(app.ID) {
+			app.Sections = filter.sections(app.Sections)
+			visible = append(visible, app)
+		}
 	}
 
 	return visible, nil
@@ -655,7 +663,43 @@ func (a *App) GetAllTablesForUser(ctx context.Context, workspaceID string, user 
 }
 
 func (a *App) enforceAppAccessAndLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
-	return a.appMemberLevel(ctx, app, user)
+	level, appErr := a.appMemberLevel(ctx, app, user)
+	if appErr != nil || user == nil {
+		return level, appErr
+	}
+
+	access, appErr := a.appAccess(ctx, *user, app.WorkspaceID)
+	if appErr != nil {
+		return 0, appErr
+	}
+
+	if !access.AppVisible(app.ID) {
+		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	return max(level, access.AppLevel(app.ID)), nil
+}
+
+// App entries are read only here, so table checks elsewhere don't pay for
+// the extra query.
+func (a *App) appAccess(ctx context.Context, user model.User, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
+	return a.appAccessFromInput(ctx, a.buildAccessInput(user, workspaceID), workspaceID)
+}
+
+func (a *App) appAccessFromInput(ctx context.Context, in interfaces.AccessInput, workspaceID string) (interfaces.WorkspaceAccess, *model.AppError) {
+	roleIDs := make([]string, 0, len(in.Roles))
+	for _, r := range in.Roles {
+		roleIDs = append(roleIDs, r.ID)
+	}
+
+	perms, err := a.Store.Workspace.GetAppPermissionsForRoles(ctx, roleIDs, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to read app permissions", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_access_failed", http.StatusInternalServerError)
+	}
+
+	in.AppPerms = perms
+	return a.resolveAccess(in), nil
 }
 
 // Who may use an app is set on workspace roles; an app_members row can only
@@ -1758,4 +1802,108 @@ func (e *AppSessionsExport) writeSession(ctx context.Context, out *csv.Writer, s
 	}
 
 	return nil
+}
+
+func (a *App) GetRoleAppPermissions(ctx context.Context, user model.User, workspaceID, roleID string) ([]model.AppPermission, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	perms, err := a.Store.Workspace.GetAppPermissionsForRole(ctx, roleID, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get app permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return nil, model.NewAppError("workspace.app_permissions_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	return perms, nil
+}
+
+func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, workspaceID, roleID string, perms []model.AppPermission) *model.AppError {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.guardProjectRoleEdit(user, workspaceID, roleID); appErr != nil {
+		return appErr
+	}
+
+	if _, err := a.Store.Workspace.GetRoleByID(workspaceID, roleID); err != nil {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	// nil means the client sent no app access, which must leave it as stored;
+	// an empty list clears it.
+	if perms == nil {
+		return nil
+	}
+
+	if repeats(perms, func(p model.AppPermission) [2]string { return [2]string{p.AppID, p.Action} }) {
+		return model.NewAppError("workspace.app_permissions_invalid", http.StatusBadRequest)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	apps, err := a.Store.Workspace.GetAppsByWorkspace(ctx, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to list apps for role app permissions", "workspace_id", workspaceID, "error", err)
+		return model.NewAppError("workspace.app_permissions_update_failed", http.StatusInternalServerError)
+	}
+
+	inWorkspace := make(map[string]bool, len(apps))
+	for _, app := range apps {
+		inWorkspace[app.ID] = true
+	}
+
+	for _, p := range perms {
+		if !inWorkspace[p.AppID] || !validAppAction(p.Action) || p.Level < 0 || p.Level > model.MaxAppPermLevel {
+			return model.NewAppError("workspace.app_permissions_invalid", http.StatusBadRequest)
+		}
+	}
+
+	if err := a.Store.Workspace.UpdateAppPermissionsForRole(ctx, roleID, workspaceID, perms); err != nil {
+		tlog.Errorw("Failed to set app permissions for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
+		return model.NewAppError("workspace.app_permissions_update_failed", http.StatusInternalServerError)
+	}
+
+	return nil
+}
+
+func validAppAction(action string) bool {
+	switch action {
+	case model.AppActionView, model.AppActionHidden:
+		return true
+	}
+
+	return false
+}
+
+// Unfiltered by the caller's own access, so a role editor can grant any app.
+func (a *App) GetWorkspaceAppsForRoleEditor(ctx context.Context, workspaceID string, user model.User) ([]model.WorkspaceApp, *model.AppError) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateRoles) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	apps, err := a.Store.Workspace.GetAppsByWorkspace(ctx, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to list apps for role editor", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	result := make([]model.WorkspaceApp, 0, len(apps))
+	for _, app := range apps {
+		result = append(result, model.WorkspaceApp{ID: app.ID, WorkspaceID: app.WorkspaceID, Name: app.Name})
+	}
+
+	return result, nil
 }

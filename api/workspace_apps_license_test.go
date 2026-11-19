@@ -32,7 +32,7 @@ func rolesLicense() *model.License {
 }
 
 var appBuilderRoutePaths = []string{
-	"/apps", "/row-rules", "/field-permissions", "/status-moves",
+	"/apps", "/app-permissions", "/row-rules", "/field-permissions", "/status-moves",
 	"/link-fields-for-role-editor", "/fields-for-role-editor", "/statuses-for-role-editor",
 }
 
@@ -97,8 +97,8 @@ func TestAppBuilderEndpointsNeedTheLicenceAndTheEnterpriseModule(t *testing.T) {
 			a.Server.License = tc.license
 
 			handlers := appBuilderHandlers(t, a)
-			if len(handlers) != 26 {
-				t.Fatalf("want 26 App Builder routes, got %d", len(handlers))
+			if len(handlers) != 29 {
+				t.Fatalf("want 29 App Builder routes, got %d", len(handlers))
 			}
 
 			for route, h := range handlers {

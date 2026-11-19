@@ -2224,6 +2224,18 @@
     "translation": "Neizdevās atjaunināt lauku. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Neizdevās iegūt lietotnes atļaujas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Neizdevās atjaunināt lietotnes atļaujas. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "Lietotnes atļaujās ir nezināma lietotne, darbība vai līmenis."
+  },
+  {
     "id": "workspace.row_rules_retrieval_failed",
     "translation": "Neizdevās iegūt rindu noteikumus. Lūdzu, mēģiniet vēlreiz."
   },
@@ -2334,6 +2346,10 @@
   {
     "id": "workspace.app_linked_not_found",
     "translation": "Saistītā tabula nav atrasta"
+  },
+  {
+    "id": "workspace.app_access_failed",
+    "translation": "Neizdevās pārbaudīt piekļuvi"
   },
   {
     "id": "workspace.app_section_locked",

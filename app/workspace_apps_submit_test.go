@@ -40,6 +40,7 @@ type fakeAppSubmitStore struct {
 	insertErrTable   string
 	sessions         []*model.WorkspaceAppSession
 	attachments      []model.WorkspaceAttachment
+	appPerms         []model.AppPermission
 	// Workspaces the user is not a member of, whatever workspaceMembers says.
 	outsideWorkspaces map[string]bool
 	linkedRowsAccess  []model.SQLFilter
@@ -161,6 +162,10 @@ func (f *fakeAppSubmitStore) GetRolesByName(names []string, _ string) ([]model.P
 		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, Permissions: permissions})
 	}
 	return roles, nil
+}
+
+func (f *fakeAppSubmitStore) GetAppPermissionsForRoles(context.Context, []string, string) ([]model.AppPermission, error) {
+	return f.appPerms, nil
 }
 
 func (f *fakeAppSubmitStore) GetAppSessionsBySubmitter(_ context.Context, _, userID string, _ int) ([]model.WorkspaceAppSession, error) {

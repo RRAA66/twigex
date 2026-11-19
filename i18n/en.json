@@ -2284,6 +2284,18 @@
     "translation": "Failed to update field. Please try again."
   },
   {
+    "id": "workspace.app_permissions_retrieval_failed",
+    "translation": "Failed to retrieve app permissions. Please try again."
+  },
+  {
+    "id": "workspace.app_permissions_update_failed",
+    "translation": "Failed to update app permissions. Please try again."
+  },
+  {
+    "id": "workspace.app_permissions_invalid",
+    "translation": "The app permissions contain an unknown app, action or level."
+  },
+  {
     "id": "workspace.row_rules_retrieval_failed",
     "translation": "Failed to retrieve row rules. Please try again."
   },
@@ -2394,6 +2406,10 @@
   {
     "id": "workspace.app_linked_not_found",
     "translation": "Linked table not found"
+  },
+  {
+    "id": "workspace.app_access_failed",
+    "translation": "Failed to verify access"
   },
   {
     "id": "workspace.app_section_locked",

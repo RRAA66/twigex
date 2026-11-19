@@ -16,10 +16,12 @@ import (
 
 type stubAppAccess struct {
 	openAccess
+	hidden      bool
 	noCreate    bool
 	hiddenTable string
 	ownOnly     string
 	noCreateIn  string
+	roleLevel   int
 }
 
 func (s stubAppAccess) RowScopes(tableID string) []model.RowScope {
@@ -28,6 +30,9 @@ func (s stubAppAccess) RowScopes(tableID string) []model.RowScope {
 	}
 	return nil
 }
+
+func (s stubAppAccess) AppVisible(string) bool { return !s.hidden }
+func (s stubAppAccess) AppLevel(string) int    { return s.roleLevel }
 
 func (s stubAppAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
 	visible := make([]model.WorkspaceTable, 0, len(tables))
@@ -56,6 +61,35 @@ func roleTestApp() *model.WorkspaceApp {
 		Sections: []model.WorkspaceAppSection{
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 		},
+	}
+}
+
+func TestEnforceAppAccessAndLevel_RoleHidesApp(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+
+	_, appErr := a.enforceAppAccessAndLevel(context.Background(), fake.app, testAppUser)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 when the user's roles hide the app", appErr)
+	}
+}
+
+func TestEnforceAppAccessAndLevel_RoleRaisesLevel(t *testing.T) {
+	fake := &fakeAppSubmitStore{
+		app:              roleTestApp(),
+		workspaceMembers: map[string]bool{"u1": true},
+		appMembers:       map[string]int{"u1": 1},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{roleLevel: 3}}
+
+	level, appErr := a.enforceAppAccessAndLevel(context.Background(), fake.app, testAppUser)
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if level != 3 {
+		t.Errorf("level = %d, want 3, the higher of the member level and the role level", level)
 	}
 }
 
@@ -94,6 +128,141 @@ func TestSubmitPublicApp_OutsiderIsRefused(t *testing.T) {
 	}
 	if len(fake.rows) != 0 {
 		t.Errorf("got %d rows, want none", len(fake.rows))
+	}
+}
+
+// Seeing an app's tables in Grid shows its submissions only to someone whose
+// roles let them open the app; editing apps needs no more.
+func TestAppSessionAccess_NeedsTheAppOpen(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	ws.memberRole = "member"
+	ws.perTableRole = true
+	user := model.User{ID: "u1"}
+
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", user, 50, 0, 0, 0); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("sessions of an app the role does not open: %v, want 403", appErr)
+	}
+	if _, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", user); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("detail of an app the role does not open: %v, want 403", appErr)
+	}
+	if _, appErr := exportAppCSV(a, user, 0, 0, "UTC", ""); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("export of an app the role does not open: %v, want 403", appErr)
+	}
+
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{}}
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", user, 50, 0, 0, 0); appErr != nil {
+		t.Errorf("sessions of an app the role opens: %v, want them", appErr)
+	}
+
+	ws.memberRole = ""
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", user, 50, 0, 0, 0); appErr != nil {
+		t.Errorf("sessions for one who edits apps: %v, want them", appErr)
+	}
+}
+
+type fakeRoleAppPermStore struct {
+	fakeAppExportStore
+	editedRole string
+	saved      []model.AppPermission
+	saves      int
+}
+
+func (f *fakeRoleAppPermStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
+	roles := make([]model.ProjectWorkspaceRole, 0, len(names))
+	for _, name := range names {
+		roles = append(roles, model.ProjectWorkspaceRole{ID: "r-" + name, Name: name, Permissions: []string{model.PermissionUpdateRoles}})
+	}
+	return roles, nil
+}
+
+func (f *fakeRoleAppPermStore) GetRoleByID(string, string) (*model.ProjectWorkspaceRole, error) {
+	name := f.editedRole
+	if name == "" {
+		name = "sales"
+	}
+	return &model.ProjectWorkspaceRole{ID: "r-" + name, Name: name}, nil
+}
+
+func (f *fakeRoleAppPermStore) GetAppsByWorkspace(context.Context, string) ([]model.WorkspaceApp, error) {
+	return []model.WorkspaceApp{{ID: "app1", WorkspaceID: "ws1"}}, nil
+}
+
+func (f *fakeRoleAppPermStore) UpdateAppPermissionsForRole(_ context.Context, _, _ string, perms []model.AppPermission) error {
+	f.saved = perms
+	f.saves++
+	return nil
+}
+
+func TestUpdateRoleAppPermissions_NilLeavesTheRoleUntouchedAndEmptyClearsIt(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		perms []model.AppPermission
+		saves int
+	}{
+		{"not sent", nil, 0},
+		{"sent empty", []model.AppPermission{}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ws := &fakeRoleAppPermStore{}
+			a := exportAppTestApp(nil)
+			a.Store.Workspace = ws
+
+			if appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-sales", c.perms); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if ws.saves != c.saves {
+				t.Errorf("saved %d times, want %d", ws.saves, c.saves)
+			}
+		})
+	}
+}
+
+func TestUpdateRoleAppPermissions_Validates(t *testing.T) {
+	cases := []struct {
+		name string
+		perm model.AppPermission
+		ok   bool
+	}{
+		{"view with level", model.AppPermission{AppID: "app1", Action: "view", Level: 5}, true},
+		{"app from another workspace", model.AppPermission{AppID: "other", Action: "view"}, false},
+		{"unknown action", model.AppPermission{AppID: "app1", Action: "delete_app"}, false},
+		{"level above 5", model.AppPermission{AppID: "app1", Action: "view", Level: 6}, false},
+		{"negative level", model.AppPermission{AppID: "app1", Action: "view", Level: -1}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ws := &fakeRoleAppPermStore{}
+			a := exportAppTestApp(nil)
+			a.Store.Workspace = ws
+
+			appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-sales", []model.AppPermission{c.perm})
+			if c.ok && appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if !c.ok && (appErr == nil || appErr.Status != http.StatusBadRequest) {
+				t.Fatalf("got %+v, want 400", appErr)
+			}
+			if !c.ok && ws.saved != nil {
+				t.Error("an invalid entry must not be saved")
+			}
+		})
+	}
+}
+
+func TestUpdateRoleAppPermissions_CannotEditOwnRole(t *testing.T) {
+	ws := &fakeRoleAppPermStore{fakeAppExportStore: fakeAppExportStore{memberRole: "editor"}, editedRole: "editor"}
+	a := exportAppTestApp(nil)
+	a.Store.Workspace = ws
+
+	perms := []model.AppPermission{{AppID: "app1", Action: "view", Level: 5}}
+	appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-editor", perms)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for a non-admin editing a role they hold", appErr)
+	}
+	if ws.saved != nil {
+		t.Error("nothing should be saved")
 	}
 }
 
@@ -197,8 +366,8 @@ type fixedRoles struct{ access interfaces.WorkspaceAccess }
 
 func (f fixedRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return f.access }
 
-// Whoever sees a table of the app in Grid sees its submissions, whatever the
-// role says of the app itself.
+// Whoever may open the app and sees one of its tables in Grid sees its
+// submissions.
 func TestAppSessionAccess_GridShowsTheSubmissions(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -206,6 +375,7 @@ func TestAppSessionAccess_GridShowsTheSubmissions(t *testing.T) {
 		ok     bool
 	}{
 		{"a workspace-level role", nil, true},
+		{"the role hides the app", hideOneAppAccess{hiddenAppID: "app1"}, false},
 		{"the role shows only assigned tasks", ownTasksOnlyAccess{}, true},
 		{"a per-table role seeing one of the tables", stubAppAccess{hiddenTable: "t-items"}, true},
 		{"a per-table role seeing none of the tables", hiddenTablesAccess{hidden: map[string]bool{"t-order": true, "t-items": true}}, false},

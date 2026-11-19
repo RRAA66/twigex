@@ -148,7 +148,7 @@ func (w *workspaceRepository) GetRolesForWorkspaces(ctx context.Context, workspa
 	}
 
 	rows, err := w.Db.QueryContext(ctx, `
-		SELECT workspace_id, id, name, displayname, description, permissions, per_table_mode, created_at, updated_at
+		SELECT workspace_id, id, name, displayname, description, permissions, per_table_mode, apps_custom, created_at, updated_at
 		FROM workspace_roles
 		WHERE workspace_id IN (`+sqlPlaceholders(len(workspaceIDs))+`)`,
 		toInterfaceSlice(workspaceIDs)...)
@@ -169,6 +169,7 @@ func (w *workspaceRepository) GetRolesForWorkspaces(ctx context.Context, workspa
 			&role.Description,
 			&permissions,
 			&role.PerTableMode,
+			&role.AppsCustom,
 			&role.CreatedAt,
 			&role.UpdatedAt,
 		); err != nil {
