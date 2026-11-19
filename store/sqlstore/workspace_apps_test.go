@@ -71,6 +71,30 @@ func TestDeleteAppRemovesItsSectionsFieldsAndSequences(t *testing.T) {
 	}
 }
 
+func TestNextAutoNumberStartsAtOneAndCounts(t *testing.T) {
+	db := requireDB(t)
+	resetWorkspaceAppTables(t)
+
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { db.SetMaxOpenConns(0) })
+
+	if _, err := db.Exec("SELECT LAST_INSERT_ID(37)"); err != nil {
+		t.Fatalf("prime LAST_INSERT_ID: %v", err)
+	}
+
+	w := &workspaceRepository{Db: db}
+	for want := int64(1); want <= 3; want++ {
+		got, err := w.NextAutoNumber(context.Background(), "sec-1")
+		if err != nil {
+			t.Fatalf("NextAutoNumber: %v", err)
+		}
+
+		if got != want {
+			t.Errorf("want %d, got %d", want, got)
+		}
+	}
+}
+
 func TestDataTableBelongsToWorkspaceOnlyForALiveDataTable(t *testing.T) {
 	db := requireDB(t)
 	cleanTables(t, "workspace_tables")

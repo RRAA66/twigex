@@ -42,6 +42,40 @@ func TestGridRefusesChangesToLimitedFields(t *testing.T) {
 	}
 }
 
+func TestSubmitPublicApp_LimitedFieldIsNeitherTakenNorRequired(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "discount", Visible: true, Required: true},
+				{HeaderName: "notes", Visible: true},
+			},
+		}},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"discount": "read_only"}}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"discount": "50", "notes": "hi"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("got %+v, want the submission accepted: a read-only field is not required of the submitter", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(fake.rows))
+	}
+	if _, set := fake.rows[0]["discount"]; set {
+		t.Errorf("discount was written from the submission, want it left out")
+	}
+	if fake.rows[0]["notes"] != "hi" {
+		t.Errorf("notes = %v, want the editable field kept", fake.rows[0]["notes"])
+	}
+}
+
 func TestRequireEditableField(t *testing.T) {
 	a, _ := taskWriteApp()
 	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}

@@ -2272,6 +2272,10 @@
     "translation": "Күй өзгерісінде мұнда жарамсыз кесте немесе күй көрсетілген."
   },
   {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "Бұл қолданбаны жібере алмайсыз: оған рөліңіз қол жеткізе алмайтын бөліктер қажет. Жұмыс кеңістігінің әкімшісіне хабарласыңыз."
+  },
+  {
     "id": "server.error",
     "translation": "Сервер қатесі. Қайталап көріңіз."
   },
@@ -2306,6 +2310,22 @@
   {
     "id": "workspace.app_submit_failed",
     "translation": "Қолданбаны жіберу сәтсіз аяқталды"
+  },
+  {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Жарамсыз жіберілім"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "Бұл өріс міндетті"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "Қайталанатын бөлімде бір жіберілімге ең көбі 50 жол болуы мүмкін"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "Бұл бөлім жаңа жіберілімдерді қабылдамайды"
   },
   {
     "id": "workspace.app_linked_failed",

@@ -53,7 +53,7 @@ func TestPublicAppPostsNeedTheCSRFToken(t *testing.T) {
 	}
 	a.initApps()
 
-	for _, path := range []string{"/apps/public/token-1/files"} {
+	for _, path := range []string{"/apps/public/token-1/submit", "/apps/public/token-1/files"} {
 		rec := httptest.NewRecorder()
 		root.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
 
@@ -84,7 +84,7 @@ func TestPublicAppPostsWithoutTheCSRFTokenAreRefused(t *testing.T) {
 	}
 	a.initApps()
 
-	for _, path := range []string{"/apps/public/token-1/files"} {
+	for _, path := range []string{"/apps/public/token-1/submit", "/apps/public/token-1/files"} {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
 		r.AddCookie(&http.Cookie{Name: model.SessionCookieToken, Value: "session-1"})
 

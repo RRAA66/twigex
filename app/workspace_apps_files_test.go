@@ -75,6 +75,80 @@ func uploadToApp(t *testing.T, a *App, user *model.User, name, content string) m
 	return uploaded[0]
 }
 
+func submitFiles(a *App, user *model.User, fields map[string]interface{}) *model.AppError {
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", Fields: fields}}}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, user, "1.2.3.4")
+
+	return appErr
+}
+
+func TestSubmitPublicAppAttachesUploadedFilesToTheRow(t *testing.T) {
+	a, ws := fileFieldApp()
+	root := usePrimaryStorage(t, a)
+
+	uploaded := uploadToApp(t, a, testAppUser, "report.pdf", "%PDF-1.4")
+
+	if appErr := submitFiles(a, testAppUser, map[string]interface{}{"docs": uploaded.ID}); appErr != nil {
+		t.Fatalf("SubmitPublicApp: %v", appErr)
+	}
+
+	if len(ws.attachments) != 1 || ws.attachments[0].FieldID != "fld-docs" || ws.attachments[0].TaskID == "" {
+		t.Fatalf("attachments %+v, want one on the row's docs field", ws.attachments)
+	}
+
+	if content := readFile(t, filepath.Join(root, attachmentPath(ws.attachments[0]))); content != "%PDF-1.4" {
+		t.Errorf("row's file holds %q", content)
+	}
+
+	if pending, _ := os.ReadDir(filepath.Join(root, "app-uploads", "app1")); len(pending) != 0 {
+		t.Errorf("pending area holds %v, want it empty", pending)
+	}
+}
+
+func TestSubmitPublicAppRefusesFileIDs(t *testing.T) {
+	cases := []struct {
+		name   string
+		fields func(uploaded string) map[string]interface{}
+	}{
+		{"outside the pending area", func(string) map[string]interface{} { return map[string]interface{}{"docs": "../../../etc/passwd"} }},
+		{"never uploaded", func(string) map[string]interface{} { return map[string]interface{}{"docs": model.NewID()} }},
+		{"in two fields", func(id string) map[string]interface{} { return map[string]interface{}{"docs": id, "more": id} }},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ws := fileFieldApp()
+			usePrimaryStorage(t, a)
+			uploaded := uploadToApp(t, a, testAppUser, "report.pdf", "%PDF-1.4")
+
+			appErr := submitFiles(a, testAppUser, tc.fields(uploaded.ID))
+			if appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("want 400, got %v", appErr)
+			}
+
+			if len(ws.rows) != 0 || len(ws.attachments) != 0 {
+				t.Errorf("wrote %d rows and %d attachments, want none", len(ws.rows), len(ws.attachments))
+			}
+		})
+	}
+}
+
+func TestSubmitPublicAppRefusesAFileSomeoneElseUploaded(t *testing.T) {
+	a, ws := fileFieldApp()
+	usePrimaryStorage(t, a)
+
+	uploaded := uploadToApp(t, a, &model.User{ID: "u2"}, "report.pdf", "%PDF-1.4")
+
+	appErr := submitFiles(a, testAppUser, map[string]interface{}{"docs": uploaded.ID})
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %v", appErr)
+	}
+
+	if len(ws.rows) != 0 {
+		t.Errorf("wrote %d rows, want none", len(ws.rows))
+	}
+}
+
 func TestSweepPendingAppFilesRemovesOnlyOldUploads(t *testing.T) {
 	a, _ := fileFieldApp()
 	root := usePrimaryStorage(t, a)

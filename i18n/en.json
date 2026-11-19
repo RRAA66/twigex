@@ -2332,6 +2332,10 @@
     "translation": "A status change names a table or status that is not valid here."
   },
   {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "You cannot submit this app: it needs parts your role does not give you access to. Ask a workspace admin."
+  },
+  {
     "id": "server.error",
     "translation": "Server error. Please try again."
   },
@@ -2366,6 +2370,22 @@
   {
     "id": "workspace.app_submit_failed",
     "translation": "Failed to submit app"
+  },
+  {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Invalid submission"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "This field is required"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "A repeating section can have at most 50 rows per submission"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "This section is not accepting new submissions"
   },
   {
     "id": "workspace.app_linked_failed",

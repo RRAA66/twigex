@@ -4937,6 +4937,39 @@ func (a *App) DeleteWorkspaceTableView(ctx context.Context, workspaceID string, 
 	return ok, nil
 }
 
+func (a *App) taskDeleteCascades(tableID string, isSingleSelect bool) []model.DeleteCascade {
+	var cascades []model.DeleteCascade
+	if isSingleSelect {
+		parentTable, fieldName, e := a.Store.Workspace.GetSingleSelectCascadeInfo(tableID)
+		if e != nil {
+			tlog.Warnw("Failed to get single-select cascade info", "table_id", tableID, "error", e)
+		} else if parentTable != "" && fieldName != "" {
+			cascades = append(cascades, model.DeleteCascade{TableName: parentTable, FieldName: fieldName})
+		}
+	} else {
+		// As parent side (parent_table_item_id): junction tables where this table's items are linked TO
+		parentJunctions, e := a.Store.Workspace.GetJunctionTablesForLinkedTable(tableID)
+		if e != nil {
+			tlog.Warnw("Failed to get parent-side junction tables", "table_id", tableID, "error", e)
+		}
+
+		for _, jt := range parentJunctions {
+			cascades = append(cascades, model.DeleteCascade{TableName: jt, JunctionColumn: "parent_table_item_id"})
+		}
+		// As main side (table_item_id): junction tables where this table's items are the linker
+		mainJunctions, e2 := a.Store.Workspace.GetJunctionTablesForMainTable(tableID)
+		if e2 != nil {
+			tlog.Warnw("Failed to get main-side junction tables", "table_id", tableID, "error", e2)
+		}
+
+		for _, jt := range mainJunctions {
+			cascades = append(cascades, model.DeleteCascade{TableName: jt, JunctionColumn: "table_item_id"})
+		}
+	}
+
+	return cascades
+}
+
 func (a *App) hiddenFieldsFor(user model.User, workspaceID, tableID string) map[string]bool {
 	return hiddenOnly(a.restrictedFieldsFor(user, workspaceID, tableID))
 }
@@ -5280,34 +5313,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		return false, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
 	}
 
-	var cascades []model.DeleteCascade
-	if isSingleSelect {
-		parentTable, fieldName, e := a.Store.Workspace.GetSingleSelectCascadeInfo(tableID)
-		if e != nil {
-			tlog.Warnw("Failed to get single-select cascade info", "table_id", tableID, "error", e)
-		} else if parentTable != "" && fieldName != "" {
-			cascades = append(cascades, model.DeleteCascade{TableName: parentTable, FieldName: fieldName})
-		}
-	} else {
-		// As parent side (parent_table_item_id): junction tables where this table's items are linked TO
-		parentJunctions, e := a.Store.Workspace.GetJunctionTablesForLinkedTable(tableID)
-		if e != nil {
-			tlog.Warnw("Failed to get parent-side junction tables", "table_id", tableID, "error", e)
-		}
-
-		for _, jt := range parentJunctions {
-			cascades = append(cascades, model.DeleteCascade{TableName: jt, JunctionColumn: "parent_table_item_id"})
-		}
-		// As main side (table_item_id): junction tables where this table's items are the linker
-		mainJunctions, e2 := a.Store.Workspace.GetJunctionTablesForMainTable(tableID)
-		if e2 != nil {
-			tlog.Warnw("Failed to get main-side junction tables", "table_id", tableID, "error", e2)
-		}
-
-		for _, jt := range mainJunctions {
-			cascades = append(cascades, model.DeleteCascade{TableName: jt, JunctionColumn: "table_item_id"})
-		}
-	}
+	cascades := a.taskDeleteCascades(tableID, isSingleSelect)
 
 	deleted := projectChange{kind: "task_deleted", workspaceID: workspaceID, tableID: tableID}
 	if isSingleSelect {
@@ -7775,4 +7781,116 @@ type LinkedItemsResponse struct {
 	Total int                      `json:"total"`
 	Page  int                      `json:"page"`
 	Limit int                      `json:"limit"`
+}
+
+func conditionMet(triggerField, operator, value string, fields map[string]interface{}) bool {
+	var val string
+	if raw, ok := fields[triggerField]; ok && raw != nil {
+		val = fmt.Sprintf("%v", raw)
+	}
+
+	switch operator {
+	case "equals":
+		return val == value
+	case "not_equals":
+		return val != value
+	case "contains":
+		return strings.Contains(val, value)
+	case "is_empty":
+		return val == ""
+	case "is_not_empty":
+		return val != ""
+	default:
+		return true
+	}
+}
+
+// A multi-condition rule combines its conditions and ignores the legacy
+// single TriggerField.
+func visibilityRuleMet(rule *model.AppVisibilityRule, fields map[string]interface{}) bool {
+	if rule == nil {
+		return true
+	}
+
+	if len(rule.Conditions) > 0 {
+		or := strings.EqualFold(rule.Combinator, "or")
+		for _, c := range rule.Conditions {
+			met := conditionMet(c.TriggerField, c.Operator, c.Value, fields)
+			if or && met {
+				return true
+			}
+
+			if !or && !met {
+				return false
+			}
+		}
+
+		return !or // "and": every condition held; "or": none did
+	}
+
+	return conditionMet(rule.TriggerField, rule.Operator, rule.Value, fields)
+}
+
+func coerceFieldValue(fieldType string, value interface{}) interface{} {
+	switch fieldType {
+	case "default_date":
+		s, ok := value.(string)
+		if !ok {
+			return value
+		}
+
+		if s == "" {
+			return nil
+		}
+
+		if t, err := time.Parse("2006-01-02", s); err == nil {
+			return t.Format("2006-01-02")
+		}
+
+		return value
+	case "date", "number", "decimal":
+		if s, ok := value.(string); ok && s == "" {
+			return nil
+		}
+
+		return value
+	case "bool", "checkbox":
+		switch v := value.(type) {
+		case string:
+			if v == "" || v == "false" || v == "0" {
+				return 0
+			}
+
+			return 1
+		case bool:
+			if v {
+				return 1
+			}
+
+			return 0
+		case nil:
+			return 0
+		}
+
+		return value
+	default:
+		return value
+	}
+}
+
+func requiredFieldMissing(rule *model.AppVisibilityRule, fields map[string]interface{}, name string) bool {
+	if !visibilityRuleMet(rule, fields) {
+		return false
+	}
+
+	val, ok := fields[name]
+	if text, isText := val.(string); !ok || val == nil || isText && strings.TrimSpace(text) == "" {
+		return true
+	}
+
+	if slice, isSlice := val.([]interface{}); isSlice && len(slice) == 0 {
+		return true
+	}
+
+	return false
 }

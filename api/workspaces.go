@@ -2666,6 +2666,7 @@ func (a *API) initApps() {
 	}
 
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}", a.requireWorkspaceRoles(a.getPublicApp)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/submit", a.requireWorkspaceRoles(a.submitPublicApp)).Methods("POST")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/linked/{tableId}", a.requireWorkspaceRoles(a.getPublicAppLinkedItems)).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/list/{sectionId}", a.requireWorkspaceRoles(a.getPublicAppListSection)).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/files", a.requireWorkspaceRoles(a.uploadPublicAppFiles)).Methods("POST")
@@ -2817,6 +2818,27 @@ func (a *API) getPublicApp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) submitPublicApp(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+
+	var body model.AppSubmitRequest
+	if !decodeBody(w, r, &body) {
+		return
+	}
+
+	sessionID, appErr := a.app.SubmitPublicApp(r.Context(), params["token"], body, user, a.app.ClientIP(r))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]string{"id": sessionID})
 }
 
 func (a *API) getPublicAppLinkedItems(w http.ResponseWriter, r *http.Request) {

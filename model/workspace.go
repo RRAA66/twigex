@@ -951,3 +951,47 @@ type VisibilityCondition struct {
 	Operator     string `json:"operator"`
 	Value        string `json:"value,omitempty"`
 }
+
+type WorkspaceAppSession struct {
+	ID            string          `json:"id"`
+	AppID         string          `json:"app_id"`
+	SubmittedBy   string          `json:"submitted_by"`
+	SubmittedAt   int64           `json:"submitted_at"`
+	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
+}
+
+type WorkspaceAppSubmission struct {
+	ID            string          `json:"id"`
+	SessionID     string          `json:"session_id"`
+	AppID         string          `json:"app_id"`
+	SectionID     string          `json:"section_id"`
+	TaskID        string          `json:"task_id"`
+	ParentTaskID  string          `json:"parent_task_id"`
+	SubmittedBy   string          `json:"submitted_by"`
+	SubmittedAt   int64           `json:"submitted_at"`
+	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
+}
+
+type WorkspaceAppSubmissionLink struct {
+	ID          string `json:"id"`
+	SessionID   string `json:"session_id"`
+	AppID       string `json:"app_id"`
+	SectionID   string `json:"section_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+	RecordID    string `json:"record_id"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+type AppSubmitRequest struct {
+	Sections []AppSectionSubmit `json:"sections"`
+	Honeypot string             `json:"honeypot,omitempty"`
+}
+
+type AppSectionSubmit struct {
+	SectionID   string                 `json:"section_id"`
+	TableID     string                 `json:"table_id"`
+	WorkspaceID string                 `json:"workspace_id"`
+	Fields      map[string]interface{} `json:"fields"`
+	LinkedItems []string               `json:"linked_items,omitempty"`
+}

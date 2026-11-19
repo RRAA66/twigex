@@ -1093,3 +1093,23 @@ func filterKnownColumns(cols []string, exists map[string]bool) []string {
 
 	return valid
 }
+
+// A linked picker submits the picked record, not a string; use its name as
+// the frontend's displayValueOf does.
+func nameFillDisplayValue(v interface{}) string {
+	if arr, ok := v.([]interface{}); ok {
+		if len(arr) == 0 {
+			return ""
+		}
+
+		v = arr[len(arr)-1]
+	}
+
+	if m, ok := v.(map[string]interface{}); ok {
+		name, _ := m["name"].(string)
+		return name
+	}
+
+	s, _ := v.(string)
+	return s
+}

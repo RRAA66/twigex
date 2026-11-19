@@ -48,6 +48,53 @@ type stubAppRoles struct{ access stubAppAccess }
 
 func (s stubAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return s.access }
 
+func roleTestApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+		},
+	}
+}
+
+func TestSubmitPublicApp_MemberWhoCannotAddToTableWritesNothing(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreate: true}}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		},
+	}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for a member whose role may not add items to the section's table", appErr)
+	}
+	if len(fake.rows) != 0 || len(fake.sessions) != 0 {
+		t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
+	}
+}
+
+func TestSubmitPublicApp_OutsiderIsRefused(t *testing.T) {
+	app := roleTestApp()
+	fake := &fakeAppSubmitStore{app: app, workspaceMembers: map[string]bool{}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		},
+	}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %+v, want 403 for someone outside the workspace", appErr)
+	}
+	if len(fake.rows) != 0 {
+		t.Errorf("got %d rows, want none", len(fake.rows))
+	}
+}
+
 func twoSectionApp() *model.WorkspaceApp {
 	return &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
@@ -111,6 +158,18 @@ func TestPublicApp_AddOnlyThroughAppOnHiddenTable(t *testing.T) {
 	}
 	if got := sectionIDs(app); len(got) != 2 {
 		t.Errorf("sections = %v, want both: the member may add to t-items through the app", got)
+	}
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(fake.rows) != 1 {
+		t.Errorf("got %d rows, want 1", len(fake.rows))
 	}
 }
 
@@ -187,6 +246,20 @@ func TestPublicApp_IncompleteWhenADependencyIsDropped(t *testing.T) {
 			}
 			if !app.AccessIncomplete {
 				t.Errorf("sections %v: want the app marked incomplete", sectionIDs(app))
+			}
+
+			fake.app = linkedInvoiceApp()
+			req := model.AppSubmitRequest{
+				Sections: []model.AppSectionSubmit{
+					{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+				},
+			}
+			_, appErr = a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+			if appErr == nil || appErr.ID != "workspace.app_submit_incomplete_access" {
+				t.Fatalf("got %+v, want workspace.app_submit_incomplete_access", appErr)
+			}
+			if len(fake.rows) != 0 || len(fake.sessions) != 0 {
+				t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
 			}
 		})
 	}

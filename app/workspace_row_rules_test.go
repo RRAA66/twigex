@@ -175,3 +175,31 @@ func TestRowScope_UnreadRolesMatchNothing(t *testing.T) {
 		t.Error("roles that could not be read grant access, want none")
 	}
 }
+
+func TestSubmitPublicApp_LinkOutsideTheRecordRuleIsRefused(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{{HeaderName: "client", Visible: true, LinkedID: "l1", ParentTableID: "t-clients"}},
+		}},
+	}
+	submit := func(client string) (*fakeAppSubmitStore, *model.AppError) {
+		fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+		a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+		a.WorkspaceRoles = recordLimitAccess{limits: map[string][]string{"t-clients": {"acme"}}}
+		req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order", "client": client}},
+		}}
+		_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+		return fake, appErr
+	}
+
+	fake, appErr := submit("nordic")
+	if appErr == nil || appErr.ID != "workspace.record_not_allowed" || len(fake.rows) != 0 {
+		t.Errorf("a client outside the rule: %v with %d rows, want record_not_allowed and nothing written", appErr, len(fake.rows))
+	}
+	if _, appErr := submit("acme"); appErr != nil {
+		t.Errorf("an allowed client: %v, want accepted", appErr)
+	}
+}
