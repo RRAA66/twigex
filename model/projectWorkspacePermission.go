@@ -44,6 +44,20 @@ const (
 	FieldAccessHidden   = "hidden"
 )
 
+// StatusMove is one row in workspace_role_status_moves: in TableID the role
+// may change a row's status from FromStatus, or from any status when it is
+// empty, to ToStatus. LocksRow locks the row's fields when it arrives.
+type StatusMove struct {
+	ID          string `json:"id"`
+	RoleID      string `json:"role_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+	FromStatus  string `json:"from_status"`
+	ToStatus    string `json:"to_status"`
+	LocksRow    bool   `json:"locks_row"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
 // RowCondition is a table's row rule as the roles resolve it: the rows whose
 // link field Field links to any of RecordIDs.
 type RowCondition struct {

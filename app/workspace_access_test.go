@@ -25,6 +25,7 @@ func (openAccess) AssignedOnlyAll() bool                                        
 func (openAccess) RowScopes(_ string) []model.RowScope                                { return nil }
 func (openAccess) RecordLimits() map[string][]string                                  { return nil }
 func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
+func (openAccess) StatusMoves(_ string) ([]model.StatusMove, bool)                    { return nil, false }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 
@@ -96,6 +97,10 @@ func (*fakeAccessWorkspaceStore) GetRowRulesForRoleIDs(context.Context, []string
 }
 
 func (*fakeAccessWorkspaceStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetStatusMovesForRoleIDs(context.Context, []string) ([]model.StatusMove, error) {
 	return nil, nil
 }
 
