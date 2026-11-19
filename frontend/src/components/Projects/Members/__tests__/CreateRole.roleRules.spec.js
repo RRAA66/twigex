@@ -1,0 +1,126 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { mount, flushPromises } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { createRouter, createMemoryHistory } from "vue-router";
+import { useSettingsStore } from "@/store/settings";
+import workspaceService from "@/services/workspaceService";
+import CreateRole from "@/components/Projects/Members/CreateRole.vue";
+
+vi.mock("@/services/workspaceService", () => {
+    const ok = () => Promise.resolve({ data: [] });
+
+    return {
+        default: {
+            getTablesForRoleEditor: vi.fn(() =>
+                Promise.resolve({ data: { tables: [{ id: "t1", name: "Orders" }] } }),
+            ),
+            getWorkspaceRoles: vi.fn(() =>
+                Promise.resolve({
+                    data: [{ id: "r1", name: "sales", permissions: [], per_table_mode: true }],
+                }),
+            ),
+            getRoleTablePermissions: vi.fn(() =>
+                Promise.resolve({ data: [{ table_id: "t1", action: "view" }] }),
+            ),
+            getRoleRowRules: vi.fn(ok),
+            updateWorkspaceRole: vi.fn(ok),
+            updateRoleTablePermissions: vi.fn(ok),
+            updateRoleRowRules: vi.fn(ok),
+        },
+    };
+});
+
+async function editRole(appBuilderOn) {
+    const pinia = createPinia();
+
+    setActivePinia(pinia);
+    useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setLicense({ workspace_roles: true });
+
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            { path: "/p/:id/role/update/:rid", component: CreateRole },
+            {
+                path: "/:pathMatch(.*)*",
+                name: "workspace-members",
+                component: { template: "<div/>" },
+            },
+        ],
+    });
+
+    await router.push("/p/w1/role/update/r1");
+    await router.isReady();
+
+    const wrapper = mount(CreateRole, { global: { plugins: [pinia, router] } });
+
+    await flushPromises();
+
+    return wrapper;
+}
+
+async function save(wrapper) {
+    await wrapper.find("textarea").setValue("Changed");
+
+    const button = wrapper.findAll("button").find((b) => b.attributes("type") !== "button");
+
+    await button.trigger("click");
+    await flushPromises();
+}
+
+const ruleCalls = () => [workspaceService.getRoleRowRules, workspaceService.updateRoleRowRules];
+
+describe("CreateRole role rules and the AppBuilder flag", () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it("neither shows, reads nor saves role rules when AppBuilder is off", async () => {
+        const wrapper = await editRole(false);
+        const text = wrapper.text();
+
+        expect(text).not.toContain("Row rules");
+
+        await save(wrapper);
+
+        expect(workspaceService.updateWorkspaceRole).toHaveBeenCalled();
+        for (const call of ruleCalls()) {
+            expect(call).not.toHaveBeenCalled();
+        }
+
+        wrapper.unmount();
+    });
+
+    it("shows, reads and saves role rules when AppBuilder is on", async () => {
+        const wrapper = await editRole(true);
+        const text = wrapper.text();
+
+        expect(text).toContain("Row rules");
+
+        await save(wrapper);
+
+        for (const call of ruleCalls()) {
+            expect(call).toHaveBeenCalled();
+        }
+
+        wrapper.unmount();
+    });
+
+    it("keeps a role's rules when it leaves per-table mode", async () => {
+        const rule = { table_id: "t1", field_name: "client", record_id: "c1" };
+
+        workspaceService.getRoleRowRules.mockResolvedValueOnce({ data: [rule] });
+
+        const wrapper = await editRole(true);
+        const workspaceLevel = wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Workspace level");
+
+        await workspaceLevel.trigger("click");
+        await save(wrapper);
+
+        expect(workspaceService.updateRoleRowRules).toHaveBeenCalledWith("w1", "r1", [rule]);
+        wrapper.unmount();
+    });
+});

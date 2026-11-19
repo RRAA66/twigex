@@ -39,6 +39,11 @@ export const useSettingsStore = defineStore("settings", {
 
             return flags[name] === true;
         },
+        // App Builder is Enterprise only, so besides its flag it needs the
+        // workspace roles of the licence and the enterprise module.
+        isAppBuilderAvailable() {
+            return this.isFeatureEnabled("AppBuilder") && this.getLicenseFeature("workspace_roles");
+        },
     },
 
     actions: {
