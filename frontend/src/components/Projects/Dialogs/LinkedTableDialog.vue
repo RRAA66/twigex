@@ -20,6 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :linkedItemsForCheckbox="props.linkedItemsForCheckbox"
             :isAtFirstLinkedLevel="props.isAtFirstLinkedLevel"
             :title="props.title"
+            :lock-override="props.lockOverride"
             @saved="emit('saved', $event)"
         />
     </div>
@@ -77,6 +78,7 @@ const props = defineProps({
         default: false,
     },
     title: { type: String, default: "" },
+    lockOverride: { type: Boolean, default: false },
 });
 
 const route = useRoute();

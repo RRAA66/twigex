@@ -93,6 +93,16 @@ export const useWorkspaceRolesStore = defineStore("workspaceRoles", {
                 (p) => p.table_id === tableId && p.action === action,
             ),
 
+        // canEditLockedFields is an explicit grant only, never implied by an
+        // empty list: the workspace permission, or the table's own entry in
+        // per-table mode.
+        canEditLockedFields: (state) => (tableId) =>
+            state.userPermissions.includes("edit_locked_fields") ||
+            (state.perTableMode &&
+                (state.user?.table_permissions || []).some(
+                    (p) => p.table_id === tableId && p.action === "edit_locked_fields",
+                )),
+
         // backward-compat: per_table_mode false → all table actions allowed.
         // Mirrors the server: a table is shown unless some table is picked to
         // be shown, and an action needs the table's own entry for it.

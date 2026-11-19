@@ -34,6 +34,7 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
     const linkedID = ref(null);
     const editItemLink = ref({});
     const linkedItemsForCheckbox = ref([]);
+    const lockOverride = ref(false);
     let opening = false;
 
     const stack = storeValue(workspaceStore, "getCatchedDataForDialog", "setCatchedDataForDialog");
@@ -107,7 +108,8 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         return Array.isArray(value) ? value.filter((v) => v?.id).map((v) => v.id) : [];
     }
 
-    function openFor(item, colIndex) {
+    // override carries a locked field's confirmed override to the link save.
+    function openFor(item, colIndex, { override = false } = {}) {
         if (!canEditRow.value) {
             useAlertStore().showError(t.value("projects.grid_view.no_permission_edit_fields"));
 
@@ -153,6 +155,7 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         if (stack.value.length >= 2) propsLinkedUpdate.value = true;
 
         editItemLink.value = item;
+        lockOverride.value = override;
         // singleSelect means the target is an options table and picks the save
         // endpoint; limitToOne is only replace-on-pick, which single_link needs.
         singleSelect.value = header.single_select;
@@ -178,6 +181,7 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
 
     function close() {
         open.value = false;
+        lockOverride.value = false;
 
         const openDialogs = stack.value.filter((s) => !s.closed);
 
@@ -209,6 +213,7 @@ export function useLinkedTableDialog({ props, tableHeaders, canEditRow, onLinked
         linkedID,
         editItemLink,
         linkedItemsForCheckbox,
+        lockOverride,
         isAtFirstLinkedLevel,
         openFor,
         close,

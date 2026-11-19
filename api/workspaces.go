@@ -2162,6 +2162,7 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		SingleSelect bool     `json:"single_select"`
 		Field        string   `json:"field"`
 		FieldID      string   `json:"field_id"`
+		Override     bool     `json:"override"`
 	}
 	if !decodeBody(w, r, &s) {
 		return
@@ -2180,7 +2181,7 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 	taskID := params["taskid"]
 
 	if !s.SingleSelect {
-		updateTaskValue, appErr := a.app.ChangeTaskLinks(r.Context(), wsID, tableID, taskID, s.Field, s.Add, s.Remove, *user)
+		updateTaskValue, appErr := a.app.ChangeTaskLinks(r.Context(), wsID, tableID, taskID, s.Field, s.Add, s.Remove, *user, s.Override)
 		if appErr != nil {
 			respondAppError(w, r, appErr)
 			return
@@ -2195,7 +2196,7 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		selected = s.LinkedIDs[0]
 	}
 
-	updatedTask, appErr := a.app.UpdateWorkspaceTask(r.Context(), wsID, tableID, taskID, s.Field, selected, *user, s.FieldID)
+	updatedTask, appErr := a.app.UpdateWorkspaceTask(r.Context(), wsID, tableID, taskID, s.Field, selected, *user, s.FieldID, s.Override)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2272,8 +2273,9 @@ func (a *API) updateWorkspaceTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var s struct {
-		Field string `json:"field"`
-		Value string `json:"value"`
+		Field    string `json:"field"`
+		Value    string `json:"value"`
+		Override bool   `json:"override"`
 	}
 	if !decodeBody(w, r, &s) {
 		return
@@ -2281,7 +2283,7 @@ func (a *API) updateWorkspaceTask(w http.ResponseWriter, r *http.Request) {
 
 	params := mux.Vars(r)
 
-	updateTaskValue, appErr := a.app.UpdateWorkspaceTask(r.Context(), params["id"], params["tid"], params["taskid"], s.Field, s.Value, *user, "")
+	updateTaskValue, appErr := a.app.UpdateWorkspaceTask(r.Context(), params["id"], params["tid"], params["taskid"], s.Field, s.Value, *user, "", s.Override)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
