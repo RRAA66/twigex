@@ -512,7 +512,11 @@ func exportSingleOrder(t *testing.T, fields []model.WorkspaceAppSectionField, ro
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 
-	records, err := csv.NewReader(strings.NewReader(string(data))).ReadAll()
+	if !strings.HasPrefix(string(data), "\xEF\xBB\xBF") {
+		t.Errorf("want the file to start with a UTF-8 byte order mark, as the form export does")
+	}
+
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))).ReadAll()
 	if err != nil {
 		t.Fatalf("failed to parse CSV output: %v", err)
 	}
@@ -602,8 +606,55 @@ func TestExportAppSessionsCSV_PrintsNumbersAsTheSubmissionShowsThem(t *testing.T
 		map[string]interface{}{"id": "order-1", "qty": int64(2), "price": "10.00", "total": 4.5, "code": "007"},
 	)
 
-	want := []string{"2.00", "10.00", "4.50", "007"}
+	want := []string{"2", "10.00", "4.50", "007"}
 	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("cells = %v, want %v", got, want)
+	}
+}
+
+func TestExportAppSessionsCSV_PrintsCheckboxesAsCalculationsDo(t *testing.T) {
+	records := exportSingleOrder(t,
+		[]model.WorkspaceAppSectionField{
+			{HeaderName: "urgent", Label: "Urgent", Visible: true, FieldType: "bool"},
+			{HeaderName: "rush", Label: "Rush", Visible: true, FieldType: "bool"},
+			{HeaderName: "big", Label: "Big", Visible: true, FieldType: "calculations"},
+		},
+		map[string]interface{}{"id": "order-1", "urgent": int64(1), "rush": int64(0), "big": "FALSE"},
+	)
+
+	want := []string{"TRUE", "FALSE", "FALSE"}
+	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("cells = %v, want %v", got, want)
+	}
+}
+
+func TestExportAppSessionsCSV_HeadsOnlyTheColumnsTheRoleSees(t *testing.T) {
+	ws := &fakeAppExportStore{
+		memberRole: "member",
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form", Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "name", Label: "Name", Visible: true},
+				{HeaderName: "margin", Label: "Margin", Visible: true},
+				{HeaderName: "note", Label: "Note", Visible: false},
+			}},
+			{ID: "sec-secret", Name: "Clients", TableID: "t-clients", SectionType: "list", PermLevel: 1, Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "name", Label: "Name", Visible: true},
+			}},
+		}},
+	}
+	a := exportAppTestApp(ws)
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"margin": model.FieldAccessHidden}}}
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("export: %v", appErr)
+	}
+
+	header, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(header[3:], "|"); got != "Order: Name" {
+		t.Errorf("columns = %q, want only Order: Name", got)
 	}
 }
