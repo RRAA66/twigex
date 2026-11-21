@@ -40,3 +40,33 @@ describe("isFeatureEnabled", () => {
         expect(settingsStore.isFeatureEnabled("KnowledgeGraph")).toBe(false);
     });
 });
+
+describe("isAppBuilderAvailable", () => {
+    const setUp = ({ flag = true, module = true, license = true } = {}) => {
+        const settingsStore = useSettingsStore();
+
+        settingsStore.setConfig({
+            FeatureFlags: { AppBuilder: flag },
+            EnterpriseModule: module,
+        });
+        settingsStore.setLicense({ workspace_roles: license });
+
+        return settingsStore;
+    };
+
+    it("is on with the flag, the licence and the enterprise module", () => {
+        expect(setUp().isAppBuilderAvailable).toBe(true);
+    });
+
+    it("is off without the flag", () => {
+        expect(setUp({ flag: false }).isAppBuilderAvailable).toBe(false);
+    });
+
+    it("is off without workspace roles in the licence", () => {
+        expect(setUp({ license: false }).isAppBuilderAvailable).toBe(false);
+    });
+
+    it("is off in a build without the enterprise module", () => {
+        expect(setUp({ module: false }).isAppBuilderAvailable).toBe(false);
+    });
+});

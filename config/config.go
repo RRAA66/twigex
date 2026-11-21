@@ -169,6 +169,7 @@ func (c *ConfigStore) loadCollimatoSettings() {
 func (c *ConfigStore) loadFeatureFlags() {
 	setBool(&c.Config.FeatureFlags.KnowledgeGraph, "TWIGEX_FEATURE_KNOWLEDGE_GRAPH")
 	setBool(&c.Config.FeatureFlags.Forms, "TWIGEX_FEATURE_FORMS")
+	setBool(&c.Config.FeatureFlags.AppBuilder, "TWIGEX_FEATURE_APP_BUILDER")
 }
 
 func (c *ConfigStore) loadLDAPSettings() {

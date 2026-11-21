@@ -48,7 +48,10 @@ export const coerceDate = (v) => {
     return Number.isNaN(dt.getTime()) ? null : dt;
 };
 
-export const datedif = (start, end, unit) => {
+// wallClock counts days on the wall clock, so the day summer time starts is
+// not an hour short of a day. Simple calculations keep the plain difference
+// they always had.
+export const datedif = (start, end, unit, wallClock = false) => {
     const s = coerceDate(start);
     const e = coerceDate(end);
 
@@ -56,10 +59,8 @@ export const datedif = (start, end, unit) => {
 
     const u = String(unit || "D").toUpperCase();
 
-    // Whole days on the wall clock, so the day summer time starts is not an
-    // hour short of a day.
     if (u === "D") {
-        const shift = (e.getTimezoneOffset() - s.getTimezoneOffset()) * 60000;
+        const shift = wallClock ? (e.getTimezoneOffset() - s.getTimezoneOffset()) * 60000 : 0;
 
         return Math.floor((e - s - shift) / 86400000);
     }

@@ -145,6 +145,13 @@ const resolveArg = (argSpec, row) => {
     return null;
 };
 
+// A select cell holds its option; an Advanced formula reads the option's name,
+// as the server and the app page do.
+export const optionName = (v) =>
+    v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && "name" in v
+        ? v.name
+        : v;
+
 export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     const spec = header?.formula;
 
@@ -160,7 +167,7 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
         const result = evaluateExpression(spec.source, (refText) => {
             const field = fieldOf(refText);
 
-            return field ? row?.[headerKey(field)] : undefined;
+            return field ? optionName(row?.[headerKey(field)]) : undefined;
         });
 
         if (!result.ok) return "";
@@ -528,8 +535,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
             .map((row) => toNumber(evaluateFormulaForRow({ ...header, formula: spec }, row)))
             .filter(Number.isFinite);
 
-        // Each row's product is an amount of its own, such as a line total.
-        return combineTotals(name === "PRODUCT" ? "SUM" : name, nums);
+        return combineTotals(name, nums);
     }
 
     if (AGGREGATORS.has(name) && !hasFieldArgs) {

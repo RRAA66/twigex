@@ -136,8 +136,20 @@ describe("columnTotal", () => {
         expect(columnTotal(calc({ name: "MIN", args: fields("a", "b") }), rows)).toBe(1);
     });
 
-    it("adds up each row's PRODUCT over fields instead of multiplying the rows", () => {
-        expect(columnTotal(calc({ name: "PRODUCT", args: fields("a", "b") }), rows)).toBe(14);
+    it("multiplies each row's PRODUCT over fields, as before Advanced calculations", () => {
+        expect(columnTotal(calc({ name: "PRODUCT", args: fields("a", "b") }), rows)).toBe(24);
+    });
+
+    it("adds a ROUND column's rows in their order, as before Advanced calculations", () => {
+        const round = calc({ name: "ROUND", args: [fieldArg("v"), constArg(1)] });
+        const values = [0.1, 2.5, 0, 4, 3.3, -1.2, 10];
+
+        expect(
+            columnTotal(
+                round,
+                values.map((v) => ({ v })),
+            ),
+        ).toBe(values.reduce((a, b) => a + b, 0));
     });
 
     it("combines the typed values of an aggregate over no fields", () => {
@@ -281,11 +293,12 @@ describe("evaluateFormulaForRow — date functions", () => {
         expect(evaluateFormulaForRow(header("DATEDIF", args("Y")), row)).toBe(0);
     });
 
-    it("DATEDIF counts the day summer time starts as a whole day", () => {
+    it("DATEDIF in days keeps its old result across the start of summer time", () => {
         const args = [fieldArg("start"), fieldArg("end"), constArg("D")];
         const row = { start: "2026-03-01", end: "2026-04-01" };
+        const old = Math.floor((new Date(2026, 3, 1) - new Date(2026, 2, 1)) / 86400000);
 
-        expect(evaluateFormulaForRow(header("DATEDIF", args), row)).toBe(31);
+        expect(evaluateFormulaForRow(header("DATEDIF", args), row)).toBe(old);
     });
 
     it("WEEKDAY supports both numbering types", () => {
@@ -434,6 +447,18 @@ describe("evaluateFormulaForRow — Advanced (expression) formulas", () => {
         expect(show("[qty] / 0", { qty: 3 })).toBe("#DIV/0!");
         expect(show("[qty] > 2", { qty: 3 })).toBe("TRUE");
         expect(show("[qty]", { qty: "" })).toBe("");
+    });
+
+    it("reads a select field's option by its name", () => {
+        const category = { name: "category", display_name: "Category", single_select: true };
+        const header = {
+            formula: { type: "expression", source: '[notes] & " / " & [category]' },
+        };
+        const row = { notes: "n1", category: { id: "b3b59144", name: "Urgent", color: "red" } };
+
+        expect(evaluateFormulaForRow(header, row, [category, { name: "notes" }])).toBe(
+            "n1 / Urgent",
+        );
     });
 
     it("columnTotal skips rows whose expression gives an error", () => {

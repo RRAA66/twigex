@@ -46,3 +46,21 @@ func TestClientConfigHidesFeatureFlagsFromAnonymousUsers(t *testing.T) {
 		t.Fatalf("want no FeatureFlags for anonymous users, got %v", clientConfig["FeatureFlags"])
 	}
 }
+
+func TestClientConfigSaysWhetherTheEnterpriseModuleIsPresent(t *testing.T) {
+	a := clientConfigApp(false)
+
+	if got := a.GetClientConfig(true)["EnterpriseModule"]; got != false {
+		t.Fatalf("want EnterpriseModule false without the module, got %v", got)
+	}
+
+	if _, ok := a.GetClientConfig(false)["EnterpriseModule"]; ok {
+		t.Fatal("want no EnterpriseModule for anonymous users")
+	}
+
+	a.WorkspaceRoles = enterpriseRoles{}
+
+	if got := a.GetClientConfig(true)["EnterpriseModule"]; got != true {
+		t.Fatalf("want EnterpriseModule true with the module, got %v", got)
+	}
+}

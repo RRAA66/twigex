@@ -5,7 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
     <div>
-        <div class="flex rounded-md bg-gray-100 p-0.5 text-sm">
+        <div
+            v-if="settingsStore.isAppBuilderAvailable"
+            class="flex rounded-md bg-gray-100 p-0.5 text-sm"
+        >
             <button
                 type="button"
                 class="flex-1 rounded py-1 font-medium"
@@ -358,6 +361,7 @@ import { Listbox, ListboxButton, ListboxOptions, ListboxOption } from "@headless
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 import { fieldLabel } from "@/utils/projects/rows";
 import { useFieldRefAutocomplete } from "@/composables/projects/useFieldRefAutocomplete";
+import { useSettingsStore } from "@/store/settings";
 
 // editor is what useFormulaEditor returns. It stays with the field editor so
 // its state is set and reset there; this only draws it.
@@ -377,6 +381,7 @@ const {
     fieldOptionsForArg,
 } = props.editor;
 
+const settingsStore = useSettingsStore();
 const id = useId();
 const expressionInput = ref(null);
 const fieldRefs = useFieldRefAutocomplete({

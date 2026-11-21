@@ -1,12 +1,21 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import { nextTick, ref } from "vue";
 import FormulaFieldEditor from "@/components/Projects/Grid/FormulaFieldEditor.vue";
 import { useFormulaEditor } from "@/composables/projects/useFormulaEditor";
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
+import { useSettingsStore } from "@/store/settings";
+
+function appBuilder(on) {
+    const settingsStore = useSettingsStore();
+
+    settingsStore.setConfig({ FeatureFlags: { AppBuilder: on }, EnterpriseModule: true });
+    settingsStore.setLicense({ workspace_roles: true });
+}
 
 function mountEditor() {
     const editor = useFormulaEditor(
@@ -17,6 +26,20 @@ function mountEditor() {
 }
 
 describe("FormulaFieldEditor", () => {
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        appBuilder(true);
+    });
+
+    it("shows only the Simple editor, without the mode switch, while App Builder is off", () => {
+        appBuilder(false);
+        const { w } = mountEditor();
+
+        expect(w.text()).not.toContain("Advanced");
+        expect(w.find("[aria-pressed]").exists()).toBe(false);
+        expect(w.find("textarea").exists()).toBe(false);
+    });
+
     it("names the expression box and says which mode is on", async () => {
         const { editor, w } = mountEditor();
 

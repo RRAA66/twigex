@@ -17,6 +17,7 @@ func (a *App) GetClientConfig(authenticated bool) map[string]any {
 		config["BuildHash"] = model.BuildHash
 		config["Edition"] = model.Edition
 		config["FeatureFlags"] = a.ConfigStore.Config.FeatureFlags.ByName()
+		config["EnterpriseModule"] = a.WorkspaceRoles != nil
 	}
 
 	return config
