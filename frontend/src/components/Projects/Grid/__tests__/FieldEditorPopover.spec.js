@@ -9,6 +9,7 @@ import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import FieldEditorPopover from "@/components/Projects/Grid/FieldEditorPopover.vue";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
+import { useSettingsStore } from "@/store/settings";
 
 vi.mock("@/services/workspaceService", () => ({
     default: {
@@ -30,10 +31,15 @@ const linkField = {
 };
 const qty = { name: "qty", display_name: "Qty", header_usage: "number" };
 
-async function mountPopover() {
+async function mountPopover({ appBuilder = true } = {}) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
+
+    const settingsStore = useSettingsStore();
+
+    settingsStore.setConfig({ FeatureFlags: { AppBuilder: appBuilder }, EnterpriseModule: true });
+    settingsStore.setLicense({ workspace_roles: true });
 
     const Stub = { template: "<div />" };
     const router = createRouter({
@@ -84,6 +90,18 @@ describe("FieldEditorPopover", () => {
         workspaceService.getWorkspaceNav.mockResolvedValue({
             data: { tables: [target, junction], children: [] },
         });
+    });
+
+    it("does not offer one-record links while App Builder is off", async () => {
+        const w = await mountPopover({ appBuilder: false });
+
+        await edit(w, linkField);
+        expect(singleLinkBox()).toBeFalsy();
+        bodyButton("Save").click();
+        await flushPromises();
+
+        expect(workspaceService.setFieldSingleLink).not.toHaveBeenCalled();
+        w.unmount();
     });
 
     it("asks before cutting links down to one, then sends the forced change", async () => {

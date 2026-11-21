@@ -42,7 +42,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/update", a.updateView)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/kanban/move", a.moveKanbanCard).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-value/add", a.addFieldValue)
-	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field/single-link", a.setFieldSingleLink)
+	a.initGridSingleLink()
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-update", a.updateWorkspaceTableField)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field-edit-formula", a.editFieldFormula)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/kanban-data", a.getKanbanData).Methods("POST")
@@ -2359,4 +2359,27 @@ func (a *API) getProjectWorkspaces(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, workspaces)
+}
+
+// requireWorkspaceRoles refuses a request unless the licence and the
+// enterprise module allow workspace roles: App Builder is part of them.
+func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if appErr := a.app.RequireWorkspaceRoles(); appErr != nil {
+			respondAppError(w, r, appErr)
+			return
+		}
+
+		h(w, r)
+	}
+}
+
+// One-record links ship behind the AppBuilder flag, so merging them changes
+// nothing until it is turned on.
+func (a *API) initGridSingleLink() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/field/single-link", a.requireWorkspaceRoles(a.setFieldSingleLink)).Methods("POST")
 }

@@ -148,3 +148,29 @@ func TestChangeTaskLinksKeepsASingleLinkFieldToOneRecord(t *testing.T) {
 		})
 	}
 }
+
+type fakeSingleLinkStore struct {
+	fakeReadAccessStore
+	updated bool
+}
+
+func (f *fakeSingleLinkStore) GetLinkedTableID(string, string) (string, error) {
+	return "t-b", nil
+}
+
+func (f *fakeSingleLinkStore) UpdateRelationshipSingleLink(context.Context, string, string, string, bool) error {
+	f.updated = true
+	return nil
+}
+
+func TestSetFieldSingleLinkRefusesATableOfAnotherWorkspace(t *testing.T) {
+	ws := &fakeSingleLinkStore{fakeReadAccessStore: fakeReadAccessStore{tableOwner: map[string]string{"t-other": "ws-other"}}}
+	ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
+	a := readAccessApp(&ws.fakeReadAccessStore)
+	a.Store.Workspace = ws
+
+	_, appErr := a.SetFieldSingleLink(context.Background(), "ws", "t-other", "related", false, false, workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusForbidden || ws.updated {
+		t.Fatalf("got %v, updated %v; want 403 and no change", appErr, ws.updated)
+	}
+}
