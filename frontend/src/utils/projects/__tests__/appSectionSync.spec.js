@@ -419,6 +419,28 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(result.totals.hidden_total).toBeUndefined();
         });
 
+        it("computeSectionTotals totals only calculations that give numbers, as the grid does", () => {
+            const section = {
+                id: "rep1",
+                fields: [
+                    { ...s.field("label", s.fieldType("calculations")), visible: true },
+                    { ...s.field("big", s.fieldType("calculations")), visible: true },
+                    { ...s.field("ratio", s.fieldType("calculations")), visible: true },
+                ],
+            };
+            const store = {
+                rep1: [
+                    { label: "n1 / x", big: "TRUE", ratio: "0.5" },
+                    { label: "n2 / y", big: "FALSE", ratio: "#DIV/0!" },
+                    { label: "", big: "", ratio: "0.25" },
+                ],
+            };
+            const result = computeSectionTotals(store, section);
+
+            expect(result.totals).toEqual({ ratio: 0.75 });
+            expect(result.fields.map((f) => f.header_name ?? f.name)).toEqual(["ratio"]);
+        });
+
         it("computeSectionTotals returns null when there are no rows or no calc fields", () => {
             const section = { id: "rep1", fields: [{ ...s.field("qty", s.fieldType("number")) }] };
 

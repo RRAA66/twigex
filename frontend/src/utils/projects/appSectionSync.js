@@ -322,13 +322,21 @@ export function computeSectionTotals(dataStore, section) {
     if (!numFields.length) return null;
     const totals = {};
 
+    // As under a grid column, only the rows that give a number count, and a
+    // calculation that gives text or TRUE/FALSE has no total.
     for (const f of numFields) {
         const key = headerKey(f);
+        const nums = rows
+            .map((row) => String(row[key] ?? "").trim())
+            .filter((v) => v !== "" && Number.isFinite(Number(v)))
+            .map(Number);
 
-        totals[key] = rows.reduce((sum, row) => sum + (toNumber(row[key]) || 0), 0);
+        if (nums.length) totals[key] = nums.reduce((sum, n) => sum + n, 0);
     }
 
-    return { fields: numFields, totals };
+    const totaled = numFields.filter((f) => headerKey(f) in totals);
+
+    return totaled.length ? { fields: totaled, totals } : null;
 }
 
 export function sectionTotalItems(dataStore, section) {
