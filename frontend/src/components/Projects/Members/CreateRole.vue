@@ -636,6 +636,7 @@ function formState() {
         permissions: [...permissions.value].sort(),
         perTable: tableRestrictEnabled.value,
         tablePerms: tablePerms.value.map((p) => `${p.table_id}:${p.action}`).sort(),
+        rowRules: rowRules.value.map((r) => `${r.table_id}:${r.field_name}:${r.record_id}`).sort(),
     });
 }
 
