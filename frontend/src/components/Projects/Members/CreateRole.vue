@@ -652,6 +652,9 @@ function formState() {
         tablePerms: tablePerms.value.map((p) => `${p.table_id}:${p.action}`).sort(),
         rowRules: rowRules.value.map((r) => `${r.table_id}:${r.field_name}:${r.record_id}`).sort(),
         fieldPerms: fieldPerms.value.map((f) => `${f.table_id}:${f.field_name}:${f.access}`).sort(),
+        statusMoves: statusMoves.value
+            .map((m) => `${m.table_id}:${m.from_status}:${m.to_status}:${!!m.locks_row}`)
+            .sort(),
     });
 }
 

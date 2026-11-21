@@ -4459,6 +4459,7 @@ func (w *workspaceRepository) GetStatusTypeMap(tableID string) (map[string]strin
 	return w.getStatusTypeMap(tableID), nil
 }
 
+// GetStatusOptions returns all status options (id, name, status_type) for the given table.
 func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID string) ([]map[string]string, error) {
 	var statusTableID string
 	err := w.Db.QueryRowContext(ctx, `
@@ -4480,7 +4481,7 @@ func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID stri
 		return nil, err
 	}
 
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`SELECT id, name, COALESCE(status_type,''), COALESCE(color,'') FROM %s`, statusTable))
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf(`SELECT id, name, COALESCE(status_type,'') FROM %s`, statusTable))
 	if err != nil {
 		return nil, err
 	}
@@ -4488,9 +4489,9 @@ func (w *workspaceRepository) GetStatusOptions(ctx context.Context, tableID stri
 	defer rows.Close()
 	var result []map[string]string
 	for rows.Next() {
-		var id, name, st, color string
-		if err := rows.Scan(&id, &name, &st, &color); err == nil {
-			result = append(result, map[string]string{"id": id, "name": name, "status_type": st, "color": color})
+		var id, name, st string
+		if err := rows.Scan(&id, &name, &st); err == nil {
+			result = append(result, map[string]string{"id": id, "name": name, "status_type": st})
 		}
 	}
 
