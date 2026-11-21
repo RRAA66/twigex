@@ -149,4 +149,16 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
         expect(update().attributes("disabled")).toBeUndefined();
         wrapper.unmount();
     });
+
+    it("lets a change to field access alone be saved", async () => {
+        const wrapper = await editRole(true);
+        const update = () =>
+            wrapper.findAll("button").find((b) => b.attributes("type") !== "button");
+
+        wrapper.vm.fieldPerms = [{ table_id: "t1", field_name: "price", access: "read_only" }];
+        await flushPromises();
+
+        expect(update().attributes("disabled")).toBeUndefined();
+        wrapper.unmount();
+    });
 });

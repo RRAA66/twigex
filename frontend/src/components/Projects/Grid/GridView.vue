@@ -496,11 +496,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                             class="flex items-center min-w-0 flex-1"
                                                         >
                                                             <span
-                                                                class="ml-1 truncate min-w-0 flex-1"
+                                                                class="ml-1 truncate cursor-pointer min-w-0 flex-1"
                                                                 :class="
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name'
-                                                                        ? 'text-sm font-medium text-gray-800 cursor-pointer'
+                                                                        ? 'text-sm font-medium text-gray-800'
                                                                         : 'text-[13px] font-normal text-gray-700'
                                                                 "
                                                                 :title="item[header.name]"
@@ -682,7 +682,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         type="button"
                                         class="flex w-full min-w-0 items-center gap-x-1.5 text-left text-[13px] text-gray-700"
                                         :title="t('projects.grid_view.pick_a_date')"
-                                        @click.stop="openDatePicker($event, item, colIndex, header)"
+                                        @click.stop="
+                                            toggleDatePickerPopover($event, item, colIndex)
+                                        "
                                     >
                                         <CalendarIcon
                                             class="h-4 w-4 flex-none text-gray-400"
@@ -745,7 +747,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             class="flex w-full min-w-0 items-center gap-x-1.5 text-left text-[13px] text-gray-700"
                                             :title="t('projects.grid_view.pick_a_date')"
                                             @click.stop="
-                                                openDatePicker($event, item, colIndex, header)
+                                                toggleDatePickerPopover($event, item, colIndex)
                                             "
                                         >
                                             <CalendarIcon
@@ -1400,13 +1402,9 @@ const {
     colIndex: activeDatePickerColIndex,
     toggle: toggleDatePickerPopover,
 } = useDatePickerPopover({
-    canOpen: () => canEditRow.value,
+    canOpen: (_item, colIndex) => canEditCell(tableHeaders.value[colIndex]),
     onOpen: (item) => bumpRowEdit(item.id),
 });
-
-const openDatePicker = (event, item, colIndex, header) => {
-    if (canEditCell(header)) toggleDatePickerPopover(event, item, colIndex);
-};
 
 const selectedUserID = ref(null);
 
@@ -2279,9 +2277,10 @@ const saveValue = async (colIndex, item, event) => {
             extractErrorMessage(error, t.value("projects.grid_view.error_updating")),
         );
 
-        // The editor has finished with its value, so leaving it open would
-        // show the refused value as if it were saved.
-        resetEditState();
+        // A field the role may not change refuses any value, so leaving its
+        // editor open would show the refused value as if it were saved. Any
+        // other failure keeps what was typed, to try again.
+        if (error?.response?.data?.id === "workspace.field_not_editable") resetEditState();
 
         return false;
     }
