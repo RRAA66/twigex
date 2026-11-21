@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,5 +110,93 @@ func TestProjectNotificationsDoNotShareOneMessage(t *testing.T) {
 		if strings.Contains(saved, `"message"`) {
 			t.Fatalf("want each notification saved without another member's message, got %s", saved)
 		}
+	}
+}
+
+// fakeRowNotifyStore lists the members for a notification and answers which
+// rows limited users see from a fixed set.
+type fakeRowNotifyStore struct {
+	fakeScopedTaskStore
+	members []model.WorkspaceMember
+}
+
+func (f fakeRowNotifyStore) GetMembers(string) ([]model.WorkspaceMember, error) {
+	return f.members, nil
+}
+
+type fakeOneNotifyUserStore struct {
+	fakeNotifyUserStore
+}
+
+func (fakeOneNotifyUserStore) Get(id string) (*model.User, error) {
+	return &model.User{ID: id, Role: model.SystemAdminRoleId}, nil
+}
+
+func rowNotifyApp(roles changeRoles, visible map[string]bool, exists bool) (*App, *fakeNotifyStore) {
+	ids := []string{"member", "hidden", "assigned"}
+	a, _ := scopedChangeApp(ids, roles, visible)
+	scoped := a.Store.Workspace.(fakeScopedTaskStore)
+	if !exists {
+		delete(scoped.rows, "row-1")
+	}
+	members := []model.WorkspaceMember{}
+	for _, id := range ids {
+		members = append(members, model.WorkspaceMember{UserID: id})
+	}
+	notifications := &fakeNotifyStore{}
+	a.Store.Workspace = fakeRowNotifyStore{fakeScopedTaskStore: scoped, members: members}
+	a.Store.Notifications = notifications
+	a.Store.Preferences = fakeNotifyPreferenceStore{}
+	a.Store.User = fakeOneNotifyUserStore{}
+
+	return a, notifications
+}
+
+func notifiedUsers(t *testing.T, saved *fakeNotifyStore, notify func()) []string {
+	t.Helper()
+	notify()
+	time.Sleep(100 * time.Millisecond)
+	saved.mu.Lock()
+	defer saved.mu.Unlock()
+	return slices.Clone(saved.saved)
+}
+
+func TestRowNotificationsGoOnlyToUsersWhoSeeTheRow(t *testing.T) {
+	roles := changeRoles{hidden: map[string]bool{"hidden": true}, assignedOnly: map[string]bool{"assigned": true}}
+	props := map[string]any{"taskName": "Secret row", "tableID": "t-tasks", "taskID": "row-1"}
+	creator := model.User{ID: "creator"}
+
+	for _, tc := range []struct {
+		name    string
+		visible bool
+		exists  bool
+		want    int
+	}{
+		{"row outside the limited user's rows", false, true, 1},
+		{"row the limited user sees", true, true, 2},
+		{"row that is gone, judged by its table", false, false, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, saved := rowNotifyApp(roles, map[string]bool{"row-1": tc.visible}, tc.exists)
+			got := notifiedUsers(t, saved, func() {
+				a.createProjectNotification("ws-a", creator, model.NOTIFICATION_PROJECT_TASK_CREATED, props)
+			})
+			if len(got) != tc.want {
+				t.Fatalf("got %d notifications, want %d (member always, hidden never)", len(got), tc.want)
+			}
+		})
+	}
+}
+
+func TestANotificationToOneUserNeedsTheRowToo(t *testing.T) {
+	roles := changeRoles{hidden: map[string]bool{"hidden": true}}
+	a, saved := rowNotifyApp(roles, nil, true)
+	props := map[string]any{"userID": "hidden", "taskName": "Secret row", "tableID": "t-tasks", "taskID": "row-1"}
+
+	got := notifiedUsers(t, saved, func() {
+		a.createProjectNotification("ws-a", model.User{ID: "creator"}, model.NOTIFICATION_TASK_COMMENT, props)
+	})
+	if len(got) != 0 {
+		t.Fatalf("a user who cannot see the table was notified: %v", got)
 	}
 }
