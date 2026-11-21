@@ -70,4 +70,21 @@ describe("GridView", () => {
         expect(hint.find(".sr-only").text()).toBe("This field is locked");
         w.unmount();
     });
+
+    it("lets a click on an unlocked checkbox reach the page, as before", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "done", header_type: "TINYINT", header_usage: "checkbox" },
+        ].map((h) => ({ ...h, display_name: h.name, visible: true }));
+        const row = { id: "r1", name: "A", done: 0, locked_fields: [] };
+        const w = await mountGrid(headers, row, ["update_task"]);
+        const heard = vi.fn();
+
+        document.addEventListener("click", heard);
+        await w.find("[data-id='r1'] input[type=checkbox]").trigger("click");
+        document.removeEventListener("click", heard);
+
+        expect(heard).toHaveBeenCalled();
+        w.unmount();
+    });
 });

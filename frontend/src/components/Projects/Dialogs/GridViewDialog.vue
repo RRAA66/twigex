@@ -102,6 +102,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     </TransitionRoot>
 
     <ConfirmDialog
+        above-all
         :open="lockConfirmOpen"
         :title="t('projects.grid_view.locked_field_confirm_title')"
         :message="t('projects.grid_view.locked_field_confirm_message')"

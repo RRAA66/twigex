@@ -240,6 +240,7 @@ import { PlusIcon } from "@heroicons/vue/20/solid";
 import { UserGroupIcon } from "@heroicons/vue/24/outline";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useSettingsStore } from "@/store/settings";
+import { shownRolePermissions } from "@/utils/projects/rolePermissions";
 import AddMemberGroupDialog from "@/components/Projects/Members/AddMemberGroupDialog.vue";
 import WorkspaceMemberListPopover from "@/components/Projects/Members/WorkspaceMemberListPopover.vue";
 import MemberRolesDialog from "@/components/Projects/Members/MemberRolesDialog.vue";
@@ -516,6 +517,7 @@ const workspaceRoles = ref([]);
 const roleRows = computed(() =>
     workspaceRoles.value.map((role) => ({
         ...role,
+        permissions: shownRolePermissions(role.permissions, settingsStore.isAppBuilderAvailable),
         label: roleLabel(role, "projects"),
         about: roleDescription(role, "projects"),
     })),

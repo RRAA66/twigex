@@ -5076,7 +5076,8 @@ func (a *App) requireEditableField(user model.User, workspaceID, tableID, field 
 // An explicit grant only: the workspace-wide permission or, under a
 // per-table role, that table's own edit_locked_fields entry.
 func (a *App) canEditLockedFields(user model.User, workspaceID, tableID string) bool {
-	if a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionEditLockedFields) {
+	// The workspace's admin role always may, without a stored grant.
+	if a.holdsProjectWorkspaceAdmin(user, workspaceID) || a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionEditLockedFields) {
 		return true
 	}
 
