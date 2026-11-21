@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import GridView from "@/components/Projects/Grid/GridView.vue";
 import workspaceService from "@/services/workspaceService";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+import { useAlertStore } from "@/store/alerts";
 
 vi.mock("@/services/workspaceService", () => {
     const pending = () => new Promise(() => {});
@@ -122,5 +123,58 @@ describe("GridView", () => {
         expect(editor.find("[aria-label='Add task']").exists()).toBe(true);
         expect(editor.find("[data-id='r1'] .ml-2 svg").exists()).toBe(true);
         editor.unmount();
+    });
+
+    it("keeps the editor and the typed value when the save fails for another reason", async () => {
+        workspaceService.updateTask.mockRejectedValue({
+            response: { status: 500, data: { id: "workspace.task_update_failed" } },
+        });
+
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "before" });
+
+        await w.find("[data-id='r1'] [data-column-index='1'] .clickable-area").trigger("click");
+
+        const input = w.find("[data-id='r1'] [data-column-index='1'] input");
+
+        await input.setValue("typed");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+
+        const still = w.find("[data-id='r1'] [data-column-index='1'] input");
+
+        expect(still.exists()).toBe(true);
+        expect(still.element.value).toBe("typed");
+        w.unmount();
+    });
+
+    it("says why a date cell does not open without the right to edit", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "due", header_type: "DATE", header_usage: "date" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", due: "" }, ["view_grid"]);
+        const showError = vi.spyOn(useAlertStore(), "showError");
+
+        await w.find("[data-id='r1'] [data-column-index='1'] button").trigger("click");
+
+        expect(showError).toHaveBeenCalledWith("You don't have permission to edit fields");
+        w.unmount();
+    });
+
+    it("shows the pointer over every text cell, as before", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "x" });
+
+        expect(
+            w.find("[data-id='r1'] [data-column-index='1'] span[title='x']").classes(),
+        ).toContain("cursor-pointer");
+        w.unmount();
     });
 });
