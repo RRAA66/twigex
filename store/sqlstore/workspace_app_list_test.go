@@ -59,3 +59,22 @@ func TestAppListSectionKeepsToTheAccessFilter(t *testing.T) {
 		t.Errorf("rows = %v (total %d), want only t1", got, total)
 	}
 }
+
+// Rows made in the same second come in the grid's order: newest first, then
+// by id, the same on every page.
+func TestAppListSectionKeepsTheGridsOrderForRowsMadeTogether(t *testing.T) {
+	requireDB(t)
+	createDynamicTable(t, "zz_app_list_tasks", createTaskTable)
+	mustExec(t, `INSERT INTO zz_app_list_tasks (id, name, created_at, deleted_at) VALUES
+		('t2', 'B', 5, 0), ('t9', 'C', 5, 0), ('t1', 'A', 5, 0), ('t0', 'Old', 1, 0)`)
+
+	w := &workspaceRepository{Db: testDB}
+	rows, _, err := w.GetAppListSectionRows(context.Background(), "zz_app_list_tasks", []string{"name"}, 1, 10, "", model.SQLFilter{})
+	if err != nil {
+		t.Fatalf("GetAppListSectionRows: %v", err)
+	}
+
+	if got := orderedIDs(rows); !slices.Equal(got, []string{"t9", "t2", "t1", "t0"}) {
+		t.Errorf("rows = %v, want t9 t2 t1 t0", got)
+	}
+}

@@ -930,6 +930,9 @@ type WorkspaceAppSectionField struct {
 	TableColumn      bool               `json:"table_column"`
 	ColumnWidth      int                `json:"column_width,omitempty"`
 	VisibilityRule   *AppVisibilityRule `json:"visibility_rule,omitempty"`
+	// ReadOnly is set for the user reading the app: their role may see the
+	// field but not change it. It is not stored.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 // AppVisibilityRule makes an app field's Required flag depend on other

@@ -174,3 +174,27 @@ func TestGetWorkspaceApps_ReadsAccessOnceForAllApps(t *testing.T) {
 		t.Errorf("read tables %d and membership %d times, want once each", ws.tableReads, ws.memberReads)
 	}
 }
+
+// Without update_app the builder's app is only what filling it in needs, as
+// its link gives it: no section above the user's level.
+func TestGetWorkspaceApp_WithoutUpdateAppGivesOnlyWhatFillingNeeds(t *testing.T) {
+	ws := &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		membership:         noAppMembers(),
+		workspaceMembers:   map[string]bool{"u1": true},
+	}
+	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+		{ID: "open", TableID: "t1", SectionType: "list"},
+		{ID: "restricted", TableID: "t1", SectionType: "list", PermLevel: 1},
+	}}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	app, appErr := a.GetWorkspaceApp(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetWorkspaceApp: %v", appErr)
+	}
+	if len(app.Sections) != 1 || app.Sections[0].ID != "open" {
+		t.Fatalf("sections = %+v, want only the open one", app.Sections)
+	}
+}
