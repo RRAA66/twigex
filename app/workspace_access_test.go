@@ -67,6 +67,15 @@ func (f *fakeAccessWorkspaceStore) GetUserByUserID(userID, _ string) (*model.Wor
 	}
 	return &model.WorkspaceMember{Role: f.memberRoleName}, nil
 }
+func (f *fakeAccessWorkspaceStore) GetRoleNamesForUsers(_ context.Context, _ string, userIDs []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, id := range userIDs {
+		if f.isMember(id) {
+			out[id] = []string{f.memberRoleName}
+		}
+	}
+	return out, nil
+}
 func (f *fakeAccessWorkspaceStore) GetGroupRolesForUser(_, _ string) ([]string, error) {
 	return nil, nil
 }

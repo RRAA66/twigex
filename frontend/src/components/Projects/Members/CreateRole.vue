@@ -223,7 +223,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             {{ t("projects.create_role.per_table.table_header") }}
                                         </th>
                                         <th
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-2 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider"
                                         >
@@ -236,7 +236,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             {{ t("projects.create_role.per_table.select_all") }}
                                         </td>
                                         <td
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-1.5 text-center"
                                         >
@@ -300,7 +300,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             </div>
                                         </td>
                                         <td
-                                            v-for="action in tableActions"
+                                            v-for="action in shownTableActions"
                                             :key="action.value"
                                             class="px-3 py-2 text-center"
                                         >
@@ -309,7 +309,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 :checked="hasTablePerm(table.id, action.value)"
                                                 :disabled="
                                                     action.value !== 'view' &&
-                                                    action.value !== 'create_task' &&
+                                                    !(
+                                                        createWithoutView &&
+                                                        action.value === 'create_task'
+                                                    ) &&
                                                     !hasTablePerm(table.id, 'view')
                                                 "
                                                 @change="
@@ -327,7 +330,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <tbody v-if="workspaceTables.length === 0">
                                     <tr>
                                         <td
-                                            :colspan="tableActions.length + 1"
+                                            :colspan="shownTableActions.length + 1"
                                             class="py-4 text-center text-sm text-gray-400"
                                         >
                                             {{ t("projects.create_role.per_table.no_tables") }}
@@ -336,7 +339,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </tbody>
                             </table>
                         </div>
-                        <p v-if="tableRestrictEnabled" class="text-xs text-gray-500 mt-2">
+                        <p
+                            v-if="tableRestrictEnabled && createWithoutView"
+                            class="text-xs text-gray-500 mt-2"
+                        >
                             {{ t("projects.create_role.per_table.create_without_view_hint") }}
                         </p>
                     </div>
@@ -726,6 +732,13 @@ const tableActions = [
 // created, never both at once.
 const rowScopeActions = ["show_assigned_tasks_only", "show_created_tasks_only"];
 
+// "Show only tasks they created" and Create Task without View Tasks are App
+// Builder's; without it the matrix is the one it always was.
+const createWithoutView = computed(() => settingsStore.isAppBuilderAvailable);
+const shownTableActions = computed(() =>
+    tableActions.filter((a) => a.value !== "show_created_tasks_only" || createWithoutView.value),
+);
+
 // tablePerms holds per-table permissions as {table_id, action} objects.
 // These are saved/loaded via the dedicated table-permissions endpoint,
 // separate from the workspace-level permissions array.
@@ -751,7 +764,7 @@ function toggleAllTablesPerm(action, checked) {
         if (
             checked &&
             action !== "view" &&
-            action !== "create_task" &&
+            !(createWithoutView.value && action === "create_task") &&
             !hasTablePerm(table.id, "view")
         ) {
             toggleTablePerm(table.id, "view", true);
@@ -800,8 +813,13 @@ function toggleTablePerm(tableId, action, checked) {
         }
     } else {
         if (action === "view") {
-            // removing view access also removes all other actions for this table
-            tablePerms.value = tablePerms.value.filter((p) => p.table_id !== tableId);
+            // removing view access also removes all other actions for this
+            // table, except Create Task where it may go without View
+            tablePerms.value = tablePerms.value.filter(
+                (p) =>
+                    p.table_id !== tableId ||
+                    (createWithoutView.value && p.action === "create_task"),
+            );
         } else {
             tablePerms.value = tablePerms.value.filter(
                 (p) => !(p.table_id === tableId && p.action === action),

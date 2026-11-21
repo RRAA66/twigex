@@ -893,7 +893,8 @@ func (a *App) createProjectNotification(workspaceID string, creator model.User, 
 			return
 		}
 
-		if user.ID != creator.ID && a.SessionHasPermission(*user, model.ProjectSectionPermissions.PermissionViewProjects) {
+		if user.ID != creator.ID && a.SessionHasPermission(*user, model.ProjectSectionPermissions.PermissionViewProjects) &&
+			a.rowAudience(workspaceID, props, []model.User{*user})[user.ID] {
 			m, err := a.Store.Notifications.Create(creator, user.ID, model.AppProjects, notificationType, workspaceID, data)
 			if err != nil {
 				tlog.Errorw("Failed to create notification",
@@ -940,8 +941,9 @@ func (a *App) createProjectNotification(workspaceID string, creator model.User, 
 		return
 	}
 
+	audience := a.rowAudience(workspaceID, props, allUsers)
 	for _, user := range allUsers {
-		if user.ID == creator.ID {
+		if user.ID == creator.ID || !audience[user.ID] {
 			continue
 		}
 
@@ -966,6 +968,78 @@ func (a *App) createProjectNotification(workspaceID string, creator model.User, 
 			Data:  projectNotificationPayload(data, m.ToMap()),
 		})
 	}
+}
+
+// rowAudience returns which of users may hear about the row a notification
+// names by tableID and taskID: the table must be visible to them and, where
+// their roles limit its rows, the row must be one they see, as in the grid. A
+// notification that names no row reaches them all; a row that is gone is
+// judged by its table alone.
+func (a *App) rowAudience(workspaceID string, props map[string]any, users []model.User) map[string]bool {
+	audience := make(map[string]bool, len(users))
+	tableID, _ := props["tableID"].(string)
+	taskID, _ := props["taskID"].(string)
+	if tableID == "" || taskID == "" {
+		for _, user := range users {
+			audience[user.ID] = true
+		}
+
+		return audience
+	}
+
+	ctx, cancel := a.dbCtx(context.Background())
+	defer cancel()
+
+	// The row is read only once a user's roles limit the table's rows.
+	var tableName string
+	var row map[string]interface{}
+	loaded, failed := false, false
+	loadRow := func() {
+		loaded = true
+		var err error
+		if tableName, err = a.Store.Workspace.GetTableName(tableID); err == nil {
+			row, err = a.Store.Workspace.GetTableRowByID(tableName, taskID)
+		}
+		if err != nil {
+			failed = true
+			tlog.Errorw("Failed to load the row of a notification", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		}
+	}
+
+	inputs := a.buildAccessInputs(ctx, users, workspaceID)
+	for _, user := range users {
+		access := a.resolveAccess(inputs[user.ID])
+		if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 {
+			continue
+		}
+
+		scope := a.rowScopeFilter(access, user.ID, tableID)
+		if scope.SQL == "" {
+			audience[user.ID] = true
+			continue
+		}
+
+		if !loaded {
+			loadRow()
+		}
+		if failed {
+			continue
+		}
+		if row == nil {
+			audience[user.ID] = true
+			continue
+		}
+
+		visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, []string{taskID}, scope)
+		if err != nil {
+			tlog.Warnw("Failed to check who sees a notified row", "table_id", tableID, "user_id", user.ID, "error", err)
+			continue
+		}
+
+		audience[user.ID] = visible[taskID]
+	}
+
+	return audience
 }
 
 func projectNotificationPayload(data map[string]any, message map[string]any) map[string]any {

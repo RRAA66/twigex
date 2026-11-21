@@ -62,6 +62,16 @@ func (f *fakeFormSubmitStore) GetUserByUserID(userID, workspaceID string) (*mode
 	return f.fakeFormStore.GetUserByUserID(userID, workspaceID)
 }
 
+func (f *fakeFormSubmitStore) GetRoleNamesForUsers(_ context.Context, workspaceID string, userIDs []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, id := range userIDs {
+		if m, _ := f.GetUserByUserID(id, workspaceID); m != nil {
+			out[id] = []string{m.Role}
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeFormSubmitStore) GetFormByToken(_ context.Context, token string) (*model.WorkspaceFormWithFields, error) {
 	for _, form := range f.forms {
 		if form.PublicToken == token && form.Active {
