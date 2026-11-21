@@ -11,6 +11,7 @@ import {
     isFieldVisible,
     recomputeSectionCalcFields,
     reduceAggregateValues,
+    storedNumber,
     syncCrossSectionAggregation,
     syncNameFill,
     withNewRowStatuses,
@@ -25,6 +26,23 @@ describe("formatAutoNumberPreview", () => {
     it("defaults padding to 4 and prefix to empty", () => {
         expect(formatAutoNumberPreview("", 0)).toBe("0001");
         expect(formatAutoNumberPreview(undefined, undefined)).toBe("0001");
+    });
+});
+
+describe("storedNumber", () => {
+    it("rounds as the database stores a decimal and a number", () => {
+        expect(storedNumber("2.675", "decimal")).toBe("2.68");
+        expect(storedNumber("-2.675", "decimal")).toBe("-2.68");
+        expect(storedNumber("2.674", "decimal")).toBe("2.67");
+        expect(storedNumber("2.5", "number")).toBe("3");
+        expect(storedNumber("12", "decimal")).toBe("12.00");
+        expect(storedNumber(".5", "number")).toBe("1");
+    });
+
+    it("leaves what is not a plain number as it is", () => {
+        expect(storedNumber("abc", "decimal")).toBe("abc");
+        expect(storedNumber("", "number")).toBe("");
+        expect(storedNumber(null, "number")).toBe(null);
     });
 });
 
@@ -179,6 +197,40 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             recomputeSectionCalcFields(store, "sec1", section);
             expect(store.sec1[0].total).toBe("2");
             expect(store.sec1[1].total).toBe("5");
+        });
+
+        it("recomputeSectionCalcFields works from numbers as they are stored", () => {
+            const section = {
+                fields: [
+                    s.field("price", { ...s.fieldType("decimal"), visible: true }),
+                    s.field("qty", { ...s.fieldType("number"), visible: true }),
+                    s.field("total", {
+                        ...s.fieldType("calculations"),
+                        formula: { type: "expression", source: "[price] * [qty]" },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ price: "2.675", qty: "2.5" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(Number(store.sec1[0].total).toFixed(2)).toBe("8.04");
+            expect(store.sec1[0].price).toBe("2.675");
+        });
+
+        it("recomputeSectionCalcFields reads a picked option by its name", () => {
+            const section = {
+                fields: [
+                    s.field("category", { ...s.fieldType("single select"), visible: true }),
+                    s.field("label", {
+                        ...s.fieldType("calculations"),
+                        formula: { type: "expression", source: '"x " & [category]' },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ category: { id: "o1", name: "Urgent" } }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].label).toBe("x Urgent");
         });
 
         it("recomputeSectionCalcFields reads advanced formulas' fields by id", () => {

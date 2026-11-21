@@ -119,7 +119,8 @@ export function usePublicAppSubmit(sections) {
     function normalizeRow(section, row) {
         const fields = {};
 
-        for (const field of rowFields(section, row)) {
+        // A field the role may only read is shown, never sent.
+        for (const field of rowFields(section, row).filter((f) => !f.read_only)) {
             fields[field.header_name] = normalizeFieldValue(row[field.header_name]);
         }
 
@@ -139,6 +140,7 @@ export function usePublicAppSubmit(sections) {
                     (f) =>
                         f.visible &&
                         f.required &&
+                        !f.read_only &&
                         !SYSTEM_FIELDS.includes(f.header_name) &&
                         isFieldVisible(f, row),
                 )) {

@@ -112,7 +112,27 @@ export function appFieldType(field) {
     return formFieldType(appFormField(field));
 }
 
-// A calculation reads only the answers the row shows, as the server does.
+// storedNumber is a number or decimal answer as its column keeps it: no
+// decimals or two, rounded half away from zero as the database does, from
+// the digits typed rather than a float. Anything else is left as it is.
+export function storedNumber(value, type) {
+    const text = String(value ?? "").trim();
+    const m = /^(-?)(\d*)(?:\.(\d*))?$/.exec(text);
+
+    if (!m || (!m[2] && !m[3])) return value;
+    const places = type === "number" ? 0 : 2;
+    const digits = (m[2] || "0") + (m[3] || "").padEnd(places + 1, "0").slice(0, places + 1);
+    let scaled = BigInt(digits.slice(0, -1));
+
+    if (Number(digits.slice(-1)) >= 5) scaled += 1n;
+    const whole = scaled.toString().padStart(places + 1, "0");
+    const sign = m[1] && scaled !== 0n ? "-" : "";
+
+    return places ? `${sign}${whole.slice(0, -places)}.${whole.slice(-places)}` : `${sign}${whole}`;
+}
+
+// A calculation reads only the answers the row shows, as the server does,
+// and numbers as they will be stored, as the grid then shows them.
 export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     const rows = dataStore[sectionId] || [];
     const calcFields = (section.fields || []).filter((f) => fieldTypeOf(f) === "calculations");
@@ -122,7 +142,15 @@ export function recomputeSectionCalcFields(dataStore, sectionId, section) {
         for (const field of calcFields) {
             const shown = rowFields(section, row);
             const shownRow = Object.fromEntries(
-                shown.map((f) => [headerKey(f), row[headerKey(f)]]),
+                shown.map((f) => {
+                    const type = fieldTypeOf(f);
+                    const v = row[headerKey(f)];
+
+                    return [
+                        headerKey(f),
+                        type === "number" || type === "decimal" ? storedNumber(v, type) : v,
+                    ];
+                }),
             );
             const val = evaluateFormulaForRow(field, shownRow, section.fields || []);
 

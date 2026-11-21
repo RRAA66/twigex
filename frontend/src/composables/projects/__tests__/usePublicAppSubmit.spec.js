@@ -38,4 +38,34 @@ describe("usePublicAppSubmit", () => {
         await nextTick();
         expect(app.fieldErrors["s1.0.site"]).toBeUndefined();
     });
+
+    it("neither asks for nor sends a field the role may only read", async () => {
+        const priced = {
+            id: "s2",
+            table_id: "t1",
+            section_type: "form",
+            fields: [
+                { header_name: "name", label: "Name", field_type: "text", visible: true },
+                {
+                    header_name: "price",
+                    label: "Price",
+                    field_type: "decimal",
+                    visible: true,
+                    required: true,
+                    read_only: true,
+                },
+            ],
+        };
+        const app = usePublicAppSubmit([priced]);
+
+        appService.submitPublicApp.mockResolvedValue({ data: {} });
+        app.initFormData([priced]);
+        app.formData.s2[0].name = "Order";
+        app.formData.s2[0].price = "9";
+
+        expect(await app.submitApp("tok", [priced])).not.toBe(false);
+        const sent = appService.submitPublicApp.mock.calls[0][1].sections[0].fields;
+
+        expect(sent).toEqual({ name: "Order" });
+    });
 });
