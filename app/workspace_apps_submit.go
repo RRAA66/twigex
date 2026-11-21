@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"net/http"
 	"slices"
 	"strconv"
@@ -36,6 +37,8 @@ type appSubmitSection struct {
 	// The junction-backed link fields, by name, with the table each links to.
 	linkFields  map[string]string
 	singleLinks map[string]bool
+	// optionName gives a select option's name by its options table and id.
+	optionName func(linkedID, id string) (string, bool)
 }
 
 // appSubmitRow is a row the submission adds, or the records a list section
@@ -150,12 +153,34 @@ func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model
 		return nil, model.NewAppError("workspace.app_submit_incomplete_access", http.StatusForbidden)
 	}
 
+	optionName := a.appOptionNames(ctx)
 	sections := make(map[string]*appSubmitSection, len(reachable))
 	for _, s := range sectionsWithWorkspace(app, reachable) {
 		sections[s.ID] = newAppSubmitSection(s, a.restrictedFieldsFor(user, s.WorkspaceID, s.TableID), a.unseenLinkFields(ctx, user, s))
+		sections[s.ID].optionName = optionName
 	}
 
 	return sections, nil
+}
+
+// appOptionNames reads select options by their id, each once a submission.
+func (a *App) appOptionNames(ctx context.Context) func(linkedID, id string) (string, bool) {
+	seen := map[string]string{}
+
+	return func(linkedID, id string) (string, bool) {
+		key := linkedID + "/" + id
+		if name, ok := seen[key]; ok {
+			return name, true
+		}
+
+		options, err := a.Store.Workspace.GetSingleSelectOptions(ctx, linkedID, []string{id})
+		if err != nil || options[id] == nil {
+			return "", false
+		}
+
+		seen[key] = options[id].Name
+		return seen[key], true
+	}
 }
 
 // A field the submitter may only read, or not see, is neither taken from them
@@ -445,12 +470,66 @@ func (s *appSubmitSection) answers(sent, fetched map[string]interface{}) map[str
 			continue
 		}
 
-		if value, ok := appCalculation(f.Formula, s.Fields, kept); ok {
+		if value, ok := appCalculation(f.Formula, s.Fields, s.calculationInput(kept)); ok {
 			kept[f.HeaderName] = value
 		}
 	}
 
 	return kept
+}
+
+// calculationInput is the answers as a calculation reads them, the same as
+// the grid does from the saved row: a number as its column stores it and a
+// select field by its option's name.
+func (s *appSubmitSection) calculationInput(answers map[string]interface{}) map[string]interface{} {
+	input := maps.Clone(answers)
+	for _, f := range s.Fields {
+		value, answered := input[f.HeaderName]
+		if !answered {
+			continue
+		}
+
+		switch {
+		case f.FieldType == "number" || f.FieldType == "decimal":
+			if stored, ok := storedNumber(value, f.FieldType); ok {
+				input[f.HeaderName] = stored
+			}
+		case f.FieldType == "single select" && s.optionName != nil:
+			if id, _ := value.(string); id != "" {
+				if name, ok := s.optionName(f.LinkedID, id); ok {
+					input[f.HeaderName] = name
+				}
+			}
+		}
+	}
+
+	return input
+}
+
+// storedNumber is value as its column keeps it: a number field has no
+// decimals and a decimal field two, rounded half away from zero.
+func storedNumber(value interface{}, fieldType string) (string, bool) {
+	var text string
+	switch v := value.(type) {
+	case string:
+		text = strings.TrimSpace(v)
+	case float64:
+		text = strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return "", false
+	}
+
+	r, ok := new(big.Rat).SetString(text)
+	if !ok {
+		return "", false
+	}
+
+	places := 2
+	if fieldType == "number" {
+		places = 0
+	}
+
+	return r.FloatString(places), true
 }
 
 // fetchRestrictedValues fetches the value of each fetch-from field the role
