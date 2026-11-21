@@ -69,7 +69,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <span v-else-if="isDate" class="text-gray-900">{{ day }}</span>
 
     <span v-else-if="isNumber" class="tabular-nums text-gray-900">
-        {{ Number(value).toFixed(2) }}
+        {{ Number(value).toFixed(header.field_type === "number" ? 0 : 2) }}
     </span>
 
     <FormSubmissionValue v-else :field="{ field_type: 'text' }" :value="text" />
@@ -112,12 +112,12 @@ const chipLabel = (item) => {
 
 const isDate = computed(() => ["date", "default_date"].includes(props.header.field_type));
 
+// A calculation may give text, TRUE/FALSE or an error value, shown as it is.
 const isNumber = computed(
     () =>
         NUMBER_TYPES.includes(props.header.field_type) &&
-        props.value !== "" &&
-        props.value !== null &&
-        props.value !== undefined,
+        String(props.value ?? "").trim() !== "" &&
+        Number.isFinite(Number(props.value)),
 );
 
 const day = computed(() =>
