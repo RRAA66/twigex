@@ -663,6 +663,8 @@ function formState() {
         statusMoves: statusMoves.value
             .map((m) => `${m.table_id}:${m.from_status}:${m.to_status}:${!!m.locks_row}`)
             .sort(),
+        appPerms: appPerms.value.map((p) => `${p.app_id}:${p.action}:${p.level ?? ""}`).sort(),
+        appsCustom: appsCustom.value,
     });
 }
 

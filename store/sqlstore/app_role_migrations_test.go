@@ -94,7 +94,7 @@ func TestAppPermissionsMigrationMarksRolesWithAppEntriesCustom(t *testing.T) {
 			VALUES (?, ?, 'w1', 'app-1', ?, 0, 1, 1)`, p.id, p.role, p.action)
 	}
 
-	runMigrationFile(t, "115_create_workspace_app_permissions.up.sql")
+	runMigrationFile(t, "114_create_workspace_app_permissions.up.sql")
 
 	for id, want := range map[string]bool{
 		"r-apps":        true,

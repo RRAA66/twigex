@@ -45,7 +45,7 @@ async function editRole(workspaceRolesAtMount) {
 
     const settingsStore = useSettingsStore();
 
-    settingsStore.setConfig({ FeatureFlags: { AppBuilder: true } });
+    settingsStore.setConfig({ FeatureFlags: { AppBuilder: true }, EnterpriseModule: true });
     settingsStore.setLicense({ workspace_roles: workspaceRolesAtMount });
 
     const router = createRouter({
@@ -102,6 +102,20 @@ describe("CreateRole saving app permissions", () => {
         expect(workspaceService.updateRoleAppPermissions).toHaveBeenCalledWith("w1", "r1", [
             { app_id: "a1", action: "view", level: 3 },
         ]);
+        wrapper.unmount();
+    });
+
+    it("lets a change to app access alone be saved", async () => {
+        const { wrapper } = await editRole(true);
+        const update = () =>
+            wrapper.findAll("button").find((b) => b.attributes("type") !== "button");
+
+        expect(update().attributes("disabled")).toBeDefined();
+
+        wrapper.vm.appsCustom = !wrapper.vm.appsCustom;
+        await flushPromises();
+
+        expect(update().attributes("disabled")).toBeUndefined();
         wrapper.unmount();
     });
 });
