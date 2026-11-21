@@ -1344,9 +1344,42 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 	}
 
 	sections, hidden := a.readableAppSections(*user, app)
-	app.Sections = sections
 
-	return a.buildSessionDetail(ctx, *user, app, sessionID, a.ownRowsOnly(*user), hidden)
+	// What they sent to a table they may only add to is still theirs to see:
+	// its rows of this session, without the fields their role hides.
+	readable := make(map[string]model.WorkspaceAppSection, len(sections))
+	for _, sec := range sections {
+		readable[sec.ID] = sec
+	}
+
+	shown := make([]model.WorkspaceAppSection, 0, len(app.Sections))
+	sentOnly := map[string]bool{}
+	for _, sec := range sectionsWithWorkspace(app, app.Sections) {
+		if r, ok := readable[sec.ID]; ok {
+			shown = append(shown, r)
+			continue
+		}
+
+		if sec.SectionType == "list" || !sec.AllowCreate || !a.canCreateInAppSection(ctx, *user, sec.WorkspaceID, sec.TableID) {
+			continue
+		}
+
+		hidden[sec.ID] = a.hiddenFieldsFor(*user, sec.WorkspaceID, sec.TableID)
+		sec.Fields = slices.DeleteFunc(slices.Clone(sec.Fields), func(f model.WorkspaceAppSectionField) bool { return hidden[sec.ID][f.HeaderName] })
+		sentOnly[sec.ID] = true
+		shown = append(shown, sec)
+	}
+
+	app.Sections = shown
+	rows := a.ownRowsOnly(*user)
+
+	return a.buildSessionDetail(ctx, *user, app, sessionID, func(sec model.WorkspaceAppSection) model.SQLFilter {
+		if sentOnly[sec.ID] {
+			return model.SQLFilter{}
+		}
+
+		return rows(sec)
+	}, hidden)
 }
 
 func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, user model.User, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, *model.AppError) {
@@ -1527,15 +1560,27 @@ func csvCellText(v interface{}) string {
 	return fmt.Sprintf("%v", v)
 }
 
-// Numbers print with two decimals, as the submission shows them.
+// A value prints as the submission shows it: a number field whole, a
+// decimal or a calculation's number with two decimals, and a checkbox as
+// TRUE or FALSE, as a calculation gives it.
 func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
 	text := csvCellText(v)
 
 	switch f.FieldType {
-	case "number", "decimal", "calculations":
+	case "number":
+		if n, err := strconv.ParseFloat(text, 64); err == nil {
+			return strconv.FormatFloat(n, 'f', 0, 64)
+		}
+	case "decimal", "calculations":
 		if n, err := strconv.ParseFloat(text, 64); err == nil {
 			return strconv.FormatFloat(n, 'f', 2, 64)
 		}
+	case "bool", "checkbox":
+		if text == "1" || strings.EqualFold(text, "true") {
+			return "TRUE"
+		}
+
+		return "FALSE"
 	}
 
 	return text
@@ -1577,7 +1622,17 @@ func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID s
 		header:     []string{"Session ID", "Submitted At", "Submitter"},
 	}
 
+	// A section above the user's level in the app is not theirs to read.
+	level := math.MaxInt
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
+		level, _ = a.appMemberLevel(dbCtx, view.app, &user)
+	}
+
 	for _, sec := range view.app.Sections {
+		if sec.PermLevel > level {
+			continue
+		}
+
 		for _, f := range sec.Fields {
 			if f.Visible {
 				export.columns = append(export.columns, appExportColumn{section: sec.ID, field: f.HeaderName})
@@ -1590,6 +1645,12 @@ func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID s
 }
 
 func (e *AppSessionsExport) WriteCSV(ctx context.Context, w io.Writer, flush func()) error {
+	// The byte order mark lets Excel read the file as UTF-8, as the form
+	// export does.
+	if _, err := io.WriteString(w, "\xEF\xBB\xBF"); err != nil {
+		return err
+	}
+
 	out := csv.NewWriter(w)
 	if err := out.Write(e.header); err != nil {
 		return err

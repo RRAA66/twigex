@@ -467,3 +467,35 @@ func TestMySubmissions_OnlyTheUsersOwn(t *testing.T) {
 		t.Errorf("someone else's session: %v, want 404", appErr)
 	}
 }
+
+func (f *fakeAppSubmitStore) GetAppSessionSubmissions(_ context.Context, sessionID, _ string) ([]model.WorkspaceAppSubmission, error) {
+	var out []model.WorkspaceAppSubmission
+	for _, s := range f.submissions {
+		if s.SessionID == sessionID {
+			out = append(out, *s)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAppSubmitStore) GetAppSessionLinkedItems(context.Context, string, string) ([]model.WorkspaceAppSubmissionLink, error) {
+	return nil, nil
+}
+
+// A role that may add to a table without reading it still sees what it sent
+// there itself.
+func TestMySubmission_ShowsACreateOnlyRoleItsOwnRows(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	fake.sessions = []*model.WorkspaceAppSession{{ID: "mine", AppID: "app1", SubmittedBy: "u1"}}
+	fake.submissions = []*model.WorkspaceAppSubmission{{ID: "s1", SessionID: "mine", SectionID: "sec-form", TaskID: "row-1"}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-order"}}
+
+	detail, appErr := a.GetMyAppSubmission(context.Background(), "tok", "mine", testAppUser)
+	if appErr != nil {
+		t.Fatalf("GetMyAppSubmission: %v", appErr)
+	}
+	if len(detail.Sections) != 1 || len(detail.Sections[0].Tasks) != 1 {
+		t.Fatalf("sections = %+v, want the form section with its one row", detail.Sections)
+	}
+}
