@@ -50,6 +50,7 @@ import appService from "@/services/appService";
 import { appRowsLoader } from "@/composables/projects/appRowsLoader";
 import { appFormField } from "@/utils/projects/appSectionSync";
 import { formFieldType, linkedTableId } from "@/utils/projects/forms";
+import { formatCellValue } from "@/utils/projects/formulas";
 import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
 
 const PLAIN_TYPES = ["text", "url", "number", "decimal"];
@@ -81,12 +82,26 @@ const inputType = computed(() => (type.value === "decimal" ? "number" : type.val
 
 const value = computed(() => (props.modelValue === "" ? null : props.modelValue));
 
+// What a field the user may not change shows: a calculation as the grid
+// rounds it, and a field the role may only read as its answer.
 const readOnlyText = computed(() => {
     if (props.autoNumberText !== null) return props.autoNumberText;
-    if (type.value === "calculated") return String(props.modelValue ?? "");
+    if (type.value === "calculated") return shownValue(props.modelValue, true);
+    if (props.field.read_only) return shownValue(props.modelValue, false);
 
     return null;
 });
+
+function shownValue(v, rounded) {
+    if (v === null || v === undefined || v === "") return "";
+    if (Array.isArray(v)) return v.map((item) => item?.name ?? item).join(", ");
+    if (typeof v === "object") return v.name ?? "";
+    if (rounded && String(v).trim() !== "" && Number.isFinite(Number(v))) {
+        return formatCellValue(Number(v));
+    }
+
+    return String(v);
+}
 
 const rowsLoader = computed(() =>
     ["single-select", "link"].includes(type.value)

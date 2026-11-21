@@ -153,4 +153,26 @@ describe("AppSectionFieldInput", () => {
         expect(appService.uploadPublicAppFiles).toHaveBeenCalledWith("tok", [file]);
         expect(w.emitted("update:modelValue")).toEqual([[[uploaded]]]);
     });
+
+    it("shows a field the role may only read, without letting it change", () => {
+        const price = {
+            header_name: "price",
+            label: "Price",
+            field_type: "decimal",
+            read_only: true,
+        };
+
+        mountInput({ field: price, modelValue: "12.5", cell: true });
+
+        expect(w.find("input").exists()).toBe(false);
+        expect(w.find("[aria-readonly='true']").text()).toBe("12.5");
+    });
+
+    it("rounds a calculation as the grid shows it", () => {
+        const ratio = { header_name: "ratio", label: "Ratio", field_type: "calculations" };
+
+        mountInput({ field: ratio, modelValue: "0.03333333333333333", cell: true });
+
+        expect(w.find("[aria-readonly='true']").text()).toBe("0.03");
+    });
 });
