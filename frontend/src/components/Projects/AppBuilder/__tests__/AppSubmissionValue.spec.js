@@ -8,10 +8,10 @@ import AppSubmissionValue from "@/components/Projects/AppBuilder/AppSubmissionVa
 
 const link = { header_name: "client", field_type: "link", linked_id: "rel-client" };
 
-function mountValue(value) {
+function mountValue(value, header = link) {
     setActivePinia(createPinia());
 
-    return mount(AppSubmissionValue, { props: { header: link, value } });
+    return mount(AppSubmissionValue, { props: { header, value } });
 }
 
 describe("AppSubmissionValue", () => {
@@ -45,5 +45,16 @@ describe("AppSubmissionValue", () => {
         await w.find("button").trigger("click");
 
         expect(w.emitted("openFile")[0]).toEqual([files[0], files]);
+    });
+
+    it("shows each value as its field gives it: whole numbers whole, text and errors as they are", () => {
+        const field = (field_type) => ({ header_name: "f", field_type });
+
+        expect(mountValue("7", field("number")).text()).toBe("7");
+        expect(mountValue("2.5", field("decimal")).text()).toBe("2.50");
+        expect(mountValue("8.04", field("calculations")).text()).toBe("8.04");
+        expect(mountValue("n1 / Urgent", field("calculations")).text()).toBe("n1 / Urgent");
+        expect(mountValue("TRUE", field("calculations")).text()).toBe("TRUE");
+        expect(mountValue("#DIV/0!", field("calculations")).text()).toBe("#DIV/0!");
     });
 });
