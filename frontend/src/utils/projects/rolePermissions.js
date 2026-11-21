@@ -38,7 +38,7 @@ export function rolePermissionGroups(translate, perTable) {
 }
 
 // Permissions only App Builder gives meaning to.
-const APP_BUILDER_PERMISSIONS = ["edit_locked_fields"];
+const APP_BUILDER_PERMISSIONS = ["edit_locked_fields", "create_app", "update_app", "delete_app"];
 
 // shownRolePermissions is what a role's permission list shows: App Builder's
 // own permissions only while App Builder is available.

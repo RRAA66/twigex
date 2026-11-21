@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -14,6 +15,7 @@ type fakeAppMemberStore struct {
 	*fakeAppExportStore
 	workspaceMembers map[string]bool
 	removedFromApps  []string
+	removeErr        error
 }
 
 func (f *fakeAppMemberStore) IsMember(_, userID string) (bool, error) {
@@ -41,7 +43,7 @@ func (f *fakeAppMemberStore) DeleteMember(string, string) (bool, error) {
 
 func (f *fakeAppMemberStore) RemoveUserFromWorkspaceApps(_ context.Context, _, userID string) error {
 	f.removedFromApps = append(f.removedFromApps, userID)
-	return nil
+	return f.removeErr
 }
 
 func appMemberApp() (*App, *fakeAppMemberStore) {
@@ -55,6 +57,7 @@ func appMemberApp() (*App, *fakeAppMemberStore) {
 	}
 	a := exportAppTestApp(ws.fakeAppExportStore)
 	a.Store.Workspace = ws
+	a.ConfigStore.Config.FeatureFlags.AppBuilder = model.NewBool(true)
 
 	return a, ws
 }
@@ -68,5 +71,27 @@ func TestDeleteWorkspaceMemberTakesThemOffTheApps(t *testing.T) {
 
 	if len(ws.removedFromApps) != 1 || ws.removedFromApps[0] != "gone" {
 		t.Errorf("removed %v from the workspace's apps, want [gone]", ws.removedFromApps)
+	}
+}
+
+func TestDeleteWorkspaceMemberLeavesTheAppsAloneWithAppBuilderOff(t *testing.T) {
+	a, ws := appMemberApp()
+	a.ConfigStore.Config.FeatureFlags.AppBuilder = model.NewBool(false)
+
+	if _, appErr := a.DeleteWorkspaceMember("ws1", "gone", model.User{ID: "admin"}); appErr != nil {
+		t.Fatalf("DeleteWorkspaceMember: %v", appErr)
+	}
+
+	if len(ws.removedFromApps) != 0 {
+		t.Errorf("removed %v from apps with App Builder off, want nothing", ws.removedFromApps)
+	}
+}
+
+func TestDeleteWorkspaceMemberSucceedsWhenTheAppCleanupFails(t *testing.T) {
+	a, ws := appMemberApp()
+	ws.removeErr = errors.New("database is down")
+
+	if _, appErr := a.DeleteWorkspaceMember("ws1", "gone", model.User{ID: "admin"}); appErr != nil {
+		t.Fatalf("got %v, want the member removed and the cleanup failure only logged", appErr)
 	}
 }

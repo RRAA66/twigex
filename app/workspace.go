@@ -418,16 +418,19 @@ func (a *App) removeProjectWorkspaceMember(workspaceID, memberID string) (bool, 
 		return false, model.NewAppError("workspace.member_not_found", http.StatusNotFound)
 	}
 
-	ctx, cancel := a.dbCtx(context.Background())
-	defer cancel()
+	// The member is already gone, so a failure here is only logged: app
+	// access is checked against membership as well.
+	if *a.ConfigStore.Config.FeatureFlags.AppBuilder {
+		ctx, cancel := a.dbCtx(context.Background())
+		defer cancel()
 
-	if err := a.Store.Workspace.RemoveUserFromWorkspaceApps(ctx, workspaceID, memberID); err != nil {
-		tlog.Errorw("Failed to remove a former member from the workspace's apps",
-			"workspace_id", workspaceID,
-			"member_id", memberID,
-			"error", err,
-		)
-		return false, model.NewAppError("workspace.member_delete_failed", http.StatusInternalServerError)
+		if err := a.Store.Workspace.RemoveUserFromWorkspaceApps(ctx, workspaceID, memberID); err != nil {
+			tlog.Errorw("Failed to remove a former member from the workspace's apps",
+				"workspace_id", workspaceID,
+				"member_id", memberID,
+				"error", err,
+			)
+		}
 	}
 
 	return true, nil

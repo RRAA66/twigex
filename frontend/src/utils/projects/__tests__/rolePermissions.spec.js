@@ -36,9 +36,9 @@ describe("rolePermissionGroups", () => {
 
 describe("shownRolePermissions", () => {
     it("leaves out App Builder's permissions while App Builder is off", () => {
-        expect(shownRolePermissions(["update_task", "edit_locked_fields"], false)).toEqual([
-            "update_task",
-        ]);
+        expect(
+            shownRolePermissions(["update_task", "edit_locked_fields", "create_app"], false),
+        ).toEqual(["update_task"]);
     });
 
     it("lists every permission with App Builder", () => {
