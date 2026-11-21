@@ -169,4 +169,18 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
         expect(update().attributes("disabled")).toBeUndefined();
         wrapper.unmount();
     });
+
+    it("lets a change to the status changes alone be saved", async () => {
+        const wrapper = await editRole(true);
+        const update = () =>
+            wrapper.findAll("button").find((b) => b.attributes("type") !== "button");
+
+        wrapper.vm.statusMoves = [
+            { table_id: "t1", from_status: "", to_status: "done", locks_row: false },
+        ];
+        await flushPromises();
+
+        expect(update().attributes("disabled")).toBeUndefined();
+        wrapper.unmount();
+    });
 });

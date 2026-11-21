@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -417,5 +418,48 @@ func TestTheLicenceMapOffersWorkspaceRolesOnlyWithTheEnterpriseModule(t *testing
 
 	if got := (*a.GetLicenseMap(false))["workspace_roles"]; got != true {
 		t.Errorf("licence and module: want true, got %v", got)
+	}
+}
+
+// onlyTableAccess shows a per-table role one table and nothing else.
+type onlyTableAccess struct {
+	openAccess
+	table string
+}
+
+func (o onlyTableAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	var out []model.WorkspaceTable
+	for _, t := range tables {
+		if t.ID == o.table {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+type onlyTableRoles struct{ table string }
+
+func (o onlyTableRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess {
+	return onlyTableAccess{table: o.table}
+}
+
+func TestAVisibleTableBringsItsOptionTablesAlong(t *testing.T) {
+	a := perTableOnlyApp()
+	a.WorkspaceRoles = onlyTableRoles{table: tbl1}
+	tables := []model.WorkspaceTable{
+		{ID: tbl1},
+		{ID: tbl2},
+		{ID: "status-1", SingleSelect: true, ParentTableID: tbl1},
+		{ID: "status-2", SingleSelect: true, ParentTableID: tbl2},
+	}
+
+	got := a.filterTablesByPerTableModeFromInput(a.buildAccessInput(accessUser(), wsID), tables)
+
+	var ids []string
+	for _, t := range got {
+		ids = append(ids, t.ID)
+	}
+	if !slices.Equal(ids, []string{tbl1, "status-1"}) {
+		t.Errorf("visible tables = %v, want %s and its statuses only", ids, tbl1)
 	}
 }
