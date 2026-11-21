@@ -642,7 +642,7 @@ type WorkspaceStore interface {
 	CreateFieldValue(workspaceID string, tableID string, linkedTableID string, tableName string, name string, field string, optionID string, color string) (*model.TaskOrderField, error)
 	GetLinkedTaskData(parentTableID string, parentTaskID string) (*model.TaskOrderField, error)
 	UpdateFieldDisplayName(workspaceID, tableID, fieldName, displayName string) error
-	UpdateRelationshipSingleLink(ctx context.Context, tableID, fieldName string, singleLink bool) error
+	UpdateRelationshipSingleLink(ctx context.Context, workspaceID, tableID, fieldName string, singleLink bool) error
 	CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error)
 	TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error

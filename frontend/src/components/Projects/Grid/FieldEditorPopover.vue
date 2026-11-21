@@ -248,7 +248,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </span>
                     </div>
 
-                    <div v-if="selectedType === 'link'" class="mt-2">
+                    <div
+                        v-if="selectedType === 'link' && settingsStore.isAppBuilderAvailable"
+                        class="mt-2"
+                    >
                         <div class="flex items-center">
                             <input
                                 type="checkbox"
@@ -358,6 +361,7 @@ import { useFormulaEditor } from "@/composables/projects/useFormulaEditor";
 import FormulaFieldEditor from "@/components/Projects/Grid/FormulaFieldEditor.vue";
 import workspaceService from "@/services/workspaceService";
 import { useWorkspaceStore } from "@/store/workspaces";
+import { useSettingsStore } from "@/store/settings";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { fieldLabel } from "@/utils/projects/rows";
@@ -375,6 +379,7 @@ const emit = defineEmits(["created", "update-header"]);
 
 const route = useRoute();
 const workspaceStore = useWorkspaceStore();
+const settingsStore = useSettingsStore();
 
 const id = useId();
 

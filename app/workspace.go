@@ -2632,6 +2632,10 @@ func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableI
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
 	linkedTableID, err := a.Store.Workspace.GetLinkedTableID(tableID, field)
 	if err != nil {
 		tlog.Errorw("Failed to look up linked table", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
@@ -2664,7 +2668,7 @@ func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableI
 		}
 	}
 
-	if err := a.Store.Workspace.UpdateRelationshipSingleLink(ctx, tableID, field, singleLink); err != nil {
+	if err := a.Store.Workspace.UpdateRelationshipSingleLink(ctx, workspaceID, tableID, field, singleLink); err != nil {
 		tlog.Errorw("Failed to update field single_link", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
 		return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
 	}

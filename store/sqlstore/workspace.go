@@ -2699,10 +2699,10 @@ func (w *workspaceRepository) linkTable(tableID string, tableName string) string
 	return linkedTableID
 }
 
-func (w *workspaceRepository) UpdateRelationshipSingleLink(ctx context.Context, tableID, fieldName string, singleLink bool) error {
+func (w *workspaceRepository) UpdateRelationshipSingleLink(ctx context.Context, workspaceID, tableID, fieldName string, singleLink bool) error {
 	_, err := w.Db.ExecContext(ctx,
-		`UPDATE workspace_relationships SET single_link = ? WHERE table_id = ? AND table_name = ? AND deleted_at = 0`,
-		singleLink, tableID, fieldName,
+		`UPDATE workspace_relationships SET single_link = ? WHERE workspace_id = ? AND table_id = ? AND table_name = ? AND deleted_at = 0`,
+		singleLink, workspaceID, tableID, fieldName,
 	)
 
 	return err

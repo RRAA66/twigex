@@ -19,27 +19,27 @@ func formRoutes(t *testing.T, formsOn bool) []string {
 
 	a := &API{
 		app: &app.App{ConfigStore: config.ConfigStore{Config: &model.ServerConfig{
-			FeatureFlags: model.FeatureFlags{Forms: model.NewBool(formsOn)},
+			FeatureFlags: model.FeatureFlags{Forms: model.NewBool(formsOn), AppBuilder: model.NewBool(false)},
 		}}},
 		BaseRoutes: &Routes{Workspaces: mux.NewRouter(), PublicSharedFiles: mux.NewRouter()},
 	}
 	a.initWorkspaces()
 	a.initPublicForms()
 
-	routes := append(routesUnder(t, a.BaseRoutes.Workspaces), routesUnder(t, a.BaseRoutes.PublicSharedFiles)...)
+	routes := append(routesUnder(t, a.BaseRoutes.Workspaces, "/forms"), routesUnder(t, a.BaseRoutes.PublicSharedFiles, "/forms")...)
 	slices.Sort(routes)
 
 	return routes
 }
 
-func routesUnder(t *testing.T, router *mux.Router) []string {
+func routesUnder(t *testing.T, router *mux.Router, part string) []string {
 	t.Helper()
 
 	var routes []string
 	err := router.Walk(func(route *mux.Route, _ *mux.Router, _ []*mux.Route) error {
 		path, _ := route.GetPathTemplate()
 		methods, _ := route.GetMethods()
-		if strings.Contains(path, "/forms") && len(methods) > 0 {
+		if strings.Contains(path, part) && len(methods) > 0 {
 			routes = append(routes, strings.Join(methods, ",")+" "+path)
 		}
 
