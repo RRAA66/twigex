@@ -182,7 +182,26 @@ func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, us
 		return nil, appErr
 	}
 
-	app.Sections = a.filterAppSectionsByTableVisibility(user, app.Sections)
+	if a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
+		app.Sections = a.filterAppSectionsByTableVisibility(user, app.Sections)
+		return app, nil
+	}
+
+	// Without the right to change the app, it is only what filling it in
+	// needs, as its link gives it.
+	level, appErr := a.enforceAppAccessAndLevel(ctx, app, &user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	visible := app.Sections[:0]
+	for _, s := range app.Sections {
+		if s.PermLevel <= level {
+			visible = append(visible, s)
+		}
+	}
+
+	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, &user, app, visible)
 	return app, nil
 }
 
@@ -258,7 +277,7 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 		}
 
 		if usable {
-			s.Fields = usableSectionFields(s.Fields, a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID), addsRows)
+			s.Fields = usableSectionFields(s.Fields, a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID))
 			unseen := a.unseenLinkFields(ctx, *user, s)
 			s.Fields = slices.DeleteFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return unseen[f.HeaderName] })
 			kept = append(kept, s)
@@ -288,9 +307,9 @@ func addsRowsWithStatus(s model.WorkspaceAppSection) bool {
 	})
 }
 
-// A read-only field is dropped where the section adds rows, since the user
-// may not set it there.
-func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map[string]string, addsRows bool) []model.WorkspaceAppSectionField {
+// A hidden field is dropped; a read-only one is kept and marked, so it is
+// shown but not taken from the user.
+func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map[string]string) []model.WorkspaceAppSectionField {
 	if len(restricted) == 0 {
 		return fields
 	}
@@ -298,10 +317,11 @@ func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map
 	kept := make([]model.WorkspaceAppSectionField, 0, len(fields))
 	for _, f := range fields {
 		access, limited := restricted[f.HeaderName]
-		if limited && (access == model.FieldAccessHidden || addsRows) {
+		if limited && access == model.FieldAccessHidden {
 			continue
 		}
 
+		f.ReadOnly = limited
 		kept = append(kept, f)
 	}
 

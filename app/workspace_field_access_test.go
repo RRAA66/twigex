@@ -99,11 +99,12 @@ func TestUsableSectionFields(t *testing.T) {
 		return out
 	}
 
-	if got := names(usableSectionFields(fields, restricted, true)); len(got) != 1 || got[0] != "notes" {
-		t.Errorf("a section adding rows keeps %v, want only notes", got)
+	got := usableSectionFields(fields, restricted)
+	if names := names(got); len(names) != 2 || names[0] != "discount" || names[1] != "notes" {
+		t.Fatalf("keeps %v, want discount and notes", names)
 	}
-	if got := names(usableSectionFields(fields, restricted, false)); len(got) != 2 || got[0] != "discount" {
-		t.Errorf("a list section keeps %v, want discount and notes", got)
+	if !got[0].ReadOnly || got[1].ReadOnly {
+		t.Errorf("read-only %v %v, want only discount read-only", got[0].ReadOnly, got[1].ReadOnly)
 	}
 }
 
