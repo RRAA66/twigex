@@ -95,7 +95,6 @@ func MakeDefaultProjectWorkspaceRoles() map[string]*ProjectWorkspaceRole {
 			PermissionDeleteWorkspaceTable,
 			PermissionAddMemberToWorkspace,
 			PermissionCreateTable,
-			PermissionEditLockedFields,
 			PermissionViewGrid,
 			PermissionViewKanban,
 			PermissionViewCalendar,

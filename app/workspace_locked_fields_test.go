@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/interfaces"
@@ -59,6 +60,18 @@ func TestCanEditLockedFields(t *testing.T) {
 				t.Errorf("got %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestTheAdminRoleCanAlwaysEditLockedFields(t *testing.T) {
+	admin := *model.MakeDefaultProjectWorkspaceRoles()[model.ProjectWorkspaceAdminRoleID]
+	if slices.Contains(admin.Permissions, model.PermissionEditLockedFields) {
+		t.Fatal("the admin role's defaults must not change: no edit_locked_fields entry")
+	}
+
+	a := accessApp(&fakeAccessWorkspaceStore{memberRoleName: admin.Name, roles: []model.ProjectWorkspaceRole{admin}})
+	if !a.canEditLockedFields(model.User{ID: "u1"}, "ws1", "t1") {
+		t.Error("want the admin role allowed to edit locked fields")
 	}
 }
 
