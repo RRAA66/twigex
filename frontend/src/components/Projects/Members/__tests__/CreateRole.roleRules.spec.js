@@ -37,7 +37,10 @@ async function editRole(appBuilderOn) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
-    useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setConfig({
+        FeatureFlags: { AppBuilder: appBuilderOn },
+        EnterpriseModule: true,
+    });
     useSettingsStore().setLicense({ workspace_roles: true });
 
     const router = createRouter({
@@ -121,6 +124,20 @@ describe("CreateRole role rules and the AppBuilder flag", () => {
         await save(wrapper);
 
         expect(workspaceService.updateRoleRowRules).toHaveBeenCalledWith("w1", "r1", [rule]);
+        wrapper.unmount();
+    });
+
+    it("lets a change to the row rules alone be saved", async () => {
+        const wrapper = await editRole(true);
+        const update = () =>
+            wrapper.findAll("button").find((b) => b.attributes("type") !== "button");
+
+        expect(update().attributes("disabled")).toBeDefined();
+
+        wrapper.vm.rowRules = [{ table_id: "t1", field_name: "client", record_id: "c1" }];
+        await flushPromises();
+
+        expect(update().attributes("disabled")).toBeUndefined();
         wrapper.unmount();
     });
 });
