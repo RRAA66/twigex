@@ -82,7 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
 
                 <ul
-                    v-if="!route.params.fid && workspaceApps.length"
+                    v-if="atWorkspaceRoot && workspaceApps.length"
                     role="list"
                     class="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4"
                 >
@@ -181,6 +181,9 @@ const { dragged, pressItem } = useMoveProjectItem();
 // Apps belong to the workspace, not to a folder, so only its root lists them.
 const workspaceApps = ref([]);
 const settingsStore = useSettingsStore();
+// The sidebar opens a workspace as its own folder, so its root has the
+// workspace's id as its folder id, or none.
+const atWorkspaceRoot = computed(() => !route.params.fid || route.params.fid === route.params.id);
 let appsRequest = 0;
 
 async function loadWorkspaceApps() {

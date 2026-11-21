@@ -17,7 +17,10 @@ async function openMenu(permissions, appBuilderOn = true, workspaceRoles = true)
 
     setActivePinia(pinia);
     useWorkspaceRolesStore().setUser({ permissions });
-    useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setConfig({
+        FeatureFlags: { AppBuilder: appBuilderOn },
+        EnterpriseModule: true,
+    });
     useSettingsStore().setLicense({ workspace_roles: workspaceRoles });
 
     const Stub = { template: "<div />" };

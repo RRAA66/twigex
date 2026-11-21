@@ -25,7 +25,10 @@ async function mountAt(path, appBuilderOn = true, workspaceRoles = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
-    useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setConfig({
+        FeatureFlags: { AppBuilder: appBuilderOn },
+        EnterpriseModule: true,
+    });
     useSettingsStore().setLicense({ workspace_roles: workspaceRoles });
 
     const router = createRouter({
@@ -67,6 +70,12 @@ describe("ProjectFolderView", () => {
         const sub = await mountAt("/p/ws/project-folder/f1");
 
         expect(sub.w.text()).not.toContain("Invoices");
+    });
+
+    it("lists the apps at the workspace's own folder, where the sidebar leads", async () => {
+        const { w } = await mountAt("/p/ws/project-folder/ws");
+
+        expect(w.text()).toContain("Invoices");
     });
 
     it("asks for no apps without workspace roles in the licence", async () => {

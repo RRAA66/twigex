@@ -18,7 +18,10 @@ async function roleEditorText(appBuilderOn, workspaceRoles = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
-    useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: appBuilderOn } });
+    useSettingsStore().setConfig({
+        FeatureFlags: { AppBuilder: appBuilderOn },
+        EnterpriseModule: true,
+    });
     useSettingsStore().setLicense({ workspace_roles: workspaceRoles });
 
     const router = createRouter({

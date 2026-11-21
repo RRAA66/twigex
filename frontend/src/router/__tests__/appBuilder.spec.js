@@ -31,7 +31,10 @@ describe("app pages", () => {
 
     for (const page of appPages) {
         it(`${page.name} ${JSON.stringify(page.params)} does not open with AppBuilder off`, async () => {
-            useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: false } });
+            useSettingsStore().setConfig({
+                FeatureFlags: { AppBuilder: false },
+                EnterpriseModule: true,
+            });
 
             await router.push(page);
 
@@ -39,7 +42,10 @@ describe("app pages", () => {
         });
 
         it(`${page.name} ${JSON.stringify(page.params)} does not open without workspace roles in the licence`, async () => {
-            useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: true } });
+            useSettingsStore().setConfig({
+                FeatureFlags: { AppBuilder: true },
+                EnterpriseModule: true,
+            });
             settingsService.getLicense.mockResolvedValue({ data: { workspace_roles: false } });
 
             await router.push(page);
@@ -47,8 +53,22 @@ describe("app pages", () => {
             expect(router.currentRoute.value.name).not.toBe(page.name);
         });
 
+        it(`${page.name} ${JSON.stringify(page.params)} does not open in a build without the enterprise module`, async () => {
+            useSettingsStore().setConfig({
+                FeatureFlags: { AppBuilder: true },
+                EnterpriseModule: false,
+            });
+
+            await router.push(page);
+
+            expect(router.currentRoute.value.name).not.toBe(page.name);
+        });
+
         it(`${page.name} ${JSON.stringify(page.params)} opens with AppBuilder on`, async () => {
-            useSettingsStore().setConfig({ FeatureFlags: { AppBuilder: true } });
+            useSettingsStore().setConfig({
+                FeatureFlags: { AppBuilder: true },
+                EnterpriseModule: true,
+            });
 
             await router.push(page);
 
