@@ -106,9 +106,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         type="checkbox"
                                         :checked="!!item[header.name]"
                                         :disabled="!canEditCell(header)"
-                                        @click.stop="
-                                            handleLockedCheckboxClick($event, item, colIndex)
-                                        "
+                                        @click="handleLockedCheckboxClick($event, item, colIndex)"
                                         @change="toggleCheckbox(item, colIndex, $event)"
                                         class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600 disabled:opacity-50 disabled:cursor-not-allowed"
                                     />
@@ -1109,6 +1107,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <InlineWarningPopover ref="lockWarningRef" />
 
         <ConfirmDialog
+            above-all
             :open="lockConfirmOpen"
             :title="t('projects.grid_view.locked_field_confirm_title')"
             :message="t('projects.grid_view.locked_field_confirm_message')"
@@ -2170,6 +2169,7 @@ const handleLockedCheckboxClick = (event, item, colIndex) => {
 
     if (!item?.locked_fields?.includes(header?.name)) return;
 
+    event.stopPropagation();
     event.preventDefault();
 
     guardLockedField(header, item, event, () => {

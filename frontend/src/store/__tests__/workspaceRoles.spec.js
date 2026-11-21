@@ -116,6 +116,12 @@ describe("canEditLockedFields", () => {
         expect(roles.canEditLockedFields("t1")).toBe(true);
     });
 
+    it("is always granted to the workspace's admin role", () => {
+        roles.setUser({ role: "admin", permissions: ["update_task"] });
+
+        expect(roles.canEditLockedFields("t1")).toBe(true);
+    });
+
     it("follows each table's own entry in per-table mode", () => {
         roles.setUser({
             permissions: ["update_task"],

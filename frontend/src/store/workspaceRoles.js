@@ -94,9 +94,10 @@ export const useWorkspaceRolesStore = defineStore("workspaceRoles", {
             ),
 
         // canEditLockedFields is an explicit grant only, never implied by an
-        // empty list: the workspace permission, or the table's own entry in
-        // per-table mode.
+        // empty list: the workspace's admin role, the workspace permission, or
+        // the table's own entry in per-table mode.
         canEditLockedFields: (state) => (tableId) =>
+            state.isWorkspaceAdmin ||
             state.userPermissions.includes("edit_locked_fields") ||
             (state.perTableMode &&
                 (state.user?.table_permissions || []).some(
