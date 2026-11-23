@@ -6838,18 +6838,25 @@ func (a *App) buildViewAccessStateFromInput(_ model.User, in interfaces.AccessIn
 // filterTablesByPerTableModeFromInput removes tables the user cannot see when
 // any of their roles has per_table_mode=true. No-op for system admins or when
 // all roles are workspace-level (backward compat: all tables remain visible).
-// A table's option tables, such as its statuses, come with it: its select
-// cells pick from them.
+// A table's option tables, such as its statuses and the options of its
+// select fields, come with it: its select cells pick from them. A select
+// field's option table is named only by the field, not by a parent table.
 func (a *App) filterTablesByPerTableModeFromInput(in interfaces.AccessInput, tables []model.WorkspaceTable) []model.WorkspaceTable {
 	visible := a.resolveAccess(in).VisibleTables(tables)
 	shown := make(map[string]bool, len(visible))
+	options := map[string]bool{}
 	for _, t := range visible {
 		shown[t.ID] = true
+		for _, h := range t.Headers {
+			if h.SingleSelect && h.LinkedID != "" {
+				options[h.LinkedID] = true
+			}
+		}
 	}
 
 	out := make([]model.WorkspaceTable, 0, len(visible))
 	for _, t := range tables {
-		if shown[t.ID] || (t.SingleSelect && t.ParentTableID != "" && shown[t.ParentTableID]) {
+		if shown[t.ID] || (t.SingleSelect && ((t.ParentTableID != "" && shown[t.ParentTableID]) || options[t.ID])) {
 			out = append(out, t)
 		}
 	}
