@@ -269,6 +269,9 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 
 	kept := make([]model.WorkspaceAppSection, 0, len(withWorkspace))
 	dropped := make(map[string]bool)
+	// Read from the sections as built: a kept section still needs what its
+	// link to a hidden table points at, though the link is not shown.
+	needs := make(map[string][]string, len(withWorkspace))
 	for _, s := range withWorkspace {
 		usable := visible[s.ID]
 		addsRows := s.SectionType != "list" && s.AllowCreate
@@ -277,7 +280,8 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 		}
 
 		if usable {
-			s.Fields = usableSectionFields(s.Fields, a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID))
+			needs[s.ID] = sectionDependencies(s, withWorkspace)
+			s.Fields = usableSectionFields(slices.Clone(s.Fields), a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID))
 			unseen := a.unseenLinkFields(ctx, *user, s)
 			s.Fields = slices.DeleteFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return unseen[f.HeaderName] })
 			kept = append(kept, s)
@@ -287,7 +291,7 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 	}
 
 	for _, s := range kept {
-		for _, dep := range sectionDependencies(s, withWorkspace) {
+		for _, dep := range needs[s.ID] {
 			if dropped[dep] {
 				return kept, true
 			}

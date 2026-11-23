@@ -168,15 +168,18 @@ func linkedInvoiceApp() *model.WorkspaceApp {
 // Parts of an app that depend on each other must not be split by roles: the
 // page warns and the server refuses the whole submission before writing.
 func TestPublicApp_IncompleteWhenADependencyIsDropped(t *testing.T) {
-	cases := []struct{ name, noCreateIn string }{
-		{"lines kept, their invoice form dropped", "t-order"},
-		{"invoice kept, the lines its total sums dropped", "t-items"},
+	cases := []struct{ name, noCreateIn, hiddenTable string }{
+		{"lines kept, their invoice form dropped", "t-order", ""},
+		{"invoice kept, the lines its total sums dropped", "t-items", ""},
+		// The lines' link to the hidden invoices is left out of their
+		// section, yet the lines still need the invoice.
+		{"lines kept, their invoice table hidden too", "t-order", "t-order"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			fake := &fakeAppSubmitStore{app: linkedInvoiceApp(), workspaceMembers: map[string]bool{"u1": true}}
 			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-			a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: c.noCreateIn}}
+			a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: c.noCreateIn, hiddenTable: c.hiddenTable}}
 
 			app, appErr := a.GetPublicApp(context.Background(), "tok", testAppUser)
 			if appErr != nil {
