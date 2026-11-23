@@ -233,7 +233,7 @@ func (n navTablesStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
 }
 
 func (n navTablesStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
-	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"priority": {Name: "priority"}}}, nil
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"priority": {Name: "priority"}, "cost": {Name: "cost"}}}, nil
 }
 
 func TestTheTableListMarksTheFieldsTheRoleMayOnlyRead(t *testing.T) {
@@ -251,5 +251,58 @@ func TestTheTableListMarksTheFieldsTheRoleMayOnlyRead(t *testing.T) {
 	}
 	if !got["priority"] || got["name"] {
 		t.Errorf("read-only marks %v, want only priority", got)
+	}
+}
+
+func TestTheTableListLeavesOutTheFieldsTheRoleMayNotSee(t *testing.T) {
+	a := &App{Store: store.Store{Workspace: navTablesStore{columns: columnTypes(t, "name", "priority", "cost")}}}
+	va := fieldAccessRoles{restricted: map[string]string{"cost": model.FieldAccessHidden}}
+
+	tables, err := a.hydrateWorkspaceTables(context.Background(), "ws", "u1", nil, va, true, 0, 0)
+	if err != nil {
+		t.Fatalf("hydrate: %v", err)
+	}
+
+	var names []string
+	for _, h := range tables[0].Headers {
+		names = append(names, h.Name)
+	}
+	if strings.Contains(strings.Join(names, ","), "cost") || !strings.Contains(strings.Join(names, ","), "priority") {
+		t.Errorf("headers %v, want the hidden cost left out and the rest kept", names)
+	}
+}
+
+type navViewsStore struct {
+	navTablesStore
+	order string
+}
+
+func (n navViewsStore) GetTableViewMetadata(string, string, []string) (map[string]*model.WorkspaceTableViewMetadata, error) {
+	grid := model.WorkspaceView{ID: "v1", ViewType: "grid", IsPublic: true, TaskOrder: n.order}
+	return map[string]*model.WorkspaceTableViewMetadata{"t1": {Views: []model.WorkspaceView{grid}, GridSettings: []model.WorkspaceView{grid}}}, nil
+}
+
+func TestTheTableListLeavesTheHiddenFieldsOutOfGridColumns(t *testing.T) {
+	order := `[{"name":"name","display_name":"Name","width":"150","visible":true},` +
+		`{"name":"cost","display_name":"Margin secret","width":"100","visible":true},` +
+		`{"name":"headerOrder","value":["name","cost"]}]`
+	a := &App{Store: store.Store{Workspace: navViewsStore{navTablesStore{columns: columnTypes(t, "name", "cost")}, order}}}
+
+	for _, va := range []interfaces.WorkspaceAccess{fieldAccessRoles{restricted: map[string]string{"cost": model.FieldAccessHidden}}, openAccess{}} {
+		tables, err := a.hydrateWorkspaceTables(context.Background(), "ws", "u1", nil, va, true, 0, 0)
+		if err != nil {
+			t.Fatalf("hydrate: %v", err)
+		}
+
+		_, hides := va.(fieldAccessRoles)
+		for _, v := range append(tables[0].Views, tables[0].Options...) {
+			leaks := strings.Contains(v.TaskOrder, "cost") || strings.Contains(v.TaskOrder, "Margin secret")
+			if hides && (leaks || !strings.Contains(v.TaskOrder, `"name":"name"`)) {
+				t.Errorf("grid columns %s, want the hidden cost left out and name kept", v.TaskOrder)
+			}
+			if !hides && v.TaskOrder != order {
+				t.Errorf("grid columns %s, want them as stored when nothing is hidden", v.TaskOrder)
+			}
+		}
 	}
 }

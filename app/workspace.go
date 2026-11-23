@@ -4857,6 +4857,43 @@ func withoutHiddenHeaders(headers []model.WorkspaceHeaders, hidden map[string]bo
 	return kept
 }
 
+// A grid view's column order names every field with its label, so the
+// hidden ones are left out of it too.
+func withoutHiddenColumns(views []model.WorkspaceView, hidden map[string]bool) []model.WorkspaceView {
+	out := make([]model.WorkspaceView, len(views))
+	for i, v := range views {
+		out[i] = v
+		if v.ViewType != "grid" {
+			continue
+		}
+
+		var columns []map[string]interface{}
+		if json.Unmarshal([]byte(v.TaskOrder), &columns) != nil || columns == nil {
+			continue
+		}
+
+		kept := make([]map[string]interface{}, 0, len(columns))
+		for _, c := range columns {
+			name, _ := c["name"].(string)
+			if hidden[name] {
+				continue
+			}
+
+			if names, ok := c["value"].([]interface{}); ok && name == "headerOrder" {
+				c["value"] = slices.DeleteFunc(names, func(n interface{}) bool { s, _ := n.(string); return hidden[s] })
+			}
+
+			kept = append(kept, c)
+		}
+
+		if order, err := json.Marshal(kept); err == nil {
+			out[i].TaskOrder = string(order)
+		}
+	}
+
+	return out
+}
+
 func markReadOnlyHeaders(headers []model.WorkspaceHeaders, restricted map[string]string) []model.WorkspaceHeaders {
 	if len(restricted) == 0 {
 		return headers
@@ -6066,7 +6103,8 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 			if (navOnly || rt.ParentTableID != "") && !rt.SingleSelect {
 				table.DataBase = []map[string]any{}
 				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rawName); err == nil {
-					table.Headers = markReadOnlyHeaders(a.buildTableHeaders(rt.ID, colTypes, true, true), va.RestrictedFields(table.ID))
+					restricted := va.RestrictedFields(table.ID)
+					table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenOnly(restricted)), restricted)
 				} else {
 					table.Headers = []model.WorkspaceHeaders{}
 				}
@@ -6132,6 +6170,10 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 			meta := metadata[rt.ID]
 			table.Views = meta.Views
 			table.Options = meta.GridSettings
+			if hidden := hiddenOnly(va.RestrictedFields(table.ID)); len(hidden) > 0 {
+				table.Options = withoutHiddenColumns(table.Options, hidden)
+				table.Views = withoutHiddenColumns(table.Views, hidden)
+			}
 
 			// Table visibility is enforced by filterTablesByPerTableMode after hydration.
 			{
