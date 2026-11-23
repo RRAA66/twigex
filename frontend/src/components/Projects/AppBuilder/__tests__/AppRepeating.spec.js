@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { t } from "@/i18n/index.js";
 import AppRepeatingSection from "@/components/Projects/AppBuilder/AppRepeatingSection.vue";
 import AppRepeatingTable from "@/components/Projects/AppBuilder/AppRepeatingTable.vue";
 
@@ -63,6 +64,29 @@ describe("AppRepeatingTable", () => {
         );
         expect(w.findAll("label").filter((l) => l.text() === "Note")).toHaveLength(2);
         expect(w.text()).not.toContain("Hidden");
+        w.unmount();
+    });
+
+    it("heads a built-in column with its label in the user's language", () => {
+        const w = mountTable({
+            section: {
+                ...section,
+                fields: [
+                    {
+                        header_name: "due_date",
+                        label: "due_date",
+                        field_type: "date",
+                        visible: true,
+                    },
+                    ...section.fields,
+                ],
+            },
+        });
+
+        expect(w.find("th[data-column-name='due_date']").text()).toBe(
+            t.value("projects.grid_view.due_date"),
+        );
+        expect(w.find("th[data-column-name='qty']").text()).toBe("Qty");
         w.unmount();
     });
 

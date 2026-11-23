@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             scope="col"
                             class="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold text-gray-900"
                         >
-                            {{ col.label || col.key }}
+                            {{ appFieldLabel({ header_name: col.key, label: col.label }, t) }}
                         </th>
                     </tr>
                 </thead>
@@ -128,6 +128,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { onBeforeUnmount, onMounted, useId } from "vue";
 import { t } from "@/i18n/index.js";
+import { appFieldLabel } from "@/utils/projects/appSectionSync";
 import {
     formatListCell,
     usePublicAppListSection,
