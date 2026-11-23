@@ -49,9 +49,8 @@ func (f *fakeAppMemberStore) RemoveUserFromWorkspaceApps(_ context.Context, _, u
 func appMemberApp() (*App, *fakeAppMemberStore) {
 	ws := &fakeAppMemberStore{
 		fakeAppExportStore: &fakeAppExportStore{
-			app:                   &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"},
-			appMembers:            map[string]int{"gone": 0},
-			appMembersCanViewSubs: map[string]bool{"gone": true},
+			app:        &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"},
+			appMembers: map[string]int{"gone": 0},
 		},
 		workspaceMembers: map[string]bool{},
 	}

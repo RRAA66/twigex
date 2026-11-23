@@ -775,7 +775,7 @@ type WorkspaceStore interface {
 	GetDataTableID(ctx context.Context, workspaceID, tableID string) (string, error)
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
-	IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error)
+	IsAppMember(ctx context.Context, appID, userID string) (bool, int, error)
 }
 
 type UploadSessionStore interface {

@@ -133,9 +133,9 @@ func (f *fakeAppSubmitStore) IsMember(workspaceID string, userID string) (bool, 
 	return f.workspaceMembers[userID], nil
 }
 
-func (f *fakeAppSubmitStore) IsAppMember(_ context.Context, _ string, userID string) (bool, bool, int, error) {
+func (f *fakeAppSubmitStore) IsAppMember(_ context.Context, _ string, userID string) (bool, int, error) {
 	level, ok := f.appMembers[userID]
-	return ok, false, level, nil
+	return ok, level, nil
 }
 
 type fakeAuthCounter struct {

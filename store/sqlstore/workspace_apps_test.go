@@ -114,12 +114,13 @@ func TestDeleteAppUnlocksTheFieldsItsSubmissionsLocked(t *testing.T) {
 	cleanTables(t, "workspace_app_submissions", "workspace_row_locks")
 	seedWorkspaceApp(t, "app-a", "ws-a")
 	mustExec(t, "UPDATE workspace_app_section_fields SET header_name = 'price' WHERE section_id = 'sec-app-a'")
+	mustExec(t, "INSERT INTO workspace_app_section_fields (id, section_id, header_name, visible) VALUES ('fld-desc', 'sec-app-a', 'description', 0)")
 	mustExec(t, `INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id)
 		VALUES ('sub-1', 'ses-1', 'app-a', 'sec-app-a', 'row-1')`)
 
 	w := &workspaceRepository{Db: db}
 	ctx := context.Background()
-	if err := w.LockRowFields(ctx, "ws-a", "t1", "row-1", []string{"price", "notes"}); err != nil {
+	if err := w.LockRowFields(ctx, "ws-a", "t1", "row-1", []string{"price", "notes", "description"}); err != nil {
 		t.Fatalf("LockRowFields: %v", err)
 	}
 	if err := w.LockRowFields(ctx, "ws-a", "t1", "row-2", []string{"price"}); err != nil {
@@ -136,6 +137,7 @@ func TestDeleteAppUnlocksTheFieldsItsSubmissionsLocked(t *testing.T) {
 	}{
 		{"row-1", "price", 0},
 		{"row-1", "notes", 1},
+		{"row-1", "description", 1},
 		{"row-2", "price", 1},
 	} {
 		if n := countRows(t, db, "SELECT COUNT(*) FROM workspace_row_locks WHERE row_id = '"+tc.row+"' AND field_name = '"+tc.field+"'"); n != tc.want {

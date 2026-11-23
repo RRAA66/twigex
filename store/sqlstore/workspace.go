@@ -8668,28 +8668,27 @@ func missingTableFields(sectionID string, existing, tableFields []model.Workspac
 
 func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
 	_, err := w.Db.ExecContext(ctx, `
-		INSERT INTO workspace_app_members (id, app_id, user_id, can_view_submissions, max_perm_level, created_at)
-		VALUES (?, ?, ?, ?, ?, ?)
-		ON DUPLICATE KEY UPDATE can_view_submissions=VALUES(can_view_submissions), max_perm_level=VALUES(max_perm_level)`,
-		m.ID, m.AppID, m.UserID, m.CanViewSubmissions, m.MaxPermLevel, m.CreatedAt)
+		INSERT INTO workspace_app_members (id, app_id, user_id, max_perm_level, created_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE max_perm_level=VALUES(max_perm_level)`,
+		m.ID, m.AppID, m.UserID, m.MaxPermLevel, m.CreatedAt)
 	return err
 }
 
-func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID string) (bool, bool, int, error) {
-	var canViewSubmissions bool
+func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID string) (bool, int, error) {
 	var level int
 	err := w.Db.QueryRowContext(ctx,
-		`SELECT can_view_submissions, max_perm_level FROM workspace_app_members WHERE app_id=? AND user_id=?`, appID, userID,
-	).Scan(&canViewSubmissions, &level)
+		`SELECT max_perm_level FROM workspace_app_members WHERE app_id=? AND user_id=?`, appID, userID,
+	).Scan(&level)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, 0, nil
+		return false, 0, nil
 	}
 
 	if err != nil {
-		return false, false, 0, err
+		return false, 0, err
 	}
 
-	return true, canViewSubmissions, level, nil
+	return true, level, nil
 }
 
 func (w *workspaceRepository) GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error) {
@@ -8759,11 +8758,12 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 	app := `SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?`
 	for _, query := range []string{
 		// The fields its submissions locked are free again once the app that
-		// wrote them is gone.
+		// wrote them is gone: only those its sections show, never a field
+		// the app did not take, such as one a status move locked.
 		`DELETE l FROM workspace_row_locks l
 			INNER JOIN workspace_app_submissions sub ON sub.task_id = l.row_id
 			INNER JOIN workspace_app_sections s ON s.id = sub.section_id AND s.table_id = l.table_id
-			INNER JOIN workspace_app_section_fields f ON f.section_id = s.id AND f.header_name = l.field_name
+			INNER JOIN workspace_app_section_fields f ON f.section_id = s.id AND f.header_name = l.field_name AND f.visible = 1
 			WHERE sub.app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_submission_links WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_submissions WHERE app_id IN (` + app + `)`,

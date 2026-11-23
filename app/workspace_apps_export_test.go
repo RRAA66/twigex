@@ -21,11 +21,10 @@ type fakeAppExportStore struct {
 	app  *model.WorkspaceApp
 	rows map[string]map[string]interface{} // taskID -> row
 	// memberRole defaults to "admin", which holds PermissionUpdateApp.
-	memberRole            string
-	appMembers            map[string]int
-	appMembersCanViewSubs map[string]bool
-	perTableRole          bool
-	notMember             bool
+	memberRole   string
+	appMembers   map[string]int
+	perTableRole bool
+	notMember    bool
 	// seen are the rows RowsMatching answers the viewer sees.
 	seen []string
 }
@@ -85,9 +84,9 @@ func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]mo
 	return nil, nil
 }
 
-func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID string) (bool, bool, int, error) {
+func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID string) (bool, int, error) {
 	level, ok := f.appMembers[userID]
-	return ok, f.appMembersCanViewSubs[userID], level, nil
+	return ok, level, nil
 }
 
 func (f *fakeAppExportStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
