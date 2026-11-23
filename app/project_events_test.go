@@ -163,6 +163,11 @@ type fakeTaskRowStore struct {
 	perUserRoleStore
 	singleSelect map[string]bool
 	rows         map[string]map[string]interface{}
+	locked       map[string][]string
+}
+
+func (f fakeTaskRowStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return f.locked, nil
 }
 
 func (f fakeTaskRowStore) GetTableMeta(tableID string) (string, bool, error) {
@@ -212,6 +217,25 @@ func TestPublishTaskRowSendsTasksAndOptionsToTheRightPeople(t *testing.T) {
 				t.Errorf("assigned-only user received = %v, want %v", got, tc.wantAssigned)
 			}
 		})
+	}
+}
+
+// A row locked by a status move or an app shows its locks in every open
+// grid at once, not after a reload.
+func TestPublishTaskRowCarriesTheRowsLocks(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	ws := a.Store.Workspace.(perUserRoleStore)
+	a.Store.Workspace = fakeTaskRowStore{
+		perUserRoleStore: ws,
+		rows:             map[string]map[string]interface{}{"row-1": {"id": "row-1", "name": "Row"}},
+		locked:           map[string][]string{"row-1": {"amount", "due_date"}},
+	}
+	a.publishTaskRow(context.Background(), "task_updated", "ws-a", "t-tasks", "row-1")
+
+	data := received(clients["member"])
+	row, _ := data["task"].(map[string]any)
+	if got, _ := json.Marshal(row["locked_fields"]); string(got) != `["amount","due_date"]` {
+		t.Errorf("locked_fields = %s, want [amount due_date]", got)
 	}
 }
 

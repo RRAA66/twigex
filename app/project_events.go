@@ -491,6 +491,9 @@ func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[stri
 	rows := []map[string]interface{}{row}
 	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
 	a.hydrateFileAttachments(ctx, rows, headers, tableID)
+	if !isSingleSelect {
+		a.hydrateLockedFields(ctx, rows, tableID)
+	}
 	return rows[0], headers, isSingleSelect, true
 }
 
