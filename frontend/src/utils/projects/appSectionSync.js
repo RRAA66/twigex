@@ -37,9 +37,9 @@ const DEFAULT_TABLE_COLUMN_WIDTHS = {
     "master-link": 160,
     url: 160,
     date: 130,
-    decimal: 100,
-    calculated: 100,
-    number: 90,
+    decimal: 120,
+    calculated: 120,
+    number: 100,
     checkbox: 70,
 };
 
@@ -116,7 +116,7 @@ export function autoNumberText(autoNumber, field, cell = false) {
 }
 
 export function tableColumnWidth(field) {
-    return columnWidthOf(field) || DEFAULT_TABLE_COLUMN_WIDTHS[appFieldType(field)] || 140;
+    return columnWidthOf(field) || DEFAULT_TABLE_COLUMN_WIDTHS[appFieldType(field)] || 180;
 }
 
 // A field in either shape, as the form's inputs read one.

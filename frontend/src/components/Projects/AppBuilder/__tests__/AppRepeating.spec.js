@@ -67,6 +67,68 @@ describe("AppRepeatingTable", () => {
         w.unmount();
     });
 
+    // So a typed price such as 1249,00 and an item's name fit their cells.
+    it("gives a column without a set width room for its kind of value", () => {
+        const w = mountTable({
+            section: {
+                ...section,
+                fields: [
+                    { header_name: "name", label: "Item", field_type: "text", visible: true },
+                    { header_name: "price", label: "Price", field_type: "decimal", visible: true },
+                    ...section.fields,
+                ],
+            },
+        });
+        const minWidth = (name) =>
+            w.find(`td[data-column-name='${name}']`).attributes("style") || "";
+
+        expect(minWidth("name")).toContain("min-width: 180px");
+        expect(minWidth("price")).toContain("min-width: 120px");
+        expect(minWidth("qty")).toContain("min-width: 100px");
+        expect(minWidth("total")).toContain("min-width: 120px");
+        expect(minWidth("item")).toContain("min-width: 220px");
+        w.unmount();
+    });
+
+    it("reads a select field by its option's name in a row's field rule", () => {
+        const w = mountTable({
+            section: {
+                ...section,
+                fields: [
+                    {
+                        header_name: "kind",
+                        label: "Kind",
+                        field_type: "single select",
+                        linked_id: "kind-options",
+                        single_select: true,
+                        visible: true,
+                    },
+                    {
+                        header_name: "reason",
+                        label: "Reason",
+                        field_type: "text",
+                        visible: true,
+                        visibility_rule: {
+                            trigger_field: "kind",
+                            operator: "equals",
+                            value: "Other",
+                        },
+                    },
+                ],
+            },
+            rows: [
+                { kind: { id: "k-1", name: "Other" }, reason: "" },
+                { kind: { id: "k-2", name: "Normal" }, reason: "" },
+            ],
+        });
+        const reasonInputs = w
+            .findAll("td[data-column-name='reason']")
+            .map((td) => td.find("input").exists());
+
+        expect(reasonInputs).toEqual([true, false]);
+        w.unmount();
+    });
+
     it("heads a built-in column with its label in the user's language", () => {
         const w = mountTable({
             section: {

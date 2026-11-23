@@ -52,7 +52,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 class="px-2 py-2 align-top"
                             >
                                 <AppSectionFieldInput
-                                    v-if="isFieldVisible(field, row)"
+                                    v-if="isFieldVisible(field, row, section.fields)"
                                     v-bind="inputProps"
                                     :field="field"
                                     :auto-number-text="autoNumberText(autoNumber, field, true)"
@@ -146,8 +146,10 @@ function isDetailField(field) {
     return field.table_column === false && !SYSTEM_FIELDS.includes(field.header_name);
 }
 
+// A column without a set width still gets room for its kind of value, so a
+// typed number or an item's name is not cut off.
 function widthStyle(field) {
-    if (!field.column_width) return null;
+    if (!field.column_width) return { minWidth: `${tableColumnWidth(field)}px` };
 
     return { width: `${field.column_width}px`, minWidth: `${field.column_width}px` };
 }

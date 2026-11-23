@@ -203,7 +203,7 @@ for (const [shapeName, s] of Object.entries(shapes)) {
                     ...s.singleSelect(true),
                 }),
             ).toBe(160);
-            expect(tableColumnWidth({ ...s.fieldType("text") })).toBe(140);
+            expect(tableColumnWidth({ ...s.fieldType("text") })).toBe(180);
         });
 
         it("recomputeSectionCalcFields writes computed values back onto each row", () => {
