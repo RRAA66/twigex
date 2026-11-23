@@ -618,11 +618,12 @@ func TestExportAppSessionsCSV_PrintsCheckboxesAsCalculationsDo(t *testing.T) {
 			{HeaderName: "urgent", Label: "Urgent", Visible: true, FieldType: "bool"},
 			{HeaderName: "rush", Label: "Rush", Visible: true, FieldType: "bool"},
 			{HeaderName: "big", Label: "Big", Visible: true, FieldType: "calculations"},
+			{HeaderName: "never", Label: "Never ticked", Visible: true, FieldType: "bool"},
 		},
 		map[string]interface{}{"id": "order-1", "urgent": int64(1), "rush": int64(0), "big": "FALSE"},
 	)
 
-	want := []string{"TRUE", "FALSE", "FALSE"}
+	want := []string{"TRUE", "FALSE", "FALSE", "FALSE"}
 	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("cells = %v, want %v", got, want)
 	}
