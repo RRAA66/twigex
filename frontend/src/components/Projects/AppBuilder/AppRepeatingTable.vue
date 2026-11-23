@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :style="widthStyle(field)"
                             class="relative whitespace-nowrap px-2 py-2 text-left text-xs font-semibold text-gray-900"
                         >
-                            {{ field.label || field.header_name }}
+                            {{ appFieldLabel(field, t) }}
                             <span v-if="field.required" class="text-red-500">*</span>
                             <button
                                 v-if="resizable"
@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 class="group absolute inset-y-0 right-0 z-10 flex w-2 cursor-col-resize items-center justify-center focus:outline-none"
                                 :aria-label="
                                     t('projects.app_builder.resize_column', {
-                                        name: field.label || field.header_name,
+                                        name: appFieldLabel(field, t),
                                     })
                                 "
                                 @mousedown.prevent="onDragStart(field, $event)"
@@ -106,6 +106,7 @@ import { XMarkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useAppBuilderColumnResize } from "@/composables/projects/useAppBuilderColumnResize";
 import {
+    appFieldLabel,
     autoNumberText,
     isFieldVisible,
     SYSTEM_FIELDS,
