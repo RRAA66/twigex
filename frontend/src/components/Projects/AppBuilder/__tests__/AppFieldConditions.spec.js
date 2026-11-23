@@ -21,6 +21,13 @@ const status = { name: "status", label: "Status", fieldType: "status", linkedId:
 const amount = { name: "amount", label: "Amount", fieldType: "number" };
 const docs = { name: "docs", label: "Docs", fieldType: "file" };
 const reason = { name: "reason", label: "Reason", fieldType: "text", visibilityRule: null };
+const terms = {
+    name: "terms",
+    label: "Payment terms",
+    fieldType: "single select",
+    linkedId: "terms-options",
+    singleSelect: true,
+};
 
 const one = { triggerField: "status", operator: "equals", value: "s1" };
 const two = { triggerField: "amount", operator: "is_not_empty", value: "" };
@@ -31,7 +38,7 @@ function mountConditions(rule) {
     return mount(AppFieldConditions, {
         props: {
             field: { ...reason, visibilityRule: rule },
-            fields: [reason, status, amount, docs],
+            fields: [reason, status, amount, docs, terms],
             workspaceId: "ws",
             tableId: "t1",
         },
@@ -62,7 +69,7 @@ describe("AppFieldConditions", () => {
         const w = mountConditions(one);
         const options = w.findAllComponents(BaseSelect)[0].props("options");
 
-        expect(options.map((o) => o.value)).toEqual(["status", "amount"]);
+        expect(options.map((o) => o.value)).toEqual(["status", "amount", "terms"]);
     });
 
     it("joins a second condition with AND, sent as the server reads several", async () => {
@@ -116,5 +123,31 @@ describe("AppFieldConditions", () => {
 
         expect(input.props("field")).toMatchObject({ field_type: "status", linked_id: "opts" });
         expect(input.props("modelValue")).toBe("s1");
+    });
+
+    // The page and the server compare a select field by its option's name,
+    // so the rule keeps the name, whichever way it was entered.
+    it("keeps a select field's picked option by its name", async () => {
+        const w = mountConditions({ triggerField: "terms", operator: "equals", value: "" });
+        const input = w.findComponent(FormConditionValueInput);
+
+        expect(input.props("byName")).toBe(true);
+
+        input.findComponent({ name: "FormLinkedPicker" }).vm.$emit("update:modelValue", {
+            id: "opt-30",
+            name: "30 days",
+        });
+
+        expect(lastUpdate(w)).toEqual({
+            triggerField: "terms",
+            operator: "equals",
+            value: "30 days",
+        });
+    });
+
+    it("keeps any other trigger's value as picked, a status by its id", () => {
+        const w = mountConditions(one);
+
+        expect(w.findComponent(FormConditionValueInput).props("byName")).toBe(false);
     });
 });

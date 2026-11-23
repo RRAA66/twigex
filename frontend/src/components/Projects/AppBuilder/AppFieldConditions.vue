@@ -47,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         :operator="condition.operator"
                         :workspace-id="workspaceId"
                         :table-id="tableId"
+                        :by-name="appFieldType(trigger(condition)) === 'single-select'"
                         @update:model-value="change(index, { value: $event })"
                     />
                 </div>
