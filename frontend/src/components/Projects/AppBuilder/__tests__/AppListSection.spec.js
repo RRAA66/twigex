@@ -74,6 +74,7 @@ describe("AppListSection", () => {
 
     it("heads a built-in column with its label in the user's language", async () => {
         const res = page(["Pen"]);
+
         res.data.columns = [
             { key: "start_date", label: "start_date" },
             { key: "qty", label: "Quantity" },
@@ -82,6 +83,7 @@ describe("AppListSection", () => {
         const w = await mountList();
 
         const headers = w.findAll("thead th").map((th) => th.text());
+
         expect(headers.slice(1)).toEqual([t.value("projects.grid_view.start_date"), "Quantity"]);
         w.unmount();
     });

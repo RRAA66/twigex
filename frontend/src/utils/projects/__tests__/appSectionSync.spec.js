@@ -9,6 +9,7 @@ import {
     appFormField,
     applyLinkedFieldChange,
     computeAggregatedTotals,
+    columnTotal,
     computeSectionTotals,
     formatAutoNumberPreview,
     isFieldVisible,
@@ -419,7 +420,7 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(result.totals.hidden_total).toBeUndefined();
         });
 
-        it("computeSectionTotals totals only calculations that give numbers, as the grid does", () => {
+        it("computeSectionTotals totals only calculations that give numbers, an error value as the error", () => {
             const section = {
                 id: "rep1",
                 fields: [
@@ -437,8 +438,14 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             };
             const result = computeSectionTotals(store, section);
 
-            expect(result.totals).toEqual({ ratio: 0.75 });
+            expect(result.totals).toEqual({ ratio: "#DIV/0!" });
             expect(result.fields.map((f) => f.header_name ?? f.name)).toEqual(["ratio"]);
+        });
+
+        it("columnTotal adds numbers, gives the column's error value, and none without a number", () => {
+            expect(columnTotal(["0.5", "", "0.25", "x"])).toBe(0.75);
+            expect(columnTotal(["0.5", "#DIV/0!", "0.25"])).toBe("#DIV/0!");
+            expect(columnTotal(["n1 / x", "TRUE", "", null])).toBeNull();
         });
 
         it("computeSectionTotals returns null when there are no rows or no calc fields", () => {

@@ -309,6 +309,31 @@ export function computeAggregatedTotals(dataStore, sections) {
         .filter((item) => item.value !== 0);
 }
 
+// A calculation's error value as its cell holds it.
+const ERROR_TEXT = /^#(?:DIV\/0!|VALUE!|NUM!|N\/A|REF!|NAME\?)$/;
+
+// columnTotal adds up a calculation's column as a spreadsheet does: an error
+// value in a column of numbers is its total, and a calculation that gives
+// text or TRUE/FALSE has none (null).
+export function columnTotal(values) {
+    let total = null;
+    let error = null;
+
+    for (const v of values) {
+        const text = String(v ?? "").trim();
+
+        if (ERROR_TEXT.test(text)) error ??= text;
+        else if (text !== "" && Number.isFinite(Number(text))) total = (total ?? 0) + Number(text);
+    }
+
+    return total !== null && error ? error : total;
+}
+
+// A total shows with two decimals, an error value as it is.
+export function totalText(value) {
+    return typeof value === "number" ? value.toFixed(2) : String(value ?? "");
+}
+
 // Only calculations fields are summed: a sum of raw qty or price means
 // nothing.
 export function computeSectionTotals(dataStore, section) {
@@ -322,16 +347,11 @@ export function computeSectionTotals(dataStore, section) {
     if (!numFields.length) return null;
     const totals = {};
 
-    // As under a grid column, only the rows that give a number count, and a
-    // calculation that gives text or TRUE/FALSE has no total.
     for (const f of numFields) {
         const key = headerKey(f);
-        const nums = rows
-            .map((row) => String(row[key] ?? "").trim())
-            .filter((v) => v !== "" && Number.isFinite(Number(v)))
-            .map(Number);
+        const total = columnTotal(rows.map((row) => row[key]));
 
-        if (nums.length) totals[key] = nums.reduce((sum, n) => sum + n, 0);
+        if (total !== null) totals[key] = total;
     }
 
     const totaled = numFields.filter((f) => headerKey(f) in totals);
@@ -346,7 +366,7 @@ export function sectionTotalItems(dataStore, section) {
 
     return result.fields.map((f) => ({
         label: f.label || headerKey(f),
-        value: Number(result.totals[headerKey(f)]),
+        value: result.totals[headerKey(f)],
     }));
 }
 
