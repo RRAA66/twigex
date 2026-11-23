@@ -2656,7 +2656,7 @@
     "projects.app_builder.settings.description_placeholder": "Бұл қолданба неге арналған?",
     "projects.app_builder.settings.name": "Қолданба атауы",
     "projects.app_builder.settings.success_message": "Сәттілік туралы хабар",
-    "projects.app_builder.settings.success_message_desc": "Жіберуші жария форманы сәтті жібергеннен кейін көрсетіледі.",
+    "projects.app_builder.settings.success_message_desc": "Жіберуші қолданбаны жібергеннен кейін көрсетіледі.",
     "projects.app_builder.settings.success_message_placeholder": "Рахмет! Сіздің жауабыңыз тіркелді.",
     "projects.app_builder.tab_settings": "Параметрлер",
     "projects.app_builder.title": "Қолданба құрастырушы",

@@ -2656,7 +2656,7 @@
     "projects.app_builder.settings.description_placeholder": "Kam šī lietotne paredzēta?",
     "projects.app_builder.settings.name": "Lietotnes nosaukums",
     "projects.app_builder.settings.success_message": "Veiksmes ziņojums",
-    "projects.app_builder.settings.success_message_desc": "Tiek rādīts iesniedzējam pēc veiksmīgas publiskās veidlapas iesniegšanas.",
+    "projects.app_builder.settings.success_message_desc": "Tiek rādīts iesniedzējam pēc lietotnes iesniegšanas.",
     "projects.app_builder.settings.success_message_placeholder": "Paldies! Jūsu atbilde ir reģistrēta.",
     "projects.app_builder.tab_settings": "Iestatījumi",
     "projects.app_builder.title": "Lietotņu veidotājs",

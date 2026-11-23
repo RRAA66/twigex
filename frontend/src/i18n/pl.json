@@ -2656,7 +2656,7 @@
     "projects.app_builder.settings.description_placeholder": "Do czego służy ta aplikacja?",
     "projects.app_builder.settings.name": "Nazwa aplikacji",
     "projects.app_builder.settings.success_message": "Komunikat powodzenia",
-    "projects.app_builder.settings.success_message_desc": "Wyświetlany zgłaszającemu po pomyślnym wysłaniu publicznego formularza.",
+    "projects.app_builder.settings.success_message_desc": "Wyświetlany zgłaszającemu po wysłaniu aplikacji.",
     "projects.app_builder.settings.success_message_placeholder": "Dziękujemy! Twoja odpowiedź została zarejestrowana.",
     "projects.app_builder.tab_settings": "Ustawienia",
     "projects.app_builder.title": "Kreator aplikacji",

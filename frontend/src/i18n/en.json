@@ -2656,7 +2656,7 @@
     "projects.app_builder.settings.description_placeholder": "What is this app for?",
     "projects.app_builder.settings.name": "App name",
     "projects.app_builder.settings.success_message": "Success message",
-    "projects.app_builder.settings.success_message_desc": "Shown to the submitter after they successfully submit the public form.",
+    "projects.app_builder.settings.success_message_desc": "Shown to the submitter after they submit the app.",
     "projects.app_builder.settings.success_message_placeholder": "Thanks! Your response has been recorded.",
     "projects.app_builder.tab_settings": "Settings",
     "projects.app_builder.title": "App Builder",
