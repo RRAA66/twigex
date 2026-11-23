@@ -463,3 +463,24 @@ func TestAVisibleTableBringsItsOptionTablesAlong(t *testing.T) {
 		t.Errorf("visible tables = %v, want %s and its statuses only", ids, tbl1)
 	}
 }
+
+func TestAVisibleTableBringsItsSelectFieldsOptionsAlong(t *testing.T) {
+	a := perTableOnlyApp()
+	a.WorkspaceRoles = onlyTableRoles{table: tbl1}
+	tables := []model.WorkspaceTable{
+		{ID: tbl1, Headers: []model.WorkspaceHeaders{{Name: "category", SingleSelect: true, LinkedID: "category-1"}}},
+		{ID: tbl2, Headers: []model.WorkspaceHeaders{{Name: "kind", SingleSelect: true, LinkedID: "kind-2"}}},
+		{ID: "category-1", SingleSelect: true},
+		{ID: "kind-2", SingleSelect: true},
+	}
+
+	got := a.filterTablesByPerTableModeFromInput(a.buildAccessInput(accessUser(), wsID), tables)
+
+	var ids []string
+	for _, t := range got {
+		ids = append(ids, t.ID)
+	}
+	if !slices.Equal(ids, []string{tbl1, "category-1"}) {
+		t.Errorf("visible tables = %v, want %s and its select field's options, not those of the hidden table", ids, tbl1)
+	}
+}
