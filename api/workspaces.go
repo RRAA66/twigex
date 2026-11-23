@@ -2667,7 +2667,7 @@ func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tables, appErr := a.app.GetAllTablesForUser(r.Context(), *user)
+	tables, appErr := a.app.GetAllTablesForUser(r.Context(), mux.Vars(r)["id"], *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

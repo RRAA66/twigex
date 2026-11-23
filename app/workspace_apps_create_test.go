@@ -244,3 +244,63 @@ func TestGetTableFieldsForAppRefusesATableTheRoleHides(t *testing.T) {
 		})
 	}
 }
+
+// The builder's table list: ws1 is the app's workspace, ws2 another one the
+// user uses in Grid, ws3 one whose role has no Grid and ws4 one the user is
+// not in. Only the workspace asked through is listed, and only if the user
+// uses it in Grid.
+type fakeAllTablesStore struct {
+	*fakeAppExportStore
+}
+
+func (f *fakeAllTablesStore) GetAllForUser(string) ([]model.Workspace, error) {
+	return []model.Workspace{{ID: "ws1"}, {ID: "ws2"}, {ID: "ws3"}}, nil
+}
+
+func (f *fakeAllTablesStore) GetUserByUserID(_, workspaceID string) (*model.WorkspaceMember, error) {
+	switch workspaceID {
+	case "ws1", "ws2":
+		return &model.WorkspaceMember{Role: "admin"}, nil
+	case "ws3":
+		return &model.WorkspaceMember{Role: noGridRole}, nil
+	}
+	return nil, nil
+}
+
+func (f *fakeAllTablesStore) IsMember(workspaceID, _ string) (bool, error) {
+	return workspaceID != "ws4", nil
+}
+
+func (f *fakeAllTablesStore) GetAllTablesBasic(workspaceID string) ([]model.WorkspaceTable, error) {
+	return []model.WorkspaceTable{{ID: "t-" + workspaceID, WorkspaceID: workspaceID}}, nil
+}
+
+func allTablesApp() *App {
+	ws := &fakeAllTablesStore{fakeAppExportStore: &fakeAppExportStore{}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	return a
+}
+
+func TestTheBuildersTableListHasOnlyTheWorkspacesTables(t *testing.T) {
+	tables, appErr := allTablesApp().GetAllTablesForUser(context.Background(), "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetAllTablesForUser: %v", appErr)
+	}
+
+	var ids []string
+	for _, tbl := range tables {
+		ids = append(ids, tbl.ID)
+	}
+	if !slices.Equal(ids, []string{"t-ws1"}) {
+		t.Errorf("tables = %v, want only those of ws1, the workspace asked through", ids)
+	}
+}
+
+func TestTheBuildersTableListIsRefusedOutsideTheWorkspace(t *testing.T) {
+	for _, ws := range []string{"ws3", "ws4"} {
+		if _, appErr := allTablesApp().GetAllTablesForUser(context.Background(), ws, model.User{ID: "u1"}); appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Errorf("asked through %s: got %v, want 403", ws, appErr)
+		}
+	}
+}

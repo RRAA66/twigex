@@ -378,34 +378,34 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	return nil
 }
 
-func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model.WorkspaceTable, *model.AppError) {
+// GetAllTablesForUser lists the tables of workspaceID an app may be built
+// on, as the user's Grid shows them there: no other workspace's tables, and
+// no field the user's roles hide.
+func (a *App) GetAllTablesForUser(ctx context.Context, workspaceID string, user model.User) ([]model.WorkspaceTable, *model.AppError) {
+	if !a.canUseAppWorkspace(user, workspaceID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	workspaces, err := a.Store.Workspace.GetAllForUser(user.ID)
+	tables, err := a.Store.Workspace.GetAllTablesBasic(workspaceID)
 	if err != nil {
-		tlog.Errorw("Failed to retrieve workspaces for user", "user_id", user.ID, "error", err)
+		tlog.Errorw("Failed to retrieve tables for workspace", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
 	}
 
-	if len(workspaces) == 0 {
-		return []model.WorkspaceTable{}, nil
-	}
-
-	var filtered []model.WorkspaceTable
-	for _, ws := range workspaces {
-		tables, err := a.Store.Workspace.GetAllTablesBasic(ws.ID)
-		if err != nil {
-			tlog.Errorw("Failed to retrieve tables for workspace", "workspace_id", ws.ID, "error", err)
-			return nil, model.NewAppError("workspace.app_tables_retrieval_failed", http.StatusInternalServerError)
-		}
-
-		in := a.buildAccessInput(user, ws.ID)
-		filtered = append(filtered, a.filterTablesByPerTableModeFromInput(in, tables)...)
-	}
-
+	filtered := a.filterTablesByPerTableModeFromInput(a.buildAccessInput(user, workspaceID), tables)
 	if len(filtered) == 0 {
 		return []model.WorkspaceTable{}, nil
+	}
+
+	hidden := make([]map[string]bool, len(filtered))
+	for i, t := range filtered {
+		filtered[i].WorkspaceID = workspaceID
+		if !t.SingleSelect {
+			hidden[i] = a.hiddenFieldsFor(user, workspaceID, t.ID)
+		}
 	}
 
 	result := make([]model.WorkspaceTable, len(filtered))
@@ -442,6 +442,7 @@ func (a *App) GetAllTablesForUser(ctx context.Context, user model.User) ([]model
 				}
 			}
 
+			table.Headers = withoutHiddenHeaders(table.Headers, hidden[i])
 			result[i] = table
 		}(i, rt)
 	}
