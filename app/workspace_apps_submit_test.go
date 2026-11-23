@@ -2086,3 +2086,26 @@ func TestSubmitPublicApp_LinkToATableTheUserCannotSeeIsNeitherRequiredNorWritten
 		t.Errorf("linked %+v, want nothing written to a table the role hides", ws.linkCalls)
 	}
 }
+
+// A submission with nothing in it records no session.
+func TestSubmitPublicApp_EmptySubmissionIsRefused(t *testing.T) {
+	for name, sections := range map[string][]model.AppSectionSubmit{
+		"no sections": nil,
+		"only blank answers": {
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "  ", "notes": nil}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+			_, appErr := a.SubmitPublicApp(context.Background(), "tok", model.AppSubmitRequest{Sections: sections}, testAppUser, "1.2.3.4")
+			if appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("got %+v, want 400", appErr)
+			}
+			if len(fake.rows) != 0 || len(fake.sessions) != 0 {
+				t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
+			}
+		})
+	}
+}
