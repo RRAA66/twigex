@@ -1586,6 +1586,23 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
 	return text
 }
 
+// A checkbox never ticked is as unticked: FALSE, as a calculation gives it.
+func csvTaskText(f model.WorkspaceAppSectionField, task map[string]interface{}) (string, bool) {
+	if !f.Visible {
+		return "", false
+	}
+
+	if v, ok := task[f.HeaderName]; ok && v != nil {
+		return csvFieldText(f, v), true
+	}
+
+	if f.FieldType == "bool" || f.FieldType == "checkbox" {
+		return "FALSE", true
+	}
+
+	return "", false
+}
+
 type AppSessionsExport struct {
 	*TaskExport
 	user     model.User
@@ -1622,17 +1639,7 @@ func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID s
 		header:     []string{"Session ID", "Submitted At", "Submitter"},
 	}
 
-	// A section above the user's level in the app is not theirs to read.
-	level := math.MaxInt
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
-		level, _ = a.appMemberLevel(dbCtx, view.app, &user)
-	}
-
 	for _, sec := range view.app.Sections {
-		if sec.PermLevel > level {
-			continue
-		}
-
 		for _, f := range sec.Fields {
 			if f.Visible {
 				export.columns = append(export.columns, appExportColumn{section: sec.ID, field: f.HeaderName})
@@ -1707,8 +1714,8 @@ func (e *AppSessionsExport) writeSession(ctx context.Context, out *csv.Writer, s
 		if sec.SectionType != "repeating" && sec.SectionType != "list" {
 			for _, task := range sec.Tasks {
 				for _, f := range sec.Headers {
-					if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
-						singleVals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+					if text, ok := csvTaskText(f, task); ok {
+						singleVals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = text
 					}
 				}
 			}
@@ -1720,8 +1727,8 @@ func (e *AppSessionsExport) writeSession(ctx context.Context, out *csv.Writer, s
 		for _, task := range sec.Tasks {
 			vals := map[appExportColumn]string{}
 			for _, f := range sec.Headers {
-				if v, ok := task[f.HeaderName]; ok && v != nil && f.Visible {
-					vals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = csvFieldText(f, v)
+				if text, ok := csvTaskText(f, task); ok {
+					vals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = text
 				}
 			}
 

@@ -499,3 +499,75 @@ func TestMySubmission_ShowsACreateOnlyRoleItsOwnRows(t *testing.T) {
 		t.Fatalf("sections = %+v, want the form section with its one row", detail.Sections)
 	}
 }
+
+// ruleAccess is a per-table role whose row rule limits one table to the
+// orders of one client.
+type ruleAccess struct {
+	openAccess
+	table string
+}
+
+func (r ruleAccess) RowScopes(tableID string) []model.RowScope {
+	if tableID == r.table {
+		return []model.RowScope{{Conditions: []model.RowCondition{{Field: "client", RecordIDs: []string{"c1"}}}}}
+	}
+	return nil
+}
+
+// A per-table role with a row rule sees in the app's submissions only the
+// rows the rule shows it in Grid: in the list, the detail and the export.
+func TestSubmissions_ARowRuleShowsOnlyItsRows(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = fixedRoles{ruleAccess{table: "t-items"}}
+	ws.memberRole = "member"
+	ws.perTableRole = true
+	ws.seen = []string{"item-2"}
+	user := model.User{ID: "u1"}
+
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", user, 50, 0, 0, 0); appErr != nil {
+		t.Fatalf("sessions: %v", appErr)
+	}
+	for _, v := range ws.visible {
+		if v.SectionID == "sec-rep" && v.Rows.SQL == "" {
+			t.Errorf("the items section is listed through %+v, want the row rule", v)
+		}
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", user)
+	if appErr != nil {
+		t.Fatalf("detail: %v", appErr)
+	}
+	for _, sec := range detail.Sections {
+		if sec.SectionID == "sec-rep" && (len(sec.Tasks) != 1 || sec.Tasks[0]["id"] != "item-2") {
+			t.Errorf("items in the detail = %v, want only item-2", sec.Tasks)
+		}
+	}
+
+	data, appErr := exportAppCSV(a, user, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("export: %v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 || records[1][len(records[1])-1] != "5.5" {
+		t.Errorf("export = %v, want only item-2's line", records)
+	}
+}
+
+// Someone who may only add to the app's tables sees none of its
+// submissions here; their own are on the app page.
+func TestSubmissions_CreateOnlyGetsNone(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = fixedRoles{hiddenTablesAccess{hidden: map[string]bool{"t-order": true, "t-items": true}}}
+	ws.memberRole = "member"
+	ws.perTableRole = true
+
+	if _, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"}); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("detail: %v, want 403", appErr)
+	}
+	if _, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", ""); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("export: %v, want 403", appErr)
+	}
+}
