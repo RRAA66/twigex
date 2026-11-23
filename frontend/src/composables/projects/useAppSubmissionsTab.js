@@ -13,6 +13,7 @@ import { useUserStore } from "@/store/user";
 import { extractErrorMessage } from "@/utils/errors";
 import { getFileExtension, getFileName, isViewable } from "@/utils/projects/files";
 import { toNumber } from "@/utils/projects/formulas";
+import { columnTotal } from "@/utils/projects/appSectionSync";
 
 export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     const alertStore = useAlertStore();
@@ -229,14 +230,15 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
         if (!numFields.length) return null;
         const totals = {};
 
+        // As on the app page: a calculation that gives text or TRUE/FALSE
+        // has no total, and an error value in a column is its total.
         for (const h of numFields) {
-            totals[h.header_name] = rows.reduce(
-                (sum, row) => sum + (toNumber(row[h.header_name]) || 0),
-                0,
-            );
+            const total = columnTotal(rows.map((row) => row[h.header_name]));
+
+            if (total !== null) totals[h.header_name] = total;
         }
 
-        return totals;
+        return Object.keys(totals).length ? totals : null;
     }
 
     watch([sessionDateFrom, sessionDateTo], () => {

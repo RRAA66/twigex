@@ -296,8 +296,8 @@ export function useAppBuilder(workspaceId, appId) {
         }
     }
 
-    // Whoever sees a section's table in Grid sees the submissions Grid would
-    // show them, even of an app their roles do not let them open.
+    // Someone who edits apps reads an app's submissions even where their
+    // roles do not open the app itself; they get only that tab.
     async function canReadSubmissions() {
         try {
             await appService.getAppSessions(workspaceId.value, appId.value, { limit: 1 });
