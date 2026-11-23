@@ -47,12 +47,11 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 	}
 	// Not best effort: without this row nobody can open the new app.
 	owner := &model.WorkspaceAppMember{
-		ID:                 model.NewID(),
-		AppID:              req.ID,
-		UserID:             user.ID,
-		CanViewSubmissions: true,
-		MaxPermLevel:       127,
-		CreatedAt:          time.Now().Unix(),
+		ID:           model.NewID(),
+		AppID:        req.ID,
+		UserID:       user.ID,
+		MaxPermLevel: 127,
+		CreatedAt:    time.Now().Unix(),
 	}
 
 	if err := a.Store.Workspace.AddAppMember(ctx, owner); err != nil {
@@ -392,7 +391,7 @@ func (a *App) appMemberLevel(ctx context.Context, app *model.WorkspaceApp, user 
 		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	_, _, level, _ := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
+	_, level, _ := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
 	return level, nil
 }
 

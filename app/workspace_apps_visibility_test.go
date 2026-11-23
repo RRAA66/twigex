@@ -16,21 +16,15 @@ import (
 type fakeAppVisibilityStore struct {
 	fakeAppExportStore
 	apps []model.WorkspaceApp
-	// appID -> userID -> (canViewSubmissions, level); absence means not a member.
-	membership map[string]map[string]struct {
-		canView bool
-		level   int
-	}
+	// appID -> userID -> level; absence means not a member.
+	membership map[string]map[string]int
 	// userID -> workspace membership.
 	workspaceMembers map[string]bool
 }
 
-func (f *fakeAppVisibilityStore) IsAppMember(_ context.Context, appID, userID string) (bool, bool, int, error) {
-	m, ok := f.membership[appID][userID]
-	if !ok {
-		return false, false, 0, nil
-	}
-	return true, m.canView, m.level, nil
+func (f *fakeAppVisibilityStore) IsAppMember(_ context.Context, appID, userID string) (bool, int, error) {
+	level, ok := f.membership[appID][userID]
+	return ok, level, nil
 }
 
 func (f *fakeAppVisibilityStore) IsMember(_, userID string) (bool, error) {
@@ -55,14 +49,8 @@ func (f *fakeAppVisibilityStore) GetRolesByName(names []string, workspaceID stri
 	return roles, err
 }
 
-func noAppMembers() map[string]map[string]struct {
-	canView bool
-	level   int
-} {
-	return map[string]map[string]struct {
-		canView bool
-		level   int
-	}{}
+func noAppMembers() map[string]map[string]int {
+	return map[string]map[string]int{}
 }
 
 func TestGetWorkspaceApp_HiddenFromNonWorkspaceMember(t *testing.T) {
@@ -107,11 +95,8 @@ func TestGetWorkspaceApp_MembersOnlyAppVisibleToWorkspaceMember(t *testing.T) {
 func TestGetWorkspaceApp_VisibleToWorkspaceMemberWithoutAppMembership(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
-		membership: map[string]map[string]struct {
-			canView bool
-			level   int
-		}{},
-		workspaceMembers: map[string]bool{"u1": true},
+		membership:         map[string]map[string]int{},
+		workspaceMembers:   map[string]bool{"u1": true},
 	}
 	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
@@ -133,10 +118,7 @@ func TestGetWorkspaceApps_IncludesEveryAppForNonAppMember(t *testing.T) {
 			{ID: "app-workspace", WorkspaceID: "ws1"},
 			{ID: "app-members-only", WorkspaceID: "ws1"},
 		},
-		membership: map[string]map[string]struct {
-			canView bool
-			level   int
-		}{},
+		membership:       map[string]map[string]int{},
 		workspaceMembers: map[string]bool{"u1": true},
 	}
 	a := exportAppTestApp(&ws.fakeAppExportStore)

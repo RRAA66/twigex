@@ -855,15 +855,14 @@ type WorkspaceApp struct {
 }
 
 type WorkspaceAppMember struct {
-	ID                 string `json:"id"`
-	AppID              string `json:"app_id"`
-	UserID             string `json:"user_id"`
-	CanViewSubmissions bool   `json:"can_view_submissions"`
-	MaxPermLevel       int    `json:"max_perm_level"`
-	CreatedAt          int64  `json:"created_at"`
-	Name               string `json:"name,omitempty"`
-	LastName           string `json:"lastname,omitempty"`
-	Photo              string `json:"photo,omitempty"`
+	ID           string `json:"id"`
+	AppID        string `json:"app_id"`
+	UserID       string `json:"user_id"`
+	MaxPermLevel int    `json:"max_perm_level"`
+	CreatedAt    int64  `json:"created_at"`
+	Name         string `json:"name,omitempty"`
+	LastName     string `json:"lastname,omitempty"`
+	Photo        string `json:"photo,omitempty"`
 }
 
 type TableFieldInfo struct {
