@@ -97,9 +97,11 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		return "", appErr
 	}
 
+	// Sent again once locked, so open grids show the locks at once.
 	for _, row := range rows {
 		if row.locks {
 			a.lockRowOnArrival(ctx, row.section.WorkspaceID, row.section.TableID, row.id)
+			a.publishTaskRow(ctx, "task_updated", row.section.WorkspaceID, row.section.TableID, row.id)
 		}
 	}
 

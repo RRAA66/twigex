@@ -1535,6 +1535,10 @@ func (f *fakeRowLockStore) LockRowFields(_ context.Context, _, _, rowID string, 
 	return nil
 }
 
+func (f *fakeRowLockStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return nil, nil
+}
+
 func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRow(t *testing.T) {
 	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "status", Visible: true, FieldType: "status"})
 	locks := &fakeRowLockStore{fakeAppSubmitStore: ws}
@@ -1547,6 +1551,39 @@ func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRow(t *testing.T) {
 
 	if len(locks.lockedRows) != 1 || locks.lockedRows[0] != ws.rows[0]["_id"] {
 		t.Errorf("locked rows %v, want the new row %v", locks.lockedRows, ws.rows[0]["_id"])
+	}
+}
+
+type fakeLockThenLoadStore struct {
+	*fakeRowLockStore
+	calls []string
+}
+
+func (f *fakeLockThenLoadStore) LockRowFields(ctx context.Context, ws, table, rowID string, fields []string) error {
+	f.calls = append(f.calls, "lock")
+	return f.fakeRowLockStore.LockRowFields(ctx, ws, table, rowID, fields)
+}
+
+func (f *fakeLockThenLoadStore) GetTableMeta(string) (string, bool, error) {
+	f.calls = append(f.calls, "load")
+	return "", false, errors.New("not needed")
+}
+
+// Open grids hear of the row again once its status move has locked it, so
+// they show the locks without a reload.
+func TestSubmitPublicApp_ALockedRowIsSentAgainWithItsLocks(t *testing.T) {
+	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "status", Visible: true, FieldType: "status"})
+	store := &fakeLockThenLoadStore{fakeRowLockStore: &fakeRowLockStore{fakeAppSubmitStore: ws}}
+	a.Store.Workspace = store
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "approved", LocksRow: true}}}
+
+	if appErr := submitForm(a, map[string]interface{}{"name": "x", "status": "approved"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	lock := slices.Index(store.calls, "lock")
+	if lock == -1 || !slices.Contains(store.calls[lock:], "load") {
+		t.Errorf("calls %v, want the row loaded to be sent after it was locked", store.calls)
 	}
 }
 
