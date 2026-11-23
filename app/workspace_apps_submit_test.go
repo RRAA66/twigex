@@ -47,6 +47,7 @@ type fakeAppSubmitStore struct {
 	autoNumber        int64
 	headerMeta        *model.TableHeaderMeta
 	options           []string
+	optionNames       map[string]string
 	tableWorkspaces   map[string]string
 	// Rows of a linked table, by id, for fetch-from.
 	records map[string]map[string]interface{}
@@ -2127,7 +2128,7 @@ func (f *fakeAppSubmitStore) GetSingleSelectOptions(_ context.Context, _ string,
 	found := map[string]*model.TaskOrderField{}
 	for _, id := range ids {
 		if slices.Contains(f.options, id) {
-			found[id] = &model.TaskOrderField{ID: id}
+			found[id] = &model.TaskOrderField{ID: id, Name: f.optionNames[id]}
 		}
 	}
 	return found, nil
@@ -2164,6 +2165,39 @@ func typedFieldsApp() (*App, *fakeAppSubmitStore) {
 	ws.linkTables = []model.FormLinkTable{{ID: "t-clients"}}
 
 	return a, ws
+}
+
+// A rule on a select field compares the option's name, as the app page and
+// the builder's picker do, never the option's id.
+func TestSubmitPublicApp_ARuleOnASelectFieldReadsTheOptionsName(t *testing.T) {
+	cases := []struct {
+		name, operator, value string
+	}{
+		{"equals the name", "equals", "Custom terms"},
+		{"contains part of the name", "contains", "Custom"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ws := typedFieldsApp()
+			ws.app.Sections[0].Fields = append(ws.app.Sections[0].Fields, model.WorkspaceAppSectionField{
+				HeaderName: "po", Visible: true, Required: true,
+				VisibilityRule: &model.AppVisibilityRule{TriggerField: "stage", Operator: tc.operator, Value: tc.value},
+			})
+			ws.optionNames = map[string]string{"opt-open": "Custom terms"}
+
+			appErr := submitForm(a, map[string]interface{}{"stage": "opt-open"})
+			if appErr == nil || appErr.ID != "workspace.app_submit_required_field" {
+				t.Fatalf("got %v, want po required: its rule holds for the option's name", appErr)
+			}
+
+			if appErr := submitForm(a, map[string]interface{}{"stage": "opt-open", "po": "PO-1"}); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+			if got := ws.rows[len(ws.rows)-1]["po"]; got != "PO-1" {
+				t.Errorf("po = %v, want it kept: the rule shows it", got)
+			}
+		})
+	}
 }
 
 func TestSubmitPublicApp_TakesValuesEachFieldAccepts(t *testing.T) {

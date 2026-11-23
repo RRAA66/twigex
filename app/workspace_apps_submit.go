@@ -368,7 +368,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			}
 			// Evaluated against the submission, so a client cannot skip a
 			// requirement by lying about the trigger field's value.
-			if requiredFieldMissing(f.VisibilityRule, row.fields, f.HeaderName) {
+			if requiredFieldMissing(f.VisibilityRule, section.ruleInput(row.fields), f.HeaderName) {
 				return nil, model.NewAppError("workspace.app_submit_required_field", http.StatusBadRequest)
 			}
 		}
@@ -456,7 +456,7 @@ func (s *appSubmitSection) answers(sent, fetched map[string]interface{}) map[str
 
 	maps.Copy(answers, fetched)
 
-	shown := appFieldShown(s.Fields, answers)
+	shown := appFieldShown(s.Fields, s.ruleInput(answers))
 
 	kept := make(map[string]interface{}, len(answers))
 	for name, value := range answers {
@@ -489,21 +489,42 @@ func (s *appSubmitSection) calculationInput(answers map[string]interface{}) map[
 			continue
 		}
 
-		switch {
-		case f.FieldType == "number" || f.FieldType == "decimal":
+		switch f.FieldType {
+		case "number", "decimal":
 			if stored, ok := storedNumber(value, f.FieldType); ok {
 				input[f.HeaderName] = stored
 			}
-		case f.FieldType == "single select" && s.optionName != nil:
-			if id, _ := value.(string); id != "" {
-				if name, ok := s.optionName(f.LinkedID, id); ok {
-					input[f.HeaderName] = name
-				}
-			}
+		case "single select":
+			s.readOptionName(input, f)
 		}
 	}
 
 	return input
+}
+
+// ruleInput is the answers as a field rule reads them: a select field by its
+// option's name, as the app page and the builder's picker do.
+func (s *appSubmitSection) ruleInput(answers map[string]interface{}) map[string]interface{} {
+	input := maps.Clone(answers)
+	for _, f := range s.Fields {
+		if f.FieldType == "single select" {
+			s.readOptionName(input, f)
+		}
+	}
+
+	return input
+}
+
+func (s *appSubmitSection) readOptionName(input map[string]interface{}, f model.WorkspaceAppSectionField) {
+	if s.optionName == nil {
+		return
+	}
+
+	if id, _ := input[f.HeaderName].(string); id != "" {
+		if name, ok := s.optionName(f.LinkedID, id); ok {
+			input[f.HeaderName] = name
+		}
+	}
 }
 
 // storedNumber is value as its column keeps it: a number field has no
