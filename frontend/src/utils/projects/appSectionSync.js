@@ -4,7 +4,7 @@
 // Accessors accept both the builder's camelCase and the API's snake_case
 // shapes.
 
-import { formFieldType } from "./forms";
+import { formFieldType, headerLabel } from "./forms";
 import { evaluateFormulaForRow, headerKey, toNumber } from "./formulas";
 
 // Columns every workspace task table has that a section never shows as one
@@ -89,6 +89,37 @@ export function autoNumberText(autoNumber, field, cell = false) {
 }
 
 // A field in either shape, as the form's inputs read one.
+// The labels the built-in columns get when they are added to a section, as
+// the server or the builder names them.
+const BUILT_IN_LABELS = {
+    name: "Name",
+    status: "Status",
+    assignee: "Assignee",
+    start_date: "Start Date",
+    due_date: "Due Date",
+    description: "Description",
+};
+
+const plainLabel = (label) =>
+    label
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_]+/g, " ");
+
+// appFieldLabel is the label an app shows for a field: a built-in column's
+// default label in the user's language, a label someone typed as typed.
+export function appFieldLabel(field, translate) {
+    const name = headerKey(field);
+    const label = field.label || "";
+    const builtIn = BUILT_IN_LABELS[name];
+
+    if (builtIn && (!label || [name, builtIn].some((d) => plainLabel(d) === plainLabel(label)))) {
+        return headerLabel({ name }, translate);
+    }
+
+    return label || name;
+}
+
 export function appFormField(field) {
     const name = headerKey(field);
 

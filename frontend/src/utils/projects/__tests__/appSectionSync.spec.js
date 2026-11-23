@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { linkedTableId } from "../forms";
 import {
+    appFieldLabel,
     appFieldType,
     appFormField,
     applyLinkedFieldChange,
@@ -590,5 +591,30 @@ describe("withNewRowStatuses", () => {
 
         expect(withNewRowStatuses(sections)).toBe(sections);
         expect(sections[0].fields[0].allowed_options).toBeUndefined();
+    });
+});
+
+describe("appFieldLabel", () => {
+    const translate = (key) => `t:${key}`;
+
+    it("shows a built-in column's default label in the user's language", () => {
+        expect(appFieldLabel({ header_name: "start_date", label: "Start Date" }, translate)).toBe(
+            "t:projects.grid_view.start_date",
+        );
+        expect(appFieldLabel({ header_name: "due_date", label: "Due date" }, translate)).toBe(
+            "t:projects.grid_view.due_date",
+        );
+        expect(appFieldLabel({ name: "assignee", label: "assignee" }, translate)).toBe(
+            "t:projects.grid_view.assignee",
+        );
+        expect(appFieldLabel({ header_name: "name", label: "" }, translate)).toBe(
+            "t:projects.grid_view.name",
+        );
+    });
+
+    it("keeps a label someone typed, and any other field's label", () => {
+        expect(appFieldLabel({ header_name: "name", label: "Client" }, translate)).toBe("Client");
+        expect(appFieldLabel({ header_name: "qty", label: "Name" }, translate)).toBe("Name");
+        expect(appFieldLabel({ header_name: "qty", label: "" }, translate)).toBe("qty");
     });
 });
