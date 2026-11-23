@@ -830,8 +830,13 @@ function toggleTablePerm(tableId, action, checked) {
 
 const setAsideTableActions = ref([]);
 
+// Opening a saved role shows it as stored: only a switch the admin makes
+// fills in or sets aside table entries.
+let openingSavedRole = false;
+
 // sync visibility section with per-table toggle
 watch(tableRestrictEnabled, (enabled) => {
+    if (openingSavedRole) return;
     if (enabled) {
         // Switching to per-table mode: auto-switch visibility to Custom so the
         // visibility section accurately reflects per-table access (not "All visible").
@@ -1035,6 +1040,7 @@ onMounted(async () => {
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
+                openingSavedRole = true;
                 tableRestrictEnabled.value = !!roleData.per_table_mode;
                 tableVisibilityCustom.value = tablePerms.value.some(
                     (p) => p.action === "view" || p.action === "hidden",
@@ -1068,6 +1074,7 @@ onMounted(async () => {
 
     if (route.params.rid !== undefined) {
         await nextTick();
+        openingSavedRole = false;
         savedState.value = formState();
     }
 });
