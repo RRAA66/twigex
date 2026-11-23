@@ -1894,7 +1894,8 @@ func (a *App) GetLinkedRecordsLite(ctx context.Context, workspaceID, tableID, se
 }
 
 // canReadRowsOf answers for a table the user sees in Grid. The options of a
-// single-select field go with the table the field belongs to.
+// single-select field go with the table the field belongs to: its parent
+// table, or, for options that name none, the table of the field using them.
 func (a *App) canReadRowsOf(ctx context.Context, user model.User, workspaceID, tableID string) bool {
 	isOptions, err := a.Store.Workspace.IsTableSingleSelect(tableID)
 	if err != nil {
@@ -1902,7 +1903,13 @@ func (a *App) canReadRowsOf(ctx context.Context, user model.User, workspaceID, t
 	}
 
 	if isOptions {
-		tableID = a.Store.Workspace.GetTableParentID(tableID)
+		optionsID := tableID
+		tableID = a.Store.Workspace.GetTableParentID(optionsID)
+		if tableID == "" {
+			if tableID, _, err = a.Store.Workspace.GetOptionTableField(ctx, optionsID); err != nil {
+				return false
+			}
+		}
 	}
 
 	return tableID != "" && a.canReadTable(ctx, user, workspaceID, tableID)

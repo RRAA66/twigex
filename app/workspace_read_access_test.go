@@ -230,7 +230,8 @@ func TestRowActionsNeedMembershipWithoutEnterpriseRoles(t *testing.T) {
 
 type rowsLiteStore struct {
 	*fakeTaskWriteStore
-	read []string
+	read     []string
+	noParent bool
 }
 
 func (r *rowsLiteStore) GetLinkedRecordsLite(_ context.Context, tableName, _ string, _ []string, _, _ int, _ model.SQLFilter) ([]map[string]any, error) {
@@ -238,22 +239,37 @@ func (r *rowsLiteStore) GetLinkedRecordsLite(_ context.Context, tableName, _ str
 	return []map[string]any{{"id": "r1", "name": "Secret"}}, nil
 }
 
-func (r *rowsLiteStore) GetTableParentID(string) string { return "t-a" }
+func (r *rowsLiteStore) GetTableParentID(string) string {
+	if r.noParent {
+		return ""
+	}
+	return "t-a"
+}
+
+// A select field's options name no parent table; the field names them.
+func (r *rowsLiteStore) GetOptionTableField(_ context.Context, optionTableID string) (string, string, error) {
+	if optionTableID == "t-priority" {
+		return "t-a", "priority", nil
+	}
+	return "", "", nil
+}
 
 func TestRowsLiteNamesOnlyRowsOfATableTheUserSees(t *testing.T) {
 	cases := []struct {
 		name, table, hidden string
-		ok                  bool
+		noParent, ok        bool
 	}{
-		{"a table the user sees", "t-a", "", true},
-		{"a table the role hides", "t-secret", "t-secret", false},
-		{"the options of a table the user sees", "t-priority", "t-priority", true},
-		{"the options of a table the role hides", "t-priority", "t-a", false},
+		{"a table the user sees", "t-a", "", false, true},
+		{"a table the role hides", "t-secret", "t-secret", false, false},
+		{"the options of a table the user sees", "t-priority", "t-priority", false, true},
+		{"the options of a table the role hides", "t-priority", "t-a", false, false},
+		{"a select field's options, named only by the field", "t-priority", "", true, true},
+		{"a select field's options in a table the role hides", "t-priority", "t-a", true, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			a, ws := taskWriteApp()
-			fake := &rowsLiteStore{fakeTaskWriteStore: ws}
+			fake := &rowsLiteStore{fakeTaskWriteStore: ws, noParent: tc.noParent}
 			a.Store.Workspace = fake
 			a.WorkspaceRoles = fixedRoles{stubAppAccess{hiddenTable: tc.hidden}}
 
