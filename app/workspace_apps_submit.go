@@ -83,6 +83,11 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		return "", appErr
 	}
 
+	// Checked after the answers, so a missing required field is named.
+	if !hasAnswers(req.Sections) {
+		return "", model.NewAppError("workspace.app_submit_invalid", http.StatusBadRequest)
+	}
+
 	write, appErr := a.appSessionWrite(ctx, *user, app, rows)
 	if appErr != nil {
 		return "", appErr
@@ -99,6 +104,34 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 	}
 
 	return write.Session.ID, nil
+}
+
+// hasAnswers reports whether any section sends a value or picks a record;
+// a submission of nothing would record an empty session.
+func hasAnswers(sections []model.AppSectionSubmit) bool {
+	for _, sec := range sections {
+		if len(sec.LinkedItems) > 0 {
+			return true
+		}
+
+		for _, v := range sec.Fields {
+			switch val := v.(type) {
+			case nil:
+			case string:
+				if strings.TrimSpace(val) != "" {
+					return true
+				}
+			case []interface{}:
+				if len(val) > 0 {
+					return true
+				}
+			default:
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model.WorkspaceApp, level int) (map[string]*appSubmitSection, *model.AppError) {
