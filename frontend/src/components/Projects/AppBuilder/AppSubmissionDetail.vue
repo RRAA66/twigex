@@ -104,6 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { t } from "@/i18n/index.js";
+import { totalText } from "@/utils/projects/appSectionSync";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppSubmissionValue from "@/components/Projects/AppBuilder/AppSubmissionValue.vue";
 import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
@@ -136,9 +137,5 @@ function shownHeaders(sec) {
 
 function alignOf(h) {
     return NUMBER_TYPES.includes(h.field_type) ? "text-right" : "text-left";
-}
-
-function totalText(value) {
-    return value != null ? Number(value).toFixed(2) : "";
 }
 </script>

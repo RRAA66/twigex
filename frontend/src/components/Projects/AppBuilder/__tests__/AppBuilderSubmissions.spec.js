@@ -149,6 +149,40 @@ describe("AppBuilderSubmissions", () => {
         w.unmount();
     });
 
+    it("totals only the calculations that give numbers, an error value as the error", async () => {
+        const calc = (header_name) => ({
+            header_name,
+            label: header_name,
+            visible: true,
+            field_type: "calculations",
+        });
+
+        appService.getSessionDetail.mockResolvedValue({
+            data: {
+                session_id: "aaaaaaaa1111",
+                sections: [
+                    {
+                        section_id: "r1",
+                        section_name: "Lines",
+                        section_type: "repeating",
+                        headers: ["total", "label", "big", "ratio"].map(calc),
+                        tasks: [
+                            { total: "4.5", label: "n1 / x", big: "TRUE", ratio: "0.5" },
+                            { total: "3", label: "n2 / y", big: "FALSE", ratio: "#DIV/0!" },
+                        ],
+                    },
+                ],
+            },
+        });
+        const w = await mountTab();
+
+        await w.find("tbody button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        expect(w.findAll("tfoot td").map((td) => td.text())).toEqual(["7.50", "", "", "#DIV/0!"]);
+        w.unmount();
+    });
+
     it("loads the page picked below the table", async () => {
         appService.getAppSessions.mockResolvedValue({ data: { sessions, total: 120 } });
         const w = await mountTab();

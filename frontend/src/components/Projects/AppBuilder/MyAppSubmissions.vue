@@ -64,7 +64,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 :key="field.header_name"
                             >
                                 <dt class="text-gray-500">
-                                    {{ field.label || field.header_name }}
+                                    {{ appFieldLabel(field, t) }}
                                 </dt>
                                 <dd class="text-gray-900">
                                     {{ submissionCellText(row[field.header_name]) }}
@@ -85,6 +85,7 @@ import appService from "@/services/appService";
 import useDateOperations from "@/composables/useDateOperations";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { appFieldLabel } from "@/utils/projects/appSectionSync";
 import { submissionCellText } from "@/utils/projects/submissionCell";
 
 const props = defineProps({
