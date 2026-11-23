@@ -142,7 +142,7 @@ export function usePublicAppSubmit(sections) {
                         f.required &&
                         !f.read_only &&
                         !SYSTEM_FIELDS.includes(f.header_name) &&
-                        isFieldVisible(f, row),
+                        isFieldVisible(f, row, section.fields),
                 )) {
                     if (isEmpty(row[field.header_name])) {
                         fieldErrors[`${section.id}.${rowIdx}.${field.header_name}`] = t.value(
@@ -154,7 +154,10 @@ export function usePublicAppSubmit(sections) {
                 // The server refuses these too; saying so at the field shows
                 // which answer to change.
                 for (const field of section.fields.filter(
-                    (f) => f.visible && appFieldType(f) === "url" && isFieldVisible(f, row),
+                    (f) =>
+                        f.visible &&
+                        appFieldType(f) === "url" &&
+                        isFieldVisible(f, row, section.fields),
                 )) {
                     if (isUnsafeLink(row[field.header_name])) {
                         const key = `${section.id}.${rowIdx}.${field.header_name}`;

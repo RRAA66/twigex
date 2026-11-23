@@ -12,6 +12,7 @@ import {
     isFieldVisible,
     recomputeSectionCalcFields,
     reduceAggregateValues,
+    rowFields,
     storedNumber,
     syncCrossSectionAggregation,
     syncNameFill,
@@ -469,6 +470,28 @@ for (const [shapeName, s] of Object.entries(shapes)) {
                     ],
                 }),
             ).toBe(true);
+        });
+
+        // As the server and the builder's picker keep it.
+        it("isFieldVisible reads a select field by its option's name", () => {
+            const terms = s.field("terms", {
+                visible: true,
+                ...s.fieldType("single select"),
+                ...s.linkedId("terms-options"),
+                ...s.singleSelect(true),
+            });
+            const row = { terms: { id: "opt-1", name: "Custom terms" } };
+            const equalsField = s.field("po", {
+                visible: true,
+                ...s.visRule("terms", "equals", "Custom terms"),
+            });
+            const containsField = s.field("po", s.visRule("terms", "contains", "Custom"));
+            const otherField = s.field("po", s.visRule("terms", "equals", "30 days"));
+
+            expect(isFieldVisible(equalsField, row, [terms])).toBe(true);
+            expect(isFieldVisible(containsField, row, [terms])).toBe(true);
+            expect(isFieldVisible(otherField, row, [terms])).toBe(false);
+            expect(rowFields({ fields: [terms, equalsField] }, row)).toEqual([terms, equalsField]);
         });
 
         it("isFieldVisible combines multiple conditions with AND", () => {

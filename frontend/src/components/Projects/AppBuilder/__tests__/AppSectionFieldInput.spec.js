@@ -175,4 +175,17 @@ describe("AppSectionFieldInput", () => {
 
         expect(w.find("[aria-readonly='true']").text()).toBe("0.03");
     });
+
+    it("shows an Advanced calculation with two decimals, as the grid does", () => {
+        const lineTotal = {
+            header_name: "line_total",
+            label: "Line total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price]" },
+        };
+
+        mountInput({ field: lineTotal, modelValue: "617.5", cell: true });
+
+        expect(w.find("[aria-readonly='true']").text()).toBe("617.50");
+    });
 });

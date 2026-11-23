@@ -101,7 +101,7 @@ function shownValue(v, rounded) {
     if (Array.isArray(v)) return v.map((item) => item?.name ?? item).join(", ");
     if (typeof v === "object") return v.name ?? "";
     if (rounded && String(v).trim() !== "" && Number.isFinite(Number(v))) {
-        return formatCellValue(Number(v));
+        return formatCellValue(Number(v), { formula: props.field.formula });
     }
 
     return String(v);

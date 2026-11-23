@@ -76,7 +76,10 @@ export function withNewRowStatuses(sections) {
 
 export function rowFields(section, row) {
     return (section.fields || []).filter(
-        (f) => f.visible && !SYSTEM_FIELDS.includes(headerKey(f)) && isFieldVisible(f, row),
+        (f) =>
+            f.visible &&
+            !SYSTEM_FIELDS.includes(headerKey(f)) &&
+            isFieldVisible(f, row, section.fields),
     );
 }
 
@@ -270,10 +273,23 @@ export function normalizeFieldValue(v) {
     return v ?? "";
 }
 
+// A select field is read by its option's name, as the server and the
+// builder's picker keep it.
+function ruleValue(raw, trigger) {
+    if (trigger && appFieldType(trigger) === "single-select") {
+        const item = Array.isArray(raw) ? raw[0] : raw;
+
+        if (item && typeof item === "object") return item.name ?? "";
+    }
+
+    return normalizeFieldValue(raw);
+}
+
 // The server compares a value as it was sent, a link's ids joined by commas,
 // so the form's own reading, one value per linked row, would not agree.
-function conditionMet(triggerField, operator, value, row) {
-    const val = String(normalizeFieldValue(row?.[triggerField]));
+function conditionMet(triggerField, operator, value, row, fields) {
+    const trigger = fields?.find((f) => headerKey(f) === triggerField);
+    const val = String(ruleValue(row?.[triggerField], trigger));
 
     switch (operator) {
         case "equals":
@@ -291,8 +307,9 @@ function conditionMet(triggerField, operator, value, row) {
     }
 }
 
-// Must match visibilityRuleMet in app/workspace.go.
-export function isFieldVisible(field, row) {
+// Must match visibilityRuleMet in app/workspace.go. fields are the
+// section's, to tell a select field by its type.
+export function isFieldVisible(field, row, fields = []) {
     const rule = visibilityRuleOf(field);
 
     if (!rule) return true;
@@ -302,7 +319,7 @@ export function isFieldVisible(field, row) {
         const or = (rule.combinator || "").toLowerCase() === "or";
 
         for (const c of conditions) {
-            const met = conditionMet(triggerFieldOf(c), c.operator, c.value, row);
+            const met = conditionMet(triggerFieldOf(c), c.operator, c.value, row, fields);
 
             if (or && met) return true;
             if (!or && !met) return false;
@@ -311,7 +328,7 @@ export function isFieldVisible(field, row) {
         return !or;
     }
 
-    return conditionMet(triggerFieldOf(rule), rule.operator, rule.value, row);
+    return conditionMet(triggerFieldOf(rule), rule.operator, rule.value, row, fields);
 }
 
 // A multi-select keeps the whole picked array, as Grid's junction-table
