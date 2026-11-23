@@ -97,6 +97,20 @@ describe("formatCellValue", () => {
         expect(formatCellValue(2.5, { decimals: 2 })).toBe("2.50");
     });
 
+    it("shows an Advanced calculation with two decimals, as its total does", () => {
+        const advanced = { formula: { type: "expression", source: "[Qty] * [Price]" } };
+
+        expect(formatCellValue(2498, advanced)).toBe("2498.00");
+        expect(formatCellValue(617.5, advanced)).toBe("617.50");
+    });
+
+    it("leaves a Simple calculation as the grid always showed it", () => {
+        const simple = { formula: { name: "PRODUCT", args: [] } };
+
+        expect(formatCellValue(2498, simple)).toBe("2498");
+        expect(formatCellValue(617.5, simple)).toBe("617.5");
+    });
+
     it("shows nothing for an empty value", () => {
         expect(formatCellValue("").trim()).toBe("");
         expect(formatCellValue(null).trim()).toBe("");

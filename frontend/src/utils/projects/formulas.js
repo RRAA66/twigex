@@ -474,6 +474,12 @@ export const formatCellValue = (v, header) => {
             return v.toFixed(d);
         }
 
+        // An Advanced calculation shows two, as its totals and the app's
+        // export do; a Simple one stays as it always was.
+        if (header?.formula && normalizeFormulaSpec(header.formula)?.type === "expression") {
+            return v.toFixed(2);
+        }
+
         return String(Math.round(v * 100) / 100);
     }
 
