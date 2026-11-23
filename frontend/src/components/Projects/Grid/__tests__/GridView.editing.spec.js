@@ -125,6 +125,33 @@ describe("GridView", () => {
         editor.unmount();
     });
 
+    it("shows the locks a status move put on the row at once", async () => {
+        workspaceService.updateTask.mockResolvedValue({
+            data: { notes: "after", locked_fields: ["notes", "amount"] },
+        });
+
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+            { name: "amount", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "before", amount: "5" });
+        const lockedCell = () => w.find("[data-id='r1'] [data-column-index='2'] svg.text-red-400");
+
+        expect(lockedCell().exists()).toBe(false);
+
+        await w.find("[data-id='r1'] [data-column-index='1'] .clickable-area").trigger("click");
+
+        const input = w.find("[data-id='r1'] [data-column-index='1'] input");
+
+        await input.setValue("after");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+
+        expect(lockedCell().exists()).toBe(true);
+        w.unmount();
+    });
+
     it("keeps the editor and the typed value when the save fails for another reason", async () => {
         workspaceService.updateTask.mockRejectedValue({
             response: { status: 500, data: { id: "workspace.task_update_failed" } },

@@ -414,3 +414,49 @@ func TestAnOpenedTaskNamesItsLockedFields(t *testing.T) {
 		t.Errorf("locked_fields = %v, want [amount]", item["locked_fields"])
 	}
 }
+
+type lockOnMoveStore struct {
+	*hiddenRowStore
+	locked []string
+}
+
+func (l *lockOnMoveStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) { return nil, nil }
+
+func (l *lockOnMoveStore) LockRowFields(context.Context, string, string, string, []string) error {
+	l.locked = []string{"amount", "due_date"}
+	return nil
+}
+
+func (l *lockOnMoveStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return map[string][]string{"task-1": l.locked}, nil
+}
+
+func (l *lockOnMoveStore) GetTaskNameByID(string, string, string) (*string, error) {
+	name := "Task"
+	return &name, nil
+}
+
+func (l *lockOnMoveStore) GetTaskAssigneeID(string, string) (string, error) { return "", nil }
+
+func (l *lockOnMoveStore) GetLinkedTableID(string, string) (string, error) { return "t-status", nil }
+
+func (l *lockOnMoveStore) GetStatusNameByID(string, string) (string, error) { return "To do", nil }
+
+// The grid that made a locking move shows the locks from the answer, not
+// only after a reload.
+func TestAStatusMoveThatLocksAnswersWithTheLocks(t *testing.T) {
+	a, ws := taskWriteApp()
+	fake := &lockOnMoveStore{hiddenRowStore: &hiddenRowStore{fakeTaskWriteStore: ws}}
+	a.Store.Workspace = fake
+	a.Store.Activity = &fakeFormActivityStore{}
+	a.Store.User = &fakeFormUserStore{}
+	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{FromStatus: "", ToStatus: "todo", LocksRow: true}}}
+
+	updated, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "status", "todo", workspaceAdmin, "", false)
+	if appErr != nil {
+		t.Fatalf("UpdateWorkspaceTask: %v", appErr)
+	}
+	if got, _ := (*updated)["locked_fields"].([]string); !slices.Equal(got, []string{"amount", "due_date"}) {
+		t.Errorf("answer locked_fields = %v, want the row's new locks", (*updated)["locked_fields"])
+	}
+}

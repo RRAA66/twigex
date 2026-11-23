@@ -2357,6 +2357,11 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
 
         item[fieldName] = isTimestampField && appliedValue ? +appliedValue : appliedValue;
         item.updated_at = Date.now();
+        // A status move that locks the row answers with its new locks.
+        if (Array.isArray(response.data.locked_fields)) {
+            item.locked_fields = response.data.locked_fields;
+        }
+
         bumpRowEdit(item.id);
 
         resetEditState();

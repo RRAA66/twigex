@@ -2778,6 +2778,10 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	if locksRow {
 		a.lockRowOnArrival(ctx, workspaceID, tableID, taskID)
+		// The grid that moved the row shows its locks from the answer.
+		if locked, err := a.Store.Workspace.GetLockedFieldsForRows(ctx, tableID, []string{taskID}); err == nil && workspaceTask != nil {
+			(*workspaceTask)["locked_fields"] = locked[taskID]
+		}
 	}
 
 	if field == "assignee" {
