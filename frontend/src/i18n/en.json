@@ -1715,6 +1715,7 @@
     "projects.grid_view.trigger": "Trigger",
     "projects.grid_view.field_type": "Field type",
     "projects.grid_view.add_field": "Add field",
+    "projects.grid_view.read_only_field": "Read-only for your role",
     "projects.grid_view.edit_field": "Edit field",
     "projects.grid_view.formula": "Formula",
     "projects.grid_view.select_a_formula": "Select a formula",

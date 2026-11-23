@@ -1715,6 +1715,7 @@
     "projects.grid_view.trigger": "Wyzwalacz",
     "projects.grid_view.field_type": "Typ pola",
     "projects.grid_view.add_field": "Dodaj pole",
+    "projects.grid_view.read_only_field": "Tylko do odczytu dla Twojej roli",
     "projects.grid_view.edit_field": "Edytuj pole",
     "projects.grid_view.formula": "Formuła",
     "projects.grid_view.select_a_formula": "Wybierz formułę",

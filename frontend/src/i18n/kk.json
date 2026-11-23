@@ -1715,6 +1715,7 @@
     "projects.grid_view.trigger": "Триггер",
     "projects.grid_view.field_type": "Өріс түрі",
     "projects.grid_view.add_field": "Өріс қосу",
+    "projects.grid_view.read_only_field": "Сіздің рөліңіз үшін тек оқуға арналған",
     "projects.grid_view.edit_field": "Өрісті өңдеу",
     "projects.grid_view.formula": "Формула",
     "projects.grid_view.select_a_formula": "Формуланы таңдау",

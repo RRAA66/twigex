@@ -1715,6 +1715,7 @@
     "projects.grid_view.trigger": "Trigeris",
     "projects.grid_view.field_type": "Lauka veids",
     "projects.grid_view.add_field": "Pievienot lauku",
+    "projects.grid_view.read_only_field": "Jūsu lomai tikai lasāms",
     "projects.grid_view.edit_field": "Rediģēt lauku",
     "projects.grid_view.formula": "Formula",
     "projects.grid_view.select_a_formula": "Izvēlieties formulu",

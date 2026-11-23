@@ -24,6 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :is-drag-disabled="isDragDisabled"
                 :can-edit-fields="canEditFields"
                 :can-manage-fields="canManageFields"
+                :read-only-fields="readOnlyFields"
                 @reorder="onHeaderDrop"
                 @resize-start="startResize"
                 @open-menu="(event, header) => toggleItemMenuPopover(event, header, 'field')"
