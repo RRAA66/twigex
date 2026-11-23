@@ -68,9 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <span v-else-if="isDate" class="text-gray-900">{{ day }}</span>
 
-    <span v-else-if="isNumber" class="tabular-nums text-gray-900">
-        {{ Number(value).toFixed(header.field_type === "number" ? 0 : 2) }}
-    </span>
+    <span v-else-if="isNumber" class="tabular-nums text-gray-900">{{ numberText }}</span>
 
     <FormSubmissionValue v-else :field="{ field_type: 'text' }" :value="text" />
 </template>
@@ -79,6 +77,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed } from "vue";
 import useDateOperations from "@/composables/useDateOperations.js";
 import { fileTypeOf, getFileName } from "@/utils/projects/files";
+import { formatCellValue } from "@/utils/projects/formulas";
 import FormSubmissionValue from "@/components/Projects/Form/FormSubmissionValue.vue";
 import { t } from "@/i18n/index.js";
 
@@ -119,6 +118,17 @@ const isNumber = computed(
         String(props.value ?? "").trim() !== "" &&
         Number.isFinite(Number(props.value)),
 );
+
+// A calculation shows as the grid shows it: Advanced with two decimals.
+const numberText = computed(() => {
+    const n = Number(props.value);
+
+    if (props.header.field_type === "calculations") {
+        return formatCellValue(n, { formula: props.header.formula });
+    }
+
+    return n.toFixed(props.header.field_type === "number" ? 0 : 2);
+});
 
 const day = computed(() =>
     props.value ? getDate(getTimestampFromDateString(props.value)) || "–" : "–",

@@ -67,7 +67,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     {{ appFieldLabel(field, t) }}
                                 </dt>
                                 <dd class="text-gray-900">
-                                    {{ submissionCellText(row[field.header_name]) }}
+                                    {{ shownValue(field, row[field.header_name]) }}
                                 </dd>
                             </template>
                         </dl>
@@ -86,6 +86,7 @@ import useDateOperations from "@/composables/useDateOperations";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { appFieldLabel } from "@/utils/projects/appSectionSync";
+import { formatCellValue } from "@/utils/projects/formulas";
 import { submissionCellText } from "@/utils/projects/submissionCell";
 
 const props = defineProps({
@@ -102,6 +103,17 @@ const loaded = ref(false);
 
 function visibleSections(detail) {
     return (detail.sections || []).filter((s) => (s.tasks || []).length > 0);
+}
+
+// A calculation shows as the app page showed it.
+function shownValue(field, value) {
+    const text = String(value ?? "").trim();
+
+    if (field.field_type === "calculations" && text !== "" && Number.isFinite(Number(text))) {
+        return formatCellValue(Number(text), { formula: field.formula });
+    }
+
+    return submissionCellText(value);
 }
 
 function shownFields(section) {

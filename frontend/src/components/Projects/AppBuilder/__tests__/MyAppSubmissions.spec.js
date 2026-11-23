@@ -58,4 +58,37 @@ describe("MyAppSubmissions", () => {
             "Quantity",
         ]);
     });
+
+    it("shows an Advanced calculation with two decimals, as the app page did", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
+        appService.getMyAppSubmission.mockResolvedValue({
+            data: {
+                sections: [
+                    {
+                        section_id: "lines",
+                        section_name: "Lines",
+                        headers: [
+                            {
+                                header_name: "line_total",
+                                label: "Line total",
+                                field_type: "calculations",
+                                formula: { type: "expression", source: "[qty] * [price]" },
+                                visible: true,
+                            },
+                        ],
+                        tasks: [{ line_total: "617.5" }],
+                    },
+                ],
+            },
+        });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+
+        await flushPromises();
+        await w.find("button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        expect(w.find("dd").text()).toBe("617.50");
+    });
 });

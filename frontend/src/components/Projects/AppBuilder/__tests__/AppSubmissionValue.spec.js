@@ -57,4 +57,22 @@ describe("AppSubmissionValue", () => {
         expect(mountValue("TRUE", field("calculations")).text()).toBe("TRUE");
         expect(mountValue("#DIV/0!", field("calculations")).text()).toBe("#DIV/0!");
     });
+
+    it("shows a calculation as the grid does: Advanced with two decimals, Simple as before", () => {
+        const advanced = {
+            header_name: "line_total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price]" },
+        };
+        const simple = {
+            header_name: "total",
+            field_type: "calculations",
+            formula: { name: "PRODUCT", args: [] },
+        };
+
+        expect(mountValue("617.5", advanced).text()).toBe("617.50");
+        expect(mountValue("2498", advanced).text()).toBe("2498.00");
+        expect(mountValue("2498", simple).text()).toBe("2498");
+        expect(mountValue("617.5", simple).text()).toBe("617.5");
+    });
 });
