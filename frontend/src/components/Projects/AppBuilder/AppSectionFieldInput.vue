@@ -47,8 +47,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { computed, useId } from "vue";
 import appService from "@/services/appService";
+import { t } from "@/i18n/index.js";
 import { appRowsLoader } from "@/composables/projects/appRowsLoader";
-import { appFormField } from "@/utils/projects/appSectionSync";
+import { appFieldLabel, appFormField } from "@/utils/projects/appSectionSync";
 import { formFieldType, linkedTableId } from "@/utils/projects/forms";
 import { formatCellValue } from "@/utils/projects/formulas";
 import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
@@ -74,7 +75,10 @@ const emit = defineEmits(["update:modelValue"]);
 
 const errorId = `${useId()}-error`;
 
-const formField = computed(() => appFormField(props.field));
+const formField = computed(() => ({
+    ...appFormField(props.field),
+    label: appFieldLabel(props.field, t.value),
+}));
 
 const type = computed(() => formFieldType(formField.value));
 
