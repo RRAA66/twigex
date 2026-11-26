@@ -1922,11 +1922,14 @@ const updateAssignee = (assignee) => {
 
 // The option or link dialog writes the store's rows, which in a dialog are not
 // this grid's, so the grid puts the saved value in its own row too.
-const applyLinkedSave = ({ taskId, field, value }) => {
+const applyLinkedSave = ({ taskId, field, value, lockedFields }) => {
     if (!field) return;
 
+    // A status move that locks the row answers with its new locks.
+    const locks = Array.isArray(lockedFields) ? { locked_fields: lockedFields } : {};
+
     tableData.value = tableData.value.map((row) =>
-        row.id === taskId ? { ...row, [field]: value, updated_at: Date.now() } : row,
+        row.id === taskId ? { ...row, [field]: value, ...locks, updated_at: Date.now() } : row,
     );
     bumpRowEdit(taskId);
 };
