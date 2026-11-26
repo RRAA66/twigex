@@ -668,6 +668,7 @@ const linkSelectedItems = async () => {
                           taskId: props.editItemLink.id,
                           field: fieldName,
                           value: response.data?.cleared ? null : response.data,
+                          lockedFields: response.data?.locked_fields,
                       }
                     : linked?.item_field_name
                       ? {
