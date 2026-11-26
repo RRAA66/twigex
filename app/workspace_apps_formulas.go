@@ -101,6 +101,20 @@ func appExpression(source string, fields []model.WorkspaceAppSectionField, answe
 	return exprResultText(result), true
 }
 
+// formExpression works a form's Advanced calculation out for the submissions
+// export with the app's evaluator; the row's columns are the fields it may
+// name.
+func formExpression(source string, row map[string]any) string {
+	fields := make([]model.WorkspaceAppSectionField, 0, len(row))
+	for name := range row {
+		fields = append(fields, model.WorkspaceAppSectionField{HeaderName: name})
+	}
+
+	text, _ := appExpression(source, fields, row)
+
+	return text
+}
+
 // exprResultText is the text the app shows for an expression's result.
 func exprResultText(v interface{}) string {
 	switch val := v.(type) {
@@ -265,14 +279,6 @@ func textFormula(name, s string, arg func(int) interface{}) (interface{}, bool) 
 	return nil, false
 }
 
-func stripFormulaQuotes(s string) string {
-	if len(s) >= 2 && (s[0] == '"' && s[len(s)-1] == '"' || s[0] == '\'' && s[len(s)-1] == '\'') {
-		return s[1 : len(s)-1]
-	}
-
-	return s
-}
-
 var leadingNumber = regexp.MustCompile(`^-?(\d+\.?\d*|\.\d+)`)
 
 // formulaNumber reads a value as toNumber in formulas.js does: the first
@@ -351,14 +357,4 @@ func formulaText(v interface{}) string {
 	}
 
 	return ""
-}
-
-// jsRound rounds half up, as Math.round does.
-func jsRound(x float64) float64 {
-	r := math.Floor(x)
-	if x-r >= 0.5 {
-		return r + 1
-	}
-
-	return r
 }
