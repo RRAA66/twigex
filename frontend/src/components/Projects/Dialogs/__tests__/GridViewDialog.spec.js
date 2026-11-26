@@ -135,4 +135,22 @@ describe("GridViewDialog", () => {
         expect(w.findComponent(ConfirmDialog).props("open")).toBe(false);
         w.unmount();
     });
+
+    it("passes on the locks a single-select save put on the row", async () => {
+        workspaceService.updateTableLink.mockResolvedValueOnce({
+            data: { id: "won", name: "Won", locked_fields: ["notes"] },
+        });
+
+        const w = await mountDialog({ field: "stage", singleSelect: true });
+
+        save();
+        await flushPromises();
+
+        expect(w.emitted("saved")[0][0]).toMatchObject({
+            taskId: "row1",
+            field: "stage",
+            lockedFields: ["notes"],
+        });
+        w.unmount();
+    });
 });
