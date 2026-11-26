@@ -768,8 +768,14 @@ func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.
 	}
 
 	// Locked so a later Grid edit can't diverge from what the submission
-	// recorded; fields outside this section stay editable.
+	// recorded; fields outside this section stay editable. The status stays
+	// editable, as a status move's lock leaves it, so the row keeps moving
+	// through the workflow.
 	for col := range section.allowed {
+		if col == "status" {
+			continue
+		}
+
 		write.LockFields = append(write.LockFields, col)
 	}
 

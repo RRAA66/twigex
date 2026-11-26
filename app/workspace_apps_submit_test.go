@@ -50,6 +50,8 @@ type fakeAppSubmitStore struct {
 	tableWorkspaces   map[string]string
 	// Rows of a linked table, by id, for fetch-from.
 	records map[string]map[string]interface{}
+	// The fields each written row locks, by row id.
+	locks map[string][]string
 }
 
 func (f *fakeAppSubmitStore) GetTableRowsFiltered(_ context.Context, _ string, filter model.SQLFilter) ([]map[string]interface{}, error) {
@@ -80,6 +82,10 @@ func (f *fakeAppSubmitStore) CreateAppSession(_ context.Context, write model.App
 			stored[k] = v
 		}
 		f.rows = append(f.rows, stored)
+		if f.locks == nil {
+			f.locks = map[string][]string{}
+		}
+		f.locks[row.ID] = row.LockFields
 
 		for field, ids := range row.Links {
 			f.linkCalls = append(f.linkCalls, linkCall{tableID: row.TableID, taskID: row.ID, field: field, add: ids})
@@ -968,6 +974,49 @@ func TestSubmitPublicApp_DoesNotWriteLinkForStatusField(t *testing.T) {
 		if lc.field == "status" {
 			t.Errorf("a dedicated status field must not go through ChangeTaskLinks, got: %+v", lc)
 		}
+	}
+}
+
+// The submission locks what it recorded but not the status, as a status move
+// that locks a row leaves it, so the row keeps moving through the workflow.
+func TestSubmitPublicApp_LeavesTheStatusOutOfTheLocks(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "name", Visible: true, FieldType: "text"},
+					{
+						HeaderName: "status", Visible: true, FieldType: "status",
+						LinkedID: "status-options-tbl", SingleSelect: true,
+					},
+				},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{
+				SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1",
+				Fields: map[string]interface{}{"name": "Order 1", "status": "open"},
+			},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if len(ws.rows) != 1 {
+		t.Fatalf("wrote %d rows, want 1", len(ws.rows))
+	}
+
+	locks := ws.locks[ws.rows[0]["_id"].(string)]
+	if !slices.Contains(locks, "name") || slices.Contains(locks, "status") {
+		t.Errorf("locked %v, want name and not status", locks)
 	}
 }
 
