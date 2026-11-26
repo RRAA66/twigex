@@ -19,7 +19,7 @@ vi.mock("@/services/workspaceService", () => {
     };
 });
 
-async function mountGrid(headers, row, permissions = []) {
+async function mountGrid(headers, row, permissions = [], props = {}) {
     globalThis.ResizeObserver = class {
         observe() {}
         unobserve() {}
@@ -46,6 +46,7 @@ async function mountGrid(headers, row, permissions = []) {
             tableHeaders: headers,
             tableData: [row],
             columnWidths: headers.map(() => 200),
+            ...props,
         },
         global: { plugins: [pinia, router] },
         attachTo: document.body,
@@ -146,6 +147,41 @@ describe("GridView", () => {
 
         await input.setValue("after");
         await input.trigger("keyup.enter");
+        await flushPromises();
+
+        expect(lockedCell().exists()).toBe(true);
+        w.unmount();
+    });
+
+    it("shows the locks a status move made in the status dialog put on the row", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+            {
+                name: "status",
+                header_type: "VARCHAR",
+                header_usage: "status",
+                linked_id: "st",
+                single_select: true,
+            },
+        ].map((h) => ({ linked_id: "", ...h, display_name: h.name, visible: true }));
+        const row = { id: "r1", name: "A", notes: "x", status: null };
+        const w = await mountGrid(headers, row, [], {
+            dialogTableId: "t1",
+            "onUpdate:tableData": (rows) => w.setProps({ tableData: rows }),
+        });
+        const lockedCell = () => w.find("[data-id='r1'] [data-column-index='1'] svg.text-red-400");
+
+        expect(lockedCell().exists()).toBe(false);
+
+        await w.find("[data-id='r1'] [data-column-index='2'] .clickable-area").trigger("click");
+        await flushPromises();
+        w.findComponent({ name: "LinkedTableDialog" }).vm.$emit("saved", {
+            taskId: "r1",
+            field: "status",
+            value: { id: "done", name: "Done" },
+            lockedFields: ["notes"],
+        });
         await flushPromises();
 
         expect(lockedCell().exists()).toBe(true);
