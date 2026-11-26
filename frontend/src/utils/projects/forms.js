@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { extractErrorMessage } from "@/utils/errors";
-import { calculateRowValueForRow, formatCellValue } from "@/utils/projects/formulas";
+import { calculateRowValueForRow, formatCellValue, stripQuotes } from "@/utils/projects/formulas";
+import { mapFieldRefs } from "@/utils/projects/expressionParser";
 import { fieldLabel } from "@/utils/projects/rows";
 
 export const DEFAULT_ACCENT_COLOR = "#4f46e5";
@@ -250,12 +251,17 @@ export function formSubmitFields(fields, values) {
     }));
 }
 
-// The shown answers as a calculation reads them. A number answer is read as
-// the server stores it, so 1e3 counts as 1000 rather than as the digits 1 and 3.
-export function calculationAnswers(fields, values) {
+// The shown answers as a calculation reads them, with the default of each
+// hidden field among allFields, which the server answers for it. A number
+// answer is read as the server stores it, so 1e3 counts as 1000 rather than
+// as the digits 1 and 3.
+export function calculationAnswers(fields, values, allFields = []) {
+    const hidden = allFields.filter((f) => !f.visible && f.default_value);
+    const answers = { ...values, ...defaultAnswers(hidden) };
+
     return Object.fromEntries(
-        fields.map((f) => {
-            const value = values[f.header_name];
+        [...fields, ...hidden].map((f) => {
+            const value = answers[f.header_name];
             const type = formFieldType(f);
 
             if ((type !== "number" && type !== "decimal") || typeof value !== "string") {
@@ -288,6 +294,44 @@ export function calculatedAnswer(field, values, fields = []) {
     );
 
     return result === "" ? "" : formatCellValue(result).trim();
+}
+
+// The fields a calculation reads: a Simple formula's field arguments, or
+// the [references] of an Advanced one.
+function formulaFieldNames(formula) {
+    if (formula?.type === "expression") {
+        const names = [];
+
+        mapFieldRefs(String(formula.source || ""), (ref) => {
+            names.push(ref.trim());
+
+            return ref;
+        });
+
+        return names;
+    }
+
+    return (formula?.args || []).map((a) =>
+        a?.type === "field" ? String(stripQuotes(a.value ?? "")).trim() : "",
+    );
+}
+
+// A calculation on the form waits until every field it reads is answered,
+// rather than leaving an empty one out as the grid does. fields are the
+// form's, for an Advanced formula's [references].
+export function formCalculatedAnswer(field, answers, fields = []) {
+    const waits = formulaFieldNames(field.formula).some((name) => {
+        const value = answers?.[name];
+
+        return (
+            name !== "" &&
+            (value == null ||
+                (typeof value === "string" && value.trim() === "") ||
+                (Array.isArray(value) && value.length === 0))
+        );
+    });
+
+    return waits ? "" : calculatedAnswer(field, answers, fields);
 }
 
 export function defaultAnswer(field) {
