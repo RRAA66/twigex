@@ -202,7 +202,7 @@ func isJSSpace(r rune) bool {
 	return r >= 0x2000 && r <= 0x200a
 }
 
-func jsTrim(s string) string {
+func exprTrim(s string) string {
 	return strings.TrimFunc(s, isJSSpace)
 }
 
@@ -398,7 +398,7 @@ func expressionNamesKnown(node *exprNode, lookup func(string) (interface{}, bool
 			return false
 		}
 	case "field":
-		if _, ok := lookup(jsTrim(node.name)); !ok {
+		if _, ok := lookup(exprTrim(node.name)); !ok {
 			return false
 		}
 	}
@@ -419,7 +419,7 @@ func exprAsDate(v interface{}) (time.Time, bool) {
 	case time.Time:
 		return val, true
 	case string:
-		t := jsTrim(val)
+		t := exprTrim(val)
 		if len(t) >= 10 && isDigit(t[0]) && isDigit(t[1]) && isDigit(t[2]) && isDigit(t[3]) && t[4] == '-' &&
 			isDigit(t[5]) && isDigit(t[6]) && t[7] == '-' && isDigit(t[8]) && isDigit(t[9]) {
 			return coerceExprDate(val)
@@ -469,7 +469,7 @@ func coerceExprDate(v interface{}) (time.Time, bool) {
 			return time.Time{}, false
 		}
 
-		s := stripFormulaQuotes(jsTrim(val))
+		s := stripFormulaQuotes(exprTrim(val))
 		if isPlainNumber(s) {
 			n, _ := strconv.ParseFloat(s, 64)
 			return exprEpochDate(n)
@@ -697,7 +697,7 @@ func evalExpressionNode(node *exprNode, lookup func(string) (interface{}, bool))
 	case "literal":
 		return node.value
 	case "field":
-		v, _ := lookup(jsTrim(node.name))
+		v, _ := lookup(exprTrim(node.name))
 		return exprFieldValue(v)
 	case "unary":
 		v := evalExpressionNode(node.left, lookup)
@@ -761,7 +761,7 @@ func exprFieldValue(v interface{}) interface{} {
 
 		return val
 	case []interface{}:
-		if text := jsString(val); text != "" {
+		if text := exprString(val); text != "" {
 			return text
 		}
 
@@ -772,7 +772,7 @@ func exprFieldValue(v interface{}) interface{} {
 }
 
 // jsString is String(v) for a value an answer holds.
-func jsString(v interface{}) string {
+func exprString(v interface{}) string {
 	switch val := v.(type) {
 	case nil, exprNull:
 		return ""
@@ -785,7 +785,7 @@ func jsString(v interface{}) string {
 	case []interface{}:
 		parts := make([]string, len(val))
 		for i, item := range val {
-			parts[i] = jsString(item)
+			parts[i] = exprString(item)
 		}
 
 		return strings.Join(parts, ",")
@@ -1019,7 +1019,7 @@ func exprToBool(v interface{}) (bool, exprError) {
 	case time.Time:
 		return true, ""
 	case string:
-		switch strings.ToUpper(jsTrim(val)) {
+		switch strings.ToUpper(exprTrim(val)) {
 		case "TRUE":
 			return true, ""
 		case "FALSE":
