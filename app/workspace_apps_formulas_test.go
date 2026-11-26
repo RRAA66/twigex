@@ -131,6 +131,8 @@ func TestFormCalculationWorksOutAnAdvancedFormula(t *testing.T) {
 	row := calculationRow(map[string]any{"qty": float64(3), "price": "2.50", "client": []model.LinkedItem{{ID: "c1", Name: "Nord"}}})
 	cases := []struct{ source, want string }{
 		{"[qty] * [price]", "7.5"},
+		{"[price] / [qty]", "0.83"},
+		{`"1.239" & ""`, "1.239"},
 		{`[client] & " order"`, "Nord order"},
 		{"[missing] * 2", ""},
 	}
