@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/model"
 )
@@ -121,5 +122,22 @@ func TestAppCalculationUsesNumbersAsStored(t *testing.T) {
 	}
 	if answers["price"] != "2.675" {
 		t.Errorf("the answer itself changed to %v", answers["price"])
+	}
+}
+
+// A form's Advanced calculation is worked out for the submissions export
+// with the same evaluator the app uses, reading the row's columns.
+func TestFormCalculationWorksOutAnAdvancedFormula(t *testing.T) {
+	row := calculationRow(map[string]any{"qty": float64(3), "price": "2.50", "client": []model.LinkedItem{{ID: "c1", Name: "Nord"}}})
+	cases := []struct{ source, want string }{
+		{"[qty] * [price]", "7.5"},
+		{`[client] & " order"`, "Nord order"},
+		{"[missing] * 2", ""},
+	}
+	for _, tc := range cases {
+		spec := &model.FormulaSpec{Type: "expression", Source: tc.source}
+		if got := formCalculation(spec, row, time.UTC, time.Now()); got != tc.want {
+			t.Errorf("%s = %q, want %q", tc.source, got, tc.want)
+		}
 	}
 }
