@@ -4,6 +4,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -53,5 +54,23 @@ func TestUpdateTaskLinkRefusesABodyItCannotApply(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", name, rec.Code)
 		}
+	}
+}
+
+// The grid that made a locking status move shows the locks from the answer,
+// as it does for a move saved through the task update.
+func TestASingleSelectAnswerCarriesTheRowsNewLocks(t *testing.T) {
+	option := &model.TaskOrderField{ID: "done", Name: "Done"}
+
+	locked := map[string]interface{}{"status": "done", "locked_fields": []string{"notes"}}
+	b, _ := json.Marshal(linkAnswer(option, &locked))
+	if got := string(b); !strings.Contains(got, `"locked_fields":["notes"]`) || !strings.Contains(got, `"id":"done"`) {
+		t.Errorf("answer = %s, want the option with the row's locks", got)
+	}
+
+	unlocked := map[string]interface{}{"status": "done"}
+	b, _ = json.Marshal(linkAnswer(option, &unlocked))
+	if got := string(b); strings.Contains(got, "locked_fields") {
+		t.Errorf("answer = %s, want no locks when the move locked nothing", got)
 	}
 }
