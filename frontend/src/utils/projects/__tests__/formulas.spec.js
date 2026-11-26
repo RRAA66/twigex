@@ -150,8 +150,12 @@ describe("columnTotal", () => {
         expect(columnTotal(calc({ name: "MIN", args: fields("a", "b") }), rows)).toBe(1);
     });
 
-    it("multiplies each row's PRODUCT over fields, as before Advanced calculations", () => {
-        expect(columnTotal(calc({ name: "PRODUCT", args: fields("a", "b") }), rows)).toBe(24);
+    it("adds each row's PRODUCT across the rows, not multiplies them", () => {
+        expect(columnTotal(calc({ name: "PRODUCT", args: fields("a", "b") }), rows)).toBe(14);
+    });
+
+    it("adds the typed values of a PRODUCT over no fields", () => {
+        expect(columnTotal(calc({ name: "PRODUCT", args: [] }), rows)).toBe(10);
     });
 
     it("adds a ROUND column's rows in their order, as before Advanced calculations", () => {
