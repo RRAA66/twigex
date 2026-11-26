@@ -2317,7 +2317,21 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondJSON(w, http.StatusOK, getTaskValueData)
+	respondJSON(w, http.StatusOK, linkAnswer(getTaskValueData, updatedTask))
+}
+
+// linkAnswer is the picked option, with the row's locks when the save was a
+// status move that locked the row.
+func linkAnswer(option *model.TaskOrderField, task *map[string]interface{}) any {
+	locked, ok := (*task)["locked_fields"].([]string)
+	if !ok {
+		return option
+	}
+
+	return struct {
+		*model.TaskOrderField
+		LockedFields []string `json:"locked_fields"`
+	}{option, locked}
 }
 
 func (a *API) updateWorkspaceSingleSelectName(w http.ResponseWriter, r *http.Request) {
