@@ -101,11 +101,12 @@ describe("AppBuilderSubmissions", () => {
         w.unmount();
     });
 
-    it("says so when nothing was sent", async () => {
+    it("says nothing is shown and points to My submissions, which a role may see apart", async () => {
         appService.getAppSessions.mockResolvedValue({ data: { sessions: [], total: 0 } });
         const w = await mountTab();
 
-        expect(w.text()).toContain("No submissions yet");
+        expect(w.text()).toContain("No submissions to show here.");
+        expect(w.text()).toContain("My submissions");
         w.unmount();
     });
 
@@ -120,7 +121,7 @@ describe("AppBuilderSubmissions", () => {
         await flushPromises();
 
         expect(w.text()).toContain("No submissions in this date range");
-        expect(w.text()).not.toContain("No submissions yet");
+        expect(w.text()).not.toContain("No submissions to show here.");
         w.unmount();
     });
 
