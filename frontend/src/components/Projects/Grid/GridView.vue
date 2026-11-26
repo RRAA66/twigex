@@ -929,7 +929,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </div>
                     </div>
 
-                    <div v-if="canCreateRow" class="new-task-row-sticky">
+                    <div v-if="!props.isSingleSelect || canCreateRow" class="new-task-row-sticky">
                         <div :class="!isAddingTask ? 'grid-row empty-row' : 'grid-row'">
                             <div
                                 class="grid-item-text"
@@ -942,7 +942,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     display: tableHeaders[colIndex].visible ? 'flex' : 'none',
                                 }"
                             >
-                                <template v-if="colIndex === 1">
+                                <template v-if="colIndex === 1 && canCreateRow">
                                     <span v-if="!isAddingTask" class="flex items-center">
                                         <BaseButton
                                             type="button"
