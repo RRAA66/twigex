@@ -81,6 +81,15 @@ func appCalculation(formula interface{}, fields []model.WorkspaceAppSectionField
 }
 
 func appExpression(source string, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (string, bool) {
+	result, ok := appExpressionValue(source, fields, answers)
+	if !ok {
+		return "", false
+	}
+
+	return exprResultText(result), true
+}
+
+func appExpressionValue(source string, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (interface{}, bool) {
 	known := make(map[string]bool, len(fields))
 	for _, f := range fields {
 		known[f.HeaderName] = true
@@ -95,24 +104,32 @@ func appExpression(source string, fields []model.WorkspaceAppSectionField, answe
 		return value, known[name]
 	})
 	if !ok {
-		return "", false
+		return nil, false
 	}
 
-	return exprResultText(result), true
+	return result, true
 }
 
 // formExpression works a form's Advanced calculation out for the submissions
 // export with the app's evaluator; the row's columns are the fields it may
-// name.
+// name. A number shows rounded to two decimals, as the submissions page shows
+// it.
 func formExpression(source string, row map[string]any) string {
 	fields := make([]model.WorkspaceAppSectionField, 0, len(row))
 	for name := range row {
 		fields = append(fields, model.WorkspaceAppSectionField{HeaderName: name})
 	}
 
-	text, _ := appExpression(source, fields, row)
+	result, ok := appExpressionValue(source, fields, row)
+	if !ok {
+		return ""
+	}
 
-	return text
+	if n, isNumber := result.(float64); isNumber {
+		return formulaCalc{}.format(n)
+	}
+
+	return exprResultText(result)
 }
 
 // exprResultText is the text the app shows for an expression's result.
