@@ -6,6 +6,7 @@ import { t } from "@/i18n/index.js";
 import {
     calculatedAnswer,
     calculationAnswers,
+    formCalculatedAnswer,
     defaultAnswer,
     defaultAnswers,
     defaultFromAnswer,
@@ -557,6 +558,40 @@ describe("calculations on a form", () => {
         expect(calculatedAnswer(advanced, { qty: "3", price: "100", price_usd: "2" }, fields)).toBe(
             "6",
         );
+    });
+
+    it("waits on the form until every field a calculation reads is answered", () => {
+        expect(formCalculatedAnswer(total, { qty: 3 })).toBe("");
+        expect(formCalculatedAnswer(total, { qty: 3, price: "" })).toBe("");
+        expect(formCalculatedAnswer(total, { qty: "", price: 2.5 })).toBe("");
+        expect(formCalculatedAnswer(total, { qty: 3, price: 2.5 })).toBe("7.5");
+        expect(formCalculatedAnswer(total, { qty: 0, price: 2.5 })).toBe("0");
+    });
+
+    it("waits on an Advanced calculation's references too", () => {
+        const fields = [{ header_name: "qty" }, { header_name: "price" }];
+        const advanced = { formula: { type: "expression", source: '[qty] * [price] & "[x]"' } };
+
+        expect(formCalculatedAnswer(advanced, { qty: 3 }, fields)).toBe("");
+        expect(formCalculatedAnswer(advanced, { qty: 3, price: 2 }, fields)).toBe("6[x]");
+    });
+
+    it("counts a picked row, an unticked box and a field slot left empty as answered", () => {
+        const field = {
+            formula: {
+                name: "CONCATENATE",
+                args: [
+                    { type: "field", value: "'owner'" },
+                    { type: "field", value: "done" },
+                    { type: "field", value: "" },
+                ],
+            },
+        };
+
+        expect(formCalculatedAnswer(field, { owner: [], done: false })).toBe("");
+        expect(
+            formCalculatedAnswer(field, { owner: [{ id: "1", name: "Ann" }], done: false }),
+        ).toBe("Annfalse");
     });
 
     it("sends no calculation and asks none to be filled in", () => {
