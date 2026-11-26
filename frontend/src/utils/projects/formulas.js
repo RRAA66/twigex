@@ -68,7 +68,7 @@ export const expressionWithLabels = (source, allHeaders) =>
         return label && !label.includes("]") ? label : ref;
     });
 
-const stripQuotes = (s) =>
+export const stripQuotes = (s) =>
     typeof s === "string" &&
     s.length >= 2 &&
     ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
@@ -152,6 +152,9 @@ export const optionName = (v) =>
         ? v.name
         : v;
 
+// The submissions export works a Simple calculation out the same way on the
+// server, in app/workspace_form_calculation.go, so a change here belongs there
+// too.
 export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     const spec = header?.formula;
 
