@@ -2751,7 +2751,7 @@
     "projects.app_builder.settings.success_message": "Veiksmes ziņojums",
     "projects.app_builder.settings.success_message_desc": "Tiek rādīts iesniedzējam pēc lietotnes iesniegšanas.",
     "projects.app_builder.settings.success_message_placeholder": "Paldies! Jūsu atbilde ir reģistrēta.",
-    "projects.app_builder.submissions_empty": "Vēl nav iesniegumu",
+    "projects.app_builder.submissions_empty": "Šeit nav iesniegumu, ko parādīt. Jūsu pašu iesniegumi ir sadaļā “Mani iesniegumi” lietotnes lapā.",
     "projects.app_builder.submissions_empty_range": "Šajā datumu diapazonā nav iesniegumu",
     "projects.app_builder.submissions.id": "ID",
     "projects.app_builder.submissions.public_link": "Publiskā saite",

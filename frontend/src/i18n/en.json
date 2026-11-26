@@ -2751,7 +2751,7 @@
     "projects.app_builder.settings.success_message": "Success message",
     "projects.app_builder.settings.success_message_desc": "Shown to the submitter after they submit the app.",
     "projects.app_builder.settings.success_message_placeholder": "Thanks! Your response has been recorded.",
-    "projects.app_builder.submissions_empty": "No submissions yet",
+    "projects.app_builder.submissions_empty": "No submissions to show here. Your own entries are under My submissions on the app's page.",
     "projects.app_builder.submissions_empty_range": "No submissions in this date range",
     "projects.app_builder.submissions.id": "ID",
     "projects.app_builder.submissions.public_link": "Public link",

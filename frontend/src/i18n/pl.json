@@ -2751,7 +2751,7 @@
     "projects.app_builder.settings.success_message": "Komunikat powodzenia",
     "projects.app_builder.settings.success_message_desc": "Wyświetlany zgłaszającemu po wysłaniu aplikacji.",
     "projects.app_builder.settings.success_message_placeholder": "Dziękujemy! Twoja odpowiedź została zarejestrowana.",
-    "projects.app_builder.submissions_empty": "Brak zgłoszeń",
+    "projects.app_builder.submissions_empty": "Brak zgłoszeń do wyświetlenia. Własne zgłoszenia znajdziesz w sekcji „Moje zgłoszenia” na stronie aplikacji.",
     "projects.app_builder.submissions_empty_range": "Brak zgłoszeń w tym zakresie dat",
     "projects.app_builder.submissions.id": "ID",
     "projects.app_builder.submissions.public_link": "Link publiczny",

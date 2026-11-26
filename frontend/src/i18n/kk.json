@@ -2751,7 +2751,7 @@
     "projects.app_builder.settings.success_message": "Сәттілік туралы хабар",
     "projects.app_builder.settings.success_message_desc": "Жіберуші қолданбаны жібергеннен кейін көрсетіледі.",
     "projects.app_builder.settings.success_message_placeholder": "Рахмет! Сіздің жауабыңыз тіркелді.",
-    "projects.app_builder.submissions_empty": "Әзірге жауаптар жоқ",
+    "projects.app_builder.submissions_empty": "Мұнда көрсетілетін жауаптар жоқ. Өзіңіз жіберген жауаптар қолданба бетіндегі «Менің жіберілгендерім» бөлімінде.",
     "projects.app_builder.submissions_empty_range": "Бұл күн аралығында жіберілімдер жоқ",
     "projects.app_builder.submissions.id": "ID",
     "projects.app_builder.submissions.public_link": "Жария сілтеме",
