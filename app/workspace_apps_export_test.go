@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/config"
 	"github.com/twigex/twigex/model"
@@ -119,6 +120,10 @@ func (f *fakeAppExportStore) RowsMatching(_ context.Context, _ string, ids []str
 		return matchingIDs(ids, ids...), nil
 	}
 	return matchingIDs(ids, f.seen...), nil
+}
+
+func (f *fakeAppExportStore) GetUserTimezone(string) (*model.UserTimezone, error) {
+	return nil, nil
 }
 
 func (f *fakeAppExportStore) IsTableSingleSelect(string) (bool, error) {
@@ -740,5 +745,51 @@ func TestExportAppSessionsCSV_HeadsOnlyTheColumnsTheRoleSees(t *testing.T) {
 	}
 	if got := strings.Join(header[3:], "|"); got != "Order: Name" {
 		t.Errorf("columns = %q, want only Order: Name", got)
+	}
+}
+
+// A row edited after it was sent, in Grid or with "Edit anyway", shows its
+// calculations as Grid works them out from it now, not as they were stored
+// when it was sent; date calculations, never stored, are filled the same way.
+func TestExportAppSessionsCSV_WorksCalculationsOutFromTheRowAsItIsNow(t *testing.T) {
+	product := map[string]any{"name": "PRODUCT", "args": []any{map[string]any{"type": "field", "value": "qty"}, map[string]any{"type": "field", "value": "price"}}}
+	days := map[string]any{"name": "DATEDIF", "args": []any{map[string]any{"type": "field", "value": "ordered"}, map[string]any{"type": "field", "value": "delivered"}, map[string]any{"type": "const", "value": "D"}}}
+	year := map[string]any{"name": "YEAR", "args": []any{map[string]any{"type": "field", "value": "ordered"}}}
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+		{HeaderName: "total", Label: "Total", Visible: true, FieldType: "calculations", Formula: product},
+		{HeaderName: "days", Label: "Days", Visible: true, FieldType: "calculations", Formula: days},
+		{HeaderName: "year", Label: "Year", Visible: true, FieldType: "calculations", Formula: year},
+		{HeaderName: "typed", Label: "Typed", Visible: true, FieldType: "calculations"},
+	}
+	row := func() map[string]any {
+		return map[string]any{
+			"id": "order-1", "qty": int64(3), "price": "2.50", "total": "5.00", "typed": "9",
+			"ordered":   time.Date(2026, 3, 12, 0, 0, 0, 0, time.UTC),
+			"delivered": time.Date(2026, 3, 23, 0, 0, 0, 0, time.UTC),
+		}
+	}
+
+	records := exportSingleOrder(t, fields, row())
+	want := []string{"3", "7.50", "11.00", "2026.00", "9.00"}
+	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("cells = %v, want %v", got, want)
+	}
+
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form", Fields: fields},
+		}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		rows:        map[string]map[string]interface{}{"order-1": row()},
+	}
+	detail, appErr := exportAppTestApp(ws).GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("detail: %+v", appErr)
+	}
+	task := detail.Sections[0].Tasks[0]
+	if task["total"] != "7.5" || task["days"] != "11" || task["year"] != "2026" || task["typed"] != "9" {
+		t.Errorf("detail = total %v, days %v, year %v, typed %v; want 7.5, 11, 2026 and the typed 9", task["total"], task["days"], task["year"], task["typed"])
 	}
 }

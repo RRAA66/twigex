@@ -483,6 +483,10 @@ func (f *fakeAppSubmitStore) GetAppSessionsLinkedItems(context.Context, string, 
 	return nil, nil
 }
 
+func (f *fakeAppSubmitStore) GetUserTimezone(string) (*model.UserTimezone, error) {
+	return nil, nil
+}
+
 func (f *fakeAppSubmitStore) GetAppSectionRows(_ context.Context, _ string, ids []string) (map[string]map[string]interface{}, error) {
 	rows := map[string]map[string]interface{}{}
 	for _, id := range ids {

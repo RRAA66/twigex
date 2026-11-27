@@ -1433,7 +1433,12 @@ func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) m
 }
 
 func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
-	r := a.newAppSessionReader(user, app, ownRowsOnly, hiddenBySection)
+	loc, err := time.LoadLocation(a.resolveUserTimezone(user.ID))
+	if err != nil {
+		loc = time.UTC
+	}
+
+	r := a.newAppSessionReader(user, app, ownRowsOnly, hiddenBySection, loc)
 	ids, err := r.rowIDs(ctx, []string{sessionID})
 	if err != nil {
 		tlog.Errorw("Failed to get session rows", "session_id", sessionID, "error", err)
@@ -1445,14 +1450,17 @@ func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *mode
 
 // appSessionReader reads sessions of an app, one or a page of them, as Grid
 // shows their rows to the user: only rows in their scope, with the linked
-// records they may not see sent without names and the fields their role
-// hides left out. Each section's rows are read once for all the sessions.
+// records they may not see sent without names, calculations worked out from
+// the row as it is now, in loc, and the fields their role hides left out.
+// Each section's rows are read once for all the sessions.
 type appSessionReader struct {
 	a      *App
 	user   model.User
 	app    *model.WorkspaceApp
 	scope  func(sec model.WorkspaceAppSection) model.SQLFilter
 	hidden map[string]map[string]bool
+	loc    *time.Location
+	now    time.Time
 	tables map[string]*appSectionTable
 }
 
@@ -1461,6 +1469,12 @@ type appSessionReader struct {
 type appSectionTable struct {
 	name    string
 	headers []model.WorkspaceHeaders
+	calcs   []appSectionCalc
+}
+
+type appSectionCalc struct {
+	field   string
+	formula *model.FormulaSpec
 }
 
 // appSessionRowIDs are the ids of the rows sessions added and of the records
@@ -1473,8 +1487,8 @@ func (ids *appSessionRowIDs) of(sessionID, sectionID string) []string {
 	return append(slices.Clone(ids.added[sessionID][sectionID]), ids.picked[sessionID][sectionID]...)
 }
 
-func (a *App) newAppSessionReader(user model.User, app *model.WorkspaceApp, scope func(sec model.WorkspaceAppSection) model.SQLFilter, hidden map[string]map[string]bool) *appSessionReader {
-	return &appSessionReader{a: a, user: user, app: app, scope: scope, hidden: hidden, tables: map[string]*appSectionTable{}}
+func (a *App) newAppSessionReader(user model.User, app *model.WorkspaceApp, scope func(sec model.WorkspaceAppSection) model.SQLFilter, hidden map[string]map[string]bool, loc *time.Location) *appSessionReader {
+	return &appSessionReader{a: a, user: user, app: app, scope: scope, hidden: hidden, loc: loc, now: time.Now(), tables: map[string]*appSectionTable{}}
 }
 
 func (r *appSessionReader) rowIDs(ctx context.Context, sessionIDs []string) (*appSessionRowIDs, error) {
@@ -1555,10 +1569,41 @@ func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable
 		if colTypes, err := r.a.Store.Workspace.GetTableColumnTypes(name); err == nil {
 			t.headers = r.a.buildTableHeaders(sec.TableID, colTypes, true, true)
 		}
+
+		for _, f := range sec.Fields {
+			if f.FieldType != "calculations" || f.Formula == nil {
+				continue
+			}
+
+			var spec model.FormulaSpec
+			if raw, err := json.Marshal(f.Formula); err == nil && json.Unmarshal(raw, &spec) == nil && spec.IsValid() {
+				t.calcs = append(t.calcs, appSectionCalc{field: f.HeaderName, formula: &spec})
+			}
+		}
 	}
 
 	r.tables[sec.ID] = t
 	return t
+}
+
+// calculate works a section's calculations out from each row as Grid and
+// the forms export do, so a row edited since it was sent shows them as they
+// are now. The values stored when it was sent are not read.
+func (r *appSessionReader) calculate(t *appSectionTable, rows []map[string]interface{}) {
+	if len(t.calcs) == 0 {
+		return
+	}
+
+	for _, row := range rows {
+		values := calculationRow(row)
+		for _, c := range t.calcs {
+			if v := formCalculation(c.formula, values, r.loc, r.now); v != "" {
+				row[c.field] = v
+			} else {
+				row[c.field] = nil
+			}
+		}
+	}
 }
 
 // sectionRows reads a section's rows by id, those the user may see.
@@ -1591,6 +1636,10 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 	if t.headers != nil {
 		r.a.hydrateLinkedAndSingleSelect(ctx, rows, t.headers)
 		r.a.restrictLinkedItems(ctx, rows, t.headers, r.user, sec.WorkspaceID)
+	}
+
+	r.calculate(t, rows)
+	if t.headers != nil {
 		r.a.hydrateFileAttachments(ctx, rows, t.headers, sec.TableID)
 		r.a.resolveUserFields(ctx, rows, t.headers)
 	}
@@ -1717,11 +1766,11 @@ func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID s
 		TaskExport: a.newTaskExport(user, timezone, clock),
 		user:       user,
 		view:       view,
-		reader:     a.newAppSessionReader(user, view.app, view.rows, view.hidden),
 		dateFrom:   dateFrom,
 		dateTo:     dateTo,
 		header:     []string{"Session ID", "Submitted At", "Submitter"},
 	}
+	export.reader = a.newAppSessionReader(user, view.app, view.rows, view.hidden, export.loc)
 
 	for _, sec := range view.app.Sections {
 		for _, f := range sec.Fields {
