@@ -75,8 +75,6 @@ export const stripQuotes = (s) =>
         ? s.slice(1, -1)
         : s;
 
-const round2 = (n) => Math.round(n * 100) / 100;
-
 export const toNumber = (v) => {
     if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
     if (typeof v === "string") {
@@ -308,7 +306,7 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
 
             if (![qty, price, taxRate].every(Number.isFinite)) return "";
 
-            return round2(qty * price * (1 + taxRate / 100));
+            return roundDecimals(qty * price * (1 + taxRate / 100), 2);
         }
 
         case "TAX_AMOUNT": {
@@ -316,7 +314,7 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
 
             if (![qty, price, taxRate].every(Number.isFinite)) return "";
 
-            return round2(qty * price * (taxRate / 100));
+            return roundDecimals(qty * price * (taxRate / 100), 2);
         }
 
         case "IF": {
