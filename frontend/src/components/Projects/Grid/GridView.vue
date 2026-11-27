@@ -955,10 +955,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         style="padding-left: 6px"
                                     >
                                         {{
-                                            columnTotal(
+                                            formatCellValue(
+                                                columnTotal(
+                                                    getHeaderType(colIndex),
+                                                    tableData,
+                                                    tableHeaders,
+                                                ),
                                                 getHeaderType(colIndex),
-                                                tableData,
-                                                tableHeaders,
                                             )
                                         }}
                                     </span>
