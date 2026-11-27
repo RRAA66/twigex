@@ -355,6 +355,21 @@ describe("evaluateFormulaForRow — math functions", () => {
         ).toBe(4.2);
     });
 
+    it("TAX_TOTAL/TAX_AMOUNT round their cents by the written digits: 3.50 at 21% is 4.24", () => {
+        expect(
+            evaluateFormulaForRow(
+                header("TAX_TOTAL", [constArg(1), constArg(3.5), constArg(21)]),
+                {},
+            ),
+        ).toBe(4.24);
+        expect(
+            evaluateFormulaForRow(
+                header("TAX_AMOUNT", [constArg(1), constArg(3.5), constArg(21)]),
+                {},
+            ),
+        ).toBe(0.74);
+    });
+
     it("TAX_TOTAL/TAX_AMOUNT are empty for non-numeric input, like ROUND/ABS/POWER", () => {
         expect(
             evaluateFormulaForRow(
