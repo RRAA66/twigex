@@ -1256,7 +1256,7 @@ func exprAddDays(d time.Time, days float64) interface{} {
 
 	ms := 0
 	if days != whole {
-		ms = int(jsRound((days - whole) * dayMillis))
+		ms = int(roundDecimals((days-whole)*dayMillis, 0, math.Round))
 	}
 
 	d = d.In(time.Local)

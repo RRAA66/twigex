@@ -202,15 +202,15 @@ func scalarFormula(name string, args []interface{}) (interface{}, bool) {
 			return "", true
 		}
 
-		p := math.Pow(10, float64(max(0, formulaInt(arg(1), 0))))
+		places := float64(max(0, formulaInt(arg(1), 0)))
 		switch name {
 		case "ROUNDUP":
-			return math.Ceil(n*p) / p, true
+			return roundDecimals(n, places, math.Ceil), true
 		case "ROUNDDOWN":
-			return math.Floor(n*p) / p, true
+			return roundDecimals(n, places, math.Floor), true
 		}
 
-		return jsRound(n*p) / p, true
+		return roundDecimals(n, places, math.Round), true
 	case "ABS":
 		if n, ok := formulaNumber(arg(0)); ok {
 			return math.Abs(n), true
@@ -234,10 +234,10 @@ func scalarFormula(name string, args []interface{}) (interface{}, bool) {
 		}
 
 		if name == "TAX_TOTAL" {
-			return jsRound(qty*price*(1+rate/100)*100) / 100, true
+			return roundDecimals(qty*price*(1+rate/100), 2, math.Round), true
 		}
 
-		return jsRound(qty*price*(rate/100)*100) / 100, true
+		return roundDecimals(qty*price*(rate/100), 2, math.Round), true
 	case "IF":
 		if formulaTruthy(arg(0)) {
 			return arg(1), true

@@ -798,3 +798,28 @@ func TestExportAppSessionsCSV_WorksCalculationsOutFromTheRowAsItIsNow(t *testing
 		t.Errorf("detail = total %v, days %v, year %v, typed %v; want 7.5, 11, 2026 and the typed 9", task["total"], task["days"], task["year"], task["typed"])
 	}
 }
+
+// TAX_TOTAL and TAX_AMOUNT, which the forms export does not work out, come
+// from the app's own evaluator, so they are not left empty; 3.50 at 21% is
+// 4.24 as the grid shows it.
+func TestExportAppSessionsCSV_WorksTaxCalculationsOut(t *testing.T) {
+	tax := func(name string) map[string]any {
+		return map[string]any{"name": name, "args": []any{map[string]any{"type": "field", "value": "qty"}, map[string]any{"type": "field", "value": "price"}, map[string]any{"type": "const", "value": "21"}}}
+	}
+	gross := map[string]any{"type": "expression", "source": "[qty] * [price] * 1.21"}
+	records := exportSingleOrder(t,
+		[]model.WorkspaceAppSectionField{
+			{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+			{HeaderName: "price", Label: "Price", Visible: true, FieldType: "decimal"},
+			{HeaderName: "total", Label: "Total", Visible: true, FieldType: "calculations", Formula: tax("TAX_TOTAL")},
+			{HeaderName: "vat", Label: "VAT", Visible: true, FieldType: "calculations", Formula: tax("TAX_AMOUNT")},
+			{HeaderName: "gross", Label: "Gross", Visible: true, FieldType: "calculations", Formula: gross},
+		},
+		map[string]any{"id": "order-1", "qty": int64(1), "price": "3.50", "total": "9", "vat": nil, "gross": nil},
+	)
+
+	want := []string{"1", "3.50", "4.24", "0.74", "4.24"}
+	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("cells = %v, want %v", got, want)
+	}
+}
