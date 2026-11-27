@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/csv"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -638,18 +639,30 @@ func TestMySubmissions_OnlyTheUsersOwn(t *testing.T) {
 	}
 }
 
-func (f *fakeAppSubmitStore) GetAppSessionSubmissions(_ context.Context, sessionID, _ string) ([]model.WorkspaceAppSubmission, error) {
+func (f *fakeAppSubmitStore) GetAppSessionsSubmissions(_ context.Context, _ string, sessionIDs []string) ([]model.WorkspaceAppSubmission, error) {
 	var out []model.WorkspaceAppSubmission
 	for _, s := range f.submissions {
-		if s.SessionID == sessionID {
+		if slices.Contains(sessionIDs, s.SessionID) {
 			out = append(out, *s)
 		}
 	}
 	return out, nil
 }
 
-func (f *fakeAppSubmitStore) GetAppSessionLinkedItems(context.Context, string, string) ([]model.WorkspaceAppSubmissionLink, error) {
+func (f *fakeAppSubmitStore) GetAppSessionsLinkedItems(context.Context, string, []string) ([]model.WorkspaceAppSubmissionLink, error) {
 	return nil, nil
+}
+
+func (f *fakeAppSubmitStore) GetUserTimezone(string) (*model.UserTimezone, error) {
+	return nil, nil
+}
+
+func (f *fakeAppSubmitStore) GetAppSectionRows(_ context.Context, _ string, ids []string) (map[string]map[string]interface{}, error) {
+	rows := map[string]map[string]interface{}{}
+	for _, id := range ids {
+		rows[id] = map[string]interface{}{"id": id}
+	}
+	return rows, nil
 }
 
 // A role that may add to a table without reading it still sees what it sent

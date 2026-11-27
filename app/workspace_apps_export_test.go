@@ -10,10 +10,12 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/config"
 	"github.com/twigex/twigex/model"
@@ -39,8 +41,17 @@ type fakeAppExportStore struct {
 	seen []string
 	// visible is what the sessions were last listed through.
 	visible []model.AppSessionScope
-	// pages are the limit and offset of each page the export read.
+	// pages are the limit and first index of each page the export read.
 	pages [][2]int
+	// reads counts the calls of each method reading a session's rows.
+	reads map[string]int
+}
+
+func (f *fakeAppExportStore) read(method string) {
+	if f.reads == nil {
+		f.reads = map[string]int{}
+	}
+	f.reads[method]++
 }
 
 func (f *fakeAppExportStore) GetUserByUserID(string, string) (*model.WorkspaceMember, error) {
@@ -107,8 +118,17 @@ func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID str
 	return ok, level, nil
 }
 
-func (f *fakeAppExportStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+// Only a viewer's own scope limits the rows; none of the fake's are deleted.
+func (f *fakeAppExportStore) RowsMatching(_ context.Context, _ string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	f.read("matching")
+	if filter.SQL == liveRowSQL {
+		return matchingIDs(ids, ids...), nil
+	}
 	return matchingIDs(ids, f.seen...), nil
+}
+
+func (f *fakeAppExportStore) GetUserTimezone(string) (*model.UserTimezone, error) {
+	return nil, nil
 }
 
 func (f *fakeAppExportStore) IsTableSingleSelect(string) (bool, error) {
@@ -127,10 +147,7 @@ func (f *fakeAppExportStore) GetApp(context.Context, string, string) (*model.Wor
 	return f.app, nil
 }
 
-func (f *fakeAppExportStore) GetAppSessionsPage(_ context.Context, _ string, dateFrom, dateTo int64, visible []model.AppSessionScope, limit, offset int) ([]model.WorkspaceAppSession, error) {
-	f.visible = visible
-	f.pages = append(f.pages, [2]int{limit, offset})
-
+func (f *fakeAppExportStore) GetAppSessionsPage(_ context.Context, _ string, dateFrom, dateTo int64, limit int, after *model.WorkspaceAppSession) ([]model.WorkspaceAppSession, error) {
 	var inRange []model.WorkspaceAppSession
 	for _, s := range f.sessions {
 		if (dateFrom == 0 || s.SubmittedAt >= dateFrom) && (dateTo == 0 || s.SubmittedAt <= dateTo) {
@@ -138,7 +155,13 @@ func (f *fakeAppExportStore) GetAppSessionsPage(_ context.Context, _ string, dat
 		}
 	}
 
-	return inRange[min(offset, len(inRange)):min(offset+limit, len(inRange))], nil
+	start := 0
+	if after != nil {
+		start = slices.IndexFunc(inRange, func(s model.WorkspaceAppSession) bool { return s.ID == after.ID }) + 1
+	}
+	f.pages = append(f.pages, [2]int{limit, start})
+
+	return inRange[start:min(start+limit, len(inRange))], nil
 }
 
 // exportAppCSV writes app1's submissions file as the export endpoint does.
@@ -161,17 +184,18 @@ func (f *fakeAppExportStore) GetAppSessions(_ context.Context, _ string, _, _ in
 	return f.sessions, len(f.sessions), nil
 }
 
-func (f *fakeAppExportStore) GetAppSessionSubmissions(_ context.Context, sessionID, _ string) ([]model.WorkspaceAppSubmission, error) {
+func (f *fakeAppExportStore) GetAppSessionsSubmissions(_ context.Context, _ string, sessionIDs []string) ([]model.WorkspaceAppSubmission, error) {
+	f.read("submissions")
 	var out []model.WorkspaceAppSubmission
 	for _, s := range f.submissions {
-		if s.SessionID == sessionID {
+		if slices.Contains(sessionIDs, s.SessionID) {
 			out = append(out, s)
 		}
 	}
 	return out, nil
 }
 
-func (f *fakeAppExportStore) GetAppSessionLinkedItems(context.Context, string, string) ([]model.WorkspaceAppSubmissionLink, error) {
+func (f *fakeAppExportStore) GetAppSessionsLinkedItems(context.Context, string, []string) ([]model.WorkspaceAppSubmissionLink, error) {
 	return nil, nil
 }
 
@@ -179,8 +203,15 @@ func (f *fakeAppExportStore) GetTableName(tableID string) (string, error) {
 	return tableID, nil
 }
 
-func (f *fakeAppExportStore) GetAppSectionRow(_ context.Context, _, id string) (map[string]interface{}, error) {
-	return f.rows[id], nil
+func (f *fakeAppExportStore) GetAppSectionRows(_ context.Context, _ string, ids []string) (map[string]map[string]interface{}, error) {
+	f.read("rows")
+	rows := map[string]map[string]interface{}{}
+	for _, id := range ids {
+		if row := f.rows[id]; row != nil {
+			rows[id] = row
+		}
+	}
+	return rows, nil
 }
 
 func (f *fakeAppExportStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
@@ -291,6 +322,63 @@ func TestExportAppSessionsCSV_ReadsTheSessionsInChunks(t *testing.T) {
 
 	if want := [][2]int{{taskExportChunk, 0}, {taskExportChunk, taskExportChunk}}; !slices.Equal(ws.pages, want) {
 		t.Errorf("read pages %v, want %v", ws.pages, want)
+	}
+}
+
+// A page of sessions reads its submissions and each section's rows once,
+// however many sessions it holds.
+func TestExportAppSessionsCSV_ReadsEachPagesRowsTogether(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = nil
+	ws.sessions, ws.submissions = nil, nil
+	for i := range taskExportChunk + 1 {
+		id := fmt.Sprintf("s%d", i)
+		ws.sessions = append(ws.sessions, model.WorkspaceAppSession{ID: id, AppID: "app1", SubmittedAt: 100})
+		ws.submissions = append(ws.submissions,
+			model.WorkspaceAppSubmission{SessionID: id, SectionID: "sec-form", TaskID: "order-1"},
+			model.WorkspaceAppSubmission{SessionID: id, SectionID: "sec-rep", TaskID: "item-1"},
+			model.WorkspaceAppSubmission{SessionID: id, SectionID: "sec-rep", TaskID: "item-2"})
+	}
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if lines := strings.Count(string(data), "\n"); lines != 1+2*(taskExportChunk+1) {
+		t.Errorf("got %d lines, want a header and two per session", lines)
+	}
+
+	if want := map[string]int{"submissions": 2, "rows": 4}; !maps.Equal(ws.reads, want) {
+		t.Errorf("reads = %v, want %v: one per page and section", ws.reads, want)
+	}
+}
+
+// The export keeps the sessions the Submissions tab lists: those with a live
+// row the viewer sees, worked out a page at a time.
+func TestExportAppSessionsCSV_KeepsOnlySessionsWithARowTheViewerSees(t *testing.T) {
+	for _, tc := range []struct {
+		seen []string
+		want int
+	}{
+		{nil, 1},
+		{[]string{"order-1"}, 2},
+	} {
+		a, ws := exportHiddenItemsApp()
+		a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-items", ownOnly: "t-order"}}
+		ws.memberRole = "member"
+		ws.perTableRole = true
+		ws.seen = tc.seen
+
+		data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+		if appErr != nil {
+			t.Fatalf("unexpected error: %+v", appErr)
+		}
+		if lines := strings.Count(string(data), "\n"); lines != tc.want {
+			t.Errorf("seen %v: got %d lines, want %d", tc.seen, lines, tc.want)
+		}
+		if ws.reads["matching"] > 2 {
+			t.Errorf("seen %v: %d row checks, want one for the sessions and one for the rows", tc.seen, ws.reads["matching"])
+		}
 	}
 }
 
@@ -662,5 +750,51 @@ func TestExportAppSessionsCSV_HeadsOnlyTheColumnsTheRoleSees(t *testing.T) {
 	}
 	if got := strings.Join(header[3:], "|"); got != "Order: Name" {
 		t.Errorf("columns = %q, want only Order: Name", got)
+	}
+}
+
+// A row edited after it was sent, in Grid or with "Edit anyway", shows its
+// calculations as Grid works them out from it now, not as they were stored
+// when it was sent; date calculations, never stored, are filled the same way.
+func TestExportAppSessionsCSV_WorksCalculationsOutFromTheRowAsItIsNow(t *testing.T) {
+	product := map[string]any{"name": "PRODUCT", "args": []any{map[string]any{"type": "field", "value": "qty"}, map[string]any{"type": "field", "value": "price"}}}
+	days := map[string]any{"name": "DATEDIF", "args": []any{map[string]any{"type": "field", "value": "ordered"}, map[string]any{"type": "field", "value": "delivered"}, map[string]any{"type": "const", "value": "D"}}}
+	year := map[string]any{"name": "YEAR", "args": []any{map[string]any{"type": "field", "value": "ordered"}}}
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+		{HeaderName: "total", Label: "Total", Visible: true, FieldType: "calculations", Formula: product},
+		{HeaderName: "days", Label: "Days", Visible: true, FieldType: "calculations", Formula: days},
+		{HeaderName: "year", Label: "Year", Visible: true, FieldType: "calculations", Formula: year},
+		{HeaderName: "typed", Label: "Typed", Visible: true, FieldType: "calculations"},
+	}
+	row := func() map[string]any {
+		return map[string]any{
+			"id": "order-1", "qty": int64(3), "price": "2.50", "total": "5.00", "typed": "9",
+			"ordered":   time.Date(2026, 3, 12, 0, 0, 0, 0, time.UTC),
+			"delivered": time.Date(2026, 3, 23, 0, 0, 0, 0, time.UTC),
+		}
+	}
+
+	records := exportSingleOrder(t, fields, row())
+	want := []string{"3", "7.50", "11.00", "2026.00", "9.00"}
+	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("cells = %v, want %v", got, want)
+	}
+
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form", Fields: fields},
+		}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		rows:        map[string]map[string]interface{}{"order-1": row()},
+	}
+	detail, appErr := exportAppTestApp(ws).GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("detail: %+v", appErr)
+	}
+	task := detail.Sections[0].Tasks[0]
+	if task["total"] != "7.5" || task["days"] != "11" || task["year"] != "2026" || task["typed"] != "9" {
+		t.Errorf("detail = total %v, days %v, year %v, typed %v; want 7.5, 11, 2026 and the typed 9", task["total"], task["days"], task["year"], task["typed"])
 	}
 }
