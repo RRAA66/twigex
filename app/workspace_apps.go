@@ -1519,7 +1519,13 @@ type appSectionTable struct {
 type appSectionCalc struct {
 	field   string
 	formula *model.FormulaSpec
+	// raw is the formula as the section holds it, for appCalculation.
+	raw interface{}
 }
+
+// The forms export's evaluator leaves these out; the app's own works them out
+// as the grid does.
+var appOnlyCalculations = map[string]bool{"TAX_TOTAL": true, "TAX_AMOUNT": true}
 
 // appSessionRowIDs are the ids of the rows sessions added and of the records
 // they picked, by session and section, each in the order sent.
@@ -1621,7 +1627,7 @@ func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable
 
 			var spec model.FormulaSpec
 			if raw, err := json.Marshal(f.Formula); err == nil && json.Unmarshal(raw, &spec) == nil && spec.IsValid() {
-				t.calcs = append(t.calcs, appSectionCalc{field: f.HeaderName, formula: &spec})
+				t.calcs = append(t.calcs, appSectionCalc{field: f.HeaderName, formula: &spec, raw: f.Formula})
 			}
 		}
 	}
@@ -1633,7 +1639,7 @@ func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable
 // calculate works a section's calculations out from each row as Grid and
 // the forms export do, so a row edited since it was sent shows them as they
 // are now. The values stored when it was sent are not read.
-func (r *appSessionReader) calculate(t *appSectionTable, rows []map[string]interface{}) {
+func (r *appSessionReader) calculate(t *appSectionTable, fields []model.WorkspaceAppSectionField, rows []map[string]interface{}) {
 	if len(t.calcs) == 0 {
 		return
 	}
@@ -1641,7 +1647,12 @@ func (r *appSessionReader) calculate(t *appSectionTable, rows []map[string]inter
 	for _, row := range rows {
 		values := calculationRow(row)
 		for _, c := range t.calcs {
-			if v := formCalculation(c.formula, values, r.loc, r.now); v != "" {
+			v := formCalculation(c.formula, values, r.loc, r.now)
+			if appOnlyCalculations[strings.ToUpper(c.formula.Name)] {
+				v, _ = appCalculation(c.raw, fields, values)
+			}
+
+			if v != "" {
 				row[c.field] = v
 			} else {
 				row[c.field] = nil
@@ -1682,7 +1693,7 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 		r.a.restrictLinkedItems(ctx, rows, t.headers, r.user, sec.WorkspaceID)
 	}
 
-	r.calculate(t, rows)
+	r.calculate(t, sec.Fields, rows)
 	if t.headers != nil {
 		r.a.hydrateFileAttachments(ctx, rows, t.headers, sec.TableID)
 		r.a.resolveUserFields(ctx, rows, t.headers)
