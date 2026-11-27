@@ -13,6 +13,7 @@ import {
     formulaArgsFor,
     isComputedCalculations,
     resolveFieldRef,
+    roundDecimals,
 } from "../formulas";
 
 const calc = (formula, extra = {}) => ({
@@ -64,6 +65,68 @@ describe("calculateRowValueForRow", () => {
         expect(calculateRowValueForRow(header, {})).toBe(2.35);
     });
 
+    it("skips an unanswered field in a PRODUCT, as a spreadsheet does", () => {
+        const header = calc({ name: "PRODUCT", args: fields("qty", "price") });
+
+        expect(calculateRowValueForRow(header, { qty: 2, price: "" })).toBe(2);
+        expect(calculateRowValueForRow(header, { qty: 2, price: null })).toBe(2);
+        expect(calculateRowValueForRow(header, { qty: 2 })).toBe(2);
+        expect(calculateRowValueForRow(header, { qty: "", price: "" })).toBe("");
+        expect(calculateRowValueForRow(header, { qty: 2, price: "3.5" })).toBe(7);
+    });
+
+    it("multiplies by a constant beside a field", () => {
+        const header = calc({
+            name: "PRODUCT",
+            args: [...fields("net"), { type: "const", value: "1.21" }],
+        });
+
+        expect(formatCellValue(calculateRowValueForRow(header, { net: "3.50" }))).toBe("4.24");
+        expect(calculateRowValueForRow(header, { net: "" })).toBe(1.21);
+    });
+
+    it("rounds a half away from zero by its written digits", () => {
+        const round = (value, digits) =>
+            calculateRowValueForRow(
+                calc({
+                    name: "ROUND",
+                    args: [
+                        { type: "const", value },
+                        { type: "const", value: digits },
+                    ],
+                }),
+                {},
+            );
+
+        expect(round("1.005", "2")).toBe(1.01);
+        expect(round("2.675", "2")).toBe(2.68);
+        expect(round("1.255", "2")).toBe(1.26);
+        expect(round("-1.005", "2")).toBe(-1.01);
+        expect(round("0.5", "0")).toBe(1);
+        expect(round("-2.5", "0")).toBe(-3);
+    });
+
+    it("rounds up away from zero and down toward it without float noise", () => {
+        const fn = (name, value, digits) =>
+            calculateRowValueForRow(
+                calc({
+                    name,
+                    args: [
+                        { type: "const", value },
+                        { type: "const", value: digits },
+                    ],
+                }),
+                {},
+            );
+
+        expect(fn("ROUNDUP", "1.1", "1")).toBe(1.1);
+        expect(fn("ROUNDUP", "0.07", "2")).toBe(0.07);
+        expect(fn("ROUNDUP", "1.11", "1")).toBe(1.2);
+        expect(fn("ROUNDUP", "-1.11", "1")).toBe(-1.2);
+        expect(fn("ROUNDDOWN", "1.19", "1")).toBe(1.1);
+        expect(fn("ROUNDDOWN", "-1.19", "1")).toBe(-1.1);
+    });
+
     it("is empty for a field that is not a calculation", () => {
         expect(calculateRowValueForRow({ name: "x", header_usage: "text" }, { x: 1 })).toBe("");
     });
@@ -104,11 +167,31 @@ describe("formatCellValue", () => {
         expect(formatCellValue(617.5, advanced)).toBe("617.50");
     });
 
+    it("rounds an Advanced calculation's half by its written digits too", () => {
+        const advanced = { formula: { type: "expression", source: "[Net] * [VAT]" } };
+
+        expect(formatCellValue(3.5 * 1.21, advanced)).toBe("4.24");
+        expect(formatCellValue(1.005, advanced)).toBe("1.01");
+    });
+
     it("leaves a Simple calculation as the grid always showed it", () => {
         const simple = { formula: { name: "PRODUCT", args: [] } };
 
         expect(formatCellValue(2498, simple)).toBe("2498");
         expect(formatCellValue(617.5, simple)).toBe("617.5");
+    });
+
+    it("rounds a half away from zero by its written digits", () => {
+        expect(formatCellValue(3.5 * 1.21)).toBe("4.24");
+        expect(formatCellValue(1.005)).toBe("1.01");
+        expect(formatCellValue(2.675)).toBe("2.68");
+        expect(formatCellValue(1.255)).toBe("1.26");
+        expect(formatCellValue(-4.235)).toBe("-4.24");
+        expect(formatCellValue(-1.005, { decimals: 2 })).toBe("-1.01");
+        expect(formatCellValue(1.005, { decimals: 2 })).toBe("1.01");
+        expect(formatCellValue(0.5, { decimals: 0 })).toBe("1");
+        expect(formatCellValue(-0.5, { decimals: 0 })).toBe("-1");
+        expect(formatCellValue(-0.001)).toBe("0");
     });
 
     it("shows nothing for an empty value", () => {
@@ -126,6 +209,32 @@ describe("a field slot left empty", () => {
 
     it("reads the stored value", () => {
         expect(calculateRowValueForRow(header, { total: "7" })).toBe(7);
+    });
+});
+
+describe("columnTotal of an Advanced calculation", () => {
+    const vat = {
+        name: "gross",
+        header_usage: "calculations",
+        formula: { type: "expression", source: "[net] * [vat]" },
+    };
+    const headers = [{ name: "net" }, { name: "vat" }, vat];
+
+    it("works 3.50 × 1.21 out as 4.24 and adds the rows as they are shown", () => {
+        expect(evaluateFormulaForRow(vat, { net: 3.5, vat: 1.21 }, headers)).toBeCloseTo(4.235, 10);
+        expect(
+            formatCellValue(evaluateFormulaForRow(vat, { net: 3.5, vat: 1.21 }, headers), vat),
+        ).toBe("4.24");
+
+        const rows = [
+            { net: 3.5, vat: 1.21 },
+            { net: 3.5, vat: 1.21 },
+            { net: 0.07, vat: 0.21 },
+        ];
+
+        // 4.24 + 4.24 + 0.01 as shown, where the raw results add to 8.4847.
+        expect(columnTotal(vat, rows, headers)).toBeCloseTo(8.49, 10);
+        expect(formatCellValue(columnTotal(vat, rows, headers), vat)).toBe("8.49");
     });
 });
 
@@ -150,8 +259,12 @@ describe("columnTotal", () => {
         expect(columnTotal(calc({ name: "MIN", args: fields("a", "b") }), rows)).toBe(1);
     });
 
-    it("multiplies each row's PRODUCT over fields, as before Advanced calculations", () => {
-        expect(columnTotal(calc({ name: "PRODUCT", args: fields("a", "b") }), rows)).toBe(24);
+    it("adds each row's PRODUCT across the rows, not multiplies them", () => {
+        expect(columnTotal(calc({ name: "PRODUCT", args: fields("a", "b") }), rows)).toBe(14);
+    });
+
+    it("adds the typed values of a PRODUCT over no fields", () => {
+        expect(columnTotal(calc({ name: "PRODUCT", args: [] }), rows)).toBe(10);
     });
 
     it("adds a ROUND column's rows in their order, as before Advanced calculations", () => {
@@ -168,6 +281,39 @@ describe("columnTotal", () => {
 
     it("combines the typed values of an aggregate over no fields", () => {
         expect(columnTotal(calc({ name: "MAX", args: [] }), rows)).toBe(6);
+    });
+
+    it("adds the row results as they are shown", () => {
+        const vat = calc({
+            name: "PRODUCT",
+            args: [...fields("net"), { type: "const", value: "0.21" }],
+        });
+        const nets = [{ net: "0.07" }, { net: "0.07" }, { net: "0.07" }];
+
+        expect(formatCellValue(calculateRowValueForRow(vat, nets[0]))).toBe("0.01");
+        expect(formatCellValue(columnTotal(vat, nets))).toBe("0.03");
+    });
+
+    it("adds the row results to the decimals the column names", () => {
+        const whole = calc({ name: "PRODUCT", args: fields("a", "b") }, { decimals: 0 });
+        const halves = [
+            { a: 0.5, b: 1 },
+            { a: 0.5, b: 1 },
+        ];
+
+        expect(columnTotal(whole, halves)).toBe(2);
+    });
+
+    it("adds a PRODUCT row with an unanswered field as the product of the rest", () => {
+        const total = calc({ name: "PRODUCT", args: fields("qty", "price") });
+
+        expect(
+            columnTotal(total, [
+                { qty: 2, price: "3" },
+                { qty: 1, price: "" },
+            ]),
+        ).toBe(7);
+        expect(columnTotal(total, [{ qty: "", price: "" }])).toBe("");
     });
 
     it("is empty for a column that is not a calculation, or without rows", () => {
@@ -347,6 +493,29 @@ describe("evaluateFormulaForRow — no general expression parser", () => {
         expect(evaluateFormulaForRow({ formula: null }, {})).toBe("");
         expect(evaluateFormulaForRow({}, {})).toBe("");
         expect(evaluateFormulaForRow(header("", []), {})).toBe("");
+    });
+});
+
+describe("roundDecimals", () => {
+    it("rounds the classic float halves up", () => {
+        expect(roundDecimals(4.235, 2)).toBe(4.24);
+        expect(roundDecimals(3.5 * 1.21, 2)).toBe(4.24);
+        expect(roundDecimals(1.005, 2)).toBe(1.01);
+        expect(roundDecimals(2.675, 2)).toBe(2.68);
+        expect(roundDecimals(1.255, 2)).toBe(1.26);
+    });
+
+    it("rounds a negative half away from zero, without a negative zero", () => {
+        expect(roundDecimals(-4.235, 2)).toBe(-4.24);
+        expect(roundDecimals(-0.5, 0)).toBe(-1);
+        expect(Object.is(roundDecimals(-0.001, 2), 0)).toBe(true);
+    });
+
+    it("keeps a value already at its decimals and handles large or tiny ones", () => {
+        expect(roundDecimals(4.24, 2)).toBe(4.24);
+        expect(roundDecimals(1234567.89 * 1.21, 2)).toBe(1493827.15);
+        expect(roundDecimals(1e21, 2)).toBe(1e21);
+        expect(roundDecimals(1e-7, 2)).toBe(0);
     });
 });
 
