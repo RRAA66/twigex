@@ -75,8 +75,6 @@ export const stripQuotes = (s) =>
         ? s.slice(1, -1)
         : s;
 
-const round2 = (n) => Math.round(n * 100) / 100;
-
 export const toNumber = (v) => {
     if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
     if (typeof v === "string") {
@@ -87,6 +85,26 @@ export const toNumber = (v) => {
     }
 
     return NaN;
+};
+
+// n with its decimal point moved by places, read from its first fifteen
+// digits: the float 3.50 × 1.21 is 4.2349999999999994, but 423.5 at two places.
+const shiftDecimals = (n, places) => {
+    const [digits, exponent = "0"] = n.toPrecision(15).split("e");
+
+    return Number(`${digits}e${Number(exponent) + places}`);
+};
+
+// Rounds n to places decimals as on paper: a half away from zero, so 1.005 is
+// 1.01 and -2.5 is -3. It rounds the size, so Math.ceil rounds away from zero
+// and Math.floor toward it.
+export const roundDecimals = (n, places, round = Math.round) => {
+    const shifted = shiftDecimals(Math.abs(n), places);
+
+    // A float this large has no digits left at these places.
+    if (shifted > Number.MAX_SAFE_INTEGER) return n;
+
+    return (Math.sign(n) * round(shifted)) / 10 ** places || 0;
 };
 
 // Whether a formula reads any field. A field slot left empty when it was set
@@ -248,9 +266,8 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
             const d = Math.max(0, parseInt(rawArgs[1] ?? 0, 10) || 0);
 
             if (!Number.isFinite(n)) return "";
-            const p = Math.pow(10, d);
 
-            return Math.round(n * p) / p;
+            return roundDecimals(n, d);
         }
 
         case "ROUNDUP": {
@@ -258,9 +275,8 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
             const d = Math.max(0, parseInt(rawArgs[1] ?? 0, 10) || 0);
 
             if (!Number.isFinite(n)) return "";
-            const p = Math.pow(10, d);
 
-            return Math.ceil(n * p) / p;
+            return roundDecimals(n, d, Math.ceil);
         }
 
         case "ROUNDDOWN": {
@@ -268,9 +284,8 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
             const d = Math.max(0, parseInt(rawArgs[1] ?? 0, 10) || 0);
 
             if (!Number.isFinite(n)) return "";
-            const p = Math.pow(10, d);
 
-            return Math.floor(n * p) / p;
+            return roundDecimals(n, d, Math.floor);
         }
 
         case "ABS": {
@@ -291,7 +306,7 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
 
             if (![qty, price, taxRate].every(Number.isFinite)) return "";
 
-            return round2(qty * price * (1 + taxRate / 100));
+            return roundDecimals(qty * price * (1 + taxRate / 100), 2);
         }
 
         case "TAX_AMOUNT": {
@@ -299,7 +314,7 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
 
             if (![qty, price, taxRate].every(Number.isFinite)) return "";
 
-            return round2(qty * price * (taxRate / 100));
+            return roundDecimals(qty * price * (taxRate / 100), 2);
         }
 
         case "IF": {
@@ -445,6 +460,12 @@ export const calculateRowValueForRow = (header, row, allHeaders = []) => {
     return evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
 };
 
+// The decimals a number shows in: as many as its field names, or up to two.
+const shownDecimals = (header) =>
+    header?.decimals != null && header.decimals !== ""
+        ? Math.max(0, parseInt(header.decimals, 10) || 0)
+        : 2;
+
 export const formatCellValue = (v, header) => {
     if (v instanceof Date && !Number.isNaN(v.getTime())) {
         const dd = String(v.getDate()).padStart(2, "0");
@@ -471,19 +492,18 @@ export const formatCellValue = (v, header) => {
     if (typeof v === "number" && Number.isFinite(v)) {
         // A field that names its decimals shows that many; otherwise up to
         // two, so 1.25 + 1.25 is 2.5, not 3.
-        if (header?.decimals != null && header.decimals !== "") {
-            const d = Math.max(0, parseInt(header.decimals, 10) || 0);
+        const places = shownDecimals(header);
+        const rounded = roundDecimals(v, places);
 
-            return v.toFixed(d);
-        }
+        if (header?.decimals != null && header.decimals !== "") return rounded.toFixed(places);
 
         // An Advanced calculation shows two, as its totals and the app's
-        // export do; a Simple one stays as it always was.
+        // export do; a Simple one up to two.
         if (header?.formula && normalizeFormulaSpec(header.formula)?.type === "expression") {
-            return v.toFixed(2);
+            return rounded.toFixed(2);
         }
 
-        return String(Math.round(v * 100) / 100);
+        return String(rounded);
     }
 
     if (v === null || v === undefined || v === "") return " ";
@@ -492,12 +512,14 @@ export const formatCellValue = (v, header) => {
 };
 
 // The footer of an aggregate column applies the column's own function to its
-// rows' results: the average of the averages, not their sum.
+// rows' results: the average of the averages, not their sum. Row PRODUCTs are
+// added, so a Quantity x Price column totals to the sum of its row totals.
 const combineTotals = (name, nums) => {
     if (!nums.length) return "";
 
     switch (name) {
         case "SUM":
+        case "PRODUCT":
             return nums.reduce((a, b) => a + b, 0);
         case "AVERAGE":
             return nums.reduce((a, b) => a + b, 0) / nums.length;
@@ -505,11 +527,18 @@ const combineTotals = (name, nums) => {
             return Math.min(...nums);
         case "MAX":
             return Math.max(...nums);
-        case "PRODUCT":
-            return nums.reduce((a, b) => a * b, 1);
         default:
             return "";
     }
+};
+
+// A row's result as its cell shows it, so the total adds up what is shown.
+const shownResult = (header, spec, row, allHeaders) => {
+    const v = evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+
+    return typeof v === "number" && Number.isFinite(v)
+        ? roundDecimals(v, shownDecimals(header))
+        : toNumber(v);
 };
 
 // The value a calculations column shows under its rows.
@@ -526,7 +555,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
             .map((row) => {
                 const v = evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
 
-                return typeof v === "number" ? v : readNumber(v);
+                return typeof v === "number" ? roundDecimals(v, 2) : readNumber(v);
             })
             .filter(Number.isFinite);
 
@@ -541,7 +570,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
 
     if (isVariadicAggregator) {
         const nums = rows
-            .map((row) => toNumber(evaluateFormulaForRow({ ...header, formula: spec }, row)))
+            .map((row) => shownResult(header, spec, row, allHeaders))
             .filter(Number.isFinite);
 
         return combineTotals(name, nums);
@@ -555,7 +584,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
     }
 
     const nums = rows
-        .map((row) => toNumber(evaluateFormulaForRow({ ...header, formula: spec }, row)))
+        .map((row) => shownResult(header, spec, row, allHeaders))
         .filter(Number.isFinite);
 
     if (!nums.length) return "";
