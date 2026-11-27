@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -268,21 +269,33 @@ func TestGetAppSessionsPageReadsOnePageOfTheDateRange(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at) VALUES (?, 'app-s', 'u1', ?)", "s"+strconv.Itoa(i), i*10)
 	}
+	// Sent in the same second as s3.
+	mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at) VALUES ('s3b', 'app-s', 'u1', 30)")
 
 	w := &workspaceRepository{Db: testDB}
 	for _, tc := range []struct {
-		from, to      int64
-		limit, offset int
-		want          string
+		from, to int64
+		limit    int
+		after    string
+		want     string
 	}{
-		{0, 0, 2, 0, "s5,s4"},
-		{0, 0, 2, 2, "s3,s2"},
-		{0, 0, 2, 4, "s1"},
-		{0, 0, 2, 6, ""},
-		{20, 40, 10, 0, "s4,s3,s2"},
-		{20, 40, 2, 2, "s2"},
+		{0, 0, 2, "", "s5,s4"},
+		{0, 0, 2, "s4", "s3b,s3"},
+		{0, 0, 2, "s3b", "s3,s2"},
+		{0, 0, 2, "s2", "s1"},
+		{0, 0, 2, "s1", ""},
+		{20, 40, 10, "", "s4,s3b,s3,s2"},
+		{20, 40, 2, "s3b", "s3,s2"},
 	} {
-		sessions, err := w.GetAppSessionsPage(context.Background(), "app-s", tc.from, tc.to, nil, tc.limit, tc.offset)
+		var after *model.WorkspaceAppSession
+		if tc.after != "" {
+			after = &model.WorkspaceAppSession{ID: tc.after}
+			if err := testDB.QueryRow("SELECT submitted_at FROM workspace_app_sessions WHERE id = ?", tc.after).Scan(&after.SubmittedAt); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		sessions, err := w.GetAppSessionsPage(context.Background(), "app-s", tc.from, tc.to, tc.limit, after)
 		if err != nil {
 			t.Fatalf("GetAppSessionsPage: %v", err)
 		}
@@ -292,7 +305,7 @@ func TestGetAppSessionsPageReadsOnePageOfTheDateRange(t *testing.T) {
 			got = append(got, s.ID)
 		}
 		if strings.Join(got, ",") != tc.want {
-			t.Errorf("%d-%d limit %d offset %d: got %v, want %s", tc.from, tc.to, tc.limit, tc.offset, got, tc.want)
+			t.Errorf("%d-%d limit %d after %q: got %v, want %s", tc.from, tc.to, tc.limit, tc.after, got, tc.want)
 		}
 	}
 }
@@ -337,13 +350,79 @@ func TestGetAppSessionsKeepsTheSessionsWithARowTheViewerSees(t *testing.T) {
 				t.Errorf("got %v (total %d), want %v", got, total, tc.want)
 			}
 
-			page, err := w.GetAppSessionsPage(context.Background(), "app-s", 0, 0, tc.visible, 50, 0)
-			if err != nil {
-				t.Fatalf("GetAppSessionsPage: %v", err)
-			}
-			if len(page) != len(tc.want) {
-				t.Errorf("GetAppSessionsPage gave %d sessions, want %d", len(page), len(tc.want))
+			// A page past the last still counts them all.
+			past, total, err := w.GetAppSessions(context.Background(), "app-s", 50, 50, 0, 0, tc.visible)
+			if err != nil || len(past) != 0 || total != len(tc.want) {
+				t.Errorf("past the last page: %v (total %d, %v), want none of %d", past, total, err, len(tc.want))
 			}
 		})
+	}
+}
+
+// Each session's rows come in the order they were sent, the same second's in
+// the order of their ids, as reading one session gave them.
+func TestGetAppSessionsSubmissionsAndLinksReadManySessions(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_app_submissions", "workspace_app_submission_links")
+	for _, sub := range [][4]any{
+		{"sub-b", "s1", "r2", 5}, {"sub-a", "s1", "r1", 5}, {"sub-c", "s1", "r0", 3},
+		{"sub-d", "s2", "r9", 1}, {"sub-e", "s3", "r8", 1}, {"sub-f", "s1", "r7", 1},
+	} {
+		app := "app-s"
+		if sub[0] == "sub-f" {
+			app = "app-other"
+		}
+		mustExec(t, "INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id, submitted_at) VALUES (?, ?, ?, 'sec', ?, ?)", sub[0], sub[1], app, sub[2], sub[3])
+	}
+	mustExec(t, `INSERT INTO workspace_app_submission_links (id, session_id, app_id, section_id, record_id, created_at) VALUES
+		('l-b', 's1', 'app-s', 'sec-list', 'c2', 4), ('l-a', 's1', 'app-s', 'sec-list', 'c1', 4), ('l-c', 's3', 'app-s', 'sec-list', 'c3', 1)`)
+
+	w := &workspaceRepository{Db: testDB}
+	subs, err := w.GetAppSessionsSubmissions(context.Background(), "app-s", []string{"s1", "s2"})
+	if err != nil {
+		t.Fatalf("GetAppSessionsSubmissions: %v", err)
+	}
+	var got []string
+	for _, s := range subs {
+		got = append(got, s.SessionID+":"+s.TaskID)
+	}
+	if want := "s2:r9,s1:r0,s1:r1,s1:r2"; strings.Join(got, ",") != want {
+		t.Errorf("submissions = %v, want %s", got, want)
+	}
+
+	links, err := w.GetAppSessionsLinkedItems(context.Background(), "app-s", []string{"s1", "s2"})
+	if err != nil {
+		t.Fatalf("GetAppSessionsLinkedItems: %v", err)
+	}
+	got = nil
+	for _, l := range links {
+		got = append(got, l.SessionID+":"+l.RecordID)
+	}
+	if want := "s1:c1,s1:c2"; strings.Join(got, ",") != want {
+		t.Errorf("links = %v, want %s", got, want)
+	}
+}
+
+func TestGetAppSectionRowsReadsRowsAsGetAppSectionRow(t *testing.T) {
+	seedAppSectionTable(t)
+	mustExec(t, `INSERT INTO zz_app_sec_tasks (id, name, assignee, created_at, deleted_at) VALUES
+		('r1', 'One', 'u1', 1, 0), ('r2', 'Two', NULL, 1, 5), ('r3', 'Three', 'u2', 1, 0)`)
+
+	w := &workspaceRepository{Db: testDB}
+	rows, err := w.GetAppSectionRows(context.Background(), "zz_app_sec_tasks", []string{"r1", "r2", "missing"})
+	if err != nil {
+		t.Fatalf("GetAppSectionRows: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %v, want r1 and r2", rows)
+	}
+	for _, id := range []string{"r1", "r2"} {
+		one, err := w.GetAppSectionRow(context.Background(), "zz_app_sec_tasks", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(one) != fmt.Sprint(rows[id]) {
+			t.Errorf("%s = %v, want %v", id, rows[id], one)
+		}
 	}
 }

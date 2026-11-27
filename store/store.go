@@ -769,6 +769,7 @@ type WorkspaceStore interface {
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
 	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
 	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
+	GetAppSectionRows(ctx context.Context, tableName string, ids []string) (map[string]map[string]interface{}, error)
 	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
 	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
 	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
@@ -788,13 +789,14 @@ type WorkspaceStore interface {
 	// visible keeps the sessions holding a row of one of its sections; nil
 	// keeps every session.
 	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error)
-	// GetAppSessionsPage reads one page of sessions, newest first, without
-	// counting them.
-	GetAppSessionsPage(ctx context.Context, appID string, dateFrom, dateTo int64, visible []model.AppSessionScope, limit, offset int) ([]model.WorkspaceAppSession, error)
-	GetAppSessionSubmissions(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmission, error)
+	// GetAppSessionsPage reads one page of the app's sessions, newest first,
+	// without counting them: the first page with after nil, then the page
+	// after the last session read.
+	GetAppSessionsPage(ctx context.Context, appID string, dateFrom, dateTo int64, limit int, after *model.WorkspaceAppSession) ([]model.WorkspaceAppSession, error)
+	GetAppSessionsSubmissions(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmission, error)
 	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error)
 	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error)
-	GetAppSessionLinkedItems(ctx context.Context, sessionID, appID string) ([]model.WorkspaceAppSubmissionLink, error)
+	GetAppSessionsLinkedItems(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmissionLink, error)
 	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }
 
