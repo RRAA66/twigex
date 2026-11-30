@@ -400,9 +400,15 @@ func (a *App) GetAllTablesForUser(ctx context.Context, workspaceID string, user 
 		return []model.WorkspaceTable{}, nil
 	}
 
+	workspaceName := ""
+	if name, err := a.Store.Workspace.GetNameByID(workspaceID); err == nil && name != nil {
+		workspaceName = *name
+	}
+
 	hidden := make([]map[string]bool, len(filtered))
 	for i, t := range filtered {
 		filtered[i].WorkspaceID = workspaceID
+		filtered[i].WorkspaceName = workspaceName
 		if !t.SingleSelect {
 			hidden[i] = a.hiddenFieldsFor(user, workspaceID, t.ID)
 		}
