@@ -69,6 +69,8 @@ const props = defineProps({
     autoNumberText: { type: String, default: null },
     cell: { type: Boolean, default: false },
     error: { type: String, default: "" },
+    // A total the server works out from other sections on submit.
+    aggregated: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -91,10 +93,21 @@ const value = computed(() => (props.modelValue === "" ? null : props.modelValue)
 const readOnlyText = computed(() => {
     if (props.autoNumberText !== null) return props.autoNumberText;
     if (type.value === "calculated") return shownValue(props.modelValue, true);
+    if (props.aggregated) return totalText(props.modelValue);
     if (props.field.read_only) return shownValue(props.modelValue, false);
 
     return null;
 });
+
+function totalText(v) {
+    if (v === null || v === undefined || String(v).trim() === "") return "";
+
+    const n = Number(v);
+
+    if (!Number.isFinite(n)) return String(v);
+
+    return type.value === "number" ? n.toFixed(0) : n.toFixed(2);
+}
 
 function shownValue(v, rounded) {
     if (v === null || v === undefined || v === "") return "";

@@ -10,6 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-bind="inputProps"
             :field="field"
             :auto-number-text="autoNumberText(autoNumber, field, compactAutoNumber)"
+            :aggregated="aggregated.has(field.header_name)"
             :error="errors[`${section.id}.${rowIdx}.${field.header_name}`]"
             :model-value="row[field.header_name]"
             @update:model-value="emit('update', field, $event)"
@@ -19,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { computed } from "vue";
-import { autoNumberText, rowFields } from "@/utils/projects/appSectionSync";
+import { aggregationTargets, autoNumberText, rowFields } from "@/utils/projects/appSectionSync";
 import AppSectionFieldInput from "@/components/Projects/AppBuilder/AppSectionFieldInput.vue";
 
 const props = defineProps({
@@ -35,6 +36,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["update"]);
+
+const aggregated = computed(() => aggregationTargets(props.section));
 
 const shownFields = computed(() => {
     const fields = rowFields(props.section, props.row);

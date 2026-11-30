@@ -403,6 +403,23 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(totals).toEqual([{ label: "Subtotal", value: 42.5 }]);
         });
 
+        it("computeAggregatedTotals leaves out a total the form already shows as a field", () => {
+            const formSection = {
+                id: "form1",
+                ...s.sectionType("form"),
+                ...s.aggRules([{ target_field: "net" }, { target_field: "kept" }]),
+                fields: [
+                    s.field("net", { label: "Net", visible: true }),
+                    s.field("kept", { label: "Kept", visible: false }),
+                ],
+            };
+            const store = { form1: [{ net: "597.14", kept: "3" }] };
+
+            expect(computeAggregatedTotals(store, [formSection])).toEqual([
+                { label: "Kept", value: 3 },
+            ]);
+        });
+
         it("computeSectionTotals sums only visible calculations-type fields", () => {
             const section = {
                 id: "rep1",
