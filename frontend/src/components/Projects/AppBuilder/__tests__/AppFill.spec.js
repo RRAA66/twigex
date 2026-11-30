@@ -173,6 +173,22 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("thanks the user with only the app's own message when it has one", async () => {
+        appService.getPublicApp.mockResolvedValue({
+            data: { ...app, success_message: "Invoice sent to accounting." },
+        });
+        appService.submitPublicApp.mockResolvedValue({ data: {} });
+        const w = await mountFill();
+
+        await titleInput(w).setValue("Order");
+        await w.find("form").trigger("submit");
+        await flushPromises();
+
+        expect(w.text()).toContain("Invoice sent to accounting.");
+        expect(w.text()).not.toContain("Thank you!");
+        w.unmount();
+    });
+
     it("says why the server refused, as an alert", async () => {
         appService.submitPublicApp.mockRejectedValue(httpError(400, "Too many rows"));
         const w = await mountFill();
