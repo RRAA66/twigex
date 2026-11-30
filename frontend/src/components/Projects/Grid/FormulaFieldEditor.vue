@@ -70,6 +70,9 @@ SPDX-License-Identifier: AGPL-3.0-only
             <p v-else class="mt-1 text-xs text-gray-400">
                 {{ t("projects.grid_view.formula_expression_hint") }}
             </p>
+            <p v-if="usesTax" class="mt-1 text-xs text-gray-500">
+                {{ t("projects.grid_view.formula_expression_tax_hint") }}
+            </p>
 
             <ul
                 v-if="fieldRefs.visible.value && fieldRefs.entries.value.length"
@@ -396,6 +399,8 @@ const fieldRefs = useFieldRefAutocomplete({
 const TYPING_PAUSE_MS = 800;
 const typing = ref(false);
 let typingTimer = 0;
+
+const usesTax = computed(() => /\bTAX_(TOTAL|AMOUNT)\b/i.test(expressionSource.value));
 
 const showError = computed(
     () => !expressionValidation.value.ok && !typing.value && !fieldRefs.visible.value,
