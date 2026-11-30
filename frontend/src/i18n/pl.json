@@ -2615,6 +2615,7 @@
     "projects.grid_view.formula_expression_intro": "Łącz pola z rzeczywistymi obliczeniami — rabatami, podatkiem, sumami. W większości przypadków wystarczy tryb Prosty.",
     "projects.grid_view.formula_expression_example_prefix": "np.",
     "projects.grid_view.formula_expression_hint": "Odwołuj się do pól za pomocą [Nazwa pola]. Obsługuje + - * / %, porównania, nawiasy i funkcje takie jak ROUND(), IF(), ABS().",
+    "projects.grid_view.formula_expression_tax_hint": "TAX_TOTAL i TAX_AMOUNT przyjmują stawkę w procentach: 21 dla 21%, a nie 0,21.",
     "projects.grid_view.formula_expression_example_default": "([Cena] - [Rabat]) * [Ilość]",
     "projects.grid_view.formula_error.unexpected_character": "Nieoczekiwany znak \"{char}\" na pozycji {position}",
     "projects.grid_view.formula_error.expected": "Brakuje \"{expected}\"",
