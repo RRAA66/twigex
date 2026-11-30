@@ -134,13 +134,14 @@ func TestAppCalculationUsesNumbersAsStored(t *testing.T) {
 // A form's Advanced calculation is worked out for the submissions export
 // with the same evaluator the app uses, reading the row's columns.
 func TestFormCalculationWorksOutAnAdvancedFormula(t *testing.T) {
-	row := calculationRow(map[string]any{"qty": float64(3), "price": "2.50", "client": []model.LinkedItem{{ID: "c1", Name: "Nord"}}})
+	row := calculationRow(map[string]any{"qty": float64(3), "price": "2.50", "client": []model.LinkedItem{{ID: "c1", Name: "Nord"}}, "day": "2026-11-30", "days": float64(30)})
 	cases := []struct{ source, want string }{
 		{"[qty] * [price]", "7.5"},
 		{"[price] / [qty]", "0.83"},
 		{`"1.239" & ""`, "1.239"},
 		{`[client] & " order"`, "Nord order"},
 		{"[missing] * 2", ""},
+		{"[day] + [days]", "30.12.2026"},
 	}
 	for _, tc := range cases {
 		spec := &model.FormulaSpec{Type: "expression", Source: tc.source}
