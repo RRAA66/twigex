@@ -179,6 +179,8 @@ describe("FormView", () => {
         });
 
         expect(formService.getSubmissions).toHaveBeenCalledWith("w1", "t1", "f1", 1);
+        expect(w.text()).toContain("You can view this form but not edit it.");
+        expect(w.text()).not.toContain("You need permission to edit views");
         expect(w.text()).toContain("see below what was sent");
         expect(w.text()).toContain("Cost");
         expect(w.find("a[href='/forms/public/tok']").text()).toBe("Fill in the form");
