@@ -81,6 +81,7 @@
             :model-value="section.fields"
             item-key="headerId"
             handle=".app-field-drag-handle"
+            :force-fallback="true"
             @update:model-value="emit('updateSection', section.id, { fields: $event })"
         >
             <template #item="{ element: field }">

@@ -2661,3 +2661,33 @@ func TestSubmitPublicApp_NameFillOfTheMainSection(t *testing.T) {
 		})
 	}
 }
+
+// A Name filled from another section's Name that is itself filled from a
+// field still gets that name.
+func TestSubmitPublicApp_NameFillFromANameThatIsFilledToo(t *testing.T) {
+	product := model.WorkspaceAppSectionField{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"}
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+				NameFillSectionID: "sec-rep", NameFillField: "name"},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				NameFillSectionID: "sec-rep", NameFillField: "product", Fields: []model.WorkspaceAppSectionField{product}},
+		},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake.records = map[string]map[string]interface{}{"p1": {"id": "p1", "name": "Pine board"}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+		{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{}},
+		{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"product": "p1"}},
+	}}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := fake.rows[0]["name"]; got != "Pine board" {
+		t.Errorf("main record's name = %v, want the line's filled name Pine board", got)
+	}
+}
