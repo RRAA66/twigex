@@ -2379,3 +2379,23 @@ func TestSubmitPublicApp_NameFillFromANameThatIsFilledToo(t *testing.T) {
 		t.Errorf("main record's name = %v, want the line's filled name Pine board", got)
 	}
 }
+
+// A field the fill page hides but fetches from a picked record is still
+// saved, so a calculation reading it, such as a hidden VAT rate, has it.
+func TestSubmitPublicApp_SavesAHiddenFieldFetchedFromAPickedRecord(t *testing.T) {
+	a, ws := ruleApp(
+		model.WorkspaceAppSectionField{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"},
+		model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true, FieldType: "number"},
+		model.WorkspaceAppSectionField{HeaderName: "price", Visible: true, FieldType: "decimal"},
+		model.WorkspaceAppSectionField{HeaderName: "vat", Visible: false, FieldType: "decimal", FetchFromField: "product", FetchFromCol: "vat_rate"},
+	)
+	ws.records = map[string]map[string]interface{}{"p1": {"id": "p1", "vat_rate": "21"}}
+
+	if appErr := submitForm(a, map[string]interface{}{"product": "p1", "qty": "2", "price": "3.50", "vat": "5"}); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	if got := ws.rows[0]["vat"]; got != "21" {
+		t.Errorf("vat = %v, want 21 fetched from the product, not dropped or typed", got)
+	}
+}
