@@ -275,6 +275,11 @@ func (f *fakeAllTablesStore) GetAllTablesBasic(workspaceID string) ([]model.Work
 	return []model.WorkspaceTable{{ID: "t-" + workspaceID, WorkspaceID: workspaceID}}, nil
 }
 
+func (f *fakeAllTablesStore) GetNameByID(workspaceID string) (*string, error) {
+	name := "Sales " + workspaceID
+	return &name, nil
+}
+
 func allTablesApp() *App {
 	ws := &fakeAllTablesStore{fakeAppExportStore: &fakeAppExportStore{}}
 	a := exportAppTestApp(ws.fakeAppExportStore)
@@ -294,6 +299,9 @@ func TestTheBuildersTableListHasOnlyTheWorkspacesTables(t *testing.T) {
 	}
 	if !slices.Equal(ids, []string{"t-ws1"}) {
 		t.Errorf("tables = %v, want only those of ws1, the workspace asked through", ids)
+	}
+	if tables[0].WorkspaceName != "Sales ws1" {
+		t.Errorf("workspace name = %q, want the workspace's own name for the builder's list", tables[0].WorkspaceName)
 	}
 }
 
