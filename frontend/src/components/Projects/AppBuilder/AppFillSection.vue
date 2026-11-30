@@ -4,17 +4,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <section class="space-y-4 py-6 first:pt-0 last:pb-0" :aria-labelledby="headingId">
-        <div class="flex items-center gap-x-2">
-            <h2 :id="headingId" class="text-base font-semibold text-gray-900">
-                {{ section.name }}
-            </h2>
-            <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="BADGE_CLASSES[section.section_type] || BADGE_CLASSES.list"
-            >
-                {{ t(`projects.app_builder.section_type.${section.section_type}`) }}
-            </span>
-        </div>
+        <h2 :id="headingId" class="text-base font-semibold text-gray-900">
+            {{ section.name }}
+        </h2>
 
         <AppListSection
             v-if="section.section_type === 'list'"
@@ -54,17 +46,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { computed, useId } from "vue";
-import { t } from "@/i18n/index.js";
 import AppListSection from "@/components/Projects/AppBuilder/AppListSection.vue";
 import AppRepeatingSection from "@/components/Projects/AppBuilder/AppRepeatingSection.vue";
 import AppRepeatingTable from "@/components/Projects/AppBuilder/AppRepeatingTable.vue";
 import AppSectionFields from "@/components/Projects/AppBuilder/AppSectionFields.vue";
-
-const BADGE_CLASSES = {
-    form: "bg-indigo-50 text-indigo-700",
-    repeating: "bg-amber-50 text-amber-700",
-    list: "bg-gray-100 text-gray-600",
-};
 
 const props = defineProps({
     section: { type: Object, required: true },
