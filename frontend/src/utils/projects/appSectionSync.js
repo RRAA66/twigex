@@ -5,7 +5,7 @@
 // shapes.
 
 import { formFieldType, headerLabel } from "./forms";
-import { evaluateFormulaForRow, headerKey, toNumber } from "./formulas";
+import { evaluateFormulaForRow, formatCellValue, headerKey, toNumber } from "./formulas";
 
 // Columns every workspace task table has that a section never shows as one
 // of its own fields.
@@ -202,7 +202,12 @@ export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     if (!calcFields.length) return;
     for (const row of rows) {
         for (const field of calcFields) {
-            const shown = rowFields(section, row);
+            // A hidden field fetched from a picked record is still saved, so
+            // the calculation reads it as the server does.
+            const fetched = (section.fields || []).filter(
+                (f) => !f.visible && fetchFromFieldOf(f) && !SYSTEM_FIELDS.includes(headerKey(f)),
+            );
+            const shown = [...rowFields(section, row), ...fetched];
             const shownRow = Object.fromEntries(
                 shown.map((f) => {
                     const type = fieldTypeOf(f);
@@ -216,7 +221,8 @@ export function recomputeSectionCalcFields(dataStore, sectionId, section) {
             );
             const val = evaluateFormulaForRow(field, shownRow, section.fields || []);
 
-            row[headerKey(field)] = val === "" ? "" : String(val);
+            if (val instanceof Date) row[headerKey(field)] = formatCellValue(val);
+            else row[headerKey(field)] = val === "" ? "" : String(val);
         }
     }
 }
