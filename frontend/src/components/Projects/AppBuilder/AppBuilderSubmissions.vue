@@ -65,6 +65,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                 }}
             </template>
             <template #id="{ item }">
+                <span v-if="item.title" class="mr-2 font-medium text-gray-900">
+                    {{ item.title }}
+                </span>
                 <span class="font-mono text-gray-500">#{{ item.id.slice(0, 8) }}</span>
             </template>
             <template #submitted_by="{ item }">
