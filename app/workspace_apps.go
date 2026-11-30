@@ -1316,6 +1316,11 @@ func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model
 		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
 	}
 
+	if err := a.mySubmissionsReader(ctx, *user, app).titleSessions(ctx, sessions); err != nil {
+		tlog.Errorw("Failed to name the user's app submissions", "app_id", app.ID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
 	return sessions, nil
 }
 
@@ -1344,10 +1349,18 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 
-	sections, hidden := a.readableAppSections(*user, app)
+	r := a.mySubmissionsReader(ctx, *user, app)
 
-	// What they sent to a table they may only add to is still theirs to see:
-	// its rows of this session, without the fields their role hides.
+	return a.buildSessionDetail(ctx, *user, r.app, sessionID, r.scope, r.hidden)
+}
+
+// mySubmissionsReader reads the user's own submissions: the sections they
+// may read, and what they sent to a table they may only add to, which is
+// still theirs to see: its rows of their sessions, without the fields their
+// role hides.
+func (a *App) mySubmissionsReader(ctx context.Context, user model.User, app *model.WorkspaceApp) *appSessionReader {
+	sections, hidden := a.readableAppSections(user, app)
+
 	readable := make(map[string]model.WorkspaceAppSection, len(sections))
 	for _, sec := range sections {
 		readable[sec.ID] = sec
@@ -1361,26 +1374,26 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 			continue
 		}
 
-		if sec.SectionType == "list" || !sec.AllowCreate || !a.canCreateInAppSection(ctx, *user, sec.WorkspaceID, sec.TableID) {
+		if sec.SectionType == "list" || !sec.AllowCreate || !a.canCreateInAppSection(ctx, user, sec.WorkspaceID, sec.TableID) {
 			continue
 		}
 
-		hidden[sec.ID] = a.hiddenFieldsFor(*user, sec.WorkspaceID, sec.TableID)
+		hidden[sec.ID] = a.hiddenFieldsFor(user, sec.WorkspaceID, sec.TableID)
 		sec.Fields = slices.DeleteFunc(slices.Clone(sec.Fields), func(f model.WorkspaceAppSectionField) bool { return hidden[sec.ID][f.HeaderName] })
 		sentOnly[sec.ID] = true
 		shown = append(shown, sec)
 	}
 
 	app.Sections = shown
-	rows := a.ownRowsOnly(*user)
+	rows := a.ownRowsOnly(user)
 
-	return a.buildSessionDetail(ctx, *user, app, sessionID, func(sec model.WorkspaceAppSection) model.SQLFilter {
+	return a.newAppSessionReader(user, app, func(sec model.WorkspaceAppSection) model.SQLFilter {
 		if sentOnly[sec.ID] {
 			return model.SQLFilter{}
 		}
 
 		return rows(sec)
-	}, hidden)
+	}, hidden, time.UTC)
 }
 
 func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, user model.User, limit, offset int, dateFrom, dateTo int64) ([]model.WorkspaceAppSession, int, *model.AppError) {
@@ -1400,6 +1413,11 @@ func (a *App) GetAppSessions(ctx context.Context, appID, workspaceID string, use
 
 	if sessions == nil {
 		return []model.WorkspaceAppSession{}, total, nil
+	}
+
+	if err := a.newAppSessionReader(user, view.app, view.rows, view.hidden, time.UTC).titleSessions(ctx, sessions); err != nil {
+		tlog.Errorw("Failed to name app sessions", "app_id", appID, "error", err)
+		return nil, 0, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
 	}
 
 	return sessions, total, nil
@@ -1520,6 +1538,43 @@ func (r *appSessionReader) rowIDs(ctx context.Context, sessionIDs []string) (*ap
 	}
 
 	return ids, nil
+}
+
+// titleSessions names each session after its main record, the row of the
+// app's first form section, by that row's Name as the reader shows it: none
+// when the user may not see the row or its Name.
+func (r *appSessionReader) titleSessions(ctx context.Context, sessions []model.WorkspaceAppSession) error {
+	i := slices.IndexFunc(r.app.Sections, func(s model.WorkspaceAppSection) bool { return s.SectionType == "form" })
+	if i < 0 || len(sessions) == 0 {
+		return nil
+	}
+
+	main := r.app.Sections[i]
+	sessionIDs := make([]string, len(sessions))
+	for j, s := range sessions {
+		sessionIDs[j] = s.ID
+	}
+
+	ids, err := r.rowIDs(ctx, sessionIDs)
+	if err != nil {
+		return err
+	}
+
+	var first []string
+	for _, id := range sessionIDs {
+		if added := ids.added[id][main.ID]; len(added) > 0 {
+			first = append(first, added[0])
+		}
+	}
+
+	rows := r.sectionRows(ctx, main, first)
+	for j, id := range sessionIDs {
+		if added := ids.added[id][main.ID]; len(added) > 0 {
+			sessions[j].Title, _ = rows[added[0]]["name"].(string)
+		}
+	}
+
+	return nil
 }
 
 func (r *appSessionReader) details(ctx context.Context, sessionIDs []string, ids *appSessionRowIDs) map[string]*model.SessionDetail {

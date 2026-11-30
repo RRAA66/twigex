@@ -188,4 +188,18 @@ describe("AppSectionFieldInput", () => {
 
         expect(w.find("[aria-readonly='true']").text()).toBe("617.50");
     });
+
+    it("shows a total worked out from other sections as read-only, not as an input", () => {
+        mountInput({
+            field: { header_name: "net", label: "Net", field_type: "decimal", visible: true },
+            modelValue: "597.1",
+            aggregated: true,
+        });
+
+        const box = w.find("[aria-readonly='true']");
+
+        expect(box.exists()).toBe(true);
+        expect(box.text()).toBe("597.10");
+        expect(w.find("input").exists()).toBe(false);
+    });
 });
