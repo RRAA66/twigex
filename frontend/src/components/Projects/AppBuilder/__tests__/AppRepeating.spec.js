@@ -67,7 +67,8 @@ describe("AppRepeatingTable", () => {
         w.unmount();
     });
 
-    // So a typed price such as 1249,00 and an item's name fit their cells.
+    // So a typed price such as 1249,00 and an item's name fit their cells,
+    // and a product with three amounts fits the app's card.
     it("gives a column without a set width room for its kind of value", () => {
         const w = mountTable({
             section: {
@@ -83,9 +84,9 @@ describe("AppRepeatingTable", () => {
             w.find(`td[data-column-name='${name}']`).attributes("style") || "";
 
         expect(minWidth("name")).toContain("min-width: 180px");
-        expect(minWidth("price")).toContain("min-width: 120px");
-        expect(minWidth("qty")).toContain("min-width: 100px");
-        expect(minWidth("total")).toContain("min-width: 120px");
+        expect(minWidth("price")).toContain("min-width: 100px");
+        expect(minWidth("qty")).toContain("min-width: 80px");
+        expect(minWidth("total")).toContain("min-width: 100px");
         expect(minWidth("item")).toContain("min-width: 220px");
         w.unmount();
     });
@@ -158,6 +159,17 @@ describe("AppRepeatingTable", () => {
 
         expect(cells[0].attributes("aria-invalid")).toBeUndefined();
         expect(cells[1].attributes("aria-invalid")).toBe("true");
+        w.unmount();
+    });
+
+    // A wide table scrolls sideways, but a row's remove button stays in view.
+    it("keeps the row actions pinned to the table's right edge", () => {
+        const w = mountTable();
+
+        expect(w.find("thead th:last-child").classes()).toContain("sticky");
+        expect(
+            w.find("button[aria-label='Remove row 1']").element.closest("td").className,
+        ).toContain("sticky");
         w.unmount();
     });
 

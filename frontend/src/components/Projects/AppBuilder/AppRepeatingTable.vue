@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 />
                             </button>
                         </th>
-                        <th scope="col" class="w-9 px-2 py-2">
+                        <th scope="col" class="sticky right-0 w-9 bg-gray-50 px-2 py-2">
                             <span class="sr-only">{{ t("projects.app_builder.row_actions") }}</span>
                         </th>
                     </tr>
@@ -62,7 +62,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     @update:model-value="emit('update', rowIdx, field, $event)"
                                 />
                             </td>
-                            <td class="w-9 px-2 py-2 text-center align-middle">
+                            <td
+                                class="sticky right-0 w-9 bg-white px-2 py-2 text-center align-middle"
+                            >
                                 <button
                                     type="button"
                                     class="rounded p-0.5 text-gray-400 hover:text-red-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
