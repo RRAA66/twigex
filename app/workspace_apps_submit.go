@@ -554,8 +554,8 @@ func storedNumber(value interface{}, fieldType string) (string, bool) {
 }
 
 // fetchRestrictedValues fetches the value of each fetch-from field the role
-// restricts from the record the submitter picked, as the app showed it them:
-// they could not type it, so the server copies it. A column the role hides
+// restricts, or the fill page hides, from the record the submitter picked, as
+// the app showed it them: they could not type it, so the server copies it. A column the role hides
 // in the linked table, or a record outside the rows it shows, gives nothing.
 func (a *App) fetchRestrictedValues(ctx context.Context, user model.User, section *appSubmitSection, answers map[string]interface{}) (map[string]interface{}, *model.AppError) {
 	fetched := map[string]interface{}{}
@@ -564,7 +564,7 @@ func (a *App) fetchRestrictedValues(ctx context.Context, user model.User, sectio
 			continue
 		}
 
-		if _, limited := section.restricted[f.HeaderName]; !limited {
+		if _, limited := section.restricted[f.HeaderName]; !limited && f.Visible {
 			continue
 		}
 

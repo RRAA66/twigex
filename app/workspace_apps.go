@@ -1647,7 +1647,7 @@ func (r *appSessionReader) details(ctx context.Context, sessionIDs []string, ids
 				SectionType: sec.SectionType,
 				WorkspaceID: sec.WorkspaceID,
 				TableID:     sec.TableID,
-				Headers:     sec.Fields,
+				Headers:     submissionFields(sec),
 			}
 
 			for _, rowID := range ids.of(id, sec.ID) {
@@ -1661,6 +1661,25 @@ func (r *appSessionReader) details(ctx context.Context, sessionIDs []string, ids
 	}
 
 	return details
+}
+
+// submissionFields are a section's fields as its submissions show them: a
+// field the app works out, a calculation or a section's total, shows even
+// when the fill page hides it, as it holds the record's figures.
+func submissionFields(sec model.WorkspaceAppSection) []model.WorkspaceAppSectionField {
+	totals := make(map[string]bool, len(sec.AggregationRules))
+	for _, rule := range sec.AggregationRules {
+		totals[rule.TargetField] = true
+	}
+
+	fields := slices.Clone(sec.Fields)
+	for i, f := range fields {
+		if f.FieldType == "calculations" || totals[f.HeaderName] {
+			fields[i].Visible = true
+		}
+	}
+
+	return fields
 }
 
 func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable {
@@ -1904,7 +1923,7 @@ func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID s
 	export.reader = a.newAppSessionReader(user, view.app, view.rows, view.hidden, export.loc)
 
 	for _, sec := range view.app.Sections {
-		for _, f := range sec.Fields {
+		for _, f := range submissionFields(sec) {
 			if f.Visible {
 				export.columns = append(export.columns, appExportColumn{section: sec.ID, field: f.HeaderName})
 				export.header = append(export.header, inertCell(sec.Name+": "+f.Label))

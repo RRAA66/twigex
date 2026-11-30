@@ -37,9 +37,9 @@ const DEFAULT_TABLE_COLUMN_WIDTHS = {
     "master-link": 160,
     url: 160,
     date: 130,
-    decimal: 120,
-    calculated: 120,
-    number: 100,
+    decimal: 100,
+    calculated: 100,
+    number: 80,
     checkbox: 70,
 };
 
