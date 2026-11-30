@@ -179,6 +179,20 @@ func (c formulaCalc) evaluate(spec *model.FormulaSpec) any {
 		}
 
 		return math.Pow(base, exp)
+	case "TAX_TOTAL", "TAX_AMOUNT":
+		qty, price, rate := jsToNumber(arg(0)), jsToNumber(arg(1)), jsToNumber(arg(2))
+		for _, n := range []float64{qty, price, rate} {
+			if math.IsNaN(n) || math.IsInf(n, 0) {
+				return ""
+			}
+		}
+
+		factor := rate / 100
+		if fn == "TAX_TOTAL" {
+			factor = 1 + rate/100
+		}
+
+		return roundDecimals(float64(qty*price*factor), 2, math.Round)
 	case "IF":
 		if jsTruthy(arg(0)) {
 			return arg(1)
