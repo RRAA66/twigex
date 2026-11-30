@@ -46,6 +46,9 @@ SPDX-License-Identifier: AGPL-3.0-only
             novalidate
             @submit.prevent="submit"
         >
+            <div v-if="coverSrc" class="overflow-hidden rounded-t">
+                <FormCoverImage :src="coverSrc" :position="app.cover_position ?? 50" />
+            </div>
             <div class="space-y-2 px-6 pt-8 sm:px-10">
                 <p
                     v-if="configChanged"
@@ -61,6 +64,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                 >
                     {{ t("projects.app_builder.access_incomplete") }}
                 </p>
+                <img
+                    v-if="logoSrc"
+                    :src="logoSrc"
+                    :alt="t('projects.app_builder.settings.logo')"
+                    class="h-12 w-auto max-w-48 object-contain"
+                />
                 <h1 class="text-2xl font-bold text-gray-900">
                     {{ app.name || t("projects.app_builder.untitled") }}
                 </h1>
@@ -168,6 +177,8 @@ import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppFillSection from "@/components/Projects/AppBuilder/AppFillSection.vue";
 import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
+import FormCoverImage from "@/components/Projects/Form/FormCoverImage.vue";
+import { formImageUrl } from "@/utils/projects/forms";
 import MyAppSubmissions from "@/components/Projects/AppBuilder/MyAppSubmissions.vue";
 
 const props = defineProps({
@@ -214,6 +225,10 @@ const shownSections = computed(() =>
 );
 
 const accentColor = computed(() => app.value?.accent_color || DEFAULT_ACCENT_COLOR);
+
+const coverSrc = computed(() => formImageUrl(app.value?.workspace_id, app.value?.cover_image));
+
+const logoSrc = computed(() => formImageUrl(app.value?.workspace_id, app.value?.logo));
 
 const canSubmit = computed(() => !app.value?.access_incomplete);
 

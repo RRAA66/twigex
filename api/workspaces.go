@@ -2759,6 +2759,8 @@ func (a *API) initWorkspaceApps() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.getWorkspaceApp)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.updateWorkspaceApp)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.deleteWorkspaceApp)).Methods("DELETE")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/images/{kind}", a.requireWorkspaceRoles(a.setAppImage)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/images/{kind}", a.requireWorkspaceRoles(a.removeAppImage)).Methods("DELETE")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions", a.requireWorkspaceRoles(a.getAppSessions)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.requireWorkspaceRoles(a.exportAppSessionsCSV)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.requireWorkspaceRoles(a.getSessionDetail)).Methods("GET")
@@ -2887,6 +2889,52 @@ func (a *API) updateWorkspaceApp(w http.ResponseWriter, r *http.Request) {
 	params := mux.Vars(r)
 
 	app, appErr := a.app.UpdateWorkspaceApp(r.Context(), params["appId"], params["id"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) setAppImage(w http.ResponseWriter, r *http.Request) {
+	files, ok := parseUploadedFiles(w, r, maxFormImageBytes, "file")
+	if !ok {
+		return
+	}
+
+	if len(files) != 1 {
+		respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
+		return
+	}
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.SetAppImage(r.Context(), params["id"], params["appId"], params["kind"], files[0], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) removeAppImage(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.RemoveAppImage(r.Context(), params["id"], params["appId"], params["kind"], *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

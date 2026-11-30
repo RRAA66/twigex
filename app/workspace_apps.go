@@ -14,6 +14,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,13 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 	if appErr := a.checkAppSectionTables(ctx, user, req.Sections); appErr != nil {
 		return nil, appErr
 	}
+
+	if appErr := checkAppLook(req); appErr != nil {
+		return nil, appErr
+	}
+
+	// Its images are set through their own calls, once the app exists.
+	req.CoverImage, req.Logo = "", ""
 
 	token, err := generateAppToken()
 	if err != nil {
@@ -493,6 +501,26 @@ func (f *appSectionFilter) tables(workspaceID string) map[string]bool {
 	return f.visible[workspaceID]
 }
 
+var appAccentColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// checkAppLook refuses an accent that is not a colour and a field default the
+// app page does not know.
+func checkAppLook(app model.WorkspaceApp) *model.AppError {
+	if app.AccentColor != "" && !appAccentColor.MatchString(app.AccentColor) {
+		return model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
+	for _, s := range app.Sections {
+		for _, f := range s.Fields {
+			if f.DefaultValue != "" && f.DefaultValue != model.AppFieldDefaultToday {
+				return model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+		}
+	}
+
+	return nil
+}
+
 func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string, req model.WorkspaceApp, user model.User) (*model.WorkspaceApp, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -517,6 +545,16 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	if current == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
+
+	if appErr := checkAppLook(req); appErr != nil {
+		return nil, appErr
+	}
+
+	if req.AccentColor == "" {
+		req.AccentColor = current.AccentColor
+	}
+
+	req.CoverImage, req.CoverPosition, req.Logo = current.CoverImage, current.CoverPosition, current.Logo
 
 	incoming := make(map[string]struct{}, len(req.Sections))
 	for _, s := range req.Sections {
@@ -575,6 +613,11 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	var images []model.WorkspaceAttachment
+	if app, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID); err == nil && app != nil {
+		images = a.appImages(app)
+	}
+
 	deleted, err := a.Store.Workspace.DeleteApp(ctx, appID, workspaceID)
 	if err != nil {
 		tlog.Errorw("Failed to delete workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
@@ -586,6 +629,14 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	}
 
 	a.removePendingAppFiles(ctx, appID)
+
+	for _, image := range images {
+		if err := a.Store.Workspace.SetAppImage(ctx, appID, strings.TrimPrefix(image.FieldID, "app_"), nil, image.ID); err != nil {
+			tlog.Warnw("Failed to remove a deleted app's image", "app_id", appID, "file_id", image.ID, "error", err)
+		}
+
+		a.removeFormImageFile(ctx, image)
+	}
 
 	return nil
 }

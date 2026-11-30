@@ -34,11 +34,22 @@ export function usePublicAppSubmit(sections) {
     // stay until the link is safe, not merely filled.
     const unsafeLinks = new Set();
 
+    // A date that defaults to today starts as the day where the user is.
+    function todayText() {
+        const d = new Date();
+
+        return [
+            d.getFullYear(),
+            String(d.getMonth() + 1).padStart(2, "0"),
+            String(d.getDate()).padStart(2, "0"),
+        ].join("-");
+    }
+
     function makeEmptyRow(section) {
         const row = {};
 
         for (const field of section.fields || []) {
-            row[field.header_name] = "";
+            row[field.header_name] = field.default_value === "today" ? todayText() : "";
         }
 
         return row;

@@ -194,6 +194,18 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("shows the app's cover and logo", async () => {
+        appService.getPublicApp.mockResolvedValue({
+            data: { ...app, cover_image: "f-cover", cover_position: 30, logo: "f-logo" },
+        });
+        const w = await mountFill();
+        const srcs = w.findAll("img").map((img) => img.attributes("src"));
+
+        expect(srcs).toContain("/api/workspaces/w1/file/f-cover");
+        expect(srcs).toContain("/api/workspaces/w1/file/f-logo");
+        w.unmount();
+    });
+
     it("says why the server refused, as an alert", async () => {
         appService.submitPublicApp.mockRejectedValue(httpError(400, "Too many rows"));
         const w = await mountFill();

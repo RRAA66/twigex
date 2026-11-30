@@ -930,10 +930,15 @@ type WorkspaceAppSectionField struct {
 	TableColumn      bool               `json:"table_column"`
 	ColumnWidth      int                `json:"column_width,omitempty"`
 	VisibilityRule   *AppVisibilityRule `json:"visibility_rule,omitempty"`
+	// DefaultValue fills an empty field: AppFieldDefaultToday for a date.
+	DefaultValue string `json:"default_value,omitempty"`
 	// ReadOnly is set for the user reading the app: their role may see the
 	// field but not change it. It is not stored.
 	ReadOnly bool `json:"read_only,omitempty"`
 }
+
+// AppFieldDefaultToday fills a date field with the day the app is filled in.
+const AppFieldDefaultToday = "today"
 
 // AppVisibilityRule makes an app field's Required flag depend on other
 // fields: one condition, or several Conditions joined by Combinator ("and"

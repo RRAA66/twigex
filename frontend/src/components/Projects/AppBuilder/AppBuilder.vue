@@ -121,7 +121,13 @@
                 @remove="removeSection"
                 @apply-view="applyView"
             />
-            <AppBuilderSettings v-else :app="currentApp" @update="updateApp" />
+            <AppBuilderSettings
+                v-else
+                :app="currentApp"
+                :workspace-id="workspaceId"
+                @update="updateApp"
+                @set-image="setImage"
+            />
         </fieldset>
         <AppBuilderPreview
             v-if="previewOpened"
@@ -221,6 +227,7 @@ const {
     typeChangeConfirm,
     load,
     updateApp,
+    setImage,
     saveApp,
     addSection,
     updateSection,

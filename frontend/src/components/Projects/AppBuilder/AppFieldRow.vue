@@ -86,6 +86,13 @@
                     @update:model-value="emit('update', { required: $event })"
                 />
             </div>
+            <BaseSelect
+                v-if="isDate"
+                :model-value="field.defaultValue || ''"
+                :label="t('projects.app_builder.field.default_value')"
+                :options="defaultOptions"
+                @update:model-value="emit('update', { defaultValue: $event })"
+            />
             <div v-if="inTable" class="col-span-2">
                 <BaseCheckbox
                     :model-value="field.tableColumn !== false"
@@ -211,6 +218,13 @@ const columnOptions = computed(() =>
         label: t.value(`projects.app_builder.field.col_${value}`),
     })),
 );
+
+const isDate = computed(() => ["date", "default_date"].includes(props.field.fieldType));
+
+const defaultOptions = computed(() => [
+    { value: "", label: t.value("projects.app_builder.field.default_none") },
+    { value: "today", label: t.value("projects.app_builder.field.default_today") },
+]);
 
 const nameFillOptions = computed(() => {
     const options = [{ value: "", label: t.value("projects.app_builder.none_option") }];
