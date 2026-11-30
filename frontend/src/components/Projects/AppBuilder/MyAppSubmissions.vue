@@ -20,7 +20,12 @@ SPDX-License-Identifier: AGPL-3.0-only
         <ul v-else class="divide-y divide-gray-100">
             <li v-for="session in sessions" :key="session.id" class="py-2">
                 <div class="flex items-center justify-between text-sm">
-                    <span class="text-gray-700">{{ getDateAndTime(session.submitted_at) }}</span>
+                    <span class="text-gray-700">
+                        <span v-if="session.title" class="mr-2 font-medium text-gray-900">
+                            {{ session.title }}
+                        </span>
+                        {{ getDateAndTime(session.submitted_at) }}
+                    </span>
                     <button
                         type="button"
                         class="rounded text-sm font-medium text-indigo-600 hover:text-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
@@ -94,7 +99,7 @@ const props = defineProps({
 });
 
 const alertStore = useAlertStore();
-const { getDateAndTime } = useDateOperations();
+const { getDate, getDateAndTime, getTimestampFromDateString } = useDateOperations();
 const headingId = useId();
 
 const sessions = ref([]);
@@ -105,12 +110,16 @@ function visibleSections(detail) {
     return (detail.sections || []).filter((s) => (s.tasks || []).length > 0);
 }
 
-// A calculation shows as the app page showed it.
+// A calculation shows as the app page showed it, a date as the grid shows it.
 function shownValue(field, value) {
     const text = String(value ?? "").trim();
 
     if (field.field_type === "calculations" && text !== "" && Number.isFinite(Number(text))) {
         return formatCellValue(Number(text), { formula: field.formula });
+    }
+
+    if (["date", "default_date"].includes(field.field_type) && text !== "") {
+        return getDate(getTimestampFromDateString(text)) || text;
     }
 
     return submissionCellText(value);

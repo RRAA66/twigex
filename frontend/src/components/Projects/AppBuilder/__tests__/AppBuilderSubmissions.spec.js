@@ -21,6 +21,7 @@ const sessions = [
         submitted_by: "u1",
         submitted_at: 1792510423,
         submitter_info: { id: "u1", name: "Anna", lastname: "Berg", photo: "" },
+        title: "INV-0004",
     },
     { id: "bbbbbbbb2222", submitted_by: "", submitted_at: 1792510000 },
 ];
@@ -95,6 +96,7 @@ describe("AppBuilderSubmissions", () => {
             "Date",
             "Details",
         ]);
+        expect(rows[0].text()).toContain("INV-0004");
         expect(rows[0].text()).toContain("#aaaaaaaa");
         expect(rows[0].text()).toContain("Anna Berg");
         expect(rows[1].text()).toContain("Public link");
