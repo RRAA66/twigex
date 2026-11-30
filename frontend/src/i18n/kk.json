@@ -2483,6 +2483,7 @@
     "projects.form_view.success.saved": "Пішін сәтті сақталды",
     "projects.form_view.view_type": "Форма",
     "projects.form_view.no_access": "Бұл форманы ашу үшін көріністерді өңдеу рұқсаты қажет.",
+    "projects.form_view.view_only": "Бұл форманы көре аласыз, бірақ өңдей алмайсыз.",
     "projects.form_view.viewer.fill_and_see": "Бұл пішінді сілтемесі арқылы толтыра аласыз және ол арқылы не жіберілгенін төменнен көре аласыз.",
     "projects.form_view.viewer.ask_for_link": "Бұл пішінді толтыра аласыз: оның сілтемесін пішінді жасаған адамнан сұраңыз.",
     "projects.form_view.viewer.fill_in": "Пішінді толтыру",
