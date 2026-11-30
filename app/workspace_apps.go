@@ -1475,13 +1475,7 @@ type appSectionTable struct {
 type appSectionCalc struct {
 	field   string
 	formula *model.FormulaSpec
-	// raw is the formula as the section holds it, for appCalculation.
-	raw interface{}
 }
-
-// The forms export's evaluator leaves these out; the app's own works them out
-// as the grid does.
-var appOnlyCalculations = map[string]bool{"TAX_TOTAL": true, "TAX_AMOUNT": true}
 
 // appSessionRowIDs are the ids of the rows sessions added and of the records
 // they picked, by session and section, each in the order sent.
@@ -1583,7 +1577,7 @@ func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable
 
 			var spec model.FormulaSpec
 			if raw, err := json.Marshal(f.Formula); err == nil && json.Unmarshal(raw, &spec) == nil && spec.IsValid() {
-				t.calcs = append(t.calcs, appSectionCalc{field: f.HeaderName, formula: &spec, raw: f.Formula})
+				t.calcs = append(t.calcs, appSectionCalc{field: f.HeaderName, formula: &spec})
 			}
 		}
 	}
@@ -1595,7 +1589,7 @@ func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable
 // calculate works a section's calculations out from each row as Grid and
 // the forms export do, so a row edited since it was sent shows them as they
 // are now. The values stored when it was sent are not read.
-func (r *appSessionReader) calculate(t *appSectionTable, fields []model.WorkspaceAppSectionField, rows []map[string]interface{}) {
+func (r *appSessionReader) calculate(t *appSectionTable, rows []map[string]interface{}) {
 	if len(t.calcs) == 0 {
 		return
 	}
@@ -1603,12 +1597,7 @@ func (r *appSessionReader) calculate(t *appSectionTable, fields []model.Workspac
 	for _, row := range rows {
 		values := calculationRow(row)
 		for _, c := range t.calcs {
-			v := formCalculation(c.formula, values, r.loc, r.now)
-			if appOnlyCalculations[strings.ToUpper(c.formula.Name)] {
-				v, _ = appCalculation(c.raw, fields, values)
-			}
-
-			if v != "" {
+			if v := formCalculation(c.formula, values, r.loc, r.now); v != "" {
 				row[c.field] = v
 			} else {
 				row[c.field] = nil
@@ -1649,7 +1638,7 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 		r.a.restrictLinkedItems(ctx, rows, t.headers, r.user, sec.WorkspaceID)
 	}
 
-	r.calculate(t, sec.Fields, rows)
+	r.calculate(t, rows)
 	if t.headers != nil {
 		r.a.hydrateFileAttachments(ctx, rows, t.headers, sec.TableID)
 		r.a.resolveUserFields(ctx, rows, t.headers)
@@ -1703,9 +1692,18 @@ func csvCellText(v interface{}) string {
 }
 
 // A value prints as the submission shows it: a number field whole, a
-// decimal or a calculation's number with two decimals, and a checkbox as
-// TRUE or FALSE, as a calculation gives it.
-func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
+// decimal with two decimals, a calculation's number with up to two (an
+// Advanced one with two), a date in the task report's layout, and a checkbox
+// as TRUE or FALSE, as a calculation gives it.
+func csvFieldText(f model.WorkspaceAppSectionField, v interface{}, dateLayout string) string {
+	if d, ok := v.(time.Time); ok && (f.FieldType == "date" || f.FieldType == "default_date") {
+		if d.IsZero() {
+			return ""
+		}
+
+		return d.Format(dateLayout)
+	}
+
 	text := csvCellText(v)
 
 	switch f.FieldType {
@@ -1713,9 +1711,21 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
 		if n, err := strconv.ParseFloat(text, 64); err == nil {
 			return strconv.FormatFloat(n, 'f', 0, 64)
 		}
-	case "decimal", "calculations":
+	case "decimal":
 		if n, err := strconv.ParseFloat(text, 64); err == nil {
 			return strconv.FormatFloat(n, 'f', 2, 64)
+		}
+	case "calculations":
+		if n, err := strconv.ParseFloat(text, 64); err == nil {
+			if isExpressionFormula(f.Formula) {
+				return strconv.FormatFloat(roundDecimals(n, 2, math.Round), 'f', 2, 64)
+			}
+
+			return formulaCalc{}.format(n)
+		}
+	case "date", "default_date":
+		if d, err := time.Parse("2006-01-02", text); err == nil {
+			return d.Format(dateLayout)
 		}
 	case "bool", "checkbox":
 		if text == "1" || strings.EqualFold(text, "true") {
@@ -1728,14 +1738,19 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}) string {
 	return text
 }
 
+func isExpressionFormula(formula interface{}) bool {
+	spec, _ := formula.(map[string]interface{})
+	return spec["type"] == "expression"
+}
+
 // A checkbox never ticked is as unticked: FALSE, as a calculation gives it.
-func csvTaskText(f model.WorkspaceAppSectionField, task map[string]interface{}) (string, bool) {
+func csvTaskText(f model.WorkspaceAppSectionField, task map[string]interface{}, dateLayout string) (string, bool) {
 	if !f.Visible {
 		return "", false
 	}
 
 	if v, ok := task[f.HeaderName]; ok && v != nil {
-		return csvFieldText(f, v), true
+		return csvFieldText(f, v, dateLayout), true
 	}
 
 	if f.FieldType == "bool" || f.FieldType == "checkbox" {
@@ -1934,7 +1949,7 @@ func (e *AppSessionsExport) writeSession(out *csv.Writer, s model.WorkspaceAppSe
 		if sec.SectionType != "repeating" && sec.SectionType != "list" {
 			for _, task := range sec.Tasks {
 				for _, f := range sec.Headers {
-					if text, ok := csvTaskText(f, task); ok {
+					if text, ok := csvTaskText(f, task, e.dateLayout); ok {
 						singleVals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = text
 					}
 				}
@@ -1947,7 +1962,7 @@ func (e *AppSessionsExport) writeSession(out *csv.Writer, s model.WorkspaceAppSe
 		for _, task := range sec.Tasks {
 			vals := map[appExportColumn]string{}
 			for _, f := range sec.Headers {
-				if text, ok := csvTaskText(f, task); ok {
+				if text, ok := csvTaskText(f, task, e.dateLayout); ok {
 					vals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = text
 				}
 			}
