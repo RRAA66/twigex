@@ -243,6 +243,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             <input
                                                 type="checkbox"
                                                 :checked="allTablesHavePerm(action.value)"
+                                                :aria-label="
+                                                    t(
+                                                        'projects.create_role.per_table.action_for_all',
+                                                        {
+                                                            action: action.label,
+                                                        },
+                                                    )
+                                                "
                                                 :indeterminate="
                                                     !allTablesHavePerm(action.value) &&
                                                     someTablesHavePerm(action.value)
@@ -269,6 +277,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 <input
                                                     type="checkbox"
                                                     :checked="allActionsForTable(table.id)"
+                                                    :aria-label="
+                                                        t(
+                                                            'projects.create_role.per_table.all_actions_for',
+                                                            {
+                                                                table: tableLabel(table),
+                                                            },
+                                                        )
+                                                    "
                                                     :indeterminate="
                                                         !allActionsForTable(table.id) &&
                                                         someActionsForTable(table.id)
@@ -307,6 +323,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             <input
                                                 type="checkbox"
                                                 :checked="hasTablePerm(table.id, action.value)"
+                                                :aria-label="
+                                                    t('projects.create_role.per_table.action_for', {
+                                                        action: action.label,
+                                                        table: tableLabel(table),
+                                                    })
+                                                "
                                                 :disabled="
                                                     action.value !== 'view' &&
                                                     !(
@@ -650,6 +672,8 @@ const errorDialog = ref(false);
 const error = ref("");
 const loaded = ref(false);
 const savedState = ref(null);
+
+const tableLabel = (table) => table.display_name?.String || table.name;
 
 function formState() {
     return JSON.stringify({

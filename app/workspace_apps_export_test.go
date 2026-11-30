@@ -850,3 +850,28 @@ func TestExportAppSessionsCSV_WritesDatesInTheUsersLayout(t *testing.T) {
 		t.Errorf("want the date as 03/12/2026 for a 12-hour clock, got %q", data)
 	}
 }
+
+// A submission is listed with its main record's Name, so entries can be told
+// apart, unless the viewer may not see that Name.
+func TestAppSessions_NameEachSessionAfterItsMainRecord(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = nil
+	ws.rows["order-1"]["name"] = "INV-0004"
+
+	sessions, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
+	if appErr != nil {
+		t.Fatalf("GetAppSessions: %v", appErr)
+	}
+	if len(sessions) != 1 || sessions[0].Title != "INV-0004" {
+		t.Errorf("sessions = %+v, want the one titled INV-0004", sessions)
+	}
+
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"name": model.FieldAccessHidden}}}
+	sessions, _, appErr = a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0)
+	if appErr != nil {
+		t.Fatalf("GetAppSessions: %v", appErr)
+	}
+	if len(sessions) != 1 || sessions[0].Title != "" {
+		t.Errorf("sessions = %+v, want no title where the Name is hidden", sessions)
+	}
+}

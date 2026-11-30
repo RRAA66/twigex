@@ -958,6 +958,8 @@ type WorkspaceAppSession struct {
 	SubmittedBy   string          `json:"submitted_by"`
 	SubmittedAt   int64           `json:"submitted_at"`
 	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
+	// Title is the Name of the session's main record, when the reader sees it.
+	Title string `json:"title,omitempty"`
 }
 
 // AppSessionScope is an app section whose rows a viewer sees: the rows of

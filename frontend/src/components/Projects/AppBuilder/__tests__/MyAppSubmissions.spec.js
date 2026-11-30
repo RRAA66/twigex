@@ -28,6 +28,42 @@ describe("MyAppSubmissions", () => {
         expect(w.text()).toContain("12.11.2026 14:30");
     });
 
+    it("names each entry after its main record and shows dates as the grid does", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({
+            data: [{ id: "s1", submitted_at: 1, title: "INV-0004" }],
+        });
+        appService.getMyAppSubmission.mockResolvedValue({
+            data: {
+                sections: [
+                    {
+                        section_id: "f1",
+                        section_name: "Invoices",
+                        headers: [
+                            {
+                                header_name: "invoice_date",
+                                label: "Invoice date",
+                                field_type: "date",
+                                visible: true,
+                            },
+                        ],
+                        tasks: [{ invoice_date: "2026-11-30T00:00:00Z" }],
+                    },
+                ],
+            },
+        });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+
+        await flushPromises();
+        expect(w.find("li").text()).toContain("INV-0004");
+
+        await w.find("button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        expect(w.find("dd").text()).toBe("30.11.2026");
+    });
+
     it("labels a built-in field in the user's language and others as typed", async () => {
         setActivePinia(createPinia());
         appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
