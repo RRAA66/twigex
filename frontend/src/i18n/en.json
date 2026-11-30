@@ -2441,6 +2441,7 @@
     "projects.form_view.success.saved": "Form saved successfully",
     "projects.form_view.view_type": "Form",
     "projects.form_view.no_access": "You need permission to edit views to open this form.",
+    "projects.form_view.view_only": "You can view this form but not edit it.",
     "projects.form_view.viewer.fill_and_see": "You can still fill in this form through its link and see below what was sent with it.",
     "projects.form_view.viewer.ask_for_link": "You can still fill in this form: ask whoever built it for its link.",
     "projects.form_view.viewer.fill_in": "Fill in the form",
