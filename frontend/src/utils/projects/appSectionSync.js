@@ -289,6 +289,12 @@ export function syncNameFill(dataStore, sections) {
     }
 }
 
+// The fields a section's totals fill in on submit.
+export function aggregationTargets(section) {
+    return new Set(aggregationRules(section).map((rule) => rule.target_field));
+}
+
+// The totals a form does not already show as its own fields.
 export function computeAggregatedTotals(dataStore, sections) {
     const formSection = sections.find((s) => sectionType(s) === "form");
 
@@ -302,6 +308,7 @@ export function computeAggregatedTotals(dataStore, sections) {
     const fieldMap = Object.fromEntries((formSection.fields || []).map((f) => [headerKey(f), f]));
 
     return rules
+        .filter((rule) => !fieldMap[rule.target_field]?.visible)
         .map((rule) => ({
             label: fieldMap[rule.target_field]?.label || rule.target_field,
             value: Math.round((toNumber(formRow[rule.target_field]) || 0) * 100) / 100,

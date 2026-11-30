@@ -714,6 +714,10 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 	}
 
 	for _, row := range forms {
+		if appErr := a.fillAppRowName(ctx, user, row, rows); appErr != nil {
+			return write, appErr
+		}
+
 		if appErr := a.numberAppRow(ctx, row); appErr != nil {
 			return write, appErr
 		}
@@ -739,7 +743,9 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 			continue
 		}
 
-		fillAppRowName(row, rows)
+		if appErr := a.fillAppRowName(ctx, user, row, rows); appErr != nil {
+			return write, appErr
+		}
 
 		rowWrite, appErr := a.appRowWrite(user, row, now)
 		if appErr != nil {
@@ -816,27 +822,45 @@ func (a *App) numberAppRow(ctx context.Context, row *appSubmitRow) *model.AppErr
 	return nil
 }
 
-func fillAppRowName(row *appSubmitRow, rows []*appSubmitRow) {
+// fillAppRowName names a row from the field the builder chose: the row's own
+// field when it names the row's own section, else the field of that section's
+// row. A picked record gives its name, as the grid shows the link.
+func (a *App) fillAppRowName(ctx context.Context, user model.User, row *appSubmitRow, rows []*appSubmitRow) *model.AppError {
 	section := row.section
 	if section.NameFillSectionID == "" || section.NameFillField == "" {
-		return
+		return nil
 	}
 
 	if name, _ := row.fields["name"].(string); name != "" {
-		return
+		return nil
 	}
 
-	for _, src := range rows {
-		if src.section.ID != section.NameFillSectionID {
-			continue
+	src := row
+	if section.NameFillSectionID != section.ID {
+		i := slices.IndexFunc(rows, func(r *appSubmitRow) bool { return r.section.ID == section.NameFillSectionID })
+		if i < 0 {
+			return nil
 		}
 
-		if name := nameFillDisplayValue(src.fields[section.NameFillField]); name != "" {
-			row.fields["name"] = name
-		}
-
-		return
+		src = rows[i]
 	}
+
+	value := src.fields[section.NameFillField]
+	name := nameFillDisplayValue(value)
+	if linkedTableID, isLink := src.section.linkFields[section.NameFillField]; isLink {
+		if ids := linkIDs(value); len(ids) > 0 {
+			var appErr *model.AppError
+			if name, appErr = a.appFetchedValue(ctx, user, src.section.WorkspaceID, linkedTableID, ids[len(ids)-1], "name"); appErr != nil {
+				return appErr
+			}
+		}
+	}
+
+	if name != "" {
+		row.fields["name"] = name
+	}
+
+	return nil
 }
 
 func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.AppRowWrite, *model.AppError) {
