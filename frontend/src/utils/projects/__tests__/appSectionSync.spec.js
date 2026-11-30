@@ -223,6 +223,45 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(store.sec1[1].total).toBe("5");
         });
 
+        it("recomputeSectionCalcFields reads a hidden field fetched from a picked record", () => {
+            const section = {
+                fields: [
+                    s.field("net", { ...s.fieldType("decimal"), visible: true }),
+                    s.field("rate", {
+                        ...s.fieldType("decimal"),
+                        visible: false,
+                        fetch_from_field: "product",
+                        fetchFromField: "product",
+                    }),
+                    s.field("vat", {
+                        ...s.fieldType("calculations"),
+                        formula: { type: "expression", source: "[net] * [rate] / 100" },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ net: "10", rate: "21" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].vat).toBe("2.1");
+        });
+
+        it("recomputeSectionCalcFields shows a date result as a date", () => {
+            const section = {
+                fields: [
+                    s.field("day", { ...s.fieldType("date"), visible: true }),
+                    s.field("days", { ...s.fieldType("number"), visible: true }),
+                    s.field("due", {
+                        ...s.fieldType("calculations"),
+                        formula: { type: "expression", source: "[day] + [days]" },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ day: "2026-11-30", days: "14" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].due).toBe("14.12.2026");
+        });
+
         it("recomputeSectionCalcFields works from numbers as they are stored", () => {
             const section = {
                 fields: [
