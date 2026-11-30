@@ -54,6 +54,17 @@ describe("FormulaFieldEditor", () => {
         expect(w.find(`label[for='${box.attributes("id")}']`).text()).toBe("Expression");
     });
 
+    it("says a TAX function takes the rate in percent once the expression uses one", async () => {
+        const { editor, w } = mountEditor();
+
+        editor.mode.value = "advanced";
+        await nextTick();
+        expect(w.text()).not.toContain("21 for 21%");
+
+        await w.find("textarea").setValue("TAX_TOTAL([Qty], 3.5, 21)");
+        expect(w.text()).toContain("21 for 21%");
+    });
+
     it("names each argument's control after the argument", async () => {
         const { editor, w } = mountEditor();
 
