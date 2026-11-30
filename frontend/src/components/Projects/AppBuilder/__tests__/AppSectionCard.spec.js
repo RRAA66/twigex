@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import AppSectionCard from "@/components/Projects/AppBuilder/AppSectionCard.vue";
 import AppFieldRow from "@/components/Projects/AppBuilder/AppFieldRow.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
+import draggable from "vuedraggable";
 
 const invoices = {
     id: "s1",
@@ -47,6 +48,14 @@ function iconButton(w, label) {
 }
 
 describe("AppSectionCard", () => {
+    // Without the fallback the browser's own drag drops a quickly dragged
+    // field one place off.
+    it("drags fields with the mouse rather than the browser's drag and drop", () => {
+        const w = mountCard();
+
+        expect(w.findComponent(draggable).vm.$attrs["force-fallback"]).toBe(true);
+    });
+
     it("names its access and type selects", () => {
         const w = mountCard();
         const [perm, type] = w.findAllComponents(BaseSelect);
