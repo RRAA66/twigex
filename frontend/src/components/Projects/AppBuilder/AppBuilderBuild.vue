@@ -15,6 +15,7 @@
                 :model-value="app.sections"
                 item-key="id"
                 handle=".app-section-drag-handle"
+                :force-fallback="true"
                 class="space-y-3"
                 @update:model-value="emit('reorder', $event)"
             >
