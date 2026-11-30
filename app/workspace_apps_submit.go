@@ -601,11 +601,21 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 		forms = append(forms, row)
 	}
 
-	for _, row := range forms {
-		if appErr := a.fillAppRowName(ctx, user, row, rows); appErr != nil {
-			return write, appErr
-		}
+	// A Name may come from another section's Name that is itself filled,
+	// so the rows are named twice: the second pass sees the first's names.
+	for range 2 {
+		for _, row := range rows {
+			if row.section.SectionType == "list" {
+				continue
+			}
 
+			if appErr := a.fillAppRowName(ctx, user, row, rows); appErr != nil {
+				return write, appErr
+			}
+		}
+	}
+
+	for _, row := range forms {
 		if appErr := a.numberAppRow(ctx, row); appErr != nil {
 			return write, appErr
 		}
@@ -629,10 +639,6 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 	for _, row := range rows {
 		if row.section.SectionType != "repeating" {
 			continue
-		}
-
-		if appErr := a.fillAppRowName(ctx, user, row, rows); appErr != nil {
-			return write, appErr
 		}
 
 		rowWrite, appErr := a.appRowWrite(user, row, now)
