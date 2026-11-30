@@ -870,3 +870,52 @@ func TestAppSessions_NameEachSessionAfterItsMainRecord(t *testing.T) {
 		t.Errorf("sessions = %+v, want no title where the Name is hidden", sessions)
 	}
 }
+
+// What the app works out, a calculation or a section's total, is shown in its
+// submissions even when the fill page hides it; another hidden field is not.
+func TestSubmissions_ShowWhatTheAppWorksOutEvenWhenHidden(t *testing.T) {
+	product := map[string]any{"name": "PRODUCT", "args": []any{map[string]any{"type": "field", "value": "qty"}, map[string]any{"type": "field", "value": "price"}}}
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
+			AggregationRules: []model.AggregationRule{{TargetField: "net", SourceSectionID: "sec-x", SourceField: "x", Op: "SUM"}},
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+				{HeaderName: "price", Label: "Price", Visible: false, FieldType: "decimal"},
+				{HeaderName: "total", Label: "Total", Visible: false, FieldType: "calculations", Formula: product},
+				{HeaderName: "net", Label: "Net", Visible: false, FieldType: "decimal"},
+			},
+		}}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		rows:        map[string]map[string]interface{}{"order-1": {"id": "order-1", "qty": int64(2), "price": "3.50", "net": "7.00"}},
+	}
+	a := exportAppTestApp(ws)
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("export: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(records[0][3:], ","); got != "Order: Qty,Order: Total,Order: Net" {
+		t.Errorf("columns = %s, want Qty, the hidden Total and the hidden Net, not the hidden Price", got)
+	}
+	if got := strings.Join(records[1][3:], ","); got != "2,7,7.00" {
+		t.Errorf("cells = %s", got)
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("detail: %+v", appErr)
+	}
+	shown := map[string]bool{}
+	for _, f := range detail.Sections[0].Headers {
+		shown[f.HeaderName] = f.Visible
+	}
+	if !shown["qty"] || shown["price"] || !shown["total"] || !shown["net"] {
+		t.Errorf("shown in the detail = %v, want qty, total and net", shown)
+	}
+}

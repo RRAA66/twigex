@@ -82,6 +82,7 @@ describe("AppFill", () => {
         expect(w.find("h1").text()).toBe("Invoice");
         expect(w.text()).toContain("Bill a client");
         expect(w.find("h2").text()).toBe("Invoices");
+        expect(w.find("h2").element.nextElementSibling?.textContent ?? "").not.toContain("Form");
         expect(w.text()).not.toContain("Secret");
         expect(w.find("[aria-readonly='true']").text()).toBe("Auto-generated");
 
