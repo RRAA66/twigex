@@ -694,12 +694,18 @@ func TestExportAppSessionsCSV_PrintsNumbersAsTheSubmissionShowsThem(t *testing.T
 			{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
 			{HeaderName: "price", Label: "Price", Visible: true, FieldType: "decimal"},
 			{HeaderName: "total", Label: "Total", Visible: true, FieldType: "calculations"},
+			{HeaderName: "gross", Label: "Gross", Visible: true, FieldType: "calculations", Formula: map[string]any{"type": "expression", "source": "[qty] * 3.75"}},
 			{HeaderName: "code", Label: "Code", Visible: true, FieldType: "text"},
+			{HeaderName: "ordered", Label: "Ordered", Visible: true, FieldType: "date"},
+			{HeaderName: "due_date", Label: "Due", Visible: true, FieldType: "default_date"},
 		},
-		map[string]interface{}{"id": "order-1", "qty": int64(2), "price": "10.00", "total": 4.5, "code": "007"},
+		map[string]interface{}{"id": "order-1", "qty": int64(2), "price": "10.00", "total": 4.5, "code": "007",
+			"ordered": time.Date(2026, 3, 12, 0, 0, 0, 0, time.UTC), "due_date": "2026-04-03"},
 	)
 
-	want := []string{"2", "10.00", "4.50", "007"}
+	// As the submission shows them: a Simple calculation with up to two
+	// decimals, an Advanced one with two, dates as the grid's task report.
+	want := []string{"2", "10.00", "4.5", "7.50", "007", "12.03.2026", "03.04.2026"}
 	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("cells = %v, want %v", got, want)
 	}
@@ -776,7 +782,7 @@ func TestExportAppSessionsCSV_WorksCalculationsOutFromTheRowAsItIsNow(t *testing
 	}
 
 	records := exportSingleOrder(t, fields, row())
-	want := []string{"3", "7.50", "11.00", "2026.00", "9.00"}
+	want := []string{"3", "7.5", "11", "2026", "9"}
 	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("cells = %v, want %v", got, want)
 	}
@@ -799,9 +805,8 @@ func TestExportAppSessionsCSV_WorksCalculationsOutFromTheRowAsItIsNow(t *testing
 	}
 }
 
-// TAX_TOTAL and TAX_AMOUNT, which the forms export does not work out, come
-// from the app's own evaluator, so they are not left empty; 3.50 at 21% is
-// 4.24 as the grid shows it.
+// TAX_TOTAL and TAX_AMOUNT are worked out too, not left empty; 3.50 at 21%
+// is 4.24 as the grid shows it.
 func TestExportAppSessionsCSV_WorksTaxCalculationsOut(t *testing.T) {
 	tax := func(name string) map[string]any {
 		return map[string]any{"name": name, "args": []any{map[string]any{"type": "field", "value": "qty"}, map[string]any{"type": "field", "value": "price"}, map[string]any{"type": "const", "value": "21"}}}
@@ -821,5 +826,27 @@ func TestExportAppSessionsCSV_WorksTaxCalculationsOut(t *testing.T) {
 	want := []string{"1", "3.50", "4.24", "0.74", "4.24"}
 	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("cells = %v, want %v", got, want)
+	}
+}
+
+// A date follows the user's clock setting, as the task report does.
+func TestExportAppSessionsCSV_WritesDatesInTheUsersLayout(t *testing.T) {
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form", Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "ordered", Label: "Ordered", Visible: true, FieldType: "date"},
+			}},
+		}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		rows:        map[string]map[string]interface{}{"order-1": {"id": "order-1", "ordered": time.Date(2026, 3, 12, 0, 0, 0, 0, time.UTC)}},
+	}
+
+	data, appErr := exportAppCSV(exportAppTestApp(ws), model.User{ID: "u1"}, 0, 0, "UTC", "12h")
+	if appErr != nil {
+		t.Fatalf("export: %+v", appErr)
+	}
+	if !strings.Contains(string(data), ",03/12/2026") {
+		t.Errorf("want the date as 03/12/2026 for a 12-hour clock, got %q", data)
 	}
 }
