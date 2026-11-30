@@ -19,7 +19,15 @@ SPDX-License-Identifier: AGPL-3.0-only
             ]"
         >
             <LockClosedIcon class="h-8 w-8 text-gray-400" aria-hidden="true" />
-            <p class="text-sm text-gray-500">{{ t("projects.form_view.no_access") }}</p>
+            <p class="text-sm text-gray-500">
+                {{
+                    t(
+                        canSeeSubmissions
+                            ? "projects.form_view.view_only"
+                            : "projects.form_view.no_access",
+                    )
+                }}
+            </p>
             <p class="max-w-md text-sm text-gray-500">{{ t(viewerMessageKey) }}</p>
             <RouterLink
                 v-if="canFillForm && viewerToken"
