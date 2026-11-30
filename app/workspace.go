@@ -6123,6 +6123,22 @@ func (a *App) GetWorkspaceAttachment(ctx context.Context, fileID, workspaceID st
 		return attachment, nil
 	}
 
+	// An app's cover and logo are shown to whoever may open the app.
+	app, appErr := a.appOfImage(ctx, attachment)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if app != nil {
+		if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
+			if _, appErr := a.enforceAppAccessAndLevel(ctx, app, &user); appErr != nil {
+				return nil, appErr
+			}
+		}
+
+		return attachment, nil
+	}
+
 	if !isMember {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}

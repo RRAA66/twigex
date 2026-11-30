@@ -34,6 +34,46 @@
             <h3
                 class="border-b border-gray-100 pb-2 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
             >
+                {{ t("projects.app_builder.settings.look") }}
+            </h3>
+
+            <div>
+                <label :for="`${id}-accent`" class="block text-sm font-medium text-gray-900">
+                    {{ t("projects.app_builder.settings.accent_color") }}
+                </label>
+                <input
+                    :id="`${id}-accent`"
+                    :value="app.accent_color"
+                    type="color"
+                    class="mt-1 h-8 w-24 cursor-pointer rounded border border-gray-200 p-0.5"
+                    @input="emit('update', { accent_color: $event.target.value })"
+                />
+            </div>
+
+            <template v-if="app.id">
+                <FormViewImageInput
+                    :label="t('projects.app_builder.settings.cover_image')"
+                    :alt="t('projects.app_builder.settings.cover_image')"
+                    :src="formImageUrl(workspaceId, app.cover_image)"
+                    @pick="emit('setImage', 'cover', $event)"
+                    @remove="emit('setImage', 'cover', null)"
+                />
+                <FormViewImageInput
+                    :label="t('projects.app_builder.settings.logo')"
+                    :alt="t('projects.app_builder.settings.logo')"
+                    :src="formImageUrl(workspaceId, app.logo)"
+                    contain
+                    @pick="emit('setImage', 'logo', $event)"
+                    @remove="emit('setImage', 'logo', null)"
+                />
+            </template>
+            <p v-else class="text-xs text-gray-500">
+                {{ t("projects.app_builder.settings.images_after_save") }}
+            </p>
+
+            <h3
+                class="border-b border-gray-100 pb-2 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
+            >
                 {{ t("projects.app_builder.settings.after_submit") }}
             </h3>
 
@@ -61,15 +101,18 @@
 <script setup>
 import { useId } from "vue";
 import { t } from "@/i18n/index.js";
+import { formImageUrl } from "@/utils/projects/forms";
+import FormViewImageInput from "@/components/Projects/Form/FormViewImageInput.vue";
 
 defineProps({
     app: {
         type: Object,
         required: true,
     },
+    workspaceId: { type: String, default: "" },
 });
 
-const emit = defineEmits(["update"]);
+const emit = defineEmits(["update", "setImage"]);
 
 const id = useId();
 

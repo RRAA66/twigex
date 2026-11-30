@@ -8536,11 +8536,11 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			}
 
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO workspace_app_section_fields (id, section_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, fetch_from_field, fetch_from_col, table_column, column_width, visibility_rule)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO workspace_app_section_fields (id, section_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, fetch_from_field, fetch_from_col, table_column, column_width, visibility_rule, default_value)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				f.ID, f.SectionID, f.HeaderName, f.Label, f.Placeholder, f.Description,
 				f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
-				f.FetchFromField, f.FetchFromCol, f.TableColumn, columnWidth, string(visRuleJSON),
+				f.FetchFromField, f.FetchFromCol, f.TableColumn, columnWidth, string(visRuleJSON), f.DefaultValue,
 			); err != nil {
 				return err
 			}
@@ -8714,7 +8714,8 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID strin
 		       COALESCE(f.fetch_from_col, '') AS fetch_from_col,
 		       COALESCE(f.table_column, 1) AS table_column,
 		       COALESCE(f.column_width, 0) AS column_width,
-		       COALESCE(f.visibility_rule, '') AS visibility_rule
+		       COALESCE(f.visibility_rule, '') AS visibility_rule,
+		       f.default_value
 		FROM workspace_app_section_fields f
 		JOIN workspace_app_sections s ON s.id = f.section_id
 		LEFT JOIN workspace_fields wf ON wf.table_id = s.table_id AND wf.field_name = f.header_name AND wf.deleted_at = 0
@@ -8737,7 +8738,7 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID strin
 		if err := rows.Scan(&f.ID, &f.SectionID, &f.HeaderName, &f.Label, &f.Placeholder,
 			&f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition,
 			&f.FieldType, &f.LinkedID, &f.ParentTableID, &f.SingleSelect, &f.WorkspaceFieldID,
-			&rawFormula, &f.FetchFromField, &f.FetchFromCol, &f.TableColumn, &f.ColumnWidth, &rawVisRule); err != nil {
+			&rawFormula, &f.FetchFromField, &f.FetchFromCol, &f.TableColumn, &f.ColumnWidth, &rawVisRule, &f.DefaultValue); err != nil {
 			return nil, err
 		}
 

@@ -426,3 +426,28 @@ func TestGetAppSectionRowsReadsRowsAsGetAppSectionRow(t *testing.T) {
 		}
 	}
 }
+
+func TestAppFieldKeepsItsDefault(t *testing.T) {
+	seedAppSectionTable(t)
+
+	app := appWithFields("name", "due_date")
+	app.Sections[0].Fields[1].DefaultValue = model.AppFieldDefaultToday
+
+	w := &workspaceRepository{Db: testDB}
+	if err := w.CreateApp(context.Background(), app); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+
+	got, err := w.GetApp(context.Background(), app.ID, "w1")
+	if err != nil || got == nil {
+		t.Fatalf("GetApp: %v", err)
+	}
+
+	defaults := map[string]string{}
+	for _, f := range got.Sections[0].Fields {
+		defaults[f.HeaderName] = f.DefaultValue
+	}
+	if defaults["due_date"] != model.AppFieldDefaultToday || defaults["name"] != "" {
+		t.Errorf("defaults = %v, want today on due_date only", defaults)
+	}
+}

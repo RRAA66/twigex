@@ -72,6 +72,20 @@ const appService = {
         return axios.get(`/apps/public/${token}/list/${sectionId}`, { params });
     },
 
+    setAppImage(workspaceId, appId, kind, file) {
+        const data = new FormData();
+
+        data.append("file", file);
+
+        return axios.post(`/workspaces/${workspaceId}/apps/${appId}/images/${kind}`, data, {
+            headers: { "Content-Type": "multipart/form-data" },
+        });
+    },
+
+    removeAppImage(workspaceId, appId, kind) {
+        return axios.delete(`/workspaces/${workspaceId}/apps/${appId}/images/${kind}`);
+    },
+
     uploadPublicAppFiles(token, files) {
         const fd = new FormData();
 

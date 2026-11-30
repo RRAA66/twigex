@@ -89,6 +89,7 @@ function mapSectionFromApi(s) {
             // full/left/right position.
             columnWidthPx: f.column_width || 0,
             visibilityRule: visibilityRuleFromApi(f.visibility_rule),
+            defaultValue: f.default_value || "",
         })),
     };
 }
@@ -109,6 +110,9 @@ export function appDraft(app, workspaceId, members, tables, savedSectionIds = []
         description: app.description || "",
         accent_color: app.accentColor || app.accent_color,
         success_message: app.success_message || "",
+        cover_image: app.cover_image || "",
+        cover_position: app.cover_position ?? 50,
+        logo: app.logo || "",
         workspace_id: workspaceId,
         members: members.map((user) => ({ user_info: user })),
         link_tables: tables.map((table) => ({
@@ -147,6 +151,7 @@ export function appDraft(app, workspaceId, members, tables, savedSectionIds = []
                 table_column: f.tableColumn !== false,
                 column_width: f.columnWidthPx || 0,
                 visibility_rule: visibilityRuleToApi(f.visibilityRule),
+                default_value: f.defaultValue || "",
             })),
         })),
     };
@@ -193,6 +198,7 @@ function appPayload(app, workspaceId) {
                 table_column: f.tableColumn !== false,
                 column_width: f.columnWidthPx || 0,
                 visibility_rule: visibilityRuleToApi(f.visibilityRule),
+                default_value: f.defaultValue || "",
             })),
         })),
     };
@@ -310,6 +316,25 @@ export function useAppBuilder(workspaceId, appId) {
 
     function updateApp(patch) {
         Object.assign(currentApp.value, patch);
+    }
+
+    // An image is stored as soon as it is picked, so it needs a saved app.
+    async function setImage(kind, file) {
+        const app = currentApp.value;
+
+        try {
+            const res = file
+                ? await appService.setAppImage(workspaceId.value, app.id, kind, file)
+                : await appService.removeAppImage(workspaceId.value, app.id, kind);
+
+            Object.assign(app, {
+                cover_image: res.data.cover_image || "",
+                cover_position: res.data.cover_position,
+                logo: res.data.logo || "",
+            });
+        } catch (err) {
+            alertStore.showError(extractErrorMessage(err));
+        }
     }
 
     async function saveApp() {
@@ -596,6 +621,7 @@ export function useAppBuilder(workspaceId, appId) {
         typeChangeConfirm,
         load,
         updateApp,
+        setImage,
         saveApp,
         isSectionAdded,
         addSection,

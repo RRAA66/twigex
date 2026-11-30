@@ -69,3 +69,30 @@ describe("usePublicAppSubmit", () => {
         expect(sent).toEqual({ name: "Order" });
     });
 });
+
+describe("usePublicAppSubmit defaults", () => {
+    it("starts a date that defaults to today on the user's today", () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(2026, 10, 30, 9, 0));
+        const dated = {
+            id: "s2",
+            section_type: "form",
+            fields: [
+                {
+                    header_name: "invoice_date",
+                    field_type: "date",
+                    visible: true,
+                    default_value: "today",
+                },
+                { header_name: "due", field_type: "date", visible: true },
+            ],
+        };
+        const app = usePublicAppSubmit([dated]);
+
+        app.initFormData([dated]);
+
+        expect(app.formData.s2[0].invoice_date).toBe("2026-11-30");
+        expect(app.formData.s2[0].due).toBe("");
+        vi.useRealTimers();
+    });
+});

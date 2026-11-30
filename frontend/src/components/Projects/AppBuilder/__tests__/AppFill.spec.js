@@ -82,6 +82,7 @@ describe("AppFill", () => {
         expect(w.find("h1").text()).toBe("Invoice");
         expect(w.text()).toContain("Bill a client");
         expect(w.find("h2").text()).toBe("Invoices");
+        expect(w.find("h2").element.nextElementSibling?.textContent ?? "").not.toContain("Form");
         expect(w.text()).not.toContain("Secret");
         expect(w.find("[aria-readonly='true']").text()).toBe("Auto-generated");
 
@@ -190,6 +191,18 @@ describe("AppFill", () => {
 
         expect(w.text()).toContain("Invoice sent to accounting.");
         expect(w.text()).not.toContain("Thank you!");
+        w.unmount();
+    });
+
+    it("shows the app's cover and logo", async () => {
+        appService.getPublicApp.mockResolvedValue({
+            data: { ...app, cover_image: "f-cover", cover_position: 30, logo: "f-logo" },
+        });
+        const w = await mountFill();
+        const srcs = w.findAll("img").map((img) => img.attributes("src"));
+
+        expect(srcs).toContain("/api/workspaces/w1/file/f-cover");
+        expect(srcs).toContain("/api/workspaces/w1/file/f-logo");
         w.unmount();
     });
 

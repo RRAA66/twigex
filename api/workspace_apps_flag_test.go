@@ -65,6 +65,8 @@ func TestAppRoutesAreRegisteredWithAppBuilderOn(t *testing.T) {
 		"GET /{id}/apps/{appId}",
 		"PUT /{id}/apps/{appId}",
 		"DELETE /{id}/apps/{appId}",
+		"POST /{id}/apps/{appId}/images/{kind}",
+		"DELETE /{id}/apps/{appId}/images/{kind}",
 		"GET /{id}/apps/{appId}/sessions",
 		"GET /{id}/apps/{appId}/sessions/export",
 		"GET /{id}/apps/{appId}/sessions/{sessionId}/detail",

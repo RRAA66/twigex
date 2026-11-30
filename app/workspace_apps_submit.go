@@ -310,6 +310,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 		}
 
 		row.fields = answers
+		a.fillHiddenDefaults(user, section, row.fields)
 
 		limits, ok := limitsByWorkspace[section.WorkspaceID]
 		if !ok {
@@ -553,9 +554,31 @@ func storedNumber(value interface{}, fieldType string) (string, bool) {
 	return r.FloatString(places), true
 }
 
+// fillHiddenDefaults gives a date field the page hides its default: the app
+// page fills a shown one itself, and its user may clear it.
+func (a *App) fillHiddenDefaults(user model.User, section *appSubmitSection, answers map[string]interface{}) {
+	for _, f := range section.Fields {
+		if f.Visible || f.DefaultValue != model.AppFieldDefaultToday || (f.FieldType != "date" && f.FieldType != "default_date") {
+			continue
+		}
+
+		if v, _ := answers[f.HeaderName].(string); v != "" {
+			continue
+		}
+
+		loc, err := time.LoadLocation(a.resolveUserTimezone(user.ID))
+		if err != nil {
+			loc = time.UTC
+		}
+
+		answers[f.HeaderName] = time.Now().In(loc).Format("2006-01-02")
+		section.allowed[f.HeaderName] = true
+	}
+}
+
 // fetchRestrictedValues fetches the value of each fetch-from field the role
-// restricts from the record the submitter picked, as the app showed it them:
-// they could not type it, so the server copies it. A column the role hides
+// restricts, or the fill page hides, from the record the submitter picked, as
+// the app showed it them: they could not type it, so the server copies it. A column the role hides
 // in the linked table, or a record outside the rows it shows, gives nothing.
 func (a *App) fetchRestrictedValues(ctx context.Context, user model.User, section *appSubmitSection, answers map[string]interface{}) (map[string]interface{}, *model.AppError) {
 	fetched := map[string]interface{}{}
@@ -564,7 +587,7 @@ func (a *App) fetchRestrictedValues(ctx context.Context, user model.User, sectio
 			continue
 		}
 
-		if _, limited := section.restricted[f.HeaderName]; !limited {
+		if _, limited := section.restricted[f.HeaderName]; !limited && f.Visible {
 			continue
 		}
 
