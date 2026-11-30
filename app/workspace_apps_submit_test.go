@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -2193,5 +2194,52 @@ func TestSubmitPublicApp_EmptySubmissionIsRefused(t *testing.T) {
 				t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
 			}
 		})
+	}
+}
+
+// A repeating row named from its own link field takes the name of the record
+// it picked itself, not the first row's record or its id.
+func TestSubmitPublicApp_NameFillFromTheSameRowsLinkUsesThatRecordsName(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				NameFillSectionID: "sec-rep", NameFillField: "product",
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"},
+				},
+			},
+		},
+	}
+	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake.records = map[string]map[string]interface{}{
+		"p1": {"id": "p1", "name": "Pine board"},
+		"p2": {"id": "p2", "name": "Steel beam"},
+		"p3": {"id": "p3", "name": "Consulting hour"},
+	}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+		{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "INV-1"}},
+	}}
+	for _, id := range []string{"p1", "p2", "p3"} {
+		req.Sections = append(req.Sections, model.AppSectionSubmit{
+			SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"product": id},
+		})
+	}
+
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	var names []string
+	for _, row := range fake.rows[1:] {
+		name, _ := row["name"].(string)
+		names = append(names, name)
+	}
+	if want := "Pine board,Steel beam,Consulting hour"; strings.Join(names, ",") != want {
+		t.Errorf("line names = %v, want %s", names, want)
 	}
 }
