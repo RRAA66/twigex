@@ -140,3 +140,24 @@ func TestRowRulesKeepTheSameRecordUnderTwoFields(t *testing.T) {
 		t.Error("the same rule was stored twice")
 	}
 }
+
+// The app submission indexes may already be there on a database that added
+// them by hand, so running the migration again changes nothing.
+func TestAppSubmissionIndexesMigrationRunsTwice(t *testing.T) {
+	requireDB(t)
+
+	runMigrationFile(t, "115_add_app_submission_indexes.up.sql")
+	runMigrationFile(t, "115_add_app_submission_indexes.up.sql")
+
+	for _, idx := range []struct{ table, name, columns string }{
+		{"workspace_app_sessions", "idx_app_sessions_app_submitted", "app_id,submitted_at,id"},
+		{"workspace_app_submissions", "idx_app_submissions_task", "task_id"},
+	} {
+		var columns string
+		err := testDB.QueryRow(`SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics
+			WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?`, idx.table, idx.name).Scan(&columns)
+		if err != nil || columns != idx.columns {
+			t.Errorf("%s.%s columns = %q (%v), want %s", idx.table, idx.name, columns, err, idx.columns)
+		}
+	}
+}
