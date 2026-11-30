@@ -112,8 +112,8 @@ func appExpressionValue(source string, fields []model.WorkspaceAppSectionField, 
 
 // formExpression works a form's Advanced calculation out for the submissions
 // export with the app's evaluator; the row's columns are the fields it may
-// name. A number shows rounded to two decimals, as the submissions page shows
-// it.
+// name. A number shows rounded to two decimals and a date as a day, as the
+// submissions page shows them.
 func formExpression(source string, row map[string]any) string {
 	fields := make([]model.WorkspaceAppSectionField, 0, len(row))
 	for name := range row {
@@ -125,8 +125,9 @@ func formExpression(source string, row map[string]any) string {
 		return ""
 	}
 
-	if n, isNumber := result.(float64); isNumber {
-		return formulaCalc{}.format(n)
+	switch v := result.(type) {
+	case float64, time.Time:
+		return formulaCalc{}.format(v)
 	}
 
 	return exprResultText(result)
