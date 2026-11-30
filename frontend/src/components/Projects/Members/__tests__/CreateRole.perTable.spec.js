@@ -83,3 +83,18 @@ describe("CreateRole per-table matrix", () => {
         wrapper.unmount();
     });
 });
+
+describe("CreateRole per-table matrix labels", () => {
+    it("names every checkbox after its action and table", async () => {
+        const wrapper = await perTableEditor(true);
+        const labels = (selector) =>
+            wrapper.findAll(selector).map((box) => box.attributes("aria-label"));
+
+        const [all, view, create] = labels("tbody tr:first-child input[type=checkbox]");
+
+        expect(all).toBe("All actions for Orders");
+        expect(view).toBe("View Tasks for Orders");
+        expect(create).toBe("Create Task for Orders");
+        expect(labels("thead input[type=checkbox]")[0]).toBe("View Tasks for all tables");
+    });
+});
