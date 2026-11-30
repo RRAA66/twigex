@@ -602,6 +602,10 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 	}
 
 	for _, row := range forms {
+		if appErr := a.fillAppRowName(ctx, user, row, rows); appErr != nil {
+			return write, appErr
+		}
+
 		if appErr := a.numberAppRow(ctx, row); appErr != nil {
 			return write, appErr
 		}

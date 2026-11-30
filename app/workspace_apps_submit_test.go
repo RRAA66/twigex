@@ -2243,3 +2243,109 @@ func TestSubmitPublicApp_NameFillFromTheSameRowsLinkUsesThatRecordsName(t *testi
 		t.Errorf("line names = %v, want %s", names, want)
 	}
 }
+
+// Any field may name a row: a link by its record's name, anything else by
+// its answer, from the main section or from the row itself.
+func TestSubmitPublicApp_NameFillFromAnyField(t *testing.T) {
+	product := model.WorkspaceAppSectionField{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"}
+	customer := model.WorkspaceAppSectionField{HeaderName: "customer", Visible: true, FieldType: "link", LinkedID: "link-tbl-customer", ParentTableID: "t-customers"}
+
+	for _, tc := range []struct {
+		name        string
+		fillSection string
+		fillField   string
+		form        map[string]interface{}
+		lines       []map[string]interface{}
+		want        string
+	}{
+		{"a link of the main section", "sec-form", "customer",
+			map[string]interface{}{"customer": "c1"}, []map[string]interface{}{{"product": "p1"}, {"product": "p2"}}, "Acme,Acme"},
+		{"a text of the main section", "sec-form", "ref",
+			map[string]interface{}{"ref": "INV-7"}, []map[string]interface{}{{"product": "p1"}, {"product": "p2"}}, "INV-7,INV-7"},
+		{"a text of the row itself", "sec-rep", "note",
+			map[string]interface{}{}, []map[string]interface{}{{"note": "first"}, {"note": "second"}}, "first,second"},
+		{"a link of the row itself", "sec-rep", "product",
+			map[string]interface{}{}, []map[string]interface{}{{"product": "p2"}, {"product": "p1"}}, "Steel beam,Pine board"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := &model.WorkspaceApp{
+				ID: "app1", WorkspaceID: "ws1",
+				Sections: []model.WorkspaceAppSection{
+					{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+						Fields: []model.WorkspaceAppSectionField{customer, {HeaderName: "ref", Visible: true}}},
+					{
+						ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+						NameFillSectionID: tc.fillSection, NameFillField: tc.fillField,
+						Fields: []model.WorkspaceAppSectionField{product, {HeaderName: "note", Visible: true}},
+					},
+				},
+			}
+			fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			fake.records = map[string]map[string]interface{}{
+				"p1": {"id": "p1", "name": "Pine board"},
+				"p2": {"id": "p2", "name": "Steel beam"},
+				"c1": {"id": "c1", "name": "Acme"},
+			}
+			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+			req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+				{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: tc.form},
+			}}
+			for _, line := range tc.lines {
+				req.Sections = append(req.Sections, model.AppSectionSubmit{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: line})
+			}
+
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			var names []string
+			for _, row := range fake.rows[1:] {
+				name, _ := row["name"].(string)
+				names = append(names, name)
+			}
+			if strings.Join(names, ",") != tc.want {
+				t.Errorf("line names = %v, want %s", names, tc.want)
+			}
+		})
+	}
+}
+
+// The main section's own row may be named from one of its fields too.
+func TestSubmitPublicApp_NameFillOfTheMainSection(t *testing.T) {
+	customer := model.WorkspaceAppSectionField{HeaderName: "customer", Visible: true, FieldType: "link", LinkedID: "link-tbl-customer", ParentTableID: "t-customers"}
+
+	for _, tc := range []struct {
+		field string
+		form  map[string]interface{}
+		want  string
+	}{
+		{"customer", map[string]interface{}{"customer": "c1"}, "Acme"},
+		{"ref", map[string]interface{}{"ref": "INV-7"}, "INV-7"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			app := &model.WorkspaceApp{
+				ID: "app1", WorkspaceID: "ws1",
+				Sections: []model.WorkspaceAppSection{{
+					ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+					NameFillSectionID: "sec-form", NameFillField: tc.field,
+					Fields: []model.WorkspaceAppSectionField{customer, {HeaderName: "ref", Visible: true}},
+				}},
+			}
+			fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			fake.records = map[string]map[string]interface{}{"c1": {"id": "c1", "name": "Acme"}}
+			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+
+			req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+				{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: tc.form},
+			}}
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if got := fake.rows[0]["name"]; got != tc.want {
+				t.Errorf("name = %v, want %s", got, tc.want)
+			}
+		})
+	}
+}
