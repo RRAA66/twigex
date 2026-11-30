@@ -2614,6 +2614,7 @@
     "projects.grid_view.formula_expression_intro": "Combine fields with real math — discounts, tax, totals. For most calculations, Simple is enough.",
     "projects.grid_view.formula_expression_example_prefix": "e.g.",
     "projects.grid_view.formula_expression_hint": "Reference fields with [Field Name]. Supports + - * / %, comparisons, parentheses, and functions like ROUND(), IF(), ABS().",
+    "projects.grid_view.formula_expression_tax_hint": "TAX_TOTAL and TAX_AMOUNT take the rate in percent: 21 for 21%, not 0.21.",
     "projects.grid_view.formula_expression_example_default": "([Price] - [Discount]) * [Qty]",
     "projects.grid_view.formula_error.unexpected_character": "Unexpected character \"{char}\" at position {position}",
     "projects.grid_view.formula_error.expected": "Missing \"{expected}\"",
