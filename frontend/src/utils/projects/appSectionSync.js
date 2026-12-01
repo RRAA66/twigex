@@ -300,26 +300,46 @@ export function aggregationTargets(section) {
     return new Set(aggregationRules(section).map((rule) => rule.target_field));
 }
 
-// The totals a form does not already show as its own fields.
-export function computeAggregatedTotals(dataStore, sections) {
-    const formSection = sections.find((s) => sectionType(s) === "form");
+// The totals the forms work out from sourceSectionId's rows, shown once
+// below those rows: each shown total, and a hidden one only when not 0.
+export function computeAggregatedTotals(dataStore, sections, sourceSectionId) {
+    const items = [];
 
-    if (!formSection) return [];
-    const rules = aggregationRules(formSection);
+    for (const section of sections) {
+        if (sectionType(section) !== "form") continue;
+        const formRow = (dataStore[section.id] || [])[0];
 
-    if (!rules.length) return [];
-    const formRow = (dataStore[formSection.id] || [])[0];
+        if (!formRow) continue;
+        const fieldMap = Object.fromEntries((section.fields || []).map((f) => [headerKey(f), f]));
 
-    if (!formRow) return [];
-    const fieldMap = Object.fromEntries((formSection.fields || []).map((f) => [headerKey(f), f]));
+        for (const rule of aggregationRules(section)) {
+            if (rule.source_section_id !== sourceSectionId) continue;
+            const field = fieldMap[rule.target_field];
+            const value = Math.round((toNumber(formRow[rule.target_field]) || 0) * 100) / 100;
 
-    return rules
-        .filter((rule) => !fieldMap[rule.target_field]?.visible)
-        .map((rule) => ({
-            label: fieldMap[rule.target_field]?.label || rule.target_field,
-            value: Math.round((toNumber(formRow[rule.target_field]) || 0) * 100) / 100,
-        }))
-        .filter((item) => item.value !== 0);
+            if (field?.visible || value !== 0) {
+                items.push({ label: field?.label || rule.target_field, value });
+            }
+        }
+    }
+
+    return items;
+}
+
+// The columns of sourceSectionId a form adds up into one of its totals: their
+// own column total would show the same figure twice.
+export function summedColumns(sections, sourceSectionId) {
+    const columns = new Set();
+
+    for (const section of sections) {
+        for (const rule of aggregationRules(section)) {
+            if (rule.source_section_id === sourceSectionId && (rule.op || "SUM") === "SUM") {
+                columns.add(rule.source_field);
+            }
+        }
+    }
+
+    return columns;
 }
 
 // A calculation's error value as its cell holds it.
@@ -372,15 +392,17 @@ export function computeSectionTotals(dataStore, section) {
     return totaled.length ? { fields: totaled, totals } : null;
 }
 
-export function sectionTotalItems(dataStore, section) {
+export function sectionTotalItems(dataStore, section, skip = new Set()) {
     const result = computeSectionTotals(dataStore, section);
 
     if (!result) return [];
 
-    return result.fields.map((f) => ({
-        label: f.label || headerKey(f),
-        value: result.totals[headerKey(f)],
-    }));
+    return result.fields
+        .filter((f) => !skip.has(headerKey(f)))
+        .map((f) => ({
+            label: f.label || headerKey(f),
+            value: result.totals[headerKey(f)],
+        }));
 }
 
 export function normalizeFieldValue(v) {

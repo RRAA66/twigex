@@ -41,6 +41,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :auto-number="autoNumber"
             @update="(field, value) => forwardUpdate(0, field, value)"
         />
+        <AppTotals v-if="totals.length" :items="totals" summary />
     </section>
 </template>
 
@@ -50,6 +51,7 @@ import AppListSection from "@/components/Projects/AppBuilder/AppListSection.vue"
 import AppRepeatingSection from "@/components/Projects/AppBuilder/AppRepeatingSection.vue";
 import AppRepeatingTable from "@/components/Projects/AppBuilder/AppRepeatingTable.vue";
 import AppSectionFields from "@/components/Projects/AppBuilder/AppSectionFields.vue";
+import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
 
 const props = defineProps({
     section: { type: Object, required: true },
@@ -62,6 +64,10 @@ const props = defineProps({
     accentColor: { type: String, required: true },
     disabled: { type: Boolean, default: false },
     resizable: { type: Boolean, default: false },
+    // The app's totals worked out from this section's rows.
+    totals: { type: Array, default: () => [] },
+    // Columns already added up into one of those totals.
+    summed: { type: Set, default: () => new Set() },
 });
 
 const emit = defineEmits(["update", "addRow", "removeRow", "toggleLink", "resize"]);
@@ -75,6 +81,7 @@ const rowsProps = computed(() => ({
     inputProps: props.inputProps,
     autoNumber: props.autoNumber,
     accentColor: props.accentColor,
+    summed: props.summed,
 }));
 
 function forwardUpdate(rowIdx, field, value) {

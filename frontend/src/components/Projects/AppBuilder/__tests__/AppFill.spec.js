@@ -249,6 +249,44 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("shows the app's totals once, below the lines they add up", async () => {
+        const invoice = {
+            ...formSection,
+            aggregation_rules: [
+                { target_field: "net", source_section_id: "s2", source_field: "amount", op: "SUM" },
+            ],
+            fields: [
+                ...formSection.fields,
+                { header_name: "net", label: "Net total", field_type: "decimal", visible: true },
+            ],
+        };
+        const lines = {
+            id: "s2",
+            name: "Items",
+            section_type: "repeating",
+            display_mode: "table",
+            table_id: "t2",
+            workspace_id: "w1",
+            fields: [
+                {
+                    header_name: "amount",
+                    label: "Amount",
+                    field_type: "calculations",
+                    visible: true,
+                },
+            ],
+        };
+
+        appService.getPublicApp.mockResolvedValue({ data: { ...app, sections: [invoice, lines] } });
+        const w = await mountFill();
+        const [first, second] = w.findAll("section");
+
+        expect(first.text()).not.toContain("Net total");
+        expect(second.text()).toContain("Net total");
+        expect(w.text().match(/Net total/g)).toHaveLength(1);
+        w.unmount();
+    });
+
     it("asks to save before previewing a section the server does not have yet", async () => {
         const draft = {
             ...app,

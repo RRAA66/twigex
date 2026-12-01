@@ -109,6 +109,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :accent-color="accentColor"
                             :disabled="!canSubmit"
                             :resizable="preview"
+                            :totals="computeAggregatedTotals(formData, allSections, section.id)"
+                            :summed="summedColumns(allSections, section.id)"
                             @update="
                                 (rowIdx, field, value) => setField(section, rowIdx, field, value)
                             "
@@ -119,8 +121,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                         />
                     </template>
                 </fieldset>
-
-                <AppTotals v-if="grandTotals.length" class="mt-6" :items="grandTotals" summary />
 
                 <p v-if="submitError" role="alert" class="mt-4 text-sm text-red-600">
                     {{ submitError }}
@@ -158,6 +158,7 @@ import { usePublicApp } from "@/composables/projects/usePublicApp";
 import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
 import {
     computeAggregatedTotals,
+    summedColumns,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "@/utils/projects/appSectionSync";
@@ -165,7 +166,6 @@ import { DEFAULT_ACCENT_COLOR } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppFillSection from "@/components/Projects/AppBuilder/AppFillSection.vue";
-import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
 
 const props = defineProps({
     token: { type: String, default: "" },
@@ -213,8 +213,6 @@ const shownSections = computed(() =>
 const accentColor = computed(() => app.value?.accent_color || DEFAULT_ACCENT_COLOR);
 
 const canSubmit = computed(() => !app.value?.access_incomplete);
-
-const grandTotals = computed(() => computeAggregatedTotals(formData, allSections.value));
 
 const members = computed(() =>
     (app.value?.members || []).map((m) => m.user_info).filter((m) => m?.id),

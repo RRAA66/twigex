@@ -130,6 +130,8 @@ const props = defineProps({
     inputProps: { type: Object, default: () => ({}) },
     autoNumber: { type: Object, default: null },
     accentColor: { type: String, required: true },
+    // Columns the app adds up into a total of its own, shown there instead.
+    summed: { type: Set, default: () => new Set() },
     // The builder's preview lets the columns be widened, and keeps the width.
     resizable: { type: Boolean, default: false },
 });
@@ -142,7 +144,9 @@ const columns = computed(() => tableColumns(props.section));
 
 const hasDetail = computed(() => props.section.fields.some((f) => f.visible && isDetailField(f)));
 
-const totals = computed(() => sectionTotalItems({ [props.section.id]: props.rows }, props.section));
+const totals = computed(() =>
+    sectionTotalItems({ [props.section.id]: props.rows }, props.section, props.summed),
+);
 
 function isDetailField(field) {
     return field.table_column === false && !SYSTEM_FIELDS.includes(field.header_name);
