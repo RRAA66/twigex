@@ -132,6 +132,45 @@ describe("useAppBuilder", () => {
         expect(payload.sections[0].workspace_id).toBe("other");
     });
 
+    it("keeps a section's own title, and falls back to its table's name when emptied", async () => {
+        const saved = {
+            id: "a1",
+            name: "App",
+            sections: [
+                {
+                    id: "s1",
+                    table_id: "t1",
+                    name: "Invoice",
+                    table_display_name: "Sales invoices",
+                    fields: [],
+                },
+                {
+                    id: "s2",
+                    table_id: "t2",
+                    name: "Items",
+                    table_display_name: "Invoice items",
+                    fields: [],
+                },
+            ],
+        };
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: saved });
+        appService.updateWorkspaceApp.mockResolvedValue({ data: saved });
+
+        const { builder } = setup();
+
+        await flushPromises();
+        expect(builder.currentApp.value.sections[0].title).toBe("Invoice");
+        expect(builder.currentApp.value.sections[0].tableName).toBe("Sales invoices");
+
+        builder.currentApp.value.sections[1].title = "  ";
+        await builder.saveApp();
+
+        const payload = appService.updateWorkspaceApp.mock.calls[0][2];
+
+        expect(payload.sections.map((s) => s.name)).toEqual(["Invoice", "Invoice items"]);
+    });
+
     it("keeps an edit made while the save was on its way", async () => {
         const saving = deferred();
         const loaded = {
@@ -344,6 +383,23 @@ describe("appDraft", () => {
             column_width: 120,
             visibility_rule: { trigger_field: "item", operator: "is_not_empty", value: "" },
         });
+    });
+
+    it("heads each preview section with the title the builder gave it", () => {
+        const draft = appDraft(
+            {
+                name: "A",
+                sections: [
+                    { id: "s1", tableName: "Sales invoices", title: "Invoice", fields: [] },
+                    { id: "s2", tableName: "Invoice items", title: "", fields: [] },
+                ],
+            },
+            "w1",
+            [],
+            [],
+        );
+
+        expect(draft.sections.map((s) => s.name)).toEqual(["Invoice", "Invoice items"]);
     });
 
     it("marks only the sections the server has as saved", () => {
