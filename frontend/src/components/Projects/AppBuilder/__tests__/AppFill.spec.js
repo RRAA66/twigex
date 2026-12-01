@@ -291,10 +291,10 @@ describe("AppFill", () => {
 
         appService.getPublicApp.mockResolvedValue({ data: { ...app, sections: [invoice, lines] } });
         const w = await mountFill();
-        const [first, second] = w.findAll("section");
+        const section = (name) => w.findAll("section").find((el) => el.find("h2").text() === name);
 
-        expect(first.text()).not.toContain("Net total");
-        expect(second.text()).toContain("Net total");
+        expect(section("Invoices").text()).not.toContain("Net total");
+        expect(section("Items").text()).toContain("Net total");
         expect(w.text().match(/Net total/g)).toHaveLength(1);
         // A lines table gets a wider card than a form's fields alone.
         expect(w.find("form").classes()).toContain("max-w-4xl");
