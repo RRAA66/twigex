@@ -105,6 +105,13 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("keeps a form without a lines table at the narrower width", async () => {
+        const w = await mountFill();
+
+        expect(w.find("form").classes()).toContain("max-w-2xl");
+        w.unmount();
+    });
+
     it("offers to try again after a failed load", async () => {
         appService.getPublicApp.mockRejectedValueOnce(httpError(500, "Down"));
         const w = await mountFill();
@@ -251,6 +258,46 @@ describe("AppFill", () => {
         expect(appService.submitPublicApp).not.toHaveBeenCalled();
         expect(w.text()).toContain("Thank you!");
         expect(w.text()).toContain("nothing sent here is saved");
+        w.unmount();
+    });
+
+    it("shows the app's totals once, below the lines they add up", async () => {
+        const invoice = {
+            ...formSection,
+            aggregation_rules: [
+                { target_field: "net", source_section_id: "s2", source_field: "amount", op: "SUM" },
+            ],
+            fields: [
+                ...formSection.fields,
+                { header_name: "net", label: "Net total", field_type: "decimal", visible: true },
+            ],
+        };
+        const lines = {
+            id: "s2",
+            name: "Items",
+            section_type: "repeating",
+            display_mode: "table",
+            table_id: "t2",
+            workspace_id: "w1",
+            fields: [
+                {
+                    header_name: "amount",
+                    label: "Amount",
+                    field_type: "calculations",
+                    visible: true,
+                },
+            ],
+        };
+
+        appService.getPublicApp.mockResolvedValue({ data: { ...app, sections: [invoice, lines] } });
+        const w = await mountFill();
+        const [first, second] = w.findAll("section");
+
+        expect(first.text()).not.toContain("Net total");
+        expect(second.text()).toContain("Net total");
+        expect(w.text().match(/Net total/g)).toHaveLength(1);
+        // A lines table gets a wider card than a form's fields alone.
+        expect(w.find("form").classes()).toContain("max-w-4xl");
         w.unmount();
     });
 
