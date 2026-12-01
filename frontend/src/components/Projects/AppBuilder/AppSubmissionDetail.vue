@@ -23,7 +23,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 v-if="sec.section_type === 'form' && sec.tasks?.length"
                 class="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3"
             >
-                <div v-for="h in shownHeaders(sec)" :key="h.header_name" class="min-w-0">
+                <div
+                    v-for="h in shownHeaders(sec).filter((h) => !isTotal(sec, h))"
+                    :key="h.header_name"
+                    class="min-w-0"
+                >
                     <dt class="text-xs font-medium text-gray-500">
                         {{ h.label || h.header_name }}
                     </dt>
@@ -96,9 +100,14 @@ SPDX-License-Identifier: AGPL-3.0-only
             <p v-else-if="sec.section_type !== 'form'" class="text-sm text-gray-500">
                 {{ t("projects.app_builder.list_empty") }}
             </p>
-        </section>
 
-        <AppTotals v-if="totals.length" class="ml-auto max-w-xs" :items="totals" summary />
+            <AppTotals
+                v-if="totals.below[sec.section_id]?.length"
+                class="ml-auto max-w-xs"
+                :items="totals.below[sec.section_id]"
+                summary
+            />
+        </section>
     </div>
 </template>
 
@@ -117,10 +126,11 @@ const BADGE_CLASSES = {
     list: "bg-indigo-50 text-indigo-700",
 };
 
-defineProps({
+const props = defineProps({
     detail: { type: Object, default: null },
     loading: { type: Boolean, default: false },
-    totals: { type: Array, default: () => [] },
+    // The app's totals: shown once, below the rows they add up.
+    totals: { type: Object, default: () => ({ targets: new Set(), below: {}, summed: {} }) },
     // A repeating section's column sums, by header name, or null.
     columnTotals: { type: Function, required: true },
 });
@@ -129,6 +139,10 @@ const emit = defineEmits(["openLinked", "openFile"]);
 
 function sectionType(sec) {
     return ["list", "repeating"].includes(sec.section_type) ? sec.section_type : "form";
+}
+
+function isTotal(sec, h) {
+    return props.totals.targets.has(`${sec.section_id}:${h.header_name}`);
 }
 
 function shownHeaders(sec) {

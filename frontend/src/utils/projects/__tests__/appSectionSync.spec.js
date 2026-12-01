@@ -9,6 +9,7 @@ import {
     appFormField,
     applyLinkedFieldChange,
     computeAggregatedTotals,
+    summedColumns,
     columnTotal,
     computeSectionTotals,
     formatAutoNumberPreview,
@@ -426,37 +427,50 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(store.rep1[0].name).toBe("");
         });
 
-        it("computeAggregatedTotals returns labeled totals, filtering out zeros", () => {
+        it("computeAggregatedTotals lists the totals of the rows they add up, a hidden 0 left out", () => {
             const formSection = {
                 id: "form1",
                 ...s.sectionType("form"),
                 ...s.aggRules([
-                    { target_field: "subtotal", label: "x" },
-                    { target_field: "zero_field" },
+                    { target_field: "net", source_section_id: "rep1", source_field: "amount" },
+                    { target_field: "zero", source_section_id: "rep1", source_field: "x" },
+                    { target_field: "kept", source_section_id: "rep1", source_field: "y" },
+                    { target_field: "other", source_section_id: "rep2", source_field: "z" },
                 ]),
-                fields: [s.field("subtotal", { label: "Subtotal" })],
+                fields: [
+                    s.field("net", { label: "Net", visible: true }),
+                    s.field("zero", { label: "Zero", visible: false }),
+                    s.field("kept", { label: "Kept", visible: false }),
+                    s.field("other", { label: "Other", visible: true }),
+                ],
             };
-            const store = { form1: [{ subtotal: "42.5", zero_field: "0" }] };
-            const totals = computeAggregatedTotals(store, [formSection]);
+            const store = { form1: [{ net: "597.14", zero: "0", kept: "3", other: "1" }] };
 
-            expect(totals).toEqual([{ label: "Subtotal", value: 42.5 }]);
+            expect(computeAggregatedTotals(store, [formSection], "rep1")).toEqual([
+                { label: "Net", value: 597.14 },
+                { label: "Kept", value: 3 },
+            ]);
+            expect(computeAggregatedTotals(store, [formSection], "rep3")).toEqual([]);
         });
 
-        it("computeAggregatedTotals leaves out a total the form already shows as a field", () => {
+        it("summedColumns names the columns a form adds up from a section", () => {
             const formSection = {
                 id: "form1",
                 ...s.sectionType("form"),
-                ...s.aggRules([{ target_field: "net" }, { target_field: "kept" }]),
-                fields: [
-                    s.field("net", { label: "Net", visible: true }),
-                    s.field("kept", { label: "Kept", visible: false }),
-                ],
+                ...s.aggRules([
+                    { target_field: "net", source_section_id: "rep1", source_field: "amount" },
+                    {
+                        target_field: "top",
+                        source_section_id: "rep1",
+                        source_field: "rate",
+                        op: "MAX",
+                    },
+                    { target_field: "vat", source_section_id: "rep2", source_field: "vat" },
+                ]),
+                fields: [],
             };
-            const store = { form1: [{ net: "597.14", kept: "3" }] };
 
-            expect(computeAggregatedTotals(store, [formSection])).toEqual([
-                { label: "Kept", value: 3 },
-            ]);
+            expect([...summedColumns([formSection], "rep1")]).toEqual(["amount"]);
         });
 
         it("computeSectionTotals sums only visible calculations-type fields", () => {

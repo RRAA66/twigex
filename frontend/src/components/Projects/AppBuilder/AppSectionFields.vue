@@ -10,7 +10,6 @@ SPDX-License-Identifier: AGPL-3.0-only
             v-bind="inputProps"
             :field="field"
             :auto-number-text="autoNumberText(autoNumber, field, compactAutoNumber)"
-            :aggregated="aggregated.has(field.header_name)"
             :error="errors[`${section.id}.${rowIdx}.${field.header_name}`]"
             :model-value="row[field.header_name]"
             @update:model-value="emit('update', field, $event)"
@@ -37,10 +36,13 @@ const props = defineProps({
 
 const emit = defineEmits(["update"]);
 
-const aggregated = computed(() => aggregationTargets(props.section));
+// A form's totals show once, below the rows they add up.
+const totals = computed(() => aggregationTargets(props.section));
 
 const shownFields = computed(() => {
-    const fields = rowFields(props.section, props.row);
+    const fields = rowFields(props.section, props.row).filter(
+        (f) => !totals.value.has(f.header_name),
+    );
 
     return props.only ? fields.filter(props.only) : fields;
 });
