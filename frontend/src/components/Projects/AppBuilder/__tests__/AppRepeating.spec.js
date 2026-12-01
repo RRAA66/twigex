@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { t } from "@/i18n/index.js";
@@ -59,8 +59,8 @@ describe("AppRepeatingTable", () => {
 
         expect(headers).toEqual(["Item *", "Qty", "Total", "Row actions"]);
         expect(w.find("th[data-column-name='item']").attributes("style")).toContain("width: 220px");
-        expect(w.findAll("td[data-column-name='item']")[1].attributes("style")).toContain(
-            "min-width: 220px",
+        expect(w.findAll("td[data-column-name='item']")[1].attributes("style")).toBe(
+            "width: 220px;",
         );
         expect(w.findAll("label").filter((l) => l.text() === "Note")).toHaveLength(2);
         expect(w.text()).not.toContain("Hidden");
@@ -80,14 +80,14 @@ describe("AppRepeatingTable", () => {
                 ],
             },
         });
-        const minWidth = (name) =>
-            w.find(`td[data-column-name='${name}']`).attributes("style") || "";
+        const style = (name) => w.find(`td[data-column-name='${name}']`).attributes("style");
 
-        expect(minWidth("name")).toContain("min-width: 180px");
-        expect(minWidth("price")).toContain("min-width: 100px");
-        expect(minWidth("qty")).toContain("min-width: 80px");
-        expect(minWidth("total")).toContain("min-width: 100px");
-        expect(minWidth("item")).toContain("min-width: 220px");
+        expect(style("name")).toBe("width: 180px;");
+        expect(style("price")).toBe("width: 100px;");
+        expect(style("qty")).toBe("width: 80px;");
+        expect(style("item")).toBe("width: 220px;");
+        // The last column takes the room left over.
+        expect(style("total")).toBe("min-width: 100px;");
         w.unmount();
     });
 
@@ -211,6 +211,33 @@ describe("AppRepeatingTable", () => {
             ["item", 230],
             ["item", 210],
         ]);
+        w.unmount();
+    });
+
+    it("lays the columns out at their widths, scrolling when wider than the card", () => {
+        const w = mountTable();
+
+        expect(w.find("table").classes()).toContain("table-fixed");
+        // Item 220 + Qty 80 + Total 100 + the row actions' 36.
+        expect(w.find("table").attributes("style")).toBe("width: 436px;");
+        w.unmount();
+    });
+
+    it("keeps a column narrowed by dragging below its content's width", async () => {
+        vi.stubGlobal("requestAnimationFrame", (fn) => fn());
+        const w = mountTable({ resizable: true });
+        const handle = w.find("button[aria-label='Resize column Item']");
+
+        await handle.trigger("mousedown", { clientX: 300 });
+        window.dispatchEvent(new MouseEvent("mousemove", { clientX: 180 }));
+        await w.vm.$nextTick();
+
+        expect(w.find("th[data-column-name='item']").attributes("style")).toBe("width: 100px;");
+
+        window.dispatchEvent(new MouseEvent("mouseup"));
+
+        expect(w.emitted("resize")).toEqual([["item", 100]]);
+        vi.unstubAllGlobals();
         w.unmount();
     });
 

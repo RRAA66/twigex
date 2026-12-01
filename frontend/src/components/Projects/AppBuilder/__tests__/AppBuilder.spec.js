@@ -136,7 +136,7 @@ describe("AppBuilder", () => {
 
         expect(tabs.map((b) => b.text())).toEqual(["Build", "Preview", "Settings"]);
         expect(tabs[0].attributes("aria-current")).toBe("page");
-        expect(w.text()).toContain("Lines");
+        expect(w.find("input[aria-label='Section title']").element.value).toBe("Lines");
 
         await tabs[2].trigger("click");
 
@@ -216,7 +216,7 @@ describe("AppBuilder", () => {
 
         expect(w.text()).toContain("You can look at this app but not change it.");
         expect(w.find("fieldset").attributes("disabled")).toBeDefined();
-        expect(w.find("fieldset").text()).toContain("Lines");
+        expect(w.find("fieldset input[aria-label='Section title']").element.value).toBe("Lines");
 
         await w.findAll("nav button")[2].trigger("click");
 

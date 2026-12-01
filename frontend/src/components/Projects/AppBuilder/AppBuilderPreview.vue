@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 <template>
     <div class="min-h-0 flex-1 overflow-y-auto bg-gray-50 p-6">
-        <div class="mx-auto max-w-2xl">
+        <div class="mx-auto max-w-4xl">
             <AppFill
                 :draft="draft"
                 :token="app.public_token || ''"
