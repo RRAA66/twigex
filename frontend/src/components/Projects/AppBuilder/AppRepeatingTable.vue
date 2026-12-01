@@ -162,7 +162,8 @@ const dragging = ref(null);
 
 // Each column keeps its set width, else the one its kind of value needs. The
 // table lays them out as given (fixed), so a narrowed column stays narrow and
-// a wide table scrolls in its card; the last column takes any room left over.
+// a wide table scrolls in its card; the first column, usually what the line is
+// (an item), takes any room left over, so the figures stay compact.
 function columnWidth(field) {
     if (dragging.value?.name === field.header_name) return dragging.value.width;
 
@@ -174,7 +175,7 @@ const tableWidth = computed(
 );
 
 function widthStyle(field) {
-    if (field === columns.value[columns.value.length - 1]) {
+    if (field === columns.value[0]) {
         return { minWidth: `${columnWidth(field)}px` };
     }
 
