@@ -2750,6 +2750,7 @@
     "projects.app_builder.section.perm_label": "Piekļuves līmenis",
     "projects.app_builder.section.type_label": "Sadaļas veids",
     "projects.app_builder.section.view_label": "Lietot skatu",
+    "projects.app_builder.section.title_label": "Sadaļas virsraksts",
     "projects.app_builder.field.visible": "Rādīt lauku",
     "projects.app_builder.field.agg_op_label": "Aprēķins",
     "projects.app_builder.field.fetch_column_label": "Kopējamā kolonna",
