@@ -17,7 +17,9 @@ SPDX-License-Identifier: AGPL-3.0-only
             @toggle="emit('toggleLink', $event)"
         />
         <AppRepeatingTable
-            v-else-if="section.section_type === 'repeating' && section.display_mode === 'table'"
+            v-else-if="
+                section.section_type === 'repeating' && section.display_mode === 'table' && !narrow
+            "
             v-bind="rowsProps"
             :resizable="resizable"
             @update="forwardUpdate"
@@ -46,7 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed, useId } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useId } from "vue";
 import AppListSection from "@/components/Projects/AppBuilder/AppListSection.vue";
 import AppRepeatingSection from "@/components/Projects/AppBuilder/AppRepeatingSection.vue";
 import AppRepeatingTable from "@/components/Projects/AppBuilder/AppRepeatingTable.vue";
@@ -83,6 +85,23 @@ const rowsProps = computed(() => ({
     accentColor: props.accentColor,
     summed: props.summed,
 }));
+
+// A phone has no room for a table's columns, so its rows stack as cards.
+const narrow = ref(false);
+let narrowQuery = null;
+
+function onWidthChange(event) {
+    narrow.value = event.matches;
+}
+
+onMounted(() => {
+    if (!window.matchMedia) return;
+    narrowQuery = window.matchMedia("(max-width: 639px)");
+    narrow.value = narrowQuery.matches;
+    narrowQuery.addEventListener("change", onWidthChange);
+});
+
+onBeforeUnmount(() => narrowQuery?.removeEventListener("change", onWidthChange));
 
 function forwardUpdate(rowIdx, field, value) {
     emit("update", rowIdx, field, value);
