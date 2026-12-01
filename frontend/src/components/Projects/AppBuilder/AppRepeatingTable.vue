@@ -5,7 +5,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
     <div class="space-y-4">
         <div class="overflow-x-auto rounded-lg ring-1 ring-gray-200">
-            <table class="min-w-full divide-y divide-gray-200" :data-section-id="section.id">
+            <table
+                class="min-w-full table-fixed divide-y divide-gray-200"
+                :style="{ width: `${tableWidth}px` }"
+                :data-section-id="section.id"
+            >
                 <thead class="bg-gray-50">
                     <tr>
                         <th
@@ -32,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 @keydown.right.prevent="nudge(field, RESIZE_STEP)"
                             >
                                 <span
-                                    class="h-[calc(100%-8px)] w-0.5 rounded-full bg-indigo-500 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-active:opacity-100"
+                                    class="h-[calc(100%-8px)] w-0.5 rounded-full bg-gray-300 transition-colors group-hover:bg-indigo-500 group-focus-visible:bg-indigo-500 group-active:bg-indigo-500"
                                 />
                             </button>
                         </th>
@@ -49,7 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 :key="field.header_name"
                                 :data-column-name="field.header_name"
                                 :style="widthStyle(field)"
-                                class="px-2 py-2 align-top"
+                                class="overflow-hidden px-2 py-2 align-top"
                             >
                                 <AppSectionFieldInput
                                     v-if="isFieldVisible(field, row, section.fields)"
@@ -103,7 +107,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { XMarkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useAppBuilderColumnResize } from "@/composables/projects/useAppBuilderColumnResize";
@@ -122,6 +126,7 @@ import AppSectionFields from "@/components/Projects/AppBuilder/AppSectionFields.
 import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
 
 const RESIZE_STEP = 10;
+const ACTIONS_WIDTH = 36;
 
 const props = defineProps({
     section: { type: Object, required: true },
@@ -152,17 +157,41 @@ function isDetailField(field) {
     return field.table_column === false && !SYSTEM_FIELDS.includes(field.header_name);
 }
 
-// A column without a set width still gets room for its kind of value, so a
-// typed number or an item's name is not cut off.
-function widthStyle(field) {
-    if (!field.column_width) return { minWidth: `${tableColumnWidth(field)}px` };
+// The column being dragged, at its width so far.
+const dragging = ref(null);
 
-    return { width: `${field.column_width}px`, minWidth: `${field.column_width}px` };
+// Each column keeps its set width, else the one its kind of value needs. The
+// table lays them out as given (fixed), so a narrowed column stays narrow and
+// a wide table scrolls in its card; the last column takes any room left over.
+function columnWidth(field) {
+    if (dragging.value?.name === field.header_name) return dragging.value.width;
+
+    return tableColumnWidth(field);
+}
+
+const tableWidth = computed(
+    () => columns.value.reduce((sum, f) => sum + columnWidth(f), 0) + ACTIONS_WIDTH,
+);
+
+function widthStyle(field) {
+    if (field === columns.value[columns.value.length - 1]) {
+        return { minWidth: `${columnWidth(field)}px` };
+    }
+
+    return { width: `${columnWidth(field)}px` };
 }
 
 function onDragStart(field, event) {
-    startResize(props.section.id, field.header_name, tableColumnWidth(field), event, (width) =>
-        emit("resize", field.header_name, width),
+    startResize(
+        tableColumnWidth(field),
+        event,
+        (width) => {
+            dragging.value = { name: field.header_name, width };
+        },
+        (width) => {
+            dragging.value = null;
+            emit("resize", field.header_name, width);
+        },
     );
 }
 
