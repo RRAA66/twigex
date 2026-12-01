@@ -59,9 +59,7 @@ describe("AppRepeatingTable", () => {
 
         expect(headers).toEqual(["Item *", "Qty", "Total", "Row actions"]);
         expect(w.find("th[data-column-name='item']").attributes("style")).toContain("width: 220px");
-        expect(w.findAll("td[data-column-name='item']")[1].attributes("style")).toBe(
-            "width: 220px;",
-        );
+        expect(w.findAll("td[data-column-name='qty']")[1].attributes("style")).toBe("width: 80px;");
         expect(w.findAll("label").filter((l) => l.text() === "Note")).toHaveLength(2);
         expect(w.text()).not.toContain("Hidden");
         w.unmount();
@@ -82,12 +80,12 @@ describe("AppRepeatingTable", () => {
         });
         const style = (name) => w.find(`td[data-column-name='${name}']`).attributes("style");
 
-        expect(style("name")).toBe("width: 180px;");
+        // The first column takes the room left over.
+        expect(style("name")).toBe("min-width: 180px;");
         expect(style("price")).toBe("width: 100px;");
         expect(style("qty")).toBe("width: 80px;");
+        expect(style("total")).toBe("width: 100px;");
         expect(style("item")).toBe("width: 220px;");
-        // The last column takes the room left over.
-        expect(style("total")).toBe("min-width: 100px;");
         w.unmount();
     });
 
@@ -226,17 +224,17 @@ describe("AppRepeatingTable", () => {
     it("keeps a column narrowed by dragging below its content's width", async () => {
         vi.stubGlobal("requestAnimationFrame", (fn) => fn());
         const w = mountTable({ resizable: true });
-        const handle = w.find("button[aria-label='Resize column Item']");
+        const handle = w.find("button[aria-label='Resize column Total']");
 
         await handle.trigger("mousedown", { clientX: 300 });
-        window.dispatchEvent(new MouseEvent("mousemove", { clientX: 180 }));
+        window.dispatchEvent(new MouseEvent("mousemove", { clientX: 270 }));
         await w.vm.$nextTick();
 
-        expect(w.find("th[data-column-name='item']").attributes("style")).toBe("width: 100px;");
+        expect(w.find("th[data-column-name='total']").attributes("style")).toBe("width: 70px;");
 
         window.dispatchEvent(new MouseEvent("mouseup"));
 
-        expect(w.emitted("resize")).toEqual([["item", 100]]);
+        expect(w.emitted("resize")).toEqual([["total", 70]]);
         vi.unstubAllGlobals();
         w.unmount();
     });
