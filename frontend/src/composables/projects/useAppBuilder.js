@@ -59,6 +59,8 @@ function mapSectionFromApi(s) {
         tableId: s.table_id,
         workspaceId: s.workspace_id || "",
         tableName: s.table_display_name || s.name,
+        // The heading the app page shows; the builder may rename it.
+        title: s.name || s.table_display_name || "",
         nameFillSectionId: s.name_fill_section_id || "",
         nameFillField: s.name_fill_field || "",
         aggregationRules: s.aggregation_rules || [],
@@ -91,6 +93,11 @@ function mapSectionFromApi(s) {
             visibilityRule: visibilityRuleFromApi(f.visibility_rule),
         })),
     };
+}
+
+// An emptied title falls back to the table's name.
+function sectionTitle(section) {
+    return (section.title || "").trim() || section.tableName;
 }
 
 function appFromApi(a) {
@@ -163,7 +170,7 @@ function appPayload(app, workspaceId) {
             id: s.id || "",
             table_id: s.tableId,
             workspace_id: s.workspaceId || workspaceId,
-            name: s.tableName,
+            name: sectionTitle(s),
             section_type: s.sectionType,
             perm_level: s.permLevel || 0,
             sort_order: si,
@@ -417,6 +424,7 @@ export function useAppBuilder(workspaceId, appId) {
             workspaceId: table.workspaceId || workspaceId.value,
             workspaceName: table.workspaceName || "",
             tableName: table.displayName || table.name,
+            title: table.displayName || table.name,
             sectionType: "form",
             permLevel: 0,
             views: table.views || [],

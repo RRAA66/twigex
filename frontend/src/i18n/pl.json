@@ -2771,6 +2771,7 @@
     "projects.app_builder.section.perm_label": "Poziom dostępu",
     "projects.app_builder.section.type_label": "Typ sekcji",
     "projects.app_builder.section.view_label": "Zastosuj widok",
+    "projects.app_builder.section.title_label": "Tytuł sekcji",
     "projects.app_builder.field.visible": "Pokaż pole",
     "projects.app_builder.field.agg_op_label": "Obliczenie",
     "projects.app_builder.field.fetch_column_label": "Kolumna do skopiowania",

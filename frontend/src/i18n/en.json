@@ -2771,6 +2771,7 @@
     "projects.app_builder.section.perm_label": "Access level",
     "projects.app_builder.section.type_label": "Section type",
     "projects.app_builder.section.view_label": "Apply a view",
+    "projects.app_builder.section.title_label": "Section title",
     "projects.app_builder.field.visible": "Show field",
     "projects.app_builder.field.agg_op_label": "Calculation",
     "projects.app_builder.field.fetch_column_label": "Column to copy",
