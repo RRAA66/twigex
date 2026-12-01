@@ -88,7 +88,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         item.locked_fields?.includes(header.name) &&
                                         !isEditing(colIndex, item)
                                     "
-                                    class="flex-shrink-0 mr-1"
+                                    class="relative flex-shrink-0 mr-1"
                                     :title="t('projects.grid_view.locked_field_hint')"
                                 >
                                     <LockClosedIcon
