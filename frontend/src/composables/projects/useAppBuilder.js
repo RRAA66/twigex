@@ -126,7 +126,7 @@ export function appDraft(app, workspaceId, members, tables, savedSectionIds = []
         sections: app.sections.map((s) => ({
             id: s.id,
             unsaved: !savedSectionIds.includes(s.id),
-            name: s.tableName,
+            name: sectionTitle(s),
             section_type: s.sectionType,
             table_id: s.tableId,
             workspace_id: s.workspaceId || s.workspace_id || "",

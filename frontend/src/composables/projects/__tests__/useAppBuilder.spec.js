@@ -385,6 +385,23 @@ describe("appDraft", () => {
         });
     });
 
+    it("heads each preview section with the title the builder gave it", () => {
+        const draft = appDraft(
+            {
+                name: "A",
+                sections: [
+                    { id: "s1", tableName: "Sales invoices", title: "Invoice", fields: [] },
+                    { id: "s2", tableName: "Invoice items", title: "", fields: [] },
+                ],
+            },
+            "w1",
+            [],
+            [],
+        );
+
+        expect(draft.sections.map((s) => s.name)).toEqual(["Invoice", "Invoice items"]);
+    });
+
     it("marks only the sections the server has as saved", () => {
         const draft = appDraft(
             {
