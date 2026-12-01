@@ -2810,6 +2810,7 @@
     "projects.app_builder.section.perm_label": "Қол жеткізу деңгейі",
     "projects.app_builder.section.type_label": "Бөлім түрі",
     "projects.app_builder.section.view_label": "Көріністі қолдану",
+    "projects.app_builder.section.title_label": "Бөлім тақырыбы",
     "projects.app_builder.field.visible": "Өрісті көрсету",
     "projects.app_builder.field.agg_op_label": "Есептеу",
     "projects.app_builder.field.fetch_column_label": "Көшірілетін баған",

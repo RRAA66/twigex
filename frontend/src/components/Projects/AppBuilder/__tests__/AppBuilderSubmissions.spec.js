@@ -67,9 +67,9 @@ const detail = {
     ],
 };
 
-async function mountTab() {
+async function mountTab(app = { sections: [] }) {
     setActivePinia(createPinia());
-    const submissions = reactive(useAppSubmissionsTab(ref("w1"), ref("a1"), ref({ sections: [] })));
+    const submissions = reactive(useAppSubmissionsTab(ref("w1"), ref("a1"), ref(app)));
     const w = mount(AppBuilderSubmissions, { props: { submissions }, attachTo: document.body });
 
     await flushPromises();
@@ -149,6 +149,61 @@ describe("AppBuilderSubmissions", () => {
         await flushPromises();
 
         expect(w.find(`[id="${toggle.attributes("aria-controls")}"]`).exists()).toBe(false);
+        w.unmount();
+    });
+
+    it("shows the app's totals once, below the lines they add up", async () => {
+        const invoices = detail.sections[0];
+
+        appService.getSessionDetail.mockResolvedValue({
+            data: {
+                ...detail,
+                sections: [
+                    {
+                        ...invoices,
+                        headers: [
+                            ...invoices.headers,
+                            {
+                                header_name: "net",
+                                label: "Net",
+                                visible: true,
+                                field_type: "decimal",
+                            },
+                        ],
+                        tasks: [{ ...invoices.tasks[0], net: "7.5" }],
+                    },
+                    detail.sections[1],
+                ],
+            },
+        });
+        const w = await mountTab({
+            sections: [
+                {
+                    id: "f1",
+                    fields: [{ name: "net", label: "Net total" }],
+                    aggregationRules: [
+                        {
+                            target_field: "net",
+                            source_section_id: "r1",
+                            source_field: "line_total",
+                            op: "SUM",
+                        },
+                    ],
+                },
+            ],
+        });
+
+        await w.find("tbody button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        const [invoice, lines] = w.findAll("section");
+
+        expect(invoice.find("dl").text()).not.toContain("Net");
+        expect(lines.text()).toContain("Net total");
+        expect(lines.text()).toContain("7.50");
+        // The lines' own column total would repeat the net.
+        expect(w.find("tfoot").exists()).toBe(false);
+        expect(w.text().match(/Net/g)).toHaveLength(1);
         w.unmount();
     });
 

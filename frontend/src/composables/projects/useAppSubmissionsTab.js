@@ -192,30 +192,33 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
         }
     }
 
-    // Unlike appSectionSync's live totals, these read one submitted row.
-    function formSectionTotals(sec) {
-        if (sec.section_type !== "form" || !sec.tasks?.length) return null;
-        const appSec = currentApp.value?.sections?.find((s) => s.id === sec.section_id);
-        const rules = appSec?.aggregationRules || [];
-
-        if (!rules.length) return null;
-        const task = sec.tasks[0];
-        const fieldMap = Object.fromEntries((appSec?.fields || []).map((f) => [f.name, f]));
-        const items = rules
-            .map((rule) => ({
-                label: fieldMap[rule.target_field]?.label || rule.target_field,
-                value: Math.round((toNumber(task[rule.target_field]) || 0) * 100) / 100,
-            }))
-            .filter((item) => item.value !== 0);
-
-        return items.length ? items : null;
-    }
-
+    // A submission's totals, read from its form rows, shown once below the
+    // rows they add up: targets are the form fields they fill (left out of
+    // the form's own list), below the totals by the section they add up, and
+    // summed that section's columns already added into one.
     const sessionDetailTotals = computed(() => {
-        if (!sessionDetail.value) return [];
-        const formSec = sessionDetail.value.sections?.find((s) => s.section_type === "form");
+        const layout = { targets: new Set(), below: {}, summed: {} };
 
-        return formSec ? formSectionTotals(formSec) || [] : [];
+        for (const sec of sessionDetail.value?.sections || []) {
+            if (sec.section_type !== "form" || !sec.tasks?.length) continue;
+            const appSec = currentApp.value?.sections?.find((s) => s.id === sec.section_id);
+            const fieldMap = Object.fromEntries((appSec?.fields || []).map((f) => [f.name, f]));
+
+            for (const rule of appSec?.aggregationRules || []) {
+                const source = rule.source_section_id;
+
+                layout.targets.add(`${sec.section_id}:${rule.target_field}`);
+                (layout.below[source] ||= []).push({
+                    label: fieldMap[rule.target_field]?.label || rule.target_field,
+                    value: Math.round((toNumber(sec.tasks[0][rule.target_field]) || 0) * 100) / 100,
+                });
+                if ((rule.op || "SUM") === "SUM") {
+                    (layout.summed[source] ||= new Set()).add(rule.source_field);
+                }
+            }
+        }
+
+        return layout;
     });
 
     function secNumericTotals(sec) {
@@ -223,8 +226,9 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
 
         if (!rows.length) return null;
         // Only sum calculations-type fields — decimals could be rates/percentages, not amounts.
+        const summed = sessionDetailTotals.value.summed[sec.section_id] || new Set();
         const numFields = (sec.headers || []).filter(
-            (h) => h.visible && h.field_type === "calculations",
+            (h) => h.visible && h.field_type === "calculations" && !summed.has(h.header_name),
         );
 
         if (!numFields.length) return null;
@@ -264,7 +268,6 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
         openLinkedTask,
         openSubmissionFile,
         sessionDetailTotals,
-        formSectionTotals,
         secNumericTotals,
     };
 }
