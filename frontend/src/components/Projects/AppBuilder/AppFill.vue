@@ -41,7 +41,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <template v-else>
         <form
-            class="w-full rounded-lg border-t-4 bg-white shadow-sm ring-1 ring-gray-200"
+            :class="[
+                'mx-auto w-full rounded-lg border-t-4 bg-white shadow-sm ring-1 ring-gray-200',
+                hasTable ? 'max-w-4xl' : 'max-w-2xl',
+            ]"
             :style="{ borderTopColor: accentColor }"
             novalidate
             @submit.prevent="submit"
@@ -109,6 +112,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :accent-color="accentColor"
                             :disabled="!canSubmit"
                             :resizable="preview"
+                            :totals="computeAggregatedTotals(formData, allSections, section.id)"
+                            :summed="summedColumns(allSections, section.id)"
                             @update="
                                 (rowIdx, field, value) => setField(section, rowIdx, field, value)
                             "
@@ -119,8 +124,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                         />
                     </template>
                 </fieldset>
-
-                <AppTotals v-if="grandTotals.length" class="mt-6" :items="grandTotals" summary />
 
                 <p v-if="submitError" role="alert" class="mt-4 text-sm text-red-600">
                     {{ submitError }}
@@ -160,6 +163,7 @@ import { usePublicApp } from "@/composables/projects/usePublicApp";
 import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
 import {
     computeAggregatedTotals,
+    summedColumns,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "@/utils/projects/appSectionSync";
@@ -167,7 +171,6 @@ import { DEFAULT_ACCENT_COLOR } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppFillSection from "@/components/Projects/AppBuilder/AppFillSection.vue";
-import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
 import MyAppSubmissions from "@/components/Projects/AppBuilder/MyAppSubmissions.vue";
 
 const props = defineProps({
@@ -217,7 +220,10 @@ const accentColor = computed(() => app.value?.accent_color || DEFAULT_ACCENT_COL
 
 const canSubmit = computed(() => !app.value?.access_incomplete);
 
-const grandTotals = computed(() => computeAggregatedTotals(formData, allSections.value));
+// A lines table needs more room than a form's fields.
+const hasTable = computed(() =>
+    shownSections.value.some((s) => s.section_type === "repeating" && s.display_mode === "table"),
+);
 
 const members = computed(() =>
     (app.value?.members || []).map((m) => m.user_info).filter((m) => m?.id),

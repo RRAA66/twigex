@@ -1664,8 +1664,9 @@ func (r *appSessionReader) details(ctx context.Context, sessionIDs []string, ids
 }
 
 // submissionFields are a section's fields as its submissions show them: a
-// field the app works out, a calculation or a section's total, shows even
-// when the fill page hides it, as it holds the record's figures.
+// field the app works out or fills in, a calculation, a section's total or a
+// value fetched from a picked record, shows even when the fill page hides it,
+// as it holds the record's figures.
 func submissionFields(sec model.WorkspaceAppSection) []model.WorkspaceAppSectionField {
 	totals := make(map[string]bool, len(sec.AggregationRules))
 	for _, rule := range sec.AggregationRules {
@@ -1674,7 +1675,7 @@ func submissionFields(sec model.WorkspaceAppSection) []model.WorkspaceAppSection
 
 	fields := slices.Clone(sec.Fields)
 	for i, f := range fields {
-		if f.FieldType == "calculations" || totals[f.HeaderName] {
+		if f.FieldType == "calculations" || totals[f.HeaderName] || f.FetchFromField != "" {
 			fields[i].Visible = true
 		}
 	}

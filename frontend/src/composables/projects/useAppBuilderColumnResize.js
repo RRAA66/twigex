@@ -3,27 +3,20 @@
 
 const MIN_WIDTH = 70;
 
-// Resizes a repeating table's column by dragging its header's edge. While
-// dragging the cells are widened directly, a frame at a time; done gets the
-// final width once, on mouseup.
+// Resizes a repeating table's column by dragging its header's edge: move hears
+// of the width a frame at a time while dragging, done of the final width
+// once, on mouseup.
 export function useAppBuilderColumnResize() {
-    function startResize(sectionId, columnName, initialWidth, event, done) {
+    function startResize(initialWidth, event, move, done) {
         const initialX = event.clientX;
         let currentWidth = initialWidth;
         let rafId = null;
-
-        const selector = `[data-section-id="${sectionId}"] [data-column-name="${columnName}"]`;
 
         const handleMouseMove = (e) => {
             currentWidth = Math.max(MIN_WIDTH, initialWidth + e.clientX - initialX);
             if (rafId) cancelAnimationFrame(rafId);
             rafId = requestAnimationFrame(() => {
-                const styleWidth = `${currentWidth}px`;
-
-                document.querySelectorAll(selector).forEach((el) => {
-                    el.style.width = styleWidth;
-                    el.style.minWidth = styleWidth;
-                });
+                move(currentWidth);
                 rafId = null;
             });
         };
