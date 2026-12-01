@@ -7,9 +7,20 @@
                 class="app-section-drag-handle h-4 w-4 shrink-0 cursor-grab text-gray-300"
                 aria-hidden="true"
             />
-            <span class="min-w-0 flex-1 truncate text-sm font-semibold text-gray-900">
-                {{ section.tableName }}
-            </span>
+            <div class="flex min-w-0 flex-1 items-baseline gap-x-2">
+                <input
+                    type="text"
+                    maxlength="255"
+                    class="min-w-0 flex-1 truncate rounded border-0 bg-transparent px-1 py-0.5 text-sm font-semibold text-gray-900 hover:bg-gray-50 focus:bg-white focus:ring-2 focus:ring-inset focus:ring-indigo-600"
+                    :value="section.title ?? section.tableName"
+                    :placeholder="section.tableName"
+                    :aria-label="t('projects.app_builder.section.title_label')"
+                    @input="emit('updateSection', section.id, { title: $event.target.value })"
+                />
+                <span v-if="renamed" class="shrink-0 truncate text-xs text-gray-400">
+                    {{ section.tableName }}
+                </span>
+            </div>
             <span
                 v-if="section.workspaceId && section.workspaceId !== workspaceId"
                 class="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500"
@@ -106,7 +117,7 @@ import { t } from "@/i18n/index.js";
 import BaseSelect from "@/components/BaseSelect.vue";
 import AppFieldRow from "@/components/Projects/AppBuilder/AppFieldRow.vue";
 
-defineProps({
+const props = defineProps({
     section: {
         type: Object,
         required: true,
@@ -126,6 +137,12 @@ defineProps({
 });
 
 const emit = defineEmits(["updateSection", "updateField", "changeType", "move", "remove"]);
+
+const renamed = computed(() => {
+    const title = (props.section.title || "").trim();
+
+    return title !== "" && title !== props.section.tableName;
+});
 
 const permLevelOptions = computed(() => [
     { value: 0, label: t.value("projects.app_builder.perm.everyone") },

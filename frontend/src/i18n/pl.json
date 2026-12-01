@@ -2713,6 +2713,7 @@
     "projects.app_builder.section.locked": "Ta sekcja ma zgłoszenia i nie można jej usunąć.",
     "projects.app_builder.section.perm_label": "Poziom dostępu",
     "projects.app_builder.section.type_label": "Typ sekcji",
+    "projects.app_builder.section.title_label": "Tytuł sekcji",
     "projects.app_builder.field.visible": "Pokaż pole",
     "projects.grid_view.locked_field_confirm_title": "Edytować zablokowane pole?",
     "projects.grid_view.locked_field_confirm_message": "To pole jest zablokowane. Zmień je tylko wtedy, gdy masz pewność, że nowa wartość jest poprawna.",

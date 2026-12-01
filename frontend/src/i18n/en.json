@@ -2713,6 +2713,7 @@
     "projects.app_builder.section.locked": "This section has submissions and cannot be removed.",
     "projects.app_builder.section.perm_label": "Access level",
     "projects.app_builder.section.type_label": "Section type",
+    "projects.app_builder.section.title_label": "Section title",
     "projects.app_builder.field.visible": "Show field",
     "projects.grid_view.locked_field_confirm_title": "Edit a locked field?",
     "projects.grid_view.locked_field_confirm_message": "This field is locked. Only change it if you are sure the new value is right.",

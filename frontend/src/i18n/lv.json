@@ -2713,6 +2713,7 @@
     "projects.app_builder.section.locked": "Šai sadaļai ir iesniegumi, tāpēc to nevar noņemt.",
     "projects.app_builder.section.perm_label": "Piekļuves līmenis",
     "projects.app_builder.section.type_label": "Sadaļas veids",
+    "projects.app_builder.section.title_label": "Sadaļas virsraksts",
     "projects.app_builder.field.visible": "Rādīt lauku",
     "projects.grid_view.locked_field_confirm_title": "Rediģēt bloķētu lauku?",
     "projects.grid_view.locked_field_confirm_message": "Šis lauks ir bloķēts. Mainiet to tikai tad, ja esat pārliecināts, ka jaunā vērtība ir pareiza.",

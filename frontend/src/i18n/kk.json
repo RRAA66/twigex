@@ -2713,6 +2713,7 @@
     "projects.app_builder.section.locked": "Бұл бөлімде жіберілген жауаптар бар, сондықтан оны алып тастау мүмкін емес.",
     "projects.app_builder.section.perm_label": "Қол жеткізу деңгейі",
     "projects.app_builder.section.type_label": "Бөлім түрі",
+    "projects.app_builder.section.title_label": "Бөлім тақырыбы",
     "projects.app_builder.field.visible": "Өрісті көрсету",
     "projects.grid_view.locked_field_confirm_title": "Құлыпталған өрісті өңдеу керек пе?",
     "projects.grid_view.locked_field_confirm_message": "Бұл өріс құлыпталған. Жаңа мәннің дұрыс екеніне сенімді болсаңыз ғана өзгертіңіз.",

@@ -67,6 +67,18 @@ describe("AppSectionCard", () => {
         expect(w.emitted("remove")).toEqual([["s1"]]);
     });
 
+    it("renames the section through its title, showing the table it reads", async () => {
+        const w = mountCard({ section: { ...invoices, title: "Invoice" } });
+        const title = w.find("input[aria-label='Section title']");
+
+        expect(title.element.value).toBe("Invoice");
+        expect(w.text()).toContain("Invoices");
+
+        await title.setValue("Bill");
+
+        expect(w.emitted("updateSection")).toEqual([["s1", { title: "Bill" }]]);
+    });
+
     it("keeps a section with submissions", () => {
         const w = mountCard({ section: { ...invoices, hasSubmissions: true } });
         const typeSelect = w.findAllComponents(BaseSelect)[1];
