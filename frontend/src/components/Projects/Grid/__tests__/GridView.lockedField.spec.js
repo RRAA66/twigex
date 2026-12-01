@@ -68,6 +68,8 @@ describe("GridView", () => {
 
         expect(hint.exists()).toBe(true);
         expect(hint.find(".sr-only").text()).toBe("This field is locked");
+        // The sr-only text is absolute: without a positioned parent it widens the page behind the grid.
+        expect(hint.classes()).toContain("relative");
         w.unmount();
     });
 
