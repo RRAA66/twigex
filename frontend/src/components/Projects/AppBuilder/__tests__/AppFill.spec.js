@@ -101,6 +101,13 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("keeps a form without a lines table at the narrower width", async () => {
+        const w = await mountFill();
+
+        expect(w.find("form").classes()).toContain("max-w-2xl");
+        w.unmount();
+    });
+
     it("offers to try again after a failed load", async () => {
         appService.getPublicApp.mockRejectedValueOnce(httpError(500, "Down"));
         const w = await mountFill();
@@ -284,6 +291,8 @@ describe("AppFill", () => {
         expect(first.text()).not.toContain("Net total");
         expect(second.text()).toContain("Net total");
         expect(w.text().match(/Net total/g)).toHaveLength(1);
+        // A lines table gets a wider card than a form's fields alone.
+        expect(w.find("form").classes()).toContain("max-w-4xl");
         w.unmount();
     });
 

@@ -41,7 +41,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <template v-else>
         <form
-            class="w-full rounded-lg border-t-4 bg-white shadow-sm ring-1 ring-gray-200"
+            :class="[
+                'mx-auto w-full rounded-lg border-t-4 bg-white shadow-sm ring-1 ring-gray-200',
+                hasTable ? 'max-w-4xl' : 'max-w-2xl',
+            ]"
             :style="{ borderTopColor: accentColor }"
             novalidate
             @submit.prevent="submit"
@@ -213,6 +216,11 @@ const shownSections = computed(() =>
 const accentColor = computed(() => app.value?.accent_color || DEFAULT_ACCENT_COLOR);
 
 const canSubmit = computed(() => !app.value?.access_incomplete);
+
+// A lines table needs more room than a form's fields.
+const hasTable = computed(() =>
+    shownSections.value.some((s) => s.section_type === "repeating" && s.display_mode === "table"),
+);
 
 const members = computed(() =>
     (app.value?.members || []).map((m) => m.user_info).filter((m) => m?.id),
