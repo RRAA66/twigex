@@ -919,3 +919,50 @@ func TestSubmissions_ShowWhatTheAppWorksOutEvenWhenHidden(t *testing.T) {
 		t.Errorf("shown in the detail = %v, want qty, total and net", shown)
 	}
 }
+
+// A value fetched from a picked record, as a line's VAT rate from its item, is
+// part of the record, so its submissions show it even when the fill page hides
+// it to keep the lines table narrow.
+func TestSubmissions_ShowAHiddenFetchedValue(t *testing.T) {
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", Name: "Line", TableID: "t-line", SectionType: "form",
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+				{HeaderName: "vat_rate", Label: "VAT %", Visible: false, FieldType: "decimal", FetchFromField: "item", FetchFromCol: "vat"},
+				{HeaderName: "note", Label: "Note", Visible: false, FieldType: "text"},
+			},
+		}}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "line-1"}},
+		rows:        map[string]map[string]interface{}{"line-1": {"id": "line-1", "qty": int64(2), "vat_rate": "21.00", "note": "x"}},
+	}
+	a := exportAppTestApp(ws)
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("export: %+v", appErr)
+	}
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(records[0][3:], ","); got != "Line: Qty,Line: VAT %" {
+		t.Errorf("columns = %s, want Qty and the hidden fetched VAT %%, not the hidden Note", got)
+	}
+	if got := strings.Join(records[1][3:], ","); got != "2,21.00" {
+		t.Errorf("cells = %s", got)
+	}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("detail: %+v", appErr)
+	}
+	shown := map[string]bool{}
+	for _, f := range detail.Sections[0].Headers {
+		shown[f.HeaderName] = f.Visible
+	}
+	if !shown["qty"] || !shown["vat_rate"] || shown["note"] {
+		t.Errorf("shown in the detail = %v, want qty and vat_rate", shown)
+	}
+}
