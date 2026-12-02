@@ -3641,9 +3641,44 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 		}
 	}()
 
+	var parentTable, column string
+	err = tx.QueryRow(`
+		SELECT pt.name, r.table_name
+		FROM workspace_relationships r
+		JOIN workspace_tables pt ON pt.id = r.table_id
+		WHERE r.table_id = ? AND r.linked_table_id = ? AND r.deleted_at = 0
+		LIMIT 1
+	`, tableID, linkedTableID).Scan(&parentTable, &column)
+	if err != nil && err != sql.ErrNoRows {
+		return false, err
+	}
+
+	if err == nil {
+		quotedParent, quoteErr := quoteIdent(parentTable)
+		if quoteErr != nil {
+			err = quoteErr
+
+			return false, err
+		}
+
+		quotedColumn, quoteErr := quoteIdent(column)
+		if quoteErr != nil {
+			err = quoteErr
+
+			return false, err
+		}
+
+		_, err = tx.Exec(fmt.Sprintf("UPDATE %s SET %s = NULL WHERE %s = ?", quotedParent, quotedColumn, quotedColumn), fieldID)
+		if err != nil {
+			return false, err
+		}
+	}
+
 	_, execErr := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE id = ?", optionTable), fieldID)
 	if execErr != nil {
-		return false, execErr
+		err = execErr
+
+		return false, err
 	}
 
 	rows, err := tx.Query(`
