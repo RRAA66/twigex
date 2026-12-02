@@ -145,7 +145,11 @@ import {
 import { t } from "@/i18n/index.js";
 import { usePublicApp } from "@/composables/projects/usePublicApp";
 import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
-import { withNewRowStatuses, withoutServerFilledLinks } from "@/utils/projects/appSectionSync";
+import {
+    withCalcDecimals,
+    withNewRowStatuses,
+    withoutServerFilledLinks,
+} from "@/utils/projects/appSectionSync";
 import { DEFAULT_ACCENT_COLOR } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
@@ -166,7 +170,10 @@ const { status, loadError, app, configChanged, load } = usePublicApp(() => props
 });
 
 const allSections = computed(() =>
-    withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || [])),
+    withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || [])).map((s) => ({
+        ...s,
+        fields: withCalcDecimals(s.fields || []),
+    })),
 );
 
 const {
