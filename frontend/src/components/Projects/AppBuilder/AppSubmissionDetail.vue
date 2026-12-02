@@ -113,7 +113,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { t } from "@/i18n/index.js";
-import { totalText } from "@/utils/projects/appSectionSync";
+import { totalText, withCalcDecimals } from "@/utils/projects/appSectionSync";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppSubmissionValue from "@/components/Projects/AppBuilder/AppSubmissionValue.vue";
 import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
@@ -146,7 +146,7 @@ function isTotal(sec, h) {
 }
 
 function shownHeaders(sec) {
-    return (sec.headers || []).filter((h) => h.visible);
+    return withCalcDecimals(sec.headers || []).filter((h) => h.visible);
 }
 
 function alignOf(h) {

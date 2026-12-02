@@ -124,7 +124,10 @@ const numberText = computed(() => {
     const n = Number(props.value);
 
     if (props.header.field_type === "calculations") {
-        return formatCellValue(n, { formula: props.header.formula });
+        return formatCellValue(n, {
+            formula: props.header.formula,
+            decimals: props.header.decimals,
+        });
     }
 
     return n.toFixed(props.header.field_type === "number" ? 0 : 2);

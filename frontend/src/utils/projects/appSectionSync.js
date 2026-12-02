@@ -5,7 +5,14 @@
 // shapes.
 
 import { formFieldType, headerLabel } from "./forms";
-import { evaluateFormulaForRow, formatCellValue, headerKey, toNumber } from "./formulas";
+import {
+    evaluateFormulaForRow,
+    formatCellValue,
+    headerKey,
+    normalizeFormulaSpec,
+    stripQuotes,
+    toNumber,
+} from "./formulas";
 
 // Columns every workspace task table has that a section never shows as one
 // of its own fields.
@@ -71,6 +78,39 @@ export function withoutServerFilledLinks(sections) {
             ? { ...s, fields: s.fields.map((f) => (filled(f) ? { ...f, visible: false } : f)) }
             : s,
     );
+}
+
+const MONEY_FUNCTIONS = [
+    "SUM",
+    "AVERAGE",
+    "MIN",
+    "MAX",
+    "PRODUCT",
+    "ABS",
+    "TAX_TOTAL",
+    "TAX_AMOUNT",
+];
+
+// withCalcDecimals gives a Simple calculation that works out an amount from
+// a decimal field that field's two decimals, so 3.5 shows as 3.50 beside it.
+export function withCalcDecimals(fields) {
+    const decimals = new Set(
+        fields.filter((f) => fieldTypeOf(f) === "decimal").map((f) => headerKey(f)),
+    );
+
+    return fields.map((f) => {
+        if (fieldTypeOf(f) !== "calculations") return f;
+
+        const spec = normalizeFormulaSpec(f.formula);
+
+        if (!MONEY_FUNCTIONS.includes(String(spec?.name || "").toUpperCase())) return f;
+
+        const readsDecimal = (spec.args || []).some(
+            (a) => a?.type === "field" && decimals.has(stripQuotes(a.value)),
+        );
+
+        return readsDecimal ? { ...f, decimals: 2 } : f;
+    });
 }
 
 // withNewRowStatuses narrows a section's status picker to the statuses the

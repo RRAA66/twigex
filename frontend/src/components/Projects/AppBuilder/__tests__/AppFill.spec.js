@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import AppFill from "@/components/Projects/AppBuilder/AppFill.vue";
+import MyAppSubmissions from "@/components/Projects/AppBuilder/MyAppSubmissions.vue";
 import appService from "@/services/appService";
 
 vi.mock("@/js/websocket", () => ({
@@ -90,6 +91,7 @@ describe("AppFill", () => {
 
         expect(honeypot.element.parentElement.getAttribute("aria-hidden")).toBe("true");
         expect(w.text()).toContain("My submissions");
+        expect(w.findComponent(MyAppSubmissions).props("accentColor")).toBe("#ff0000");
         w.unmount();
     });
 
@@ -332,6 +334,44 @@ describe("AppFill", () => {
 
         expect(w.text()).toContain("Save the app to preview this section with live data");
         expect(appService.getPublicAppListSection).not.toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it("shows a Simple amount of decimal fields with two decimals", async () => {
+        const lines = {
+            ...formSection,
+            fields: [
+                { header_name: "qty", label: "Qty", field_type: "decimal", visible: true },
+                { header_name: "price", label: "Price", field_type: "decimal", visible: true },
+                {
+                    header_name: "net",
+                    label: "Net",
+                    field_type: "calculations",
+                    visible: true,
+                    formula: {
+                        name: "PRODUCT",
+                        args: [
+                            { type: "field", value: "qty" },
+                            { type: "field", value: "price" },
+                        ],
+                    },
+                },
+            ],
+        };
+
+        appService.getPublicApp.mockResolvedValue({ data: { ...app, sections: [lines] } });
+        const w = await mountFill();
+        const input = (name) => {
+            const label = w.findAll("label").find((l) => l.text().startsWith(name));
+
+            return w.find(`[id="${label.attributes("for")}"]`);
+        };
+
+        await input("Qty").setValue("1");
+        await input("Price").setValue("3.5");
+        await flushPromises();
+
+        expect(w.find("[aria-readonly='true']").text()).toBe("3.50");
         w.unmount();
     });
 });

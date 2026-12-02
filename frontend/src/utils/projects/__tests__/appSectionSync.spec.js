@@ -21,6 +21,7 @@ import {
     syncCrossSectionAggregation,
     syncNameFill,
     tableColumnWidth,
+    withCalcDecimals,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "../appSectionSync";
@@ -749,6 +750,54 @@ describe("withoutServerFilledLinks", () => {
         };
 
         expect(shown(withoutServerFilledLinks([order, required]))).toEqual(["product"]);
+    });
+});
+
+describe("withCalcDecimals", () => {
+    const field = (header_name, field_type, formula) => ({ header_name, field_type, formula });
+    const product = (...names) => ({
+        name: "PRODUCT",
+        args: names.map((value) => ({ type: "field", value })),
+    });
+
+    it("gives a Simple amount worked out from a decimal field two decimals", () => {
+        const fields = withCalcDecimals([
+            field("qty", "number"),
+            field("price", "decimal"),
+            field("net", "calculations", product("qty", "price")),
+        ]);
+
+        expect(fields[2].decimals).toBe(2);
+        expect(fields[0].decimals).toBeUndefined();
+    });
+
+    it("leaves whole numbers, days, Advanced calculations and rounding as they are", () => {
+        const fields = withCalcDecimals([
+            field("qty", "number"),
+            field("price", "decimal"),
+            field("count", "calculations", product("qty", "qty")),
+            field("days", "calculations", {
+                name: "DATEDIF",
+                args: [{ type: "field", value: "price" }],
+            }),
+            field("net", "calculations", { type: "expression", source: "[qty] * [price]" }),
+            field("whole", "calculations", {
+                name: "ROUND",
+                args: [
+                    { type: "field", value: "price" },
+                    { type: "const", value: "0" },
+                ],
+            }),
+        ]);
+
+        expect(fields.map((f) => f.decimals)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+        ]);
     });
 });
 
