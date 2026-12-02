@@ -575,11 +575,15 @@ const shownResult = (header, spec, row, allHeaders) => {
         : toNumber(v);
 };
 
+const isPercentColumn = (header) => headerKey(header).trim().endsWith("%");
+
 // The value a calculations or decimal column shows under its rows.
 export const columnTotal = (header, rows, allHeaders = []) => {
     if (!Array.isArray(rows)) return "";
 
     if (isDecimalField(header)) {
+        if (isPercentColumn(header)) return "";
+
         const key = headerKey(header);
         const nums = rows.map((row) => toNumber(row?.[key])).filter(Number.isFinite);
 
@@ -593,12 +597,16 @@ export const columnTotal = (header, rows, allHeaders = []) => {
     if (!spec || (!spec.name && spec.type !== "expression")) return "";
 
     if (spec.type === "expression") {
-        const nums = rows
-            .map((row) => {
-                const v = evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+        const values = rows.map((row) =>
+            evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders),
+        );
 
-                return typeof v === "number" ? roundDecimals(v, 2) : readNumber(v);
-            })
+        // A row with an empty date counts as 0 and gives a number, so one date
+        // is enough to know the column holds dates, which are not added up.
+        if (values.some((v) => v instanceof Date)) return "";
+
+        const nums = values
+            .map((v) => (typeof v === "number" ? roundDecimals(v, 2) : readNumber(v)))
             .filter(Number.isFinite);
 
         return nums.length ? nums.reduce((a, b) => a + b, 0) : "";
