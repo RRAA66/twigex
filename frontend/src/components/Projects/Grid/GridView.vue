@@ -969,7 +969,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </template>
                                 <template
                                     v-else-if="
-                                        getHeaderType(colIndex).header_usage == 'calculations'
+                                        ['calculations', 'decimal'].includes(
+                                            getHeaderType(colIndex).header_usage,
+                                        )
                                     "
                                 >
                                     <span
@@ -979,11 +981,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         {{
                                             formatCellValue(
                                                 columnTotal(
-                                                    getHeaderType(colIndex),
+                                                    withShownDecimals(getHeaderType(colIndex)),
                                                     tableData,
                                                     tableHeaders,
                                                 ),
-                                                getHeaderType(colIndex),
+                                                withShownDecimals(getHeaderType(colIndex)),
                                             )
                                         }}
                                     </span>
@@ -1170,6 +1172,7 @@ import GridHeaderRow from "@/components/Projects/Grid/GridHeaderRow.vue";
 import FilesCell from "@/components/Projects/Grid/FilesCell.vue";
 import { useTaskFiles } from "@/composables/projects/useTaskFiles";
 import {
+    amountColumns,
     calculateRowValueForRow,
     formatCellValue,
     isComputedCalculations,
@@ -2981,11 +2984,21 @@ const { matchesShownFilter } = useShownFilter();
 const checkIfTaskShouldBeVisible = (taskId) =>
     matchesShownFilter(route.params.id, route.params.tid, taskId);
 
+const amountColumnKeys = computed(() => amountColumns(tableHeaders.value));
+
+const withShownDecimals = (header) =>
+    header?.header_usage === "decimal" || amountColumnKeys.value.has(headerKey(header))
+        ? { ...header, decimals: 2 }
+        : header;
+
 const getCellDisplayValue = (header, row) => {
     const usage = (header?.header_usage || "").toLowerCase();
 
     if (usage === "calculations") {
-        return formatCellValue(calculateRowValueForRow(header, row, tableHeaders.value), header);
+        return formatCellValue(
+            calculateRowValueForRow(header, row, tableHeaders.value),
+            withShownDecimals(header),
+        );
     }
 
     const key = headerKey(header);
