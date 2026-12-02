@@ -237,6 +237,23 @@ describe("columnTotal of an Advanced calculation", () => {
         expect(columnTotal(vat, rows, headers)).toBeCloseTo(8.49, 10);
         expect(formatCellValue(columnTotal(vat, rows, headers), vat)).toBe("8.49");
     });
+
+    it("gives a date result no total, even when a row with an empty date gives a number", () => {
+        const invoiceDate = { name: "inv", header_usage: "date" };
+        const days = { name: "days", header_usage: "number" };
+        const due = {
+            name: "due",
+            header_usage: "calculations",
+            formula: { type: "expression", source: "[inv] + [days]" },
+        };
+        const dateHeaders = [invoiceDate, days, due];
+        const rows = [
+            { inv: "", days: "30" },
+            { inv: "2026-11-30", days: "30" },
+        ];
+
+        expect(columnTotal(due, rows, dateHeaders)).toBe("");
+    });
 });
 
 describe("columnTotal", () => {
