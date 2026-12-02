@@ -2500,6 +2500,7 @@ const headerTypesCache = ref(null);
 watchEffect(() => {
     headerTypesCache.value = tableHeaders.value.map((header) => ({
         header_name: header.name,
+        display_name: header.display_name,
         header_type: header.header_type,
         linked_id: header.linked_id,
         single_select: header.single_select,
