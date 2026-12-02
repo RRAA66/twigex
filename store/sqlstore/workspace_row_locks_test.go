@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -93,6 +94,48 @@ func TestGetLockedFieldsForRowsGroupsByRowInOneTable(t *testing.T) {
 	empty, err := w.GetLockedFieldsForRows(ctx, "t1", nil)
 	if err != nil || len(empty) != 0 {
 		t.Errorf("no rows = %v, %v; want an empty map", empty, err)
+	}
+}
+
+func TestAnyRowLockedLooksAtTheGivenRowsOfOneTable(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_row_locks")
+	w := &workspaceRepository{Db: testDB}
+	ctx := context.Background()
+
+	if err := w.LockRowFields(ctx, "w1", "t1", "row-locked", []string{"price"}); err != nil {
+		t.Fatalf("LockRowFields: %v", err)
+	}
+	if err := w.LockRowFields(ctx, "w1", "t2", "row-free", []string{"price"}); err != nil {
+		t.Fatalf("LockRowFields: %v", err)
+	}
+
+	many := make([]string, 0, 2000)
+	for i := range 1999 {
+		many = append(many, fmt.Sprintf("row-%d", i))
+	}
+
+	for _, tc := range []struct {
+		name string
+		rows []string
+		want bool
+	}{
+		{"no rows", nil, false},
+		{"a free row", []string{"row-free"}, false},
+		{"a row locked in another table only", []string{"row-free", "row-1"}, false},
+		{"2,000 rows, the last one locked", append(many, "row-locked"), true},
+		{"2,000 free rows", append(many[:1999:1999], "row-free"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := w.AnyRowLocked(ctx, "t1", tc.rows)
+			if err != nil {
+				t.Fatalf("AnyRowLocked: %v", err)
+			}
+
+			if got != tc.want {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
