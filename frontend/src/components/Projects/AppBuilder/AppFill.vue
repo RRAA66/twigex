@@ -162,6 +162,7 @@ import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
 import {
     computeAggregatedTotals,
     summedColumns,
+    withCalcDecimals,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "@/utils/projects/appSectionSync";
@@ -187,7 +188,10 @@ const { status, loadError, app, configChanged, load } = usePublicApp(() => props
 });
 
 const allSections = computed(() =>
-    withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || [])),
+    withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || [])).map((s) => ({
+        ...s,
+        fields: withCalcDecimals(s.fields || []),
+    })),
 );
 
 const {
