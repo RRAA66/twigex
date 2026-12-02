@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+    amountColumns,
     calculateRowValueForRow,
     evaluateFormulaForRow,
     fieldRefLabel,
@@ -319,6 +320,57 @@ describe("columnTotal", () => {
     it("is empty for a column that is not a calculation, or without rows", () => {
         expect(columnTotal({ name: "a", header_usage: "number" }, rows)).toBe("");
         expect(columnTotal(calc({ name: "SUM", args: [] }), null)).toBe("");
+    });
+
+    it("adds the values of a decimal column, skipping empty cells", () => {
+        const price = { name: "price", header_usage: "decimal" };
+        const priced = [{ price: "3.50" }, { price: "0.10" }, { price: "" }, { price: null }, {}];
+
+        expect(columnTotal(price, priced)).toBeCloseTo(3.6);
+        expect(formatCellValue(columnTotal(price, priced), { decimals: 2 })).toBe("3.60");
+    });
+
+    it("is empty for a decimal column without values", () => {
+        const price = { name: "price", header_usage: "decimal" };
+
+        expect(columnTotal(price, [{ price: "" }, {}])).toBe("");
+        expect(columnTotal(price, [])).toBe("");
+    });
+});
+
+describe("amountColumns", () => {
+    const headers = [
+        { name: "qty", header_usage: "number" },
+        { name: "price", header_usage: "decimal" },
+        calc({ name: "PRODUCT", args: fields("qty", "price") }, { name: "net" }),
+        calc({ name: "SUM", args: fields("qty") }, { name: "count" }),
+        calc({ name: "ABS", args: fields("price") }, { name: "size" }),
+        calc(
+            { name: "ROUND", args: [...fields("price"), { type: "value", value: "0" }] },
+            {
+                name: "whole",
+            },
+        ),
+        calc({ name: "MAX", args: [] }, { name: "typed" }),
+    ];
+
+    it("names the amount calculations that read a decimal field", () => {
+        expect([...amountColumns(headers)]).toEqual(["net", "size"]);
+    });
+
+    it("names a tax amount that reads a decimal field", () => {
+        const rate = { type: "value", value: "21" };
+        const taxed = [
+            ...headers,
+            calc({ name: "TAX_TOTAL", args: [...fields("qty", "price"), rate] }, { name: "gross" }),
+            calc({ name: "TAX_AMOUNT", args: [...fields("qty", "price"), rate] }, { name: "vat" }),
+        ];
+
+        expect([...amountColumns(taxed)]).toEqual(["net", "size", "gross", "vat"]);
+    });
+
+    it("names none without a decimal field", () => {
+        expect(amountColumns(headers.filter((h) => h.name !== "price")).size).toBe(0);
     });
 });
 
