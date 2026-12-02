@@ -772,7 +772,6 @@ type WorkspaceStore interface {
 
 	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
-	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
 	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
 	GetAppSectionRows(ctx context.Context, tableName string, ids []string) (map[string]map[string]interface{}, error)
 	CreateApp(ctx context.Context, app *model.WorkspaceApp) error

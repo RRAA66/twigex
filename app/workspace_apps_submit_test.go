@@ -80,6 +80,14 @@ func (f *fakeAppSubmitStore) CreateAppSession(_ context.Context, write model.App
 	}
 
 	for _, row := range write.Rows {
+		if row.AutoNumber != nil {
+			f.autoNumber++
+			row.Values[row.AutoNumber.Field] = row.AutoNumber.Format(f.autoNumber)
+			if row.AutoNumber.Name {
+				row.Values["name"] = row.AutoNumber.Format(f.autoNumber)
+			}
+		}
+
 		stored := map[string]interface{}{"_table": row.TableName, "_id": row.ID}
 		for k, v := range row.Values {
 			stored[k] = v
@@ -353,11 +361,6 @@ func TestSubmitPublicApp_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 	if len(fake.rows) != 0 {
 		t.Errorf("expected no row to be created, got %d", len(fake.rows))
 	}
-}
-
-func (f *fakeAppSubmitStore) NextAutoNumber(context.Context, string) (int64, error) {
-	f.autoNumber++
-	return f.autoNumber, nil
 }
 
 func TestSubmitPublicApp_NumbersTheRowWhenAutoNumberIsSet(t *testing.T) {
