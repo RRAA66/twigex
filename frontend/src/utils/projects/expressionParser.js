@@ -482,7 +482,7 @@ const BUILTIN_FUNCTIONS = {
 
         if (err) return err;
         if (serial(start) > serial(end)) return NUM;
-        const out = datedif(start, end, unit || "D", true);
+        const out = datedif(start, end, unit || "D");
 
         return out == null ? NUM : out;
     },
