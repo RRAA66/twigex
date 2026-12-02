@@ -496,6 +496,26 @@
         "want": 31
     },
     {
+        "name": "datedif days over the day summer time starts",
+        "source": "DATEDIF([a], [b], \"D\")",
+        "fields": {
+            "a": "2026-03-28",
+            "b": "2026-03-30"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "datedif days over the day summer time ends",
+        "source": "DATEDIF([a], [b], \"D\")",
+        "fields": {
+            "a": "2026-10-24",
+            "b": "2026-10-26"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
         "name": "datedif days default unit",
         "source": "DATEDIF([a], [b])",
         "fields": {

@@ -1774,9 +1774,10 @@ func csvCellText(v interface{}) string {
 
 // A value prints as the submission shows it: a number field whole, a
 // decimal with two decimals, a calculation's number with up to two (an
-// Advanced one with two), a date in the task report's layout, and a checkbox
-// as TRUE or FALSE, as a calculation gives it.
-func csvFieldText(f model.WorkspaceAppSectionField, v interface{}, dateLayout string) string {
+// Advanced one, or an amount worked out from a decimal field, with two), a
+// date in the task report's layout, and a checkbox as TRUE or FALSE, as a
+// calculation gives it.
+func csvFieldText(f model.WorkspaceAppSectionField, v interface{}, dateLayout string, amount bool) string {
 	if d, ok := v.(time.Time); ok && (f.FieldType == "date" || f.FieldType == "default_date") {
 		if d.IsZero() {
 			return ""
@@ -1798,7 +1799,7 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}, dateLayout st
 		}
 	case "calculations":
 		if n, err := strconv.ParseFloat(text, 64); err == nil {
-			if isExpressionFormula(f.Formula) {
+			if isExpressionFormula(f.Formula) || amount {
 				return strconv.FormatFloat(roundDecimals(n, 2, math.Round), 'f', 2, 64)
 			}
 
@@ -1824,14 +1825,57 @@ func isExpressionFormula(formula interface{}) bool {
 	return spec["type"] == "expression"
 }
 
+var amountFunctions = []string{"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "ABS", "TAX_TOTAL", "TAX_AMOUNT"}
+
+// decimalAmounts names a section's Simple calculations that work an amount
+// out from a decimal field, as withCalcDecimals in appSectionSync.js does,
+// so they print with the decimal field's two decimals.
+func decimalAmounts(fields []model.WorkspaceAppSectionField) map[string]bool {
+	decimals := map[string]bool{}
+	for _, f := range fields {
+		if f.FieldType == "decimal" {
+			decimals[f.HeaderName] = true
+		}
+	}
+
+	amounts := map[string]bool{}
+	for _, f := range fields {
+		if f.FieldType != "calculations" {
+			continue
+		}
+
+		raw, err := json.Marshal(f.Formula)
+		if err != nil {
+			continue
+		}
+
+		var spec appFormula
+		if json.Unmarshal(raw, &spec) != nil || spec.Type == "expression" {
+			continue
+		}
+
+		if !slices.Contains(amountFunctions, strings.ToUpper(spec.Name)) {
+			continue
+		}
+
+		for _, arg := range spec.Args {
+			if arg.Type == "field" && decimals[stripFormulaQuotes(arg.Value)] {
+				amounts[f.HeaderName] = true
+			}
+		}
+	}
+
+	return amounts
+}
+
 // A checkbox never ticked is as unticked: FALSE, as a calculation gives it.
-func csvTaskText(f model.WorkspaceAppSectionField, task map[string]interface{}, dateLayout string) (string, bool) {
+func csvTaskText(f model.WorkspaceAppSectionField, task map[string]interface{}, dateLayout string, amount bool) (string, bool) {
 	if !f.Visible {
 		return "", false
 	}
 
 	if v, ok := task[f.HeaderName]; ok && v != nil {
-		return csvFieldText(f, v, dateLayout), true
+		return csvFieldText(f, v, dateLayout, amount), true
 	}
 
 	if f.FieldType == "bool" || f.FieldType == "checkbox" {
@@ -1850,6 +1894,7 @@ type AppSessionsExport struct {
 	dateTo   int64
 	header   []string
 	columns  []appExportColumn
+	amounts  map[appExportColumn]bool
 }
 
 type appExportColumn struct{ section, field string }
@@ -1876,10 +1921,15 @@ func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID s
 		dateFrom:   dateFrom,
 		dateTo:     dateTo,
 		header:     []string{"Session ID", "Submitted At", "Submitter"},
+		amounts:    map[appExportColumn]bool{},
 	}
 	export.reader = a.newAppSessionReader(user, view.app, view.rows, view.hidden, export.loc)
 
 	for _, sec := range view.app.Sections {
+		for field := range decimalAmounts(sec.Fields) {
+			export.amounts[appExportColumn{section: sec.ID, field: field}] = true
+		}
+
 		for _, f := range submissionFields(sec) {
 			if f.Visible {
 				export.columns = append(export.columns, appExportColumn{section: sec.ID, field: f.HeaderName})
@@ -2030,8 +2080,9 @@ func (e *AppSessionsExport) writeSession(out *csv.Writer, s model.WorkspaceAppSe
 		if sec.SectionType != "repeating" && sec.SectionType != "list" {
 			for _, task := range sec.Tasks {
 				for _, f := range sec.Headers {
-					if text, ok := csvTaskText(f, task, e.dateLayout); ok {
-						singleVals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = text
+					column := appExportColumn{section: sec.SectionID, field: f.HeaderName}
+					if text, ok := csvTaskText(f, task, e.dateLayout, e.amounts[column]); ok {
+						singleVals[column] = text
 					}
 				}
 			}
@@ -2043,8 +2094,9 @@ func (e *AppSessionsExport) writeSession(out *csv.Writer, s model.WorkspaceAppSe
 		for _, task := range sec.Tasks {
 			vals := map[appExportColumn]string{}
 			for _, f := range sec.Headers {
-				if text, ok := csvTaskText(f, task, e.dateLayout); ok {
-					vals[appExportColumn{section: sec.SectionID, field: f.HeaderName}] = text
+				column := appExportColumn{section: sec.SectionID, field: f.HeaderName}
+				if text, ok := csvTaskText(f, task, e.dateLayout, e.amounts[column]); ok {
+					vals[column] = text
 				}
 			}
 
