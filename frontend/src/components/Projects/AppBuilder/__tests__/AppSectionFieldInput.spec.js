@@ -165,7 +165,7 @@ describe("AppSectionFieldInput", () => {
         mountInput({ field: price, modelValue: "12.5", cell: true });
 
         expect(w.find("input").exists()).toBe(false);
-        expect(w.find("[aria-readonly='true']").text()).toBe("12.5");
+        expect(w.find("[aria-readonly='true']").text()).toBe("12.50");
     });
 
     it("rounds a calculation as the grid shows it", () => {
@@ -187,5 +187,19 @@ describe("AppSectionFieldInput", () => {
         mountInput({ field: lineTotal, modelValue: "617.5", cell: true });
 
         expect(w.find("[aria-readonly='true']").text()).toBe("617.50");
+    });
+
+    it("shows a Simple calculation of decimal fields with their two decimals", () => {
+        const lineNet = {
+            header_name: "line_net",
+            label: "Line net",
+            field_type: "calculations",
+            formula: { name: "PRODUCT", args: [] },
+            decimals: 2,
+        };
+
+        mountInput({ field: lineNet, modelValue: "3.5", cell: true });
+
+        expect(w.find("[aria-readonly='true']").text()).toBe("3.50");
     });
 });
