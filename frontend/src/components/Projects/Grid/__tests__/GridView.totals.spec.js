@@ -121,4 +121,18 @@ describe("GridView column totals", () => {
         expect(footerCells(w).slice(2)).toEqual(["", "7.5"]);
         w.unmount();
     });
+
+    it("gives a percentage column no total", async () => {
+        const vat = { name: "VAT %", header_type: "DECIMAL", header_usage: "decimal" };
+        const w = await mountGrid(
+            [price, vat],
+            [
+                { id: "r1", name: "A", price: "3.50", "VAT %": "21.00" },
+                { id: "r2", name: "B", price: "1.00", "VAT %": "21.00" },
+            ],
+        );
+
+        expect(footerCells(w).slice(2)).toEqual(["4.50", ""]);
+        w.unmount();
+    });
 });
