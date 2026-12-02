@@ -358,6 +358,17 @@ describe("amountColumns", () => {
         expect([...amountColumns(headers)]).toEqual(["net", "size"]);
     });
 
+    it("names a tax amount that reads a decimal field", () => {
+        const rate = { type: "value", value: "21" };
+        const taxed = [
+            ...headers,
+            calc({ name: "TAX_TOTAL", args: [...fields("qty", "price"), rate] }, { name: "gross" }),
+            calc({ name: "TAX_AMOUNT", args: [...fields("qty", "price"), rate] }, { name: "vat" }),
+        ];
+
+        expect([...amountColumns(taxed)]).toEqual(["net", "size", "gross", "vat"]);
+    });
+
     it("names none without a decimal field", () => {
         expect(amountColumns(headers.filter((h) => h.name !== "price")).size).toBe(0);
     });
