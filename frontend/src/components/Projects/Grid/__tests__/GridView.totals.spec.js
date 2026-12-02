@@ -37,7 +37,7 @@ async function mountGrid(fields, tableData) {
         { name: "id", header_type: "VARCHAR", header_usage: "text" },
         { name: "name", header_type: "TEXT", header_usage: "text" },
         ...fields,
-    ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+    ].map((h) => ({ ...h, linked_id: "", display_name: h.display_name || h.name, visible: true }));
 
     const w = mount(GridView, {
         props: {
@@ -123,12 +123,17 @@ describe("GridView column totals", () => {
     });
 
     it("gives a percentage column no total", async () => {
-        const vat = { name: "VAT %", header_type: "DECIMAL", header_usage: "decimal" };
+        const vat = {
+            name: "c81b1c55",
+            display_name: "VAT %",
+            header_type: "DECIMAL",
+            header_usage: "decimal",
+        };
         const w = await mountGrid(
             [price, vat],
             [
-                { id: "r1", name: "A", price: "3.50", "VAT %": "21.00" },
-                { id: "r2", name: "B", price: "1.00", "VAT %": "21.00" },
+                { id: "r1", name: "A", price: "3.50", c81b1c55: "21.00" },
+                { id: "r2", name: "B", price: "1.00", c81b1c55: "21.00" },
             ],
         );
 
