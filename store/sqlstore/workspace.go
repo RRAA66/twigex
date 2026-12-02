@@ -2746,9 +2746,20 @@ func (w *workspaceRepository) CountMultiLinkedRows(ctx context.Context, workspac
 }
 
 // The junction table has no creation-order column, so the lowest id
-// survives, not necessarily the first one linked.
+// survives, not necessarily the first one linked. A link both ways has the
+// same pair in the other table's junction, which goes with it, in the same
+// transaction.
 func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error {
 	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
+	if err != nil {
+		return err
+	}
+
+	var bothDirections bool
+	var reverseTableID string
+	err = w.Db.QueryRowContext(ctx, `SELECT both_direction_link, COALESCE(second_table_id, '')
+		FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+		linkTableID, workspaceID).Scan(&bothDirections, &reverseTableID)
 	if err != nil {
 		return err
 	}
@@ -2757,13 +2768,49 @@ func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, works
 		return err
 	}
 
-	_, err = w.Db.ExecContext(ctx,
-		"DELETE FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? AND id NOT IN ("+
-			"SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id) x)",
+	var reverseTable string
+	if bothDirections {
+		err = w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+			reverseTableID, workspaceID).Scan(&reverseTable)
+		if err != nil {
+			return err
+		}
+
+		if err := checkIdents(reverseTable); err != nil {
+			return err
+		}
+	}
+
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	dropped := "l.table_id = ? AND l.parent_table_id = ? AND l.id NOT IN (" +
+		"SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM `" + linkTable + "` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id) x)"
+
+	if bothDirections {
+		_, err = tx.ExecContext(ctx,
+			"DELETE r FROM `"+reverseTable+"` r JOIN `"+linkTable+"` l "+
+				"ON r.parent_table_item_id = l.table_item_id AND r.table_item_id = l.parent_table_item_id WHERE "+dropped,
+			tableID, linkTableID, tableID, linkTableID,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = tx.ExecContext(ctx,
+		"DELETE l FROM `"+linkTable+"` l WHERE "+dropped,
 		tableID, linkTableID, tableID, linkTableID,
 	)
+	if err != nil {
+		return err
+	}
 
-	return err
+	return tx.Commit()
 }
 
 // Public wrappers for private single-query helpers
