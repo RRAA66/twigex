@@ -4,9 +4,11 @@
 package sqlstore
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -16,6 +18,16 @@ import (
 )
 
 func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppSessionWrite) error {
+	counters := autoNumberCounters(s.Rows)
+	// Created before the transaction, so two first submissions don't both
+	// insert the counter; an unused counter at 0 takes no number.
+	for _, c := range counters {
+		_, err := w.Db.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, c.tableID, c.field)
+		if err != nil {
+			return err
+		}
+	}
+
 	// Read committed, as changeTaskLinksTx needs.
 	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -24,8 +36,45 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 
 	defer tx.Rollback()
 
+	// Held until the commit, so concurrent submissions number one after
+	// another and a rolled-back one takes no number.
+	last := make(map[autoNumberCounter]int64, len(counters))
+	for _, c := range counters {
+		var v int64
+		err := tx.QueryRowContext(ctx,
+			`SELECT current_val FROM workspace_field_sequences WHERE table_id = ? AND field_name = ? FOR UPDATE`,
+			c.tableID, c.field,
+		).Scan(&v)
+		if err != nil {
+			return err
+		}
+
+		last[c] = v
+	}
+
 	for _, row := range s.Rows {
+		if row.AutoNumber != nil {
+			c := autoNumberCounter{row.TableID, row.AutoNumber.Field}
+			n, err := nextFreeAutoNumberTx(ctx, tx, row, last[c])
+			if err != nil {
+				return err
+			}
+
+			last[c] = n
+			row.Values[row.AutoNumber.Field] = row.AutoNumber.Format(n)
+			if row.AutoNumber.Name {
+				row.Values["name"] = row.AutoNumber.Format(n)
+			}
+		}
+
 		if err := w.createAppRowTx(ctx, tx, row); err != nil {
+			return err
+		}
+	}
+
+	for c, v := range last {
+		_, err := tx.ExecContext(ctx, `UPDATE workspace_field_sequences SET current_val = ? WHERE table_id = ? AND field_name = ?`, v, c.tableID, c.field)
+		if err != nil {
 			return err
 		}
 	}
@@ -59,6 +108,101 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 	}
 
 	return tx.Commit()
+}
+
+type autoNumberCounter struct{ tableID, field string }
+
+// autoNumberCounters lists the counters a write numbers from, sorted, so
+// submissions lock them in the same order.
+func autoNumberCounters(rows []model.AppRowWrite) []autoNumberCounter {
+	var counters []autoNumberCounter
+	for _, row := range rows {
+		if row.AutoNumber == nil {
+			continue
+		}
+
+		c := autoNumberCounter{row.TableID, row.AutoNumber.Field}
+		if !slices.Contains(counters, c) {
+			counters = append(counters, c)
+		}
+	}
+
+	slices.SortFunc(counters, func(a, b autoNumberCounter) int {
+		return cmp.Or(cmp.Compare(a.tableID, b.tableID), cmp.Compare(a.field, b.field))
+	})
+
+	return counters
+}
+
+const (
+	autoNumberBatch    = 20
+	maxAutoNumberSkips = 1000
+)
+
+var errAutoNumbersTaken = errors.New("the next auto-numbers are all taken")
+
+// nextFreeAutoNumberTx gives the first number after last whose value no live
+// row of the column has yet, such as one typed into Grid by hand.
+func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite, last int64) (int64, error) {
+	table, err := quoteIdent(row.TableName)
+	if err != nil {
+		return 0, err
+	}
+
+	column, err := quoteIdent(row.AutoNumber.Field)
+	if err != nil {
+		return 0, err
+	}
+
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s IN (%s) AND (deleted_at IS NULL OR deleted_at = 0)",
+		column, table, column, sqlPlaceholders(autoNumberBatch))
+
+	for first := last + 1; first <= last+maxAutoNumberSkips; first += autoNumberBatch {
+		candidates := make([]any, autoNumberBatch)
+		for i := range candidates {
+			candidates[i] = row.AutoNumber.Format(first + int64(i))
+		}
+
+		taken, err := takenAutoNumbersTx(ctx, tx, query, candidates)
+		if err != nil {
+			return 0, err
+		}
+
+		for i, c := range candidates {
+			if !taken[autoNumberKey(c.(string))] {
+				return first + int64(i), nil
+			}
+		}
+	}
+
+	return 0, errAutoNumbersTaken
+}
+
+func takenAutoNumbersTx(ctx context.Context, tx *sql.Tx, query string, candidates []any) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, query, candidates...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	taken := map[string]bool{}
+	for rows.Next() {
+		var v sql.NullString
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+
+		taken[autoNumberKey(v.String)] = true
+	}
+
+	return taken, rows.Err()
+}
+
+// The column's collation compares without case or trailing spaces, so a
+// value found may differ from the candidate it matched in those.
+func autoNumberKey(v string) string {
+	return strings.ToLower(strings.TrimRight(v, " "))
 }
 
 func (w *workspaceRepository) createAppRowTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite) error {

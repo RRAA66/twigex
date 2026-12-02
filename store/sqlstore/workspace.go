@@ -8365,21 +8365,6 @@ func (w *workspaceRepository) GetDataTableID(ctx context.Context, workspaceID, t
 	return id, err
 }
 
-func (w *workspaceRepository) NextAutoNumber(ctx context.Context, sectionID string) (int64, error) {
-	res, err := w.Db.ExecContext(ctx,
-		`INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, LAST_INSERT_ID(1))
-		 ON DUPLICATE KEY UPDATE current_val = LAST_INSERT_ID(current_val + 1)`,
-		sectionID,
-	)
-	if err != nil {
-		return 0, err
-	}
-
-	// LAST_INSERT_ID is per connection, so read it from this statement's
-	// result rather than a second query the pool may run elsewhere.
-	return res.LastInsertId()
-}
-
 // DataTableBelongsToWorkspace is false for a link or single-select options
 // table, and for a deleted one.
 func (w *workspaceRepository) DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error) {
@@ -9527,4 +9512,29 @@ func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableI
 	}
 
 	return locked, rows.Err()
+}
+
+func (w *workspaceRepository) AnyRowLocked(ctx context.Context, tableID string, rowIDs []string) (bool, error) {
+	if len(rowIDs) == 0 {
+		return false, nil
+	}
+
+	args := make([]interface{}, 0, len(rowIDs)+1)
+	args = append(args, tableID)
+	for _, id := range rowIDs {
+		args = append(args, id)
+	}
+
+	query := fmt.Sprintf(
+		`SELECT 1 FROM workspace_row_locks WHERE table_id = ? AND row_id IN (%s) LIMIT 1`,
+		sqlPlaceholders(len(rowIDs)),
+	)
+
+	var exists int
+	err := w.Db.QueryRowContext(ctx, query, args...).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return exists == 1, err
 }

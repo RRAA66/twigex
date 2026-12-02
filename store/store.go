@@ -648,6 +648,7 @@ type WorkspaceStore interface {
 	LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error
 	IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error)
 	GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error)
+	AnyRowLocked(ctx context.Context, tableID string, rowIDs []string) (bool, error)
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error
 	CreateMemberToTask(workspaceID string, tableID string, taskID string, userID string, fieldName string) error
 	Delete(workspaceID string) (bool, error)
@@ -771,7 +772,6 @@ type WorkspaceStore interface {
 
 	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
-	NextAutoNumber(ctx context.Context, sectionID string) (int64, error)
 	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
 	GetAppSectionRows(ctx context.Context, tableName string, ids []string) (map[string]map[string]interface{}, error)
 	CreateApp(ctx context.Context, app *model.WorkspaceApp) error

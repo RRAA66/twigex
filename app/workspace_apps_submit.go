@@ -751,13 +751,18 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 	}
 
 	for _, row := range forms {
-		if appErr := a.numberAppRow(ctx, row); appErr != nil {
-			return write, appErr
-		}
+		number := appRowNumber(row)
 
 		rowWrite, appErr := a.appRowWrite(user, row, now)
 		if appErr != nil {
 			return write, appErr
+		}
+
+		if number != nil {
+			// The grid shows name as the record title.
+			_, named := rowWrite.Values["name"]
+			number.Name = !named && row.section.allowed["name"]
+			rowWrite.AutoNumber = number
 		}
 
 		write.Rows = append(write.Rows, rowWrite)
@@ -822,16 +827,12 @@ func aggregateAppTotals(rows []*appSubmitRow) {
 	}
 }
 
-func (a *App) numberAppRow(ctx context.Context, row *appSubmitRow) *model.AppError {
+// appRowNumber is how the store numbers the row, which it does inside the
+// submission's transaction.
+func appRowNumber(row *appSubmitRow) *model.AppAutoNumber {
 	section := row.section
 	if !section.AutoNumberEnabled || section.AutoNumberField == "" || model.IsServerKeptColumn(section.AutoNumberField) {
 		return nil
-	}
-
-	n, err := a.Store.Workspace.NextAutoNumber(ctx, section.ID)
-	if err != nil {
-		tlog.Errorw("Failed to generate auto-number", "section_id", section.ID, "error", err)
-		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
 	}
 
 	padding := section.AutoNumberPadding
@@ -839,16 +840,9 @@ func (a *App) numberAppRow(ctx context.Context, row *appSubmitRow) *model.AppErr
 		padding = 4
 	}
 
-	formatted := fmt.Sprintf("%s%0*d", section.AutoNumberPrefix, padding, n)
-	row.fields[section.AutoNumberField] = formatted
-	// The grid shows name as the record title.
-	if name, _ := row.fields["name"].(string); name == "" {
-		row.fields["name"] = formatted
-	}
-
 	section.allowed[section.AutoNumberField] = true
 
-	return nil
+	return &model.AppAutoNumber{Field: section.AutoNumberField, Prefix: section.AutoNumberPrefix, Padding: padding}
 }
 
 // fillAppRowName names a row from the field the builder chose: the row's own

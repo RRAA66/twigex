@@ -2280,6 +2280,10 @@
     "translation": "This field is locked and can't be edited directly."
   },
   {
+    "id": "workspace.row_locked",
+    "translation": "This row has locked fields and can't be deleted."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Failed to update field. Please try again."
   },
