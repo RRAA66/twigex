@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { evaluateExpression, isFormulaError, validateExpression } from "../expressionParser";
 
 function evalOk(source, fields = {}) {
@@ -190,10 +190,23 @@ describe("evaluateExpression — date functions", () => {
         expect(evalOk('DATEDIF([start], [end], "Y")', fields)).toBe(0);
     });
 
-    it("DATEDIF counts the day summer time starts as a whole day", () => {
-        const fields = { start: "2026-03-01", end: "2026-04-01" };
+    describe("DATEDIF in days in Riga, which moves its clocks on 29 March and 25 October", () => {
+        const days = (start, end) => evalOk('DATEDIF([start], [end], "D")', { start, end });
 
-        expect(evalOk('DATEDIF([start], [end], "D")', fields)).toBe(31);
+        beforeAll(() => {
+            vi.stubEnv("TZ", "Europe/Riga");
+        });
+
+        afterAll(() => {
+            vi.unstubAllEnvs();
+        });
+
+        it("counts the days summer time starts and ends as whole days", () => {
+            expect(days("2026-03-01", "2026-04-01")).toBe(31);
+            expect(days("2026-03-28", "2026-03-30")).toBe(2);
+            expect(days("2026-10-01", "2026-11-01")).toBe(31);
+            expect(days("2026-10-24", "2026-10-26")).toBe(2);
+        });
     });
 
     it("WEEKDAY supports both numbering types", () => {
