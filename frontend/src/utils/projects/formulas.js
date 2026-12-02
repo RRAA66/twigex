@@ -575,7 +575,10 @@ const shownResult = (header, spec, row, allHeaders) => {
         : toNumber(v);
 };
 
-const isPercentColumn = (header) => headerKey(header).trim().endsWith("%");
+const isPercentColumn = (header) =>
+    String(header?.display_name || headerKey(header))
+        .trim()
+        .endsWith("%");
 
 // The value a calculations or decimal column shows under its rows.
 export const columnTotal = (header, rows, allHeaders = []) => {
