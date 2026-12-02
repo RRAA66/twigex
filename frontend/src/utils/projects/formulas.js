@@ -575,11 +575,15 @@ const shownResult = (header, spec, row, allHeaders) => {
         : toNumber(v);
 };
 
+const isPercentColumn = (header) => headerKey(header).trim().endsWith("%");
+
 // The value a calculations or decimal column shows under its rows.
 export const columnTotal = (header, rows, allHeaders = []) => {
     if (!Array.isArray(rows)) return "";
 
     if (isDecimalField(header)) {
+        if (isPercentColumn(header)) return "";
+
         const key = headerKey(header);
         const nums = rows.map((row) => toNumber(row?.[key])).filter(Number.isFinite);
 
