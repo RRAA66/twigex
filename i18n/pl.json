@@ -2220,6 +2220,10 @@
     "translation": "To pole jest zablokowane i nie można go edytować bezpośrednio."
   },
   {
+    "id": "workspace.row_locked",
+    "translation": "Ten wiersz ma zablokowane pola, więc nie można go usunąć."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Nie udało się zaktualizować pola. Spróbuj ponownie."
   },
