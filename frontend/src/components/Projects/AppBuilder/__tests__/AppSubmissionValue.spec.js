@@ -74,5 +74,6 @@ describe("AppSubmissionValue", () => {
         expect(mountValue("2498", advanced).text()).toBe("2498.00");
         expect(mountValue("2498", simple).text()).toBe("2498");
         expect(mountValue("617.5", simple).text()).toBe("617.5");
+        expect(mountValue("617.5", { ...simple, decimals: 2 }).text()).toBe("617.50");
     });
 });

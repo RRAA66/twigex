@@ -90,7 +90,7 @@ import appService from "@/services/appService";
 import useDateOperations from "@/composables/useDateOperations";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
-import { appFieldLabel } from "@/utils/projects/appSectionSync";
+import { appFieldLabel, withCalcDecimals } from "@/utils/projects/appSectionSync";
 import { formatCellValue } from "@/utils/projects/formulas";
 import { submissionCellText } from "@/utils/projects/submissionCell";
 
@@ -115,7 +115,7 @@ function shownValue(field, value) {
     const text = String(value ?? "").trim();
 
     if (field.field_type === "calculations" && text !== "" && Number.isFinite(Number(text))) {
-        return formatCellValue(Number(text), { formula: field.formula });
+        return formatCellValue(Number(text), { formula: field.formula, decimals: field.decimals });
     }
 
     if (["date", "default_date"].includes(field.field_type) && text !== "") {
@@ -126,7 +126,7 @@ function shownValue(field, value) {
 }
 
 function shownFields(section) {
-    return (section.headers || []).filter((f) => f.visible);
+    return withCalcDecimals(section.headers || []).filter((f) => f.visible);
 }
 
 async function toggle(sessionId) {
