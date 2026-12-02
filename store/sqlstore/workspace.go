@@ -9442,3 +9442,28 @@ func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableI
 
 	return locked, rows.Err()
 }
+
+func (w *workspaceRepository) AnyRowLocked(ctx context.Context, tableID string, rowIDs []string) (bool, error) {
+	if len(rowIDs) == 0 {
+		return false, nil
+	}
+
+	args := make([]interface{}, 0, len(rowIDs)+1)
+	args = append(args, tableID)
+	for _, id := range rowIDs {
+		args = append(args, id)
+	}
+
+	query := fmt.Sprintf(
+		`SELECT 1 FROM workspace_row_locks WHERE table_id = ? AND row_id IN (%s) LIMIT 1`,
+		sqlPlaceholders(len(rowIDs)),
+	)
+
+	var exists int
+	err := w.Db.QueryRowContext(ctx, query, args...).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return exists == 1, err
+}
