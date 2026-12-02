@@ -5329,6 +5329,17 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 				task:        a.taskRef(tableID, id),
 			})
 		}
+
+		// A locked subtask goes with its parent, so it blocks the parent too.
+		locked, err := a.Store.Workspace.AnyRowLocked(ctx, tableID, taskIDs)
+		if err != nil {
+			tlog.Errorw("Failed to check the locks of a deleted task", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+			return false, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
+		}
+
+		if locked && !a.canEditLockedFields(user, workspaceID, tableID) {
+			return false, model.NewAppError("workspace.row_locked", http.StatusForbidden)
+		}
 	}
 
 	ok, err := a.Store.Workspace.DeleteTaskTx(tableName, isSingleSelect, taskIDs, cascades)

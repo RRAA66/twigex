@@ -648,6 +648,7 @@ type WorkspaceStore interface {
 	LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error
 	IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error)
 	GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error)
+	AnyRowLocked(ctx context.Context, tableID string, rowIDs []string) (bool, error)
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error
 	CreateMemberToTask(workspaceID string, tableID string, taskID string, userID string, fieldName string) error
 	Delete(workspaceID string) (bool, error)
