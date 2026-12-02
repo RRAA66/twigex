@@ -127,4 +127,45 @@ describe("MyAppSubmissions", () => {
 
         expect(w.find("dd").text()).toBe("617.50");
     });
+
+    it("shows a Simple amount of decimal fields with two decimals, as the app page did", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
+        appService.getMyAppSubmission.mockResolvedValue({
+            data: {
+                sections: [
+                    {
+                        section_id: "lines",
+                        section_name: "Lines",
+                        headers: [
+                            { header_name: "qty", field_type: "decimal", visible: false },
+                            { header_name: "price", field_type: "decimal", visible: false },
+                            {
+                                header_name: "line_net",
+                                label: "Line net",
+                                field_type: "calculations",
+                                formula: {
+                                    name: "PRODUCT",
+                                    args: [
+                                        { type: "field", value: "qty" },
+                                        { type: "field", value: "price" },
+                                    ],
+                                },
+                                visible: true,
+                            },
+                        ],
+                        tasks: [{ qty: "1.00", price: "3.50", line_net: "3.5" }],
+                    },
+                ],
+            },
+        });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+
+        await flushPromises();
+        await w.find("button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        expect(w.find("dd").text()).toBe("3.50");
+    });
 });

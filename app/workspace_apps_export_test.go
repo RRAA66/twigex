@@ -617,6 +617,25 @@ func exportSingleOrder(t *testing.T, fields []model.WorkspaceAppSectionField, ro
 	return records
 }
 
+// A Simple amount worked out from a decimal field prints with its two
+// decimals, as the app page shows it; one of whole numbers stays whole.
+func TestExportAppSessionsCSV_PrintsAnAmountOfDecimalsWithTwoDecimals(t *testing.T) {
+	arg := func(name string) map[string]any { return map[string]any{"type": "field", "value": name} }
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+		{HeaderName: "price", Label: "Price", Visible: true, FieldType: "decimal"},
+		{HeaderName: "net", Label: "Net", Visible: true, FieldType: "calculations", Formula: map[string]any{"name": "PRODUCT", "args": []any{arg("qty"), arg("price")}}},
+		{HeaderName: "count", Label: "Count", Visible: true, FieldType: "calculations", Formula: map[string]any{"name": "SUM", "args": []any{arg("qty"), arg("qty")}}},
+	}
+
+	records := exportSingleOrder(t, fields, map[string]any{"id": "order-1", "qty": int64(1), "price": "3.50", "net": "3.5", "count": "2"})
+
+	want := []string{"1", "3.50", "3.50", "2"}
+	if got := records[1][3:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("cells = %v, want %v", got, want)
+	}
+}
+
 func TestExportAppSessionsCSV_KeepsCellsFromRunningAsFormulas(t *testing.T) {
 	records := exportSingleOrder(t,
 		[]model.WorkspaceAppSectionField{{HeaderName: "note", Label: "+Note", Visible: true}},
@@ -908,7 +927,7 @@ func TestSubmissions_ShowWhatTheAppWorksOutEvenWhenHidden(t *testing.T) {
 	if got := strings.Join(records[0][3:], ","); got != "Order: Qty,Order: Total,Order: Net" {
 		t.Errorf("columns = %s, want Qty, the hidden Total and the hidden Net, not the hidden Price", got)
 	}
-	if got := strings.Join(records[1][3:], ","); got != "2,7,7.00" {
+	if got := strings.Join(records[1][3:], ","); got != "2,7.00,7.00" {
 		t.Errorf("cells = %s", got)
 	}
 

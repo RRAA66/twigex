@@ -66,7 +66,7 @@ func TestFormCalculationShowsWhatThePageShows(t *testing.T) {
 		{"rounded up without float noise", model.FormulaSpec{Name: "ROUNDUP", Args: []model.FormulaArg{constant("0.07"), constant("2")}}, "0.07"},
 		{"a negative rounded up away from zero", model.FormulaSpec{Name: "ROUNDUP", Args: []model.FormulaArg{constant("-1.11"), constant("1")}}, "-1.2"},
 		{"a negative rounded down toward zero", model.FormulaSpec{Name: "ROUNDDOWN", Args: []model.FormulaArg{constant("-1.19"), constant("1")}}, "-1.1"},
-		{"days across the clock change", model.FormulaSpec{Name: "DATEDIF", Args: []model.FormulaArg{field("first"), field("last"), constant(`"D"`)}}, "6"},
+		{"days across the clock change", model.FormulaSpec{Name: "DATEDIF", Args: []model.FormulaArg{field("first"), field("last"), constant(`"D"`)}}, "7"},
 		{"picked rows by name", model.FormulaSpec{Name: "CONCATENATE", Args: []model.FormulaArg{field("client"), constant(": "), field("qty")}}, "Baltic Timber, Nord: 3"},
 		{"text trimmed", model.FormulaSpec{Name: "TRIM", Args: []model.FormulaArg{field("note")}}, "Hello there"},
 		{"a day", model.FormulaSpec{Name: "DATE", Args: []model.FormulaArg{constant("2026"), constant("3"), constant("29")}}, "29.03.2026"},
@@ -81,6 +81,39 @@ func TestFormCalculationShowsWhatThePageShows(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// Riga moves its clocks on 29 March and 25 October 2026.
+func TestFormCalculationCountsDaysOverAClockChangeAsWholeDays(t *testing.T) {
+	riga, err := time.LoadLocation("Europe/Riga")
+	if err != nil {
+		t.Fatalf("load timezone: %v", err)
+	}
+
+	cases := []struct {
+		start, end, want string
+	}{
+		{"2026-03-01", "2026-04-01", "31"},
+		{"2026-03-28", "2026-03-30", "2"},
+		{"2026-04-01", "2026-03-01", "-31"},
+		{"2026-10-01", "2026-11-01", "31"},
+		{"2026-10-24", "2026-10-26", "2"},
+		{"2026-11-01", "2026-10-01", "-31"},
+		{"2026-10-25T01:30", "2026-10-26T01:30", "1"},
+	}
+
+	spec := model.FormulaSpec{Name: "DATEDIF", Args: []model.FormulaArg{
+		{Type: "field", Value: "start"},
+		{Type: "field", Value: "end"},
+		{Type: "const", Value: `"D"`},
+	}}
+
+	for _, tc := range cases {
+		row := map[string]any{"start": tc.start, "end": tc.end}
+		if got := formCalculation(&spec, calculationRow(row), riga, time.Now()); got != tc.want {
+			t.Errorf("DATEDIF(%s, %s) = %q, want %q", tc.start, tc.end, got, tc.want)
+		}
 	}
 }
 
