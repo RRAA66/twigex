@@ -362,7 +362,13 @@ func (c formulaCalc) datedif(start, end any, unit string) (float64, bool) {
 
 	switch unit {
 	case "D":
-		return math.Floor(float64(e.UnixMilli()-s.UnixMilli()) / 86400000), true
+		// Days are counted on the wall clock, as on the page, so a span over
+		// a summer time change is not an hour short or long of its days.
+		_, startOffset := s.Zone()
+		_, endOffset := e.Zone()
+		shift := int64(endOffset-startOffset) * 1000
+
+		return math.Floor(float64(e.UnixMilli()-s.UnixMilli()+shift) / 86400000), true
 	case "M":
 		months := (e.Year()-s.Year())*12 + int(e.Month()) - int(s.Month())
 		if e.Day() < s.Day() {
