@@ -21,7 +21,7 @@ describe("MyAppSubmissions", () => {
             data: [{ id: "s1", submitted_at: Date.UTC(2026, 10, 12, 9, 30) / 1000 }],
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
 
@@ -53,7 +53,7 @@ describe("MyAppSubmissions", () => {
             },
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
         expect(w.find("li").text()).toContain("INV-0004");
@@ -83,7 +83,7 @@ describe("MyAppSubmissions", () => {
             },
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
         await w.find("button[aria-expanded]").trigger("click");
@@ -119,12 +119,67 @@ describe("MyAppSubmissions", () => {
             },
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
         await w.find("button[aria-expanded]").trigger("click");
         await flushPromises();
 
         expect(w.find("dd").text()).toBe("617.50");
+    });
+
+    it("shows a Simple amount of decimal fields with two decimals, as the app page did", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
+        appService.getMyAppSubmission.mockResolvedValue({
+            data: {
+                sections: [
+                    {
+                        section_id: "lines",
+                        section_name: "Lines",
+                        headers: [
+                            { header_name: "qty", field_type: "decimal", visible: false },
+                            { header_name: "price", field_type: "decimal", visible: false },
+                            {
+                                header_name: "line_net",
+                                label: "Line net",
+                                field_type: "calculations",
+                                formula: {
+                                    name: "PRODUCT",
+                                    args: [
+                                        { type: "field", value: "qty" },
+                                        { type: "field", value: "price" },
+                                    ],
+                                },
+                                visible: true,
+                            },
+                        ],
+                        tasks: [{ qty: "1.00", price: "3.50", line_net: "3.5" }],
+                    },
+                ],
+            },
+        });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
+
+        await flushPromises();
+        await w.find("button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        expect(w.find("dd").text()).toBe("3.50");
+    });
+
+    it("draws its Show links in the app's accent colour", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
+
+        await flushPromises();
+
+        const show = w.find("button[aria-expanded]");
+
+        expect(show.element.style.color).toBe("rgb(15, 118, 110)");
+        expect(show.classes()).not.toContain("text-indigo-600");
     });
 });

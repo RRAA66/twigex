@@ -49,7 +49,7 @@ import { computed, useId } from "vue";
 import appService from "@/services/appService";
 import { t } from "@/i18n/index.js";
 import { appRowsLoader } from "@/composables/projects/appRowsLoader";
-import { appFieldLabel, appFormField } from "@/utils/projects/appSectionSync";
+import { appFieldLabel, appFormField, storedNumber } from "@/utils/projects/appSectionSync";
 import { formFieldType, linkedTableId } from "@/utils/projects/forms";
 import { formatCellValue } from "@/utils/projects/formulas";
 import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
@@ -101,8 +101,13 @@ function shownValue(v, rounded) {
     if (Array.isArray(v)) return v.map((item) => item?.name ?? item).join(", ");
     if (typeof v === "object") return v.name ?? "";
     if (rounded && String(v).trim() !== "" && Number.isFinite(Number(v))) {
-        return formatCellValue(Number(v), { formula: props.field.formula });
+        return formatCellValue(Number(v), {
+            formula: props.field.formula,
+            decimals: props.field.decimals,
+        });
     }
+
+    if (["number", "decimal"].includes(type.value)) return String(storedNumber(v, type.value));
 
     return String(v);
 }

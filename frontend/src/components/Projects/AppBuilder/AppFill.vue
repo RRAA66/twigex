@@ -155,7 +155,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </form>
 
-        <MyAppSubmissions v-if="!preview && token" :token="token" />
+        <MyAppSubmissions v-if="!preview && token" :token="token" :accent-color="accentColor" />
     </template>
 </template>
 
@@ -173,6 +173,7 @@ import { usePublicAppSubmit } from "@/composables/projects/usePublicAppSubmit";
 import {
     computeAggregatedTotals,
     summedColumns,
+    withCalcDecimals,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "@/utils/projects/appSectionSync";
@@ -201,7 +202,10 @@ const { status, loadError, app, configChanged, load } = usePublicApp(() => props
 });
 
 const allSections = computed(() =>
-    withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || [])),
+    withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || [])).map((s) => ({
+        ...s,
+        fields: withCalcDecimals(s.fields || []),
+    })),
 );
 
 const {

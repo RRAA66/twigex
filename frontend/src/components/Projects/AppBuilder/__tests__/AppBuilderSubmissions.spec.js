@@ -152,6 +152,46 @@ describe("AppBuilderSubmissions", () => {
         w.unmount();
     });
 
+    it("shows a Simple amount of decimal fields with two decimals in the lines", async () => {
+        const lines = detail.sections[1];
+
+        appService.getSessionDetail.mockResolvedValue({
+            data: {
+                ...detail,
+                sections: [
+                    detail.sections[0],
+                    {
+                        ...lines,
+                        headers: [
+                            lines.headers[0],
+                            {
+                                header_name: "line_net",
+                                label: "Line net",
+                                visible: true,
+                                field_type: "calculations",
+                                formula: {
+                                    name: "PRODUCT",
+                                    args: [{ type: "field", value: "qty" }],
+                                },
+                            },
+                        ],
+                        tasks: [{ qty: "3.5", line_net: "3.5" }],
+                    },
+                ],
+            },
+        });
+        const w = await mountTab();
+
+        await w.find("tbody button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        const table = w.findAll("section")[1].find("table").element;
+        const cells = [...table.tBodies[0].rows[0].cells].map((td) => td.textContent.trim());
+
+        expect(cells).toEqual(["3.50", "3.50"]);
+        w.unmount();
+    });
+
     it("shows the app's totals once, below the lines they add up", async () => {
         const invoices = detail.sections[0];
 

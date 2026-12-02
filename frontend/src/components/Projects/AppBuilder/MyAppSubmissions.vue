@@ -28,7 +28,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </span>
                     <button
                         type="button"
-                        class="rounded text-sm font-medium text-indigo-600 hover:text-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        class="rounded text-sm font-medium hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        :style="{ color: accentColor }"
                         :aria-expanded="details[session.id] ? 'true' : 'false'"
                         :aria-controls="`${headingId}-${session.id}`"
                         @click="toggle(session.id)"
@@ -90,12 +91,13 @@ import appService from "@/services/appService";
 import useDateOperations from "@/composables/useDateOperations";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
-import { appFieldLabel } from "@/utils/projects/appSectionSync";
+import { appFieldLabel, withCalcDecimals } from "@/utils/projects/appSectionSync";
 import { formatCellValue } from "@/utils/projects/formulas";
 import { submissionCellText } from "@/utils/projects/submissionCell";
 
 const props = defineProps({
     token: { type: String, required: true },
+    accentColor: { type: String, required: true },
 });
 
 const alertStore = useAlertStore();
@@ -115,7 +117,7 @@ function shownValue(field, value) {
     const text = String(value ?? "").trim();
 
     if (field.field_type === "calculations" && text !== "" && Number.isFinite(Number(text))) {
-        return formatCellValue(Number(text), { formula: field.formula });
+        return formatCellValue(Number(text), { formula: field.formula, decimals: field.decimals });
     }
 
     if (["date", "default_date"].includes(field.field_type) && text !== "") {
@@ -126,7 +128,7 @@ function shownValue(field, value) {
 }
 
 function shownFields(section) {
-    return (section.headers || []).filter((f) => f.visible);
+    return withCalcDecimals(section.headers || []).filter((f) => f.visible);
 }
 
 async function toggle(sessionId) {

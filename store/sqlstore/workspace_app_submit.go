@@ -154,14 +154,22 @@ func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite
 		return 0, err
 	}
 
-	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s IN (%s) AND (deleted_at IS NULL OR deleted_at = 0)",
-		column, table, column, sqlPlaceholders(autoNumberBatch))
+	// The column has no index, so every look is a scan of the table: the
+	// next few numbers first, and only when all of them are taken the rest
+	// of the skips in one more look, not a look per few.
+	looks := []struct{ first, count int64 }{
+		{last + 1, autoNumberBatch},
+		{last + 1 + autoNumberBatch, maxAutoNumberSkips - autoNumberBatch},
+	}
 
-	for first := last + 1; first <= last+maxAutoNumberSkips; first += autoNumberBatch {
-		candidates := make([]any, autoNumberBatch)
+	for _, look := range looks {
+		candidates := make([]any, look.count)
 		for i := range candidates {
-			candidates[i] = row.AutoNumber.Format(first + int64(i))
+			candidates[i] = row.AutoNumber.Format(look.first + int64(i))
 		}
+
+		query := fmt.Sprintf("SELECT %s FROM %s WHERE %s IN (%s) AND (deleted_at IS NULL OR deleted_at = 0)",
+			column, table, column, sqlPlaceholders(len(candidates)))
 
 		taken, err := takenAutoNumbersTx(ctx, tx, query, candidates)
 		if err != nil {
@@ -170,7 +178,7 @@ func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite
 
 		for i, c := range candidates {
 			if !taken[autoNumberKey(c.(string))] {
-				return first + int64(i), nil
+				return look.first + int64(i), nil
 			}
 		}
 	}

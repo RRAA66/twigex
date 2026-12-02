@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -139,6 +140,44 @@ func TestCreateAppSessionSkipsANumberALiveRowHas(t *testing.T) {
 
 	if want := []string{"INV-0001", "INV-0004", "INV-0005"}; !slices.Equal(got, want) {
 		t.Errorf("numbers %v, want %v", got, want)
+	}
+}
+
+// typeNumbers stands in for the numbers from to to typed into Grid by hand.
+func typeNumbers(t *testing.T, from, to int) {
+	t.Helper()
+	values := make([]string, 0, to-from+1)
+	for n := from; n <= to; n++ {
+		values = append(values, fmt.Sprintf("('typed-%d', 'by hand', 'INV-%04d', 0)", n, n))
+	}
+
+	mustExec(t, "INSERT INTO zz_numbered (id, name, number, deleted_at) VALUES "+strings.Join(values, ", "))
+}
+
+func TestCreateAppSessionSkipsARunOfTakenNumbersLongerThanOneLook(t *testing.T) {
+	w := setupNumberedTable(t)
+	typeNumbers(t, 1, autoNumberBatch+5)
+
+	want := fmt.Sprintf("INV-%04d", autoNumberBatch+6)
+	if got := submitNumbered(t, w, "app-1", "number"); got != want {
+		t.Errorf("next number %s, want %s", got, want)
+	}
+}
+
+func TestCreateAppSessionRefusesWhenEveryNumberItMaySkipToIsTaken(t *testing.T) {
+	w := setupNumberedTable(t)
+	typeNumbers(t, 1, maxAutoNumberSkips)
+
+	err := w.CreateAppSession(context.Background(), numberedWrite("app-1", "number"))
+	if !errors.Is(err, errAutoNumbersTaken) {
+		t.Fatalf("err = %v, want errAutoNumbersTaken", err)
+	}
+
+	typeNumbers(t, maxAutoNumberSkips+1, maxAutoNumberSkips+1)
+	mustExec(t, "UPDATE zz_numbered SET deleted_at = 1700000000 WHERE id = 'typed-1000'")
+
+	if got := submitNumbered(t, w, "app-1", "number"); got != "INV-1000" {
+		t.Errorf("next number %s, want INV-1000, the last it may skip to", got)
 	}
 }
 
