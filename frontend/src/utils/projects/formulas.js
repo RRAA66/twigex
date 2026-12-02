@@ -466,6 +466,31 @@ const shownDecimals = (header) =>
         ? Math.max(0, parseInt(header.decimals, 10) || 0)
         : 2;
 
+const AMOUNT_FUNCTIONS = ["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "ABS"];
+
+const isDecimalField = (header) => (header?.header_usage || "").toLowerCase() === "decimal";
+
+// amountColumns names the Simple calculations that work out an amount from a
+// decimal field. They show that field's two decimals, so 3.5 shows as 3.50
+// beside it.
+export const amountColumns = (headers) => {
+    const decimals = new Set(headers.filter(isDecimalField).map(headerKey));
+
+    const readsDecimal = (header) => {
+        if ((header?.header_usage || "").toLowerCase() !== "calculations") return false;
+
+        const spec = normalizeFormulaSpec(header.formula);
+
+        if (!AMOUNT_FUNCTIONS.includes(String(spec?.name || "").toUpperCase())) return false;
+
+        return (spec.args || []).some(
+            (a) => a?.type === "field" && decimals.has(stripQuotes(a.value)),
+        );
+    };
+
+    return new Set(headers.filter(readsDecimal).map(headerKey));
+};
+
 export const formatCellValue = (v, header) => {
     if (v instanceof Date && !Number.isNaN(v.getTime())) {
         const dd = String(v.getDate()).padStart(2, "0");
@@ -541,9 +566,17 @@ const shownResult = (header, spec, row, allHeaders) => {
         : toNumber(v);
 };
 
-// The value a calculations column shows under its rows.
+// The value a calculations or decimal column shows under its rows.
 export const columnTotal = (header, rows, allHeaders = []) => {
     if (!Array.isArray(rows)) return "";
+
+    if (isDecimalField(header)) {
+        const key = headerKey(header);
+        const nums = rows.map((row) => toNumber(row?.[key])).filter(Number.isFinite);
+
+        return combineTotals("SUM", nums);
+    }
+
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
 
     const spec = normalizeFormulaSpec(header?.formula);
