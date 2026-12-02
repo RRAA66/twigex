@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import AppFill from "@/components/Projects/AppBuilder/AppFill.vue";
+import MyAppSubmissions from "@/components/Projects/AppBuilder/MyAppSubmissions.vue";
 import appService from "@/services/appService";
 
 vi.mock("@/js/websocket", () => ({
@@ -90,6 +91,7 @@ describe("AppFill", () => {
 
         expect(honeypot.element.parentElement.getAttribute("aria-hidden")).toBe("true");
         expect(w.text()).toContain("My submissions");
+        expect(w.findComponent(MyAppSubmissions).props("accentColor")).toBe("#ff0000");
         w.unmount();
     });
 

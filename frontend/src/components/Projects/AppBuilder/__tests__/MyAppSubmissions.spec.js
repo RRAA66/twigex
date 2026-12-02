@@ -21,7 +21,7 @@ describe("MyAppSubmissions", () => {
             data: [{ id: "s1", submitted_at: Date.UTC(2026, 10, 12, 9, 30) / 1000 }],
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
 
@@ -53,7 +53,7 @@ describe("MyAppSubmissions", () => {
             },
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
         expect(w.find("li").text()).toContain("INV-0004");
@@ -83,7 +83,7 @@ describe("MyAppSubmissions", () => {
             },
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
         await w.find("button[aria-expanded]").trigger("click");
@@ -119,7 +119,7 @@ describe("MyAppSubmissions", () => {
             },
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
         await w.find("button[aria-expanded]").trigger("click");
@@ -160,12 +160,26 @@ describe("MyAppSubmissions", () => {
             },
         });
 
-        const w = mount(MyAppSubmissions, { props: { token: "tok" } });
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
 
         await flushPromises();
         await w.find("button[aria-expanded]").trigger("click");
         await flushPromises();
 
         expect(w.find("dd").text()).toBe("3.50");
+    });
+
+    it("draws its Show links in the app's accent colour", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
+
+        await flushPromises();
+
+        const show = w.find("button[aria-expanded]");
+
+        expect(show.element.style.color).toBe("rgb(15, 118, 110)");
+        expect(show.classes()).not.toContain("text-indigo-600");
     });
 });

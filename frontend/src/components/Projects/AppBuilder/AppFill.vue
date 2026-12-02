@@ -155,7 +155,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </form>
 
-        <MyAppSubmissions v-if="!preview && token" :token="token" />
+        <MyAppSubmissions v-if="!preview && token" :token="token" :accent-color="accentColor" />
     </template>
 </template>
 

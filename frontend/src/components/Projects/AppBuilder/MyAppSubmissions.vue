@@ -28,7 +28,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </span>
                     <button
                         type="button"
-                        class="rounded text-sm font-medium text-indigo-600 hover:text-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        class="rounded text-sm font-medium hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                        :style="{ color: accentColor }"
                         :aria-expanded="details[session.id] ? 'true' : 'false'"
                         :aria-controls="`${headingId}-${session.id}`"
                         @click="toggle(session.id)"
@@ -96,6 +97,7 @@ import { submissionCellText } from "@/utils/projects/submissionCell";
 
 const props = defineProps({
     token: { type: String, required: true },
+    accentColor: { type: String, required: true },
 });
 
 const alertStore = useAlertStore();
