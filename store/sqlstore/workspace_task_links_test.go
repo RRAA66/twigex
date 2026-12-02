@@ -359,3 +359,37 @@ func TestGetTasksByIDsLeavesOutDeletedAndHiddenTasks(t *testing.T) {
 		t.Errorf("rows = %v, want only t1", got)
 	}
 }
+
+func TestTruncateMultiLinkedRowsTakesTheOtherSidesLinksWithThem(t *testing.T) {
+	w := setupTaskLinks(t)
+	ctx := context.Background()
+
+	if _, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a1", "related", []string{"b1", "b2", "b3"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a2", "related", []string{"b4"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.TruncateMultiLinkedRows(ctx, "ws", "t-a", "related"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := linksOf(t, "a1"); len(got) != 1 {
+		t.Errorf("a1 links %v, want one", got)
+	}
+
+	if got := linksOf(t, "a2"); !slices.Equal(got, []string{"b4"}) {
+		t.Errorf("a2 links %v, want [b4]", got)
+	}
+
+	var back int
+	if err := testDB.QueryRow("SELECT COUNT(*) FROM zz_links_ba").Scan(&back); err != nil {
+		t.Fatal(err)
+	}
+
+	if back != 2 {
+		t.Errorf("the other side holds %d links, want 2", back)
+	}
+}
