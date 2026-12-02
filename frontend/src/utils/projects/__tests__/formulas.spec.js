@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
     calculateRowValueForRow,
     evaluateFormulaForRow,
@@ -468,12 +468,33 @@ describe("evaluateFormulaForRow — date functions", () => {
         expect(evaluateFormulaForRow(header("DATEDIF", args("Y")), row)).toBe(0);
     });
 
-    it("DATEDIF in days keeps its old result across the start of summer time", () => {
-        const args = [fieldArg("start"), fieldArg("end"), constArg("D")];
-        const row = { start: "2026-03-01", end: "2026-04-01" };
-        const old = Math.floor((new Date(2026, 3, 1) - new Date(2026, 2, 1)) / 86400000);
+    describe("DATEDIF in days in Riga, which moves its clocks on 29 March and 25 October", () => {
+        const days = (start, end) =>
+            evaluateFormulaForRow(
+                header("DATEDIF", [fieldArg("start"), fieldArg("end"), constArg("D")]),
+                { start, end },
+            );
 
-        expect(evaluateFormulaForRow(header("DATEDIF", args), row)).toBe(old);
+        beforeAll(() => {
+            vi.stubEnv("TZ", "Europe/Riga");
+        });
+
+        afterAll(() => {
+            vi.unstubAllEnvs();
+        });
+
+        it("counts the day summer time starts as a whole day", () => {
+            expect(days("2026-03-01", "2026-04-01")).toBe(31);
+            expect(days("2026-03-28", "2026-03-30")).toBe(2);
+            expect(days("2026-04-01", "2026-03-01")).toBe(-31);
+        });
+
+        it("counts the day summer time ends as a whole day", () => {
+            expect(days("2026-10-01", "2026-11-01")).toBe(31);
+            expect(days("2026-10-24", "2026-10-26")).toBe(2);
+            expect(days("2026-11-01", "2026-10-01")).toBe(-31);
+            expect(days("2026-10-25T01:30", "2026-10-26T01:30")).toBe(1);
+        });
     });
 
     it("WEEKDAY supports both numbering types", () => {
