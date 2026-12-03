@@ -59,7 +59,6 @@ func TestAppCalculation(t *testing.T) {
 		{"concatenate", formula("CONCATENATE", fieldArg("qty"), constArg("'x'")), "2x", true},
 		{"trim", formula("TRIM", fieldArg("note")), "a b", true},
 		{"left of a missing count", formula("LEFT", constArg("abc")), "a", true},
-		{"date functions are left to the grid", formula("TODAY"), "", false},
 		{"expression naming no field of the section", map[string]interface{}{"type": "expression", "source": "[qty] * 2"}, "", false},
 	}
 
@@ -70,6 +69,63 @@ func TestAppCalculation(t *testing.T) {
 				t.Errorf("got %q, %v; want %q, %v", got, ok, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+func inRiga(t *testing.T) {
+	riga, err := time.LoadLocation("Europe/Riga")
+	if err != nil {
+		t.Fatalf("load timezone: %v", err)
+	}
+
+	was := time.Local
+	time.Local = riga
+	t.Cleanup(func() { time.Local = was })
+}
+
+func TestAppCalculationWorksDateFunctionsOut(t *testing.T) {
+	inRiga(t)
+
+	answers := map[string]interface{}{"start": "2026-03-28", "end": "2026-03-30", "stamp": "2026-10-25T01:30"}
+	days := constArg(`"D"`)
+
+	cases := []struct {
+		name    string
+		formula interface{}
+		want    string
+	}{
+		{"days over the spring clock change", formula("DATEDIF", fieldArg("start"), fieldArg("end"), days), "2"},
+		{"days over the autumn clock change", formula("DATEDIF", constArg("2026-10-24"), constArg("2026-10-26"), days), "2"},
+		{"a day and a half over the autumn change is one day", formula("DATEDIF", fieldArg("stamp"), constArg("2026-10-26T01:30"), days), "1"},
+		{"days backwards", formula("DATEDIF", constArg("2026-04-01"), constArg("2026-03-01"), days), "-31"},
+		{"months", formula("DATEDIF", constArg("2026-01-31"), constArg("2026-03-30"), constArg(`"M"`)), "1"},
+		{"years", formula("DATEDIF", constArg("2020-06-02"), constArg("2026-06-01"), constArg(`"Y"`)), "5"},
+		{"year", formula("YEAR", fieldArg("start")), "2026"},
+		{"month", formula("MONTH", fieldArg("start")), "3"},
+		{"day", formula("DAY", fieldArg("end")), "30"},
+		{"weekday from Sunday", formula("WEEKDAY", constArg("2026-03-29")), "1"},
+		{"weekday from Monday", formula("WEEKDAY", constArg("2026-03-29"), constArg("2")), "7"},
+		{"date", formula("DATE", constArg("2026"), constArg("3"), constArg("29")), "2026-03-29"},
+		{"no date", formula("YEAR", constArg("nonsense")), ""},
+		{"no value", formula("DATEDIF", fieldArg("missing"), fieldArg("end"), days), ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := appCalculation(tc.formula, nil, answers)
+			if got != tc.want || !ok {
+				t.Errorf("got %q, %v; want %q, true", got, ok, tc.want)
+			}
+		})
+	}
+
+	today, _ := appCalculation(formula("TODAY"), nil, answers)
+	if want := time.Now().In(time.Local).Format(time.DateOnly); today != want {
+		t.Errorf("TODAY = %q, want %q", today, want)
+	}
+
+	if now, _ := appCalculation(formula("NOW"), nil, answers); len(now) != len("2006-01-02 15:04") && len(now) != len(time.DateOnly) {
+		t.Errorf("NOW = %q, want a day or a day and time", now)
 	}
 }
 

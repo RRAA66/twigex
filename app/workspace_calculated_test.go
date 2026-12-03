@@ -19,7 +19,7 @@ func calculatedStore() *fakeDocumentStore {
 			"qty":    {FieldType: "decimal"},
 			"rate":   {FieldType: "decimal"},
 			"amount": {FieldType: "calculations", Formula: expression("[qty] * [rate]")},
-			"when":   {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "TODAY"}},
+			"when":   {FieldType: "calculations", Formula: expression("[nothere] + 1")},
 		},
 	}}
 }

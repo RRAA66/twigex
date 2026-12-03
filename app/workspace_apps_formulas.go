@@ -26,8 +26,7 @@ type appFormula struct {
 
 // appCalculation works a calculation field out from a row's answers, as
 // evaluateFormulaForRow in formulas.js does. ok is false where the server
-// does not work it out, a date function or an expression naming what does
-// not exist: the row is then left without it, as a row added in the grid is,
+// does not work it out, an expression naming what does not exist: the row is then left without it, as a row added in the grid is,
 // and the grid works it out on screen. fields are the section's fields.
 func appCalculation(formula interface{}, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (value string, ok bool) {
 	spec, ok := parseAppFormula(formula)
@@ -83,12 +82,31 @@ func appCalculationOf(spec appFormula, fields []model.WorkspaceAppSectionField, 
 		return aggregateFormula(name, args)
 	}
 
+	if dateFunctions[name] {
+		return exprResultText(dateFormulaValue(spec, answers)), true
+	}
+
 	result, ok := scalarFormula(name, args)
 	if !ok {
 		return "", false
 	}
 
 	return formulaText(result), true
+}
+
+// dateFunctions are the Simple calculations that read or make dates.
+var dateFunctions = map[string]bool{
+	"TODAY": true, "NOW": true, "DATE": true, "YEAR": true,
+	"MONTH": true, "DAY": true, "DATEDIF": true, "WEEKDAY": true,
+}
+
+// dateFormulaValue works a date function out with the rules of the
+// submissions export, in the server's timezone as an Advanced calculation is.
+// It is a number or a date, or "" where an argument is not a date.
+func dateFormulaValue(spec appFormula, answers map[string]interface{}) interface{} {
+	calc := formulaCalc{row: answers, loc: time.Local, now: time.Now()}
+
+	return calc.evaluate(&model.FormulaSpec{Type: spec.Type, Name: spec.Name, Source: spec.Source, Args: spec.Args})
 }
 
 func appExpression(source string, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (string, bool) {

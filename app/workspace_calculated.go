@@ -8,6 +8,7 @@ import (
 	"maps"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/twigex/twigex/model"
@@ -151,8 +152,8 @@ func (c *tableCalculations) input(row map[string]any) map[string]any {
 }
 
 // run works the calculations out from input, which it adds them to. It gives
-// each as text and an Advanced calculation's result as it is, so that a date
-// can be told from text.
+// each as text and an Advanced calculation's or date function's result as it
+// is, so that a date can be told from text.
 func (c *tableCalculations) run(row map[string]any, input map[string]any) (map[string]string, map[string]any) {
 	text := map[string]string{}
 	results := map[string]any{}
@@ -183,6 +184,16 @@ func (c *tableCalculations) run(row map[string]any, input map[string]any) (map[s
 					continue
 				}
 
+				value := exprResultText(result)
+				input[f.name] = value
+				text[f.name] = value
+				results[f.name] = result
+
+				continue
+			}
+
+			if dateFunctions[strings.ToUpper(f.spec.Name)] {
+				result := dateFormulaValue(f.spec, input)
 				value := exprResultText(result)
 				input[f.name] = value
 				text[f.name] = value

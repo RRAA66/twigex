@@ -178,6 +178,10 @@ func (c *footerColumn) addCalculated(engine *tableCalculations, row map[string]a
 		return
 	}
 
+	if _, isDate := results[c.name].(time.Time); isDate {
+		return
+	}
+
 	n, isNumber := formulaNumber(value)
 	if isNumber {
 		c.add(roundedTo2(n))
