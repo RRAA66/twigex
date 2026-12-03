@@ -918,12 +918,12 @@ func (a *App) linkListPicks(write *model.AppSessionWrite, added []*appSubmitRow)
 	return nil
 }
 
-// onlyLinkTo is the table's one link field to the linked table, or "" when
-// it has none or several.
-func onlyLinkTo(meta *model.TableHeaderMeta, linkedTableID string) string {
+// onlyLinkTo is the table's one link field to the table, or "" when it has
+// none or several.
+func onlyLinkTo(meta *model.TableHeaderMeta, tableID string) string {
 	found := ""
-	for col, linked := range meta.Links {
-		if linked != linkedTableID || meta.Fields[col].FieldType != "link" {
+	for col, link := range meta.Links {
+		if meta.LinkedTables[link].ParentTableID != tableID || meta.Fields[col].FieldType != "link" {
 			continue
 		}
 

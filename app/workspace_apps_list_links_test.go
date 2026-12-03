@@ -11,14 +11,25 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
+// clientLinkMeta gives a table the link fields to the tables named, each
+// through its own link table.
 func clientLinkMeta(links map[string]string, single ...string) *model.TableHeaderMeta {
-	meta := &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{}, Links: links, SingleLinkFields: map[string]bool{}}
-	for col := range links {
+	meta := &model.TableHeaderMeta{
+		Fields:           map[string]model.WorkspaceFieldData{},
+		Links:            map[string]string{},
+		LinkedTables:     map[string]model.LinkedTableMeta{},
+		SingleLinkFields: map[string]bool{},
+	}
+
+	for col, tableID := range links {
 		meta.Fields[col] = model.WorkspaceFieldData{Name: col, FieldType: "link"}
+		meta.Links[col] = "l-" + col
+		meta.LinkedTables["l-"+col] = model.LinkedTableMeta{ParentTableID: tableID}
 	}
 
 	meta.Fields["status"] = model.WorkspaceFieldData{Name: "status", FieldType: "status"}
-	meta.Links["status"] = "t-clients"
+	meta.Links["status"] = "l-status"
+	meta.LinkedTables["l-status"] = model.LinkedTableMeta{ParentTableID: "t-clients"}
 	for _, col := range single {
 		meta.SingleLinkFields[col] = true
 	}
