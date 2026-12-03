@@ -750,7 +750,8 @@ func (w *workspaceRepository) GetAppsUsingTables(ctx context.Context, tableIDs [
 // table a repeating section adds rows to with the table of a form section
 // of the same app and workspace.
 func (w *workspaceRepository) GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error) {
-	query := `SELECT DISTINCT r.app_id, COALESCE(NULLIF(r.workspace_id, ''), a.workspace_id), r.table_id, f.table_id
+	query := `SELECT DISTINCT r.app_id, COALESCE(NULLIF(r.workspace_id, ''), a.workspace_id), r.table_id, f.table_id,
+			EXISTS (SELECT 1 FROM workspace_app_sections x WHERE x.table_id = r.table_id AND x.section_type = 'form')
 		FROM workspace_app_sections r
 		JOIN workspace_apps a ON a.id = r.app_id
 		JOIN workspace_app_sections f ON f.app_id = r.app_id AND f.section_type = 'form' AND f.table_id <> r.table_id
@@ -773,7 +774,7 @@ func (w *workspaceRepository) GetAppLinePairs(ctx context.Context, appID string)
 	var pairs []model.AppLinePair
 	for rows.Next() {
 		var p model.AppLinePair
-		if err := rows.Scan(&p.AppID, &p.WorkspaceID, &p.TableID, &p.ParentTableID); err != nil {
+		if err := rows.Scan(&p.AppID, &p.WorkspaceID, &p.TableID, &p.ParentTableID, &p.FilledAsForm); err != nil {
 			return nil, err
 		}
 
