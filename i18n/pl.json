@@ -2236,6 +2236,18 @@
     "translation": "Ktoś w międzyczasie zmienił ten wiersz. Wczytaj go ponownie i spróbuj jeszcze raz."
   },
   {
+    "id": "workspace.document_closed",
+    "translation": "Ten dokument jest zatwierdzony lub anulowany, więc nie można zmienić ani jego, ani jego pozycji."
+  },
+  {
+    "id": "workspace.document_state_move",
+    "translation": "Tego dokumentu nie można przenieść do tego stanu: zatwierdzić można tylko szkic, a anulować tylko zatwierdzony dokument."
+  },
+  {
+    "id": "workspace.not_a_document",
+    "translation": "Zatwierdzić lub anulować można tylko wiersz tabeli, która ma pozycje."
+  },
+  {
     "id": "workspace.table_rules_failed",
     "translation": "Nie udało się zapisać reguł tabeli. Spróbuj ponownie."
   },

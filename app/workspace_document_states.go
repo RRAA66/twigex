@@ -1,0 +1,74 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
+)
+
+// GetDocumentState gives the state of the document a row is, or is a line
+// of.
+func (a *App) GetDocumentState(ctx context.Context, workspaceID, tableID, taskID string, user model.User) (*model.DocumentState, *model.AppError) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
+		return nil, appErr
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	state, err := a.Store.Workspace.GetDocumentState(ctx, tableID, taskID)
+	if err != nil {
+		tlog.Errorw("Failed to read a document's state", "table_id", tableID, "task_id", taskID, "error", err)
+		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
+	}
+
+	return state, nil
+}
+
+// MoveDocument submits a draft document or cancels a submitted one, for
+// whoever may edit the row.
+func (a *App) MoveDocument(ctx context.Context, workspaceID, tableID, taskID, to string, user model.User) (*model.DocumentState, *model.AppError) {
+	if to != model.DocumentSubmitted && to != model.DocumentCancelled {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
+	if !a.canReadTable(ctx, user, workspaceID, tableID) || !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionUpdateTask, model.PermissionUpdateTask) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
+		return nil, appErr
+	}
+
+	dbCtx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	state, err := a.Store.Workspace.SetDocumentState(dbCtx, tableID, taskID, to, user.ID)
+	switch {
+	case errors.Is(err, model.ErrNotADocument):
+		return nil, model.NewAppError("workspace.not_a_document", http.StatusBadRequest)
+	case errors.Is(err, model.ErrDocumentStateMove):
+		return nil, model.NewAppError("workspace.document_state_move", http.StatusConflict)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+	case err != nil:
+		tlog.Errorw("Failed to move a document", "table_id", tableID, "task_id", taskID, "to", to, "error", err)
+		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
+	return state, nil
+}

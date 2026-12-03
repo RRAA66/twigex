@@ -2795,6 +2795,8 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("workspace.row_changed", http.StatusConflict)
 	case errors.Is(err, model.ErrFieldKeptByRules):
 		return nil, model.NewAppError("workspace.field_kept_by_rules", http.StatusConflict)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
 	case errors.Is(err, model.ErrValueRejected):
 		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 	case err != nil:
@@ -3004,7 +3006,12 @@ func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableI
 				return &model.SingleLinkUpdateResult{NeedsConfirmation: true, AffectedRows: affected}, nil
 			}
 
-			if err := a.Store.Workspace.TruncateMultiLinkedRows(ctx, workspaceID, tableID, field); err != nil {
+			err := a.Store.Workspace.TruncateMultiLinkedRows(ctx, workspaceID, tableID, field)
+			if errors.Is(err, model.ErrDocumentClosed) {
+				return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
+			}
+
+			if err != nil {
 				tlog.Errorw("Failed to truncate multi-linked rows", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
 				return nil, model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
 			}
@@ -4050,6 +4057,8 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, invalid
 	case errors.Is(err, model.ErrLineParentFixed):
 		return nil, model.NewAppError("workspace.line_parent_fixed", http.StatusConflict)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
 	case errors.Is(err, model.ErrValueRejected):
 		return nil, invalid
 	case err != nil:
@@ -4727,7 +4736,12 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
-	if err := a.Store.Workspace.CreateMemberToTask(workspaceID, tableID, taskID, userID, fieldName); err != nil {
+	err = a.Store.Workspace.CreateMemberToTask(workspaceID, tableID, taskID, userID, fieldName)
+	if errors.Is(err, model.ErrDocumentClosed) {
+		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
+	}
+
+	if err != nil {
 		tlog.Errorw("Failed to add member to task",
 			"workspace_id", workspaceID,
 			"table_id", tableID,
@@ -5398,6 +5412,10 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, isSingleSelect, taskIDs, cascades, lines...)
+	if errors.Is(err, model.ErrDocumentClosed) {
+		return false, model.NewAppError("workspace.document_closed", http.StatusConflict)
+	}
+
 	if err != nil {
 		tlog.Errorw("Failed to delete task",
 			"workspace_id", workspaceID,

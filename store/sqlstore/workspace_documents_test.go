@@ -52,7 +52,7 @@ func (r sumRules) Calculate(_ context.Context, tableID string, rows []map[string
 func setupDocuments(t *testing.T, mark bool) (*workspaceRepository, *int) {
 	t.Helper()
 	w := setupInvoiceLines(t, mark)
-	cleanTables(t, "workspace_field_sequences", "workspace_row_locks")
+	cleanTables(t, "workspace_field_sequences", "workspace_row_locks", "workspace_document_states")
 	mustExec(t, "ALTER TABLE zz_inv ADD COLUMN number TEXT NULL")
 	mustExec(t, "ALTER TABLE zz_items ADD COLUMN doubled TEXT NULL")
 

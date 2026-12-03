@@ -2236,6 +2236,18 @@
     "translation": "Kāds pa to laiku mainīja šo rindu. Ielādējiet to no jauna un mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.document_closed",
+    "translation": "Šis dokuments ir iesniegts vai atcelts, tāpēc to un tā rindas nevar mainīt."
+  },
+  {
+    "id": "workspace.document_state_move",
+    "translation": "Šo dokumentu nevar pārvietot uz šo stāvokli: iesniegt var tikai melnrakstu, un atcelt tikai iesniegtu dokumentu."
+  },
+  {
+    "id": "workspace.not_a_document",
+    "translation": "Iesniegt vai atcelt var tikai tādas tabulas rindu, kurai ir rindas."
+  },
+  {
     "id": "workspace.table_rules_failed",
     "translation": "Neizdevās saglabāt tabulas noteikumus. Lūdzu, mēģiniet vēlreiz."
   },

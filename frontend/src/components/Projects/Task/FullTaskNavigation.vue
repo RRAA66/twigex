@@ -51,6 +51,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @wheel.stop
                 @touchmove.stop
             >
+                <DocumentStateBar
+                    v-model:closed="documentClosed"
+                    :workspace-id="route.params.id"
+                    :table-id="setTableID || route.params.tid"
+                    :task-id="getSelectedItem?.id || ''"
+                    :can-edit="canEditTable"
+                />
                 <div v-if="nameIndex !== -1" class="flex items-center gap-1 px-5 pb-2 pt-4">
                     <div class="min-w-0 flex-1">
                         <input
@@ -820,6 +827,7 @@ import {
 } from "@heroicons/vue/24/outline";
 import { LockClosedIcon } from "@heroicons/vue/24/outline";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import DocumentStateBar from "@/components/Projects/Task/DocumentStateBar.vue";
 import InlineWarningPopover from "@/components/InlineWarningPopover.vue";
 import { useLockedFieldGuard } from "@/composables/projects/useLockedFieldGuard";
 const masterLinkDialog = ref(false);
@@ -829,9 +837,11 @@ const selectedItems = ref([]);
 const route = useRoute();
 const workspaceStore = useWorkspaceStore();
 const rolesStore = useWorkspaceRolesStore();
-const canEditRow = computed(() =>
+const canEditTable = computed(() =>
     rolesStore.canRowAction(setTableID.value || route.params.tid, "update_task"),
 );
+const documentClosed = ref(false);
+const canEditRow = computed(() => canEditTable.value && !documentClosed.value);
 const isLocked = (name) => !!getSelectedItem.value?.locked_fields?.includes(name);
 
 // The locked field a confirmed "Edit anyway" opened, until its next save.

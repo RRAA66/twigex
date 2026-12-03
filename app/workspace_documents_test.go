@@ -163,3 +163,59 @@ func TestTheGridShowsTheFieldsADocumentsRulesKeepReadOnly(t *testing.T) {
 		t.Errorf("a table holding no lines keeps %v, want nothing: its rules do not apply", got)
 	}
 }
+
+type fakeDocumentStateStore struct {
+	*fakeTaskWriteStore
+	err error
+	to  string
+}
+
+func (f *fakeDocumentStateStore) SetDocumentState(_ context.Context, _, _, to, _ string) (*model.DocumentState, error) {
+	f.to = to
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	return &model.DocumentState{Kind: "document", State: to}, nil
+}
+
+func TestADocumentsMoveRefusalReachesTheUser(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		id     string
+	}{
+		{model.ErrNotADocument, http.StatusBadRequest, "workspace.not_a_document"},
+		{model.ErrDocumentStateMove, http.StatusConflict, "workspace.document_state_move"},
+		{model.ErrDocumentClosed, http.StatusConflict, "workspace.document_closed"},
+	} {
+		a, base := taskWriteApp()
+		a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base, err: tc.err}
+
+		_, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentSubmitted, workspaceAdmin)
+		if appErr == nil || appErr.Status != tc.status || appErr.ID != tc.id {
+			t.Errorf("%v: got %v, want %d %s", tc.err, appErr, tc.status, tc.id)
+		}
+	}
+
+	a, base := taskWriteApp()
+	ws := &fakeDocumentStateStore{fakeTaskWriteStore: base}
+	a.Store.Workspace = ws
+	if _, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentDraft, workspaceAdmin); appErr == nil || appErr.Status != http.StatusBadRequest || ws.to != "" {
+		t.Errorf("a move back to draft: %v, want 400 before the store", appErr)
+	}
+
+	if _, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentCancelled, workspaceAdmin); appErr != nil || ws.to != model.DocumentCancelled {
+		t.Errorf("cancel: %v, store asked %q", appErr, ws.to)
+	}
+}
+
+func TestAClosedDocumentsEditIsRefusedWithItsReason(t *testing.T) {
+	a, base := taskWriteApp()
+	a.Store.Workspace = &fakeGuardedWriteStore{fakeTaskWriteStore: base, err: model.ErrDocumentClosed}
+
+	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "name", "Renamed", workspaceAdmin, "", false)
+	if appErr == nil || appErr.Status != http.StatusConflict || appErr.ID != "workspace.document_closed" {
+		t.Errorf("got %v, want 409 workspace.document_closed", appErr)
+	}
+}

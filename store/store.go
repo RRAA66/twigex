@@ -795,6 +795,8 @@ type WorkspaceStore interface {
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	SetDocumentRules(rules model.DocumentRules)
 	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
+	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
+	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
 	GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
