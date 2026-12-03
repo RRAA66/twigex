@@ -39,6 +39,9 @@ type appSubmitSection struct {
 	singleLinks map[string]bool
 	// optionName gives a select option's name by its options table and id.
 	optionName func(linkedID, id string) (string, bool)
+	// linesParent is set when the section's table holds the lines of a
+	// table one of the submission's form sections adds a row to.
+	linesParent bool
 }
 
 // appSubmitRow is a row the submission adds, or the records a list section
@@ -252,9 +255,29 @@ func appParentTableID(submitted []model.AppSectionSubmit, sections map[string]*a
 	return ""
 }
 
+// markLinesParents marks the sections of lines whose parent table a form
+// section of the submission adds a row to.
+func markLinesParents(submitted []model.AppSectionSubmit, sections map[string]*appSubmitSection) {
+	forms := map[string]bool{}
+	for _, sec := range submitted {
+		if s, ok := sections[sec.SectionID]; ok && s.SectionType == "form" {
+			forms[s.TableID] = true
+		}
+	}
+
+	for _, s := range sections {
+		s.linesParent = s.LinesOfTableID != "" && forms[s.LinesOfTableID]
+	}
+}
+
 // fillsParentLink answers whether col is the link of a repeating row that the
-// server fills in with the row the app's one form creates.
+// server fills in with the row the app's one form creates, or, for a line,
+// with the row of its parent table's form.
 func (s *appSubmitSection) fillsParentLink(col, parentTableID string) bool {
+	if s.linesParent {
+		return s.SectionType == "repeating" && col == s.LinesLinkField
+	}
+
 	linkedTableID, isLink := s.linkFields[col]
 	_, limited := s.restricted[col]
 
@@ -269,6 +292,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 	limitsByWorkspace := map[string]map[string][]string{}
 	sentFiles := map[string]bool{}
 	parentTableID := appParentTableID(req.Sections, sections)
+	markLinesParents(req.Sections, sections)
 
 	rows := make([]*appSubmitRow, 0, len(req.Sections))
 	for _, sec := range req.Sections {
@@ -786,16 +810,22 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 			return write, appErr
 		}
 
+		parent := parentID
+		if row.section.linesParent {
+			i := slices.IndexFunc(forms, func(f *appSubmitRow) bool { return f.section.TableID == row.section.LinesOfTableID })
+			parent = forms[i].id
+		}
+
 		// The client can't submit this link: the parent row doesn't exist
 		// until this request creates it.
 		for col := range row.section.linkFields {
 			if row.section.fillsParentLink(col, parentTableID) {
-				rowWrite.Links[col] = []string{parentID}
+				rowWrite.Links[col] = []string{parent}
 			}
 		}
 
 		write.Rows = append(write.Rows, rowWrite)
-		write.Submissions = append(write.Submissions, appSubmission(write.Session, row.section.ID, rowWrite.ID, parentID))
+		write.Submissions = append(write.Submissions, appSubmission(write.Session, row.section.ID, rowWrite.ID, parent))
 	}
 
 	for _, row := range rows {

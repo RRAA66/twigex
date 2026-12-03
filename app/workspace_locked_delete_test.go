@@ -19,6 +19,12 @@ type lockedDeleteStore struct {
 	locked   map[string]bool
 	checks   int
 	deleted  []string
+	lines    []model.RowsDelete
+	also     []model.RowsDelete
+}
+
+func (f *lockedDeleteStore) GetLinesOf(context.Context, string, []string) ([]model.RowsDelete, error) {
+	return f.lines, nil
 }
 
 func (f *lockedDeleteStore) GetTableMeta(string) (string, bool, error) {
@@ -41,8 +47,9 @@ func (f *lockedDeleteStore) AnyRowLocked(_ context.Context, _ string, ids []stri
 	return slices.ContainsFunc(ids, func(id string) bool { return f.locked[id] }), nil
 }
 
-func (f *lockedDeleteStore) DeleteTaskTx(_ string, _ bool, ids []string, _ []model.DeleteCascade) (bool, error) {
+func (f *lockedDeleteStore) DeleteTaskTx(_ string, _ bool, ids []string, _ []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
 	f.deleted = ids
+	f.also = also
 
 	return true, nil
 }
@@ -128,5 +135,26 @@ func TestDeletingARowWithManySubtasksChecksTheirLocksOnce(t *testing.T) {
 
 	if ws.checks != 1 || len(ws.deleted) != 1501 {
 		t.Errorf("%d lock checks and %d rows deleted, want 1 and 1501", ws.checks, len(ws.deleted))
+	}
+}
+
+func TestDeletingARowDeletesItsLinesUnlessOneIsLocked(t *testing.T) {
+	member := model.User{ID: "member", Role: model.SystemUserRoleId}
+
+	a, ws := lockedDeleteApp(model.PermissionDeleteTask)
+	ws.lines = []model.RowsDelete{{TableID: "t-lines", TableName: "pre_lines", TaskIDs: []string{"line-1", "line-2"}}}
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr != nil {
+		t.Fatalf("DeleteWorkspaceTask: %v", appErr)
+	}
+
+	if len(ws.also) != 1 || !slices.Equal(ws.also[0].TaskIDs, []string{"line-1", "line-2"}) {
+		t.Errorf("deleted with the row %+v, want its two lines", ws.also)
+	}
+
+	a, ws = lockedDeleteApp(model.PermissionDeleteTask)
+	ws.lines = []model.RowsDelete{{TableID: "t-lines", TableName: "pre_lines", TaskIDs: []string{"line-1"}}}
+	ws.locked["line-1"] = true
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.row_locked" {
+		t.Errorf("error = %v, want workspace.row_locked for a locked line", appErr)
 	}
 }

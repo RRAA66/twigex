@@ -56,6 +56,10 @@ func (f *fakeAccessWorkspaceStore) GetOptionTableField(context.Context, string) 
 	return "", "", nil
 }
 
+func (f *fakeAccessWorkspaceStore) GetLinesOf(context.Context, string, []string) ([]model.RowsDelete, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetViewVisibility(_ context.Context, _ string) (bool, string, error) {
 	return true, "", nil
 }

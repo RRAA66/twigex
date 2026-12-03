@@ -657,7 +657,7 @@ type WorkspaceStore interface {
 	GetSingleSelectCascadeInfo(tableID string) (parentTableName, fieldName string, err error)
 	GetJunctionTablesForLinkedTable(tableID string) ([]string, error)
 	GetJunctionTablesForMainTable(tableID string) ([]string, error)
-	DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade) (bool, error)
+	DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
 	DeleteTableView(ctx context.Context, workspaceID string, tableID string, viewID string) (bool, error)
 	DeleteTableField(workspaceID string, tableID string, fieldID string, parentFieldID string) error
 	GetFieldParentInfo(fieldID string) (parentFieldID string, parentTableID string, err error)
@@ -787,6 +787,10 @@ type WorkspaceStore interface {
 	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
+	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
+	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
+	GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error)
+	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
 	IsAppMember(ctx context.Context, appID, userID string) (bool, int, error)

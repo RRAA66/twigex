@@ -4035,6 +4035,8 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
 	case errors.Is(err, model.ErrLinkTargetMissing):
 		return nil, invalid
+	case errors.Is(err, model.ErrLineParentFixed):
+		return nil, model.NewAppError("workspace.line_parent_fixed", http.StatusConflict)
 	case err != nil:
 		tlog.Errorw("Failed to update task link",
 			"workspace_id", workspaceID,
@@ -5368,7 +5370,18 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
-	ok, err := a.Store.Workspace.DeleteTaskTx(tableName, isSingleSelect, taskIDs, cascades)
+	lines, appErr := a.linesDeletedWith(ctx, user, workspaceID, tableID, taskIDs, isSingleSelect)
+	if appErr != nil {
+		return false, appErr
+	}
+
+	for _, l := range lines {
+		for _, id := range l.TaskIDs {
+			subtasksDeleted = append(subtasksDeleted, projectChange{kind: "task_deleted", workspaceID: workspaceID, tableID: l.TableID, task: a.taskRef(l.TableID, id)})
+		}
+	}
+
+	ok, err := a.Store.Workspace.DeleteTaskTx(tableName, isSingleSelect, taskIDs, cascades, lines...)
 	if err != nil {
 		tlog.Errorw("Failed to delete task",
 			"workspace_id", workspaceID,

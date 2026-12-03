@@ -2224,6 +2224,22 @@
     "translation": "Ten wiersz ma zablokowane pola, więc nie można go usunąć."
   },
   {
+    "id": "workspace.line_parent_fixed",
+    "translation": "Ta pozycja należy do swojego dokumentu i nie można jej przenieść do innego ani zostawić bez niego. Usuń ją i dodaj do drugiego."
+  },
+  {
+    "id": "workspace.table_rules_failed",
+    "translation": "Nie udało się zapisać reguł tabeli. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.table_rules_invalid",
+    "translation": "Te reguły nie pasują do pól tabeli."
+  },
+  {
+    "id": "workspace.table_rules_not_lines",
+    "translation": "Reguły można ustawić tylko dla tabeli z pozycjami lub tabeli, której pozycje przechowuje inna tabela."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Nie udało się zaktualizować pola. Spróbuj ponownie."
   },
