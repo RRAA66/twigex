@@ -36,9 +36,9 @@ func TestStreamedBranchRowsAreTheRowsAGridPagesBy(t *testing.T) {
 	anna := model.SQLFilter{SQL: "`assignee` = ?", Args: []any{"anna"}}
 
 	for name, c := range map[string]struct{ access, filter model.SQLFilter }{
-		"unfiltered":       {none, none},
-		"filtered":         {none, open},
-		"limited access":   {anna, none},
+		"unfiltered":        {none, none},
+		"filtered":          {none, open},
+		"limited access":    {anna, none},
 		"access and filter": {anna, open},
 	} {
 		rows, _, _, err := w.GetRootTasksPagedWithSubtasks(context.Background(), filterTaskTable, c.access, c.filter, "ORDER BY main.id ASC", 0, 0, false)
