@@ -116,22 +116,30 @@
                     {{ t("projects.app_builder.field.name_fill_error") }}
                 </p>
             </div>
-            <AppFieldAggregation
+            <fieldset
                 v-if="section.sectionType === 'form' && isNumber"
-                class="col-span-2"
-                :field="field"
-                :rules="section.aggregationRules || []"
-                :options="aggOptions"
-                @update="emit('updateSection', { aggregationRules: $event })"
-            />
-            <AppFieldFetchFrom
+                class="col-span-2 min-w-0"
+                :disabled="section.rules_from_table"
+            >
+                <AppFieldAggregation
+                    :field="field"
+                    :rules="section.aggregationRules || []"
+                    :options="aggOptions"
+                    @update="emit('updateSection', { aggregationRules: $event })"
+                />
+            </fieldset>
+            <fieldset
                 v-if="!isNameField && !isCalculated && !isPicker(field)"
-                class="col-span-2"
-                :field="field"
-                :pickers="section.fields.filter(isPicker)"
-                :workspace-id="workspaceId"
-                @update="emit('update', $event)"
-            />
+                class="col-span-2 min-w-0"
+                :disabled="section.rules_from_table"
+            >
+                <AppFieldFetchFrom
+                    :field="field"
+                    :pickers="section.fields.filter(isPicker)"
+                    :workspace-id="workspaceId"
+                    @update="emit('update', $event)"
+                />
+            </fieldset>
             <AppFieldConditions
                 v-if="!isNameField"
                 class="col-span-2"
