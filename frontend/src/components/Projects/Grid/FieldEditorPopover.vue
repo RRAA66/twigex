@@ -117,6 +117,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         "
                         class="mt-3 space-y-3"
                         :editor="formulaEditor"
+                        :table-id="tableId"
                     />
 
                     <div v-if="selectedType === 'link'" class="mt-3">
@@ -740,7 +741,10 @@ async function handleEditField(field, anchor) {
 
     const spec = usage === "calculations" ? normalizeFormulaSpec(field.formula) : null;
 
-    if (spec?.type === "expression") {
+    if (spec?.type === "rollup") {
+        formulaMode.value = "rollup";
+        formulaEditor.loadRollup(spec);
+    } else if (spec?.type === "expression") {
         formulaMode.value = "advanced";
         formulaEditor.loadExpression(spec.source);
     } else {
