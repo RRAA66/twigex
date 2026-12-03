@@ -199,6 +199,22 @@ describe("AppFieldRow", () => {
         ]);
     });
 
+    it("shows a marked table's totalling and copying rules without letting them change", async () => {
+        for (const rulesFromTable of [false, true]) {
+            const sec = section({ rules_from_table: rulesFromTable });
+            const w = mountRow({ ...city, fieldType: "number" }, { sec });
+
+            await expand(w);
+
+            const sets = [AppFieldAggregation, AppFieldFetchFrom].map(
+                (c) => w.findComponent(c).element.closest("fieldset").disabled,
+            );
+
+            expect(sets, String(rulesFromTable)).toEqual([rulesFromTable, rulesFromTable]);
+            w.unmount();
+        }
+    });
+
     it("offers no copying on a link field itself", async () => {
         const w = mountRow(client);
 

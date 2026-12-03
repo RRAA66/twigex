@@ -2224,6 +2224,26 @@
     "translation": "Šajā rindā ir bloķēti lauki, tāpēc to nevar dzēst."
   },
   {
+    "id": "workspace.line_parent_fixed",
+    "translation": "Šī rinda pieder savam vecākierakstam, un to nevar pārvietot uz citu vai atstāt bez tā. Dzēsiet to un pievienojiet citam."
+  },
+  {
+    "id": "workspace.table_rules_failed",
+    "translation": "Neizdevās saglabāt tabulas noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.table_rules_invalid",
+    "translation": "Šie noteikumi neatbilst tabulas laukiem."
+  },
+  {
+    "id": "workspace.table_rules_not_lines",
+    "translation": "Noteikumus var iestatīt tikai tabulai, kurā ir rindas, vai tabulai, kuras rindas glabā cita tabula."
+  },
+  {
+    "id": "workspace.lines_convert_choose",
+    "translation": "Lietotnēm ir atšķirīgi noteikumi. Pirms pārveidošanas izvēlieties, kurš no tiem ir spēkā."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Neizdevās atjaunināt lauku. Lūdzu, mēģiniet vēlreiz."
   },

@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -2764,6 +2765,99 @@ func (a *API) initWorkspaceApps() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions", a.requireWorkspaceRoles(a.getAppSessions)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.requireWorkspaceRoles(a.exportAppSessionsCSV)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.requireWorkspaceRoles(a.getSessionDetail)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.getTableRules)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.saveTableRules)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/preview", a.requireWorkspaceRoles(a.previewLinesConversion)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/convert", a.requireWorkspaceRoles(a.convertLines)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/unmark", a.requireWorkspaceRoles(a.unmarkLines)).Methods("POST")
+}
+
+func (a *API) getTableRules(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	view, appErr := a.app.GetTableRulesView(r.Context(), params["id"], params["tid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, view)
+}
+
+func (a *API) saveTableRules(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var rules model.TableRules
+	if !decodeBody(w, r, &rules) {
+		return
+	}
+
+	params := mux.Vars(r)
+	view, appErr := a.app.SaveTableRules(r.Context(), params["id"], params["tid"], rules, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, view)
+}
+
+func (a *API) previewLinesConversion(w http.ResponseWriter, r *http.Request) {
+	a.linesConversion(w, r, a.app.PreviewLinesConversion)
+}
+
+func (a *API) convertLines(w http.ResponseWriter, r *http.Request) {
+	a.linesConversion(w, r, a.app.ConvertLines)
+}
+
+type linesConversionFunc func(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, user model.User) (*model.LinesConvertPreview, *model.AppError)
+
+func (a *API) linesConversion(w http.ResponseWriter, r *http.Request, run linesConversionFunc) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.LinesConvertRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+	preview, appErr := run(r.Context(), params["id"], params["tid"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, preview)
+}
+
+func (a *API) unmarkLines(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	view, appErr := a.app.UnmarkLines(r.Context(), params["id"], params["tid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, view)
 }
 
 func (a *API) initApps() {

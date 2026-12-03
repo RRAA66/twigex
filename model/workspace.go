@@ -852,6 +852,9 @@ type WorkspaceApp struct {
 	// AccessIncomplete marks an app the viewer cannot submit because a part
 	// they may use depends on a part their roles keep from them.
 	AccessIncomplete bool `json:"access_incomplete,omitempty"`
+	// TableRules are the rules of the app's tables and of the tables marked
+	// as their lines.
+	TableRules []WorkspaceTableRules `json:"-"`
 }
 
 type WorkspaceAppMember struct {
@@ -906,6 +909,13 @@ type WorkspaceAppSection struct {
 	// NewRowStatuses are the statuses the viewer may give a row the section
 	// adds; nil when their role does not limit status moves.
 	NewRowStatuses *[]string `json:"new_row_statuses,omitempty"`
+	// RulesFromTable marks a section whose totals, numbering and fetched
+	// values are its table's, shown here but set in the table's settings.
+	RulesFromTable bool `json:"rules_from_table,omitempty"`
+	// LinesOfTableID and LinesLinkField are set when the section's table
+	// holds the lines of that table, through that link field.
+	LinesOfTableID string `json:"lines_of_table_id,omitempty"`
+	LinesLinkField string `json:"lines_link_field,omitempty"`
 }
 
 type WorkspaceAppSectionField struct {

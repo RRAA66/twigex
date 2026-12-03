@@ -78,6 +78,8 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
 	}
 
+	a.convertSavedAppLines(ctx, req.ID)
+
 	return &req, nil
 }
 
@@ -198,6 +200,8 @@ func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, us
 	if appErr := a.enforceAppAccess(ctx, app, &user); appErr != nil {
 		return nil, appErr
 	}
+
+	applyTableRules(app)
 
 	if a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
 		app.Sections = a.filterAppSectionsByTableVisibility(user, app.Sections)
@@ -579,10 +583,14 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		}
 	}
 
+	keepSectionRules(req.Sections, current)
+
 	if err := a.Store.Workspace.UpdateApp(ctx, &req); err != nil {
 		tlog.Errorw("Failed to update workspace app", "app_id", appID, "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_update_failed", http.StatusInternalServerError)
 	}
+
+	a.convertSavedAppLines(ctx, appID)
 
 	updated, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
 	if err != nil {
@@ -597,6 +605,8 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	if updated.PublicToken != "" {
 		a.publishProjectChange(ctx, projectChange{kind: "APP_CONFIG_CHANGED", workspaceID: workspaceID})
 	}
+
+	applyTableRules(updated)
 
 	return updated, nil
 }
@@ -971,6 +981,8 @@ func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User)
 	if user == nil {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
+
+	applyTableRules(app)
 
 	return app, nil
 }

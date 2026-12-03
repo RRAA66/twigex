@@ -59,6 +59,8 @@ func startServer(cmd *cobra.Command, args []string) {
 
 	a.DoAppMigrations()
 
+	go a.ConvertAppLinesOnce()
+
 	a.RecordVersion()
 
 	if err = syncStorage(a); err != nil {

@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
     <ItemMenu
-        :visible="visible && !renaming && !confirming"
+        :visible="visible && !renaming && !confirming && !ruling"
         :anchor="anchor"
         :items="items"
         @close="emit('close')"
@@ -27,20 +27,37 @@ SPDX-License-Identifier: AGPL-3.0-only
         @save="saveName"
         @close="closeRename"
     />
+
+    <TableRulesDialog
+        v-if="rulesTable"
+        :open="ruling"
+        :workspace-id="rulesTable.workspace_id || route.params.id"
+        :table-id="rulesTable.id"
+        :table-name="tableName(rulesTable)"
+        @close="closeRules"
+    />
 </template>
 
 <script setup>
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Cog6ToothIcon, FolderArrowDownIcon, PencilIcon, TrashIcon } from "@heroicons/vue/24/solid";
+import {
+    Cog6ToothIcon,
+    FolderArrowDownIcon,
+    ListBulletIcon,
+    PencilIcon,
+    TrashIcon,
+} from "@heroicons/vue/24/solid";
 import { t } from "@/i18n/index.js";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ItemMenu from "@/components/Projects/Menu/ItemMenu.vue";
 import RenameDialog from "@/components/Projects/Menu/RenameDialog.vue";
+import TableRulesDialog from "@/components/Projects/Dialogs/TableRulesDialog.vue";
 import workspaceService from "@/services/workspaceService";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useAlertStore } from "@/store/alerts";
+import { useSettingsStore } from "@/store/settings";
 import { extractErrorMessage } from "@/utils/errors";
 import { findTreeNode, isTableNode } from "@/utils/projects/tree";
 
@@ -57,9 +74,12 @@ const route = useRoute();
 const router = useRouter();
 const workspaceStore = useWorkspaceStore();
 const rolesStore = useWorkspaceRolesStore();
+const settingsStore = useSettingsStore();
 
 const renaming = ref(false);
 const confirming = ref(false);
+const ruling = ref(false);
+const rulesTable = ref(null);
 const name = ref("");
 const target = ref(null);
 const deleteTitle = ref("");
@@ -129,10 +149,35 @@ const items = computed(() => {
     const list = [];
 
     if (canEdit) list.push(move, edit);
+    if (canEdit && kind === "table" && settingsStore.isAppBuilderAvailable) {
+        list.push({
+            label: t.value("projects.table_rules.menu"),
+            icon: ListBulletIcon,
+            action: () => openRules(item),
+        });
+    }
+
     if (canDelete) list.push(remove_);
 
     return list;
 });
+
+function tableName(item) {
+    return item.display_name?.Valid && item.display_name?.String?.trim()
+        ? item.display_name.String
+        : item.name;
+}
+
+function openRules(item) {
+    rulesTable.value = item;
+    ruling.value = true;
+}
+
+function closeRules() {
+    ruling.value = false;
+    rulesTable.value = null;
+    emit("close");
+}
 
 function rename(item) {
     target.value = item;

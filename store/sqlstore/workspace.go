@@ -3906,7 +3906,7 @@ func (w *workspaceRepository) GetJunctionTablesForMainTable(tableID string) ([]s
 // operations inside a single transaction. cascades contains pre-resolved cleanup info.
 // DeleteTaskTx deletes the tasks together, a task and its subtasks, and
 // clears what pointed at each of them.
-func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade) (bool, error) {
+func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return false, err
@@ -3922,6 +3922,19 @@ func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool
 	for _, taskID := range taskIDs {
 		if err := deleteTaskTx(tx, table, isSingleSelect, taskID, cascades); err != nil {
 			return false, err
+		}
+	}
+
+	for _, rows := range also {
+		other, err := quoteIdent(rows.TableName)
+		if err != nil {
+			return false, err
+		}
+
+		for _, id := range rows.TaskIDs {
+			if err := deleteTaskTx(tx, other, false, id, rows.Cascades); err != nil {
+				return false, err
+			}
 		}
 	}
 
@@ -5233,12 +5246,14 @@ func (w *workspaceRepository) GetLinkedIDsBatch(ctx context.Context, linkedID st
 	}
 
 	var linkTable, parentTable string
+	var lines bool
 	err := w.Db.QueryRowContext(ctx, `
-		SELECT wt.name, pt.name
+		SELECT wt.name, pt.name,
+			EXISTS(SELECT 1 FROM workspace_table_rules r WHERE r.table_id = pt.id AND r.lines_of_table_id <> '')
 		FROM workspace_tables wt
 		JOIN workspace_tables pt ON pt.id = wt.parent_table_id
 		WHERE wt.id = ?
-	`, linkedID).Scan(&linkTable, &parentTable)
+	`, linkedID).Scan(&linkTable, &parentTable, &lines)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -5270,7 +5285,6 @@ func (w *workspaceRepository) GetLinkedIDsBatch(ctx context.Context, linkedID st
 		JOIN %s AS p ON p.id = l.parent_table_item_id
 		WHERE l.table_item_id IN (%s)
 	`, link, parent, strings.Join(placeholders, ","))
-
 	rows, err := w.Db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -5289,7 +5303,11 @@ func (w *workspaceRepository) GetLinkedIDsBatch(ctx context.Context, linkedID st
 		result[taskID] = append(result[taskID], item)
 	}
 
-	return result, rows.Err()
+	if err := rows.Err(); err != nil || !lines {
+		return result, err
+	}
+
+	return result, w.sortLines(ctx, result)
 }
 
 type LinkedItem struct {
@@ -5488,6 +5506,17 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 				"secondTableID": targetTableID,
 			})
 		}
+	}
+
+	err = w.keepLineParentsTx(ctx, tx, lineLinkChange{
+		tableID: tableID, taskID: taskID, taskTable: taskTable, field: field,
+		linkTableID: linkTableID, linkTable: linkTable,
+		targetTableID: targetTableID, targetTable: targetTable,
+		bothDirections: bothDirections, reverseTableID: reverseTableID, reverseTable: reverseTable,
+		added: added, removed: removed,
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	links, err := w.getCurrentLinkedItemsTx(tx, tableID, taskID, linkTableID, workspaceID)
@@ -8670,6 +8699,16 @@ func (w *workspaceRepository) scanApp(ctx context.Context, query string, args ..
 	}
 
 	app.Sections = sections
+
+	tableIDs := make([]string, 0, len(sections))
+	for _, s := range sections {
+		tableIDs = append(tableIDs, s.TableID)
+	}
+
+	if app.TableRules, err = w.GetTableRules(ctx, tableIDs); err != nil {
+		return nil, err
+	}
+
 	return &app, nil
 }
 
@@ -9288,9 +9327,11 @@ func (w *workspaceRepository) GetAppSessionsSubmissions(ctx context.Context, app
 	subs := make([]model.WorkspaceAppSubmission, 0, len(sessionIDs))
 	for chunk := range slices.Chunk(sessionIDs, 1000) {
 		rows, err := w.Db.QueryContext(ctx, `
-			SELECT id, session_id, app_id, section_id, task_id, COALESCE(parent_task_id,''), submitted_by, submitted_at
-			 FROM workspace_app_submissions WHERE app_id = ? AND session_id IN (`+sqlPlaceholders(len(chunk))+`)
-			 ORDER BY submitted_at ASC, id ASC`, append([]any{appID}, toInterfaceSlice(chunk)...)...)
+			SELECT sub.id, sub.session_id, sub.app_id, sub.section_id, sub.task_id, COALESCE(sub.parent_task_id,''), sub.submitted_by, sub.submitted_at
+			 FROM workspace_app_submissions sub
+			 LEFT JOIN workspace_line_positions lp ON lp.row_id = sub.task_id
+			 WHERE sub.app_id = ? AND sub.session_id IN (`+sqlPlaceholders(len(chunk))+`)
+			 ORDER BY sub.submitted_at ASC, lp.position ASC, sub.id ASC`, append([]any{appID}, toInterfaceSlice(chunk)...)...)
 		if err != nil {
 			return nil, err
 		}

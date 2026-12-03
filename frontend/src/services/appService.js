@@ -8,6 +8,26 @@ const appService = {
         return axios.get(`/workspaces/${workspaceId}/apps/table-fields/${tableId}`);
     },
 
+    getTableRules(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/rules`);
+    },
+
+    saveTableRules(workspaceId, tableId, rules) {
+        return axios.put(`/workspaces/${workspaceId}/table/${tableId}/rules`, rules);
+    },
+
+    previewLines(workspaceId, tableId, data) {
+        return axios.post(`/workspaces/${workspaceId}/table/${tableId}/lines/preview`, data);
+    },
+
+    convertLines(workspaceId, tableId, data) {
+        return axios.post(`/workspaces/${workspaceId}/table/${tableId}/lines/convert`, data);
+    },
+
+    unmarkLines(workspaceId, tableId) {
+        return axios.post(`/workspaces/${workspaceId}/table/${tableId}/lines/unmark`);
+    },
+
     getAllTablesForUser(workspaceId) {
         return axios.get(`/workspaces/${workspaceId}/apps/all-tables`);
     },

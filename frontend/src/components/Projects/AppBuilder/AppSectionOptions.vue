@@ -43,7 +43,14 @@
             </button>
         </div>
 
-        <template v-if="section.sectionType === 'form'">
+        <p v-if="section.rules_from_table" class="text-xs text-gray-500">
+            {{ t("projects.app_builder.table_rules_note") }}
+        </p>
+        <fieldset
+            v-if="section.sectionType === 'form'"
+            class="min-w-0 space-y-3"
+            :disabled="section.rules_from_table"
+        >
             <BaseCheckbox
                 :model-value="section.autoNumberEnabled"
                 :label="t('projects.app_builder.auto_number.enabled')"
@@ -86,7 +93,7 @@
                     }}
                 </p>
             </div>
-        </template>
+        </fieldset>
     </div>
 </template>
 

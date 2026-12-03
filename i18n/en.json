@@ -2284,6 +2284,26 @@
     "translation": "This row has locked fields and can't be deleted."
   },
   {
+    "id": "workspace.line_parent_fixed",
+    "translation": "This line belongs to its parent and can't be moved to another one or left without one. Delete it and add it to the other one instead."
+  },
+  {
+    "id": "workspace.table_rules_failed",
+    "translation": "Failed to save the table's rules. Please try again."
+  },
+  {
+    "id": "workspace.table_rules_invalid",
+    "translation": "These rules don't fit the table's fields."
+  },
+  {
+    "id": "workspace.table_rules_not_lines",
+    "translation": "Rules can be set only on a table that holds lines, or whose lines another table holds."
+  },
+  {
+    "id": "workspace.lines_convert_choose",
+    "translation": "Apps disagree on a rule. Choose which one wins before converting."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Failed to update field. Please try again."
   },
