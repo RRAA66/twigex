@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -242,8 +243,6 @@ func appendLineTx(ctx context.Context, tx *sql.Tx, tableID, parentTable, parentI
 	return err
 }
 
-const lineBatch = 1000
-
 // sortLines puts each row's linked lines in their places; a line with no
 // place goes last. The places are read apart from the lines, as the
 // per-workspace tables may not share the system tables' collation.
@@ -380,6 +379,282 @@ func (w *workspaceRepository) queryIDs(ctx context.Context, query string, args .
 	return ids, rows.Err()
 }
 
+// ReadLinesSnapshot reads a lines table, its parents, their links and the
+// lines' places, for a conversion to work out.
+func (w *workspaceRepository) ReadLinesSnapshot(ctx context.Context, q model.LinesQuery) (*model.LinesSnapshot, error) {
+	if err := checkIdents(slices.Concat([]string{q.TableName, q.ParentTableName, q.LinkTableName}, q.SourceFields, q.TargetFields)...); err != nil {
+		return nil, err
+	}
+
+	s := &model.LinesSnapshot{
+		Parents:   map[string]model.LineRow{},
+		Linked:    map[string][]string{},
+		Submitted: map[string][]string{},
+		Positions: map[string]model.LinePosition{},
+	}
+
+	var err error
+	if s.Lines, err = w.readLineRows(ctx, q.TableName, q.SourceFields); err != nil {
+		return nil, err
+	}
+
+	parents, err := w.readLineRows(ctx, q.ParentTableName, q.TargetFields)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, p := range parents {
+		s.Parents[p.ID] = p
+	}
+
+	pairs := func(into map[string][]string, query string, args ...any) error {
+		rows, err := w.Db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+
+		defer rows.Close()
+		for rows.Next() {
+			var line, parent string
+			if err := rows.Scan(&line, &parent); err != nil {
+				return err
+			}
+
+			if _, live := s.Parents[parent]; live && !slices.Contains(into[line], parent) {
+				into[line] = append(into[line], parent)
+			}
+		}
+
+		return rows.Err()
+	}
+
+	err = pairs(s.Linked, "SELECT table_item_id, parent_table_item_id FROM `"+q.LinkTableName+"` WHERE parent_table_id = ?", q.LinkTableID)
+	if err != nil {
+		return nil, err
+	}
+
+	err = pairs(s.Submitted, `SELECT sub.task_id, sub.parent_task_id FROM workspace_app_submissions sub
+		JOIN workspace_app_sections sec ON sec.id = sub.section_id
+		WHERE sec.table_id = ? AND sub.parent_task_id <> ''`, q.TableID)
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `SELECT row_id, parent_id, position FROM workspace_line_positions WHERE table_id = ?`, q.TableID)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+	for rows.Next() {
+		p := model.LinePosition{TableID: q.TableID}
+		if err := rows.Scan(&p.RowID, &p.ParentID, &p.Position); err != nil {
+			return nil, err
+		}
+
+		s.Positions[p.RowID] = p
+	}
+
+	return s, rows.Err()
+}
+
+// readLineRows reads a table's live rows, oldest first, with the fields as
+// text.
+func (w *workspaceRepository) readLineRows(ctx context.Context, tableName string, fields []string) ([]model.LineRow, error) {
+	columns := "id, COALESCE(name, ''), COALESCE(created_at, 0)"
+	for _, f := range fields {
+		columns += ", `" + f + "`"
+	}
+
+	rows, err := w.Db.QueryContext(ctx, "SELECT "+columns+" FROM `"+tableName+"` WHERE deleted_at IS NULL OR deleted_at = 0 ORDER BY created_at, id")
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var all []model.LineRow
+	values := make([]sql.NullString, len(fields))
+	for rows.Next() {
+		r := model.LineRow{Values: make(map[string]string, len(fields))}
+		dest := []any{&r.ID, &r.Name, &r.CreatedAt}
+		for i := range values {
+			dest = append(dest, &values[i])
+		}
+
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+
+		for i, f := range fields {
+			r.Values[f] = values[i].String
+		}
+
+		all = append(all, r)
+	}
+
+	return all, rows.Err()
+}
+
+const (
+	lineBatch  = 1000
+	totalBatch = 500
+)
+
+// ApplyLinesConversion writes a conversion in batches, each its own
+// transaction, so a large table never holds one long lock. Every batch may
+// be written again, so a conversion stopped half-way is finished by running
+// it again. The rules come last: until they are saved, nothing treats the
+// table as lines.
+func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.LinesConversionWrite) error {
+	q := c.Query
+	if err := checkIdents(q.TableName, q.ParentTableName, q.LinkTableName); err != nil {
+		return err
+	}
+
+	reverse, err := w.reverseLinkTable(ctx, q.LinkTableID)
+	if err != nil {
+		return err
+	}
+
+	lines := slices.Sorted(maps.Keys(c.NewLinks))
+	for batch := range slices.Chunk(lines, lineBatch) {
+		err := w.inTx(ctx, func(tx *sql.Tx) error {
+			if err := insertLinksTx(ctx, tx, q.LinkTableName, batch, func(line string) []any {
+				return []any{q.TableID, line, q.LinkTableID, c.NewLinks[line]}
+			}); err != nil {
+				return err
+			}
+
+			if reverse == nil {
+				return nil
+			}
+
+			return insertLinksTx(ctx, tx, reverse.name, batch, func(line string) []any {
+				return []any{q.ParentTableID, c.NewLinks[line], reverse.id, line}
+			})
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	for batch := range slices.Chunk(c.Positions, lineBatch) {
+		args := make([]any, 0, len(batch)*4)
+		for _, p := range batch {
+			args = append(args, p.RowID, p.TableID, p.ParentID, p.Position)
+		}
+
+		_, err := w.Db.ExecContext(ctx, `INSERT IGNORE INTO workspace_line_positions (row_id, table_id, parent_id, position) VALUES `+
+			strings.TrimSuffix(strings.Repeat("(?, ?, ?, ?), ", len(batch)), ", "), args...)
+		if err != nil {
+			return err
+		}
+	}
+
+	parents := slices.Sorted(maps.Keys(c.Totals))
+	for batch := range slices.Chunk(parents, totalBatch) {
+		if err := w.writeTotals(ctx, q.ParentTableName, batch, c.Totals); err != nil {
+			return err
+		}
+	}
+
+	return w.inTx(ctx, func(tx *sql.Tx) error {
+		for _, r := range c.Rules {
+			if err := saveTableRulesTx(ctx, tx, r); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+type linkTableRef struct{ id, name string }
+
+// reverseLinkTable is the junction of the field linking back, for a link
+// both ways; nil otherwise.
+func (w *workspaceRepository) reverseLinkTable(ctx context.Context, linkTableID string) (*linkTableRef, error) {
+	var both bool
+	var ref linkTableRef
+	err := w.Db.QueryRowContext(ctx, `SELECT l.both_direction_link, COALESCE(r.id, ''), COALESCE(r.name, '')
+		FROM workspace_tables l LEFT JOIN workspace_tables r ON r.id = l.second_table_id
+		WHERE l.id = ?`, linkTableID).Scan(&both, &ref.id, &ref.name)
+	if err != nil {
+		return nil, err
+	}
+
+	if !both || ref.id == "" {
+		return nil, nil
+	}
+
+	return &ref, checkIdents(ref.name)
+}
+
+func insertLinksTx(ctx context.Context, tx *sql.Tx, junction string, lines []string, row func(line string) []any) error {
+	args := make([]any, 0, len(lines)*4)
+	for _, line := range lines {
+		args = append(args, row(line)...)
+	}
+
+	_, err := tx.ExecContext(ctx, "INSERT INTO `"+junction+"` (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES "+
+		strings.TrimSuffix(strings.Repeat("(UUID(), ?, ?, ?, ?), ", len(lines)), ", ")+" ON DUPLICATE KEY UPDATE id = id", args...)
+
+	return err
+}
+
+// writeTotals sets each parent's totals with one statement per field.
+func (w *workspaceRepository) writeTotals(ctx context.Context, parentTable string, parents []string, totals map[string]map[string]string) error {
+	fields := map[string]bool{}
+	for _, id := range parents {
+		for f := range totals[id] {
+			fields[f] = true
+		}
+	}
+
+	return w.inTx(ctx, func(tx *sql.Tx) error {
+		for _, f := range slices.Sorted(maps.Keys(fields)) {
+			column, err := quoteIdent(f)
+			if err != nil {
+				return err
+			}
+
+			var cases strings.Builder
+			var args, ids []any
+			for _, id := range parents {
+				if v, ok := totals[id][f]; ok {
+					cases.WriteString(" WHEN ? THEN ?")
+					args = append(args, id, v)
+					ids = append(ids, id)
+				}
+			}
+
+			query := fmt.Sprintf("UPDATE `%s` SET %s = CASE id%s ELSE %s END WHERE id IN (%s)",
+				parentTable, column, cases.String(), column, sqlPlaceholders(len(ids)))
+			if _, err := tx.ExecContext(ctx, query, append(args, ids...)...); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+}
+
+func (w *workspaceRepository) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	if err := fn(tx); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
 // EnsureAutoNumberIndex indexes a numbered column, unless an index already
 // starts with it, so finding the next free number is a lookup and not a
 // scan of the table. A text column is indexed by its first 64 characters.
@@ -423,4 +698,87 @@ func (w *workspaceRepository) EnsureAutoNumberIndex(ctx context.Context, tableNa
 	_, err = w.Db.ExecContext(ctx, fmt.Sprintf("CREATE INDEX %s ON %s (%s)", name, table, part))
 
 	return err
+}
+
+// GetAppsUsingTables reads every app with a section on one of the tables.
+func (w *workspaceRepository) GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error) {
+	if len(tableIDs) == 0 {
+		return nil, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `SELECT DISTINCT a.id, a.workspace_id FROM workspace_app_sections s
+		JOIN workspace_apps a ON a.id = s.app_id
+		WHERE s.table_id IN (`+sqlPlaceholders(len(tableIDs))+`) ORDER BY a.id`, toInterfaceSlice(tableIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	type ref struct{ id, workspaceID string }
+
+	var refs []ref
+	for rows.Next() {
+		var r ref
+		if err := rows.Scan(&r.id, &r.workspaceID); err != nil {
+			rows.Close()
+			return nil, err
+		}
+
+		refs = append(refs, r)
+	}
+
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	apps := make([]model.WorkspaceApp, 0, len(refs))
+	for _, r := range refs {
+		app, err := w.GetApp(ctx, r.id, r.workspaceID)
+		if err != nil {
+			return nil, err
+		}
+
+		if app != nil {
+			apps = append(apps, *app)
+		}
+	}
+
+	return apps, nil
+}
+
+// GetAppLinePairs lists, for one app or every app when appID is empty, each
+// table a repeating section adds rows to with the table of a form section
+// of the same app and workspace.
+func (w *workspaceRepository) GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error) {
+	query := `SELECT DISTINCT r.app_id, COALESCE(NULLIF(r.workspace_id, ''), a.workspace_id), r.table_id, f.table_id
+		FROM workspace_app_sections r
+		JOIN workspace_apps a ON a.id = r.app_id
+		JOIN workspace_app_sections f ON f.app_id = r.app_id AND f.section_type = 'form' AND f.table_id <> r.table_id
+			AND COALESCE(NULLIF(f.workspace_id, ''), a.workspace_id) = COALESCE(NULLIF(r.workspace_id, ''), a.workspace_id)
+		WHERE r.section_type = 'repeating'`
+
+	var args []any
+	if appID != "" {
+		query += " AND r.app_id = ?"
+		args = append(args, appID)
+	}
+
+	rows, err := w.Db.QueryContext(ctx, query+" ORDER BY r.table_id, f.table_id, r.app_id", args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var pairs []model.AppLinePair
+	for rows.Next() {
+		var p model.AppLinePair
+		if err := rows.Scan(&p.AppID, &p.WorkspaceID, &p.TableID, &p.ParentTableID); err != nil {
+			return nil, err
+		}
+
+		pairs = append(pairs, p)
+	}
+
+	return pairs, rows.Err()
 }

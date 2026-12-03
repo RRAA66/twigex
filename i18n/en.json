@@ -2300,6 +2300,10 @@
     "translation": "Rules can be set only on a table that holds lines, or whose lines another table holds."
   },
   {
+    "id": "workspace.lines_convert_choose",
+    "translation": "Apps disagree on a rule. Choose which one wins before converting."
+  },
+  {
     "id": "workspace.field_update_failed",
     "translation": "Failed to update field. Please try again."
   },

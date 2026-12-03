@@ -4,6 +4,7 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -131,5 +132,184 @@ func TestLinesGetTheirParentsRowWithTwoFormSections(t *testing.T) {
 
 	if !sections["sec-items"].fillsParentLink("invoice", parentTableID) || sections["sec-items"].fillsParentLink("product", parentTableID) {
 		t.Errorf("the lines' invoice link is not filled in, or another link is")
+	}
+}
+
+func TestAConversionAsksWhichRuleWinsWhenAppsDiffer(t *testing.T) {
+	first := *salesApp()
+	second := *salesApp()
+	second.Name, second.Sections = "Quick sale", slices.Clone(second.Sections)
+	second.Sections[0].ID, second.Sections[0].AutoNumberPrefix = "sec-inv-2", "Q-"
+	second.Sections[1].ID = "sec-items-2"
+	second.Sections[0].AggregationRules = []model.AggregationRule{{TargetField: "net", SourceSectionID: "sec-items-2", SourceField: "amount", Op: "SUM"}}
+
+	name := func(_, field string) string { return field }
+	choices := linesRuleChoices([]model.WorkspaceApp{first, second}, "t-items", "t-inv", nil, name, false)
+
+	byKind := map[string]model.LinesRuleChoice{}
+	for _, c := range choices {
+		byKind[c.Kind] = c
+	}
+
+	numbering := byKind["auto_number:t-inv"]
+	if len(numbering.Options) != 2 || numbering.Chosen != "" {
+		t.Errorf("numbering %+v, want two options and none chosen", numbering)
+	}
+
+	if totals := byKind["totals:t-inv"]; len(totals.Options) != 1 || totals.Chosen != "sec-inv-2" || totals.Options[0].Summary[0] != "net = SUM(amount)" {
+		t.Errorf("totals %+v, want the one rule both apps share, chosen", totals)
+	}
+
+	choices = linesRuleChoices([]model.WorkspaceApp{first, second}, "t-items", "t-inv", map[string]string{"auto_number:t-inv": "sec-inv-2"}, name, false)
+	for _, c := range choices {
+		if c.Kind == "auto_number:t-inv" && c.Chosen != "sec-inv-2" {
+			t.Errorf("the winner picked is not chosen: %+v", c)
+		}
+	}
+}
+
+func TestAConversionPlacesWhatItCanAndListsWhatItCannot(t *testing.T) {
+	snap := &model.LinesSnapshot{
+		Lines: []model.LineRow{
+			{ID: "l1", Values: map[string]string{"amount": "10"}},
+			{ID: "l2", Values: map[string]string{"amount": "5.5"}},
+			{ID: "l3", Values: map[string]string{"amount": "1"}},
+			{ID: "l4", Values: map[string]string{"amount": "2"}},
+			{ID: "l5", Values: map[string]string{"amount": "4"}},
+		},
+		Parents: map[string]model.LineRow{
+			"p1": {ID: "p1", Name: "INV-1", Values: map[string]string{"net": "10.00"}},
+			"p2": {ID: "p2", Name: "INV-2", Values: map[string]string{"net": "4.00"}},
+		},
+		Linked:    map[string][]string{"l1": {"p1"}, "l3": {"p1", "p2"}, "l5": {"p2"}},
+		Submitted: map[string][]string{"l2": {"p1"}},
+		Positions: map[string]model.LinePosition{"l5": {RowID: "l5", ParentID: "p2", Position: 7}},
+	}
+
+	preview := &model.LinesConvertPreview{}
+	write := &model.LinesConversionWrite{Query: model.LinesQuery{TableID: "t-items"}, NewLinks: map[string]string{}, Totals: map[string]map[string]string{}}
+	placed := placeLines(snap, preview, write)
+	sumLines(snap, placed, []model.TableTotalRule{{TargetField: "net", SourceField: "amount", Op: "SUM"}}, func(f string) string { return f }, preview, write)
+
+	if preview.Placed != 3 || preview.NoParentCount != 1 || preview.TwoParentsCount != 1 || preview.NoParent[0].ID != "l4" || preview.TwoParents[0].ID != "l3" {
+		t.Errorf("preview %+v, want 3 placed, l4 without a parent and l3 with two", preview)
+	}
+
+	want := []model.LinePosition{{RowID: "l1", TableID: "t-items", ParentID: "p1", Position: 1}, {RowID: "l2", TableID: "t-items", ParentID: "p1", Position: 2}}
+	if !slices.Equal(write.Positions, want) {
+		t.Errorf("positions %v, want %v", write.Positions, want)
+	}
+
+	if len(write.NewLinks) != 1 || write.NewLinks["l2"] != "p1" {
+		t.Errorf("new links %v, want l2 linked to p1 from its submission", write.NewLinks)
+	}
+
+	if len(write.Totals) != 1 || write.Totals["p1"]["net"] != "15.5" || preview.ChangedTotalsCount != 1 || preview.ChangedTotals[0].New != "15.50" {
+		t.Errorf("totals %v, changes %+v; want only p1's net to change to 15.5", write.Totals, preview.ChangedTotals)
+	}
+}
+
+// fakeLinesStore holds an invoice table and its items for a conversion.
+type fakeLinesStore struct {
+	*fakeAppExportStore
+	apps    []model.WorkspaceApp
+	rules   map[string]model.WorkspaceTableRules
+	applied []model.LinesConversionWrite
+}
+
+func (f *fakeLinesStore) GetAppLinePairs(context.Context, string) ([]model.AppLinePair, error) {
+	return []model.AppLinePair{{AppID: "a1", WorkspaceID: "ws", TableID: "t-items", ParentTableID: "t-inv"}}, nil
+}
+
+func (f *fakeLinesStore) GetTableRules(_ context.Context, ids []string) ([]model.WorkspaceTableRules, error) {
+	var all []model.WorkspaceTableRules
+	for _, r := range f.rules {
+		if slices.Contains(ids, r.TableID) || slices.Contains(ids, r.LinesOfTableID) {
+			all = append(all, r)
+		}
+	}
+
+	return all, nil
+}
+
+func (f *fakeLinesStore) GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error) {
+	if tableID != "t-items" {
+		return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"net": {}, "number": {}}}, nil
+	}
+
+	return &model.TableHeaderMeta{
+		Fields:       map[string]model.WorkspaceFieldData{"invoice": {DisplayName: "Invoice"}, "amount": {}},
+		Links:        map[string]string{"invoice": "l-items-inv"},
+		LinkedTables: map[string]model.LinkedTableMeta{"l-items-inv": {ParentTableID: "t-inv"}},
+	}, nil
+}
+
+func (f *fakeLinesStore) GetTableName(tableID string) (string, error) { return "zz_" + tableID, nil }
+
+func (f *fakeLinesStore) GetAppsUsingTables(context.Context, []string) ([]model.WorkspaceApp, error) {
+	return f.apps, nil
+}
+
+func (f *fakeLinesStore) GetTableFieldsForApp(context.Context, string, string) ([]model.TableFieldInfo, error) {
+	return nil, nil
+}
+
+func (f *fakeLinesStore) ReadLinesSnapshot(context.Context, model.LinesQuery) (*model.LinesSnapshot, error) {
+	return &model.LinesSnapshot{
+		Lines:   []model.LineRow{{ID: "l1", Values: map[string]string{"amount": "7"}}},
+		Parents: map[string]model.LineRow{"p1": {ID: "p1", Values: map[string]string{}}},
+		Linked:  map[string][]string{"l1": {"p1"}},
+	}, nil
+}
+
+func (f *fakeLinesStore) ApplyLinesConversion(_ context.Context, c model.LinesConversionWrite) error {
+	f.applied = append(f.applied, c)
+	for _, r := range c.Rules {
+		f.rules[r.TableID] = r
+	}
+
+	return nil
+}
+
+func (f *fakeLinesStore) EnsureAutoNumberIndex(context.Context, string, string) error { return nil }
+
+func TestTheFirstStartConvertsEachAppsLinesOnceAndTheLatestAppWins(t *testing.T) {
+	older := *salesApp()
+	older.UpdatedAt = 100
+	newer := *salesApp()
+	newer.Name, newer.UpdatedAt, newer.Sections = "Quick sale", 200, slices.Clone(newer.Sections)
+	newer.Sections[0].ID, newer.Sections[0].AutoNumberPrefix = "sec-inv-2", "Q-"
+
+	ws := &fakeLinesStore{fakeAppExportStore: &fakeAppExportStore{}, apps: []model.WorkspaceApp{older, newer}, rules: map[string]model.WorkspaceTableRules{}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	for range 2 {
+		if err := a.convertAppLines(context.Background(), ""); err != nil {
+			t.Fatalf("convertAppLines: %v", err)
+		}
+	}
+
+	if len(ws.applied) != 1 {
+		t.Fatalf("converted %d times, want once", len(ws.applied))
+	}
+
+	items, inv := ws.rules["t-items"], ws.rules["t-inv"]
+	if items.LinesOfTableID != "t-inv" || items.LinesLinkField != "invoice" || items.ConvertedAt == 0 || items.Conversion == nil {
+		t.Errorf("items %+v, want marked lines of invoices with the conversion recorded", items)
+	}
+
+	if n := inv.Rules.AutoNumber; n == nil || n.Prefix != "Q-" {
+		t.Errorf("numbering %+v, want the app saved last, Quick sale's Q-", n)
+	}
+
+	if want := "7"; ws.applied[0].Totals["p1"]["net"] != want {
+		t.Errorf("totals %v, want p1's net set to %s", ws.applied[0].Totals, want)
+	}
+
+	items.LinesOfTableID, items.LinesLinkField = "", ""
+	ws.rules["t-items"] = items
+	if err := a.convertAppLines(context.Background(), ""); err != nil || len(ws.applied) != 1 {
+		t.Errorf("a table an admin unmarked was converted again (%d, %v)", len(ws.applied), err)
 	}
 }

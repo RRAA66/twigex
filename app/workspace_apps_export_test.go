@@ -990,3 +990,7 @@ func TestSubmissions_ShowAHiddenFetchedValue(t *testing.T) {
 		t.Errorf("shown in the detail = %v, want qty and vat_rate", shown)
 	}
 }
+
+func (f *fakeAppExportStore) GetAppLinePairs(context.Context, string) ([]model.AppLinePair, error) {
+	return nil, nil
+}

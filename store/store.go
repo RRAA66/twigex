@@ -790,7 +790,11 @@ type WorkspaceStore interface {
 	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
 	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
 	GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error)
+	ReadLinesSnapshot(ctx context.Context, q model.LinesQuery) (*model.LinesSnapshot, error)
+	ApplyLinesConversion(ctx context.Context, c model.LinesConversionWrite) error
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
+	GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error)
+	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
 	IsAppMember(ctx context.Context, appID, userID string) (bool, int, error)

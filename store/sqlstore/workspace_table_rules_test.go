@@ -305,6 +305,59 @@ func TestDeletingAParentDeletesItsLines(t *testing.T) {
 	}
 }
 
+func TestAConversionPlacesLinksAndTotalsAndIsSafeToRunAgain(t *testing.T) {
+	w := setupInvoiceLines(t, false)
+	mustExec(t, "INSERT INTO zz_items_inv (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES ('j1', 't-items', 'l1', 'l-items-inv', 'p1')")
+
+	q := model.LinesQuery{
+		TableID: "t-items", TableName: "zz_items", ParentTableID: "t-inv", ParentTableName: "zz_inv",
+		LinkTableID: "l-items-inv", LinkTableName: "zz_items_inv", SourceFields: []string{"amount"}, TargetFields: []string{"net"},
+	}
+
+	snap, err := w.ReadLinesSnapshot(context.Background(), q)
+	if err != nil {
+		t.Fatalf("ReadLinesSnapshot: %v", err)
+	}
+
+	if len(snap.Lines) != 4 || snap.Lines[0].Values["amount"] != "10.00" || !slices.Equal(snap.Linked["l1"], []string{"p1"}) || len(snap.Parents) != 2 {
+		t.Fatalf("snapshot %+v", snap)
+	}
+
+	write := model.LinesConversionWrite{
+		Query:     q,
+		Positions: []model.LinePosition{{RowID: "l1", TableID: "t-items", ParentID: "p1", Position: 1}, {RowID: "l2", TableID: "t-items", ParentID: "p1", Position: 2}},
+		NewLinks:  map[string]string{"l2": "p1"},
+		Totals:    map[string]map[string]string{"p1": {"net": "30"}},
+		Rules:     []model.WorkspaceTableRules{{TableID: "t-items", WorkspaceID: "ws", LinesOfTableID: "t-inv", LinesLinkField: "invoice"}},
+	}
+
+	for range 2 {
+		if err := w.ApplyLinesConversion(context.Background(), write); err != nil {
+			t.Fatalf("ApplyLinesConversion: %v", err)
+		}
+	}
+
+	if got, want := placesOf(t, "p1"), []string{"l1@1", "l2@2"}; !slices.Equal(got, want) {
+		t.Errorf("places %v, want %v", got, want)
+	}
+
+	if got := linksOfLine(t, "l2"); !slices.Equal(got, []string{"p1"}) {
+		t.Errorf("l2 links %v, want p1", got)
+	}
+
+	var back, net string
+	mustScan(t, "SELECT COUNT(*) FROM zz_inv_items WHERE table_item_id = 'p1' AND parent_table_item_id = 'l2'", &back)
+	mustScan(t, "SELECT net FROM zz_inv WHERE id = 'p1'", &net)
+	if back != "1" || net != "30" {
+		t.Errorf("reverse links %s, net %q; want 1 and 30", back, net)
+	}
+
+	rules, err := w.GetTableRules(context.Background(), []string{"t-inv"})
+	if err != nil || len(rules) != 1 || rules[0].LinesOfTableID != "t-inv" {
+		t.Errorf("rules %+v, %v; want items marked as lines of invoices", rules, err)
+	}
+}
+
 func TestEnsureAutoNumberIndexIndexesTheColumnOnce(t *testing.T) {
 	w := setupInvoiceLines(t, false)
 
@@ -318,5 +371,50 @@ func TestEnsureAutoNumberIndexIndexesTheColumnOnce(t *testing.T) {
 	mustScan(t, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'zz_items' AND COLUMN_NAME = 'number'", &indexes)
 	if indexes != 1 {
 		t.Errorf("%d indexes on the numbered column, want 1", indexes)
+	}
+}
+
+func TestGetAppLinePairsListsRepeatingTablesWithTheirFormsTable(t *testing.T) {
+	requireDB(t)
+	resetWorkspaceAppTables(t)
+	w := &workspaceRepository{Db: testDB}
+
+	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES ('a1', 'ws'), ('a2', 'ws')")
+	mustExec(t, `INSERT INTO workspace_app_sections (id, app_id, table_id, workspace_id, section_type) VALUES
+		('s1', 'a1', 't-inv', 'ws', 'form'), ('s2', 'a1', 't-items', 'ws', 'repeating'),
+		('s3', 'a2', 't-items', '', 'list'), ('s4', 'a2', 't-other', 'ws2', 'form'), ('s5', 'a2', 't-rows', 'ws', 'repeating')`)
+
+	pairs, err := w.GetAppLinePairs(context.Background(), "")
+	if err != nil {
+		t.Fatalf("GetAppLinePairs: %v", err)
+	}
+
+	want := []model.AppLinePair{{AppID: "a1", WorkspaceID: "ws", TableID: "t-items", ParentTableID: "t-inv"}}
+	if !slices.Equal(pairs, want) {
+		t.Errorf("pairs %+v, want %+v", pairs, want)
+	}
+}
+
+func TestSavingRulesKeepsTheRecordOfTheLastConversion(t *testing.T) {
+	w := setupInvoiceLines(t, false)
+	ctx := context.Background()
+
+	converted := model.WorkspaceTableRules{TableID: "t-items", WorkspaceID: "ws", LinesOfTableID: "t-inv", LinesLinkField: "invoice",
+		ConvertedAt: 50, Conversion: &model.LinesConvertPreview{NoParentCount: 3}}
+	if err := w.SaveTableRules(ctx, converted); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.SaveTableRules(ctx, model.WorkspaceTableRules{TableID: "t-items", WorkspaceID: "ws"}); err != nil {
+		t.Fatal(err)
+	}
+
+	rules, err := w.GetTableRules(ctx, []string{"t-items"})
+	if err != nil || len(rules) != 1 {
+		t.Fatalf("rules %+v, %v", rules, err)
+	}
+
+	if r := rules[0]; r.LinesOfTableID != "" || r.ConvertedAt != 50 || r.Conversion == nil || r.Conversion.NoParentCount != 3 {
+		t.Errorf("after unmarking %+v, want the conversion record kept", r)
 	}
 }
