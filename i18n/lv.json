@@ -1764,6 +1764,10 @@
     "translation": "Formula ir nepilnīga vai nederīga."
   },
   {
+    "id": "workspace.rollup_sources_failed",
+    "translation": "Neizdevās ielādēt, ko var izmantot saistīto rindu kolonna."
+  },
+  {
     "id": "workspace.task_page_retrieval_failed",
     "translation": "Neizdevās iegūt uzdevuma lapu. Lūdzu, mēģiniet vēlreiz."
   },

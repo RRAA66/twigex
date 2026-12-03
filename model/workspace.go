@@ -563,6 +563,9 @@ func (f FormulaSpec) IsValid() bool {
 	case "expression":
 		source := strings.TrimSpace(f.Source)
 		return source != "" && utf8.RuneCountInString(source) <= FormulaSourceMaxLength
+	case FormulaRollup:
+		_, ok := f.Rollup()
+		return ok
 	default:
 		return false
 	}

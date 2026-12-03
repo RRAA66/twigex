@@ -1,0 +1,145 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package sqlstore
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"github.com/twigex/twigex/model"
+)
+
+// setupRollups builds customers c1..c3 and invoices linking to them through
+// the invoices' "customer" field: c1 has i1 (10.50), i2 (4) and a deleted i3,
+// c2 has i4 (no total) and c3 has none.
+func setupRollups(t *testing.T) *workspaceRepository {
+	t.Helper()
+	requireDB(t)
+	cleanTables(t, "workspace_tables", "workspace_relationships", "workspace_fields")
+
+	createDynamicTable(t, "zz_roll_c", createTaskTable)
+	createDynamicTable(t, "zz_roll_i", createTaskTable)
+	createDynamicTable(t, "zz_roll_ic", func(w *workspaceRepository, name string) error {
+		tx, err := w.Db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := w.createLinkTableDDLTx(tx, name); err != nil {
+			return err
+		}
+
+		return tx.Commit()
+	})
+	mustExec(t, "ALTER TABLE zz_roll_i ADD COLUMN total VARCHAR(50), ADD COLUMN issued VARCHAR(20)")
+
+	for _, tbl := range []struct{ id, name, parent string }{{"t-c", "zz_roll_c", ""}, {"t-i", "zz_roll_i", ""}, {"l-ic", "zz_roll_ic", "t-c"}} {
+		mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+			VALUES (?, 'ws', ?, '', 0, 0, ?, 0, '', '', 0)`, tbl.id, tbl.name, tbl.parent)
+	}
+
+	mustExec(t, `INSERT INTO workspace_relationships (id, workspace_id, table_id, linked_table_id, table_name, created_at, deleted_at)
+		VALUES ('r1', 'ws', 't-i', 'l-ic', 'customer', 1, 0)`)
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at)
+		VALUES ('f1', 'ws', 't-i', 'total', 'Total', 'calculations', 1, 0), ('f2', 'ws', 't-i', 'issued', 'Issued', 'date', 2, 0)`)
+
+	for _, id := range []string{"c1", "c2", "c3"} {
+		mustExec(t, "INSERT INTO zz_roll_c (id, name, deleted_at) VALUES (?, ?, 0)", id, "customer "+id)
+	}
+
+	for _, inv := range []struct {
+		id, total, issued, customer string
+		deleted                     int
+	}{
+		{"i1", "10.50", "2026-03-01", "c1", 0},
+		{"i2", "4", "2026-05-01", "c1", 0},
+		{"i3", "100", "2026-09-01", "c1", 1},
+		{"i4", "", "2026-02-01", "c2", 0},
+	} {
+		mustExec(t, "INSERT INTO zz_roll_i (id, name, total, issued, deleted_at) VALUES (?, ?, NULLIF(?, ''), ?, ?)", inv.id, "invoice "+inv.id, inv.total, inv.issued, inv.deleted)
+		mustExec(t, "INSERT INTO zz_roll_ic (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES (UUID(), 't-i', ?, 'l-ic', ?)", inv.id, inv.customer)
+	}
+
+	return &workspaceRepository{Db: testDB}
+}
+
+func TestRollupValuesAreWorkedOutFromTheLinkedLiveRows(t *testing.T) {
+	w := setupRollups(t)
+	ids := []string{"c1", "c2", "c3"}
+
+	cases := []struct {
+		name    string
+		rollup  model.RollupSpec
+		want    map[string]string
+		numeric bool
+	}{
+		{"sum", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "SUM"}, map[string]string{"c1": "14.5", "c2": ""}, true},
+		{"average ignores an empty total", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "AVERAGE"}, map[string]string{"c1": "7.25"}, true},
+		{"min", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "MIN"}, map[string]string{"c1": "4"}, true},
+		{"max of a date", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "issued", Op: "MAX"}, map[string]string{"c1": "2026-05-01", "c2": "2026-02-01"}, false},
+		{"count", model.RollupSpec{TableID: "t-i", LinkField: "customer", Op: "COUNT"}, map[string]string{"c1": "2", "c2": "1"}, true},
+	}
+
+	for _, tc := range cases {
+		got, numeric, err := w.GetRollupValues(context.Background(), model.RollupQuery{TableID: "t-c", Rollup: tc.rollup, RowIDs: ids})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+
+		if numeric != tc.numeric {
+			t.Errorf("%s: numeric = %v, want %v", tc.name, numeric, tc.numeric)
+		}
+
+		for id, want := range tc.want {
+			if want == "" {
+				if _, has := got[id]; has {
+					t.Errorf("%s: %s = %q, want none", tc.name, id, got[id])
+				}
+
+				continue
+			}
+
+			if n, err := strconv.ParseFloat(want, 64); err == nil && tc.numeric {
+				if g, err := strconv.ParseFloat(got[id], 64); err != nil || g != n {
+					t.Errorf("%s: %s = %q, want %q", tc.name, id, got[id], want)
+				}
+
+				continue
+			}
+
+			if got[id] != want {
+				t.Errorf("%s: %s = %q, want %q", tc.name, id, got[id], want)
+			}
+		}
+
+		if _, has := got["c3"]; has {
+			t.Errorf("%s: c3 has no linked rows but got %q", tc.name, got["c3"])
+		}
+	}
+}
+
+func TestARollupLookupShowsTheFieldOfTheRowPicked(t *testing.T) {
+	w := setupRollups(t)
+	got, _, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+		TableID: "t-i", Rollup: model.RollupSpec{TableID: "t-c", LinkField: "customer", SourceField: "name", Op: "LOOKUP"}, RowIDs: []string{"i1", "i4"},
+	})
+	if err != nil || got["i1"] != "customer c1" || got["i4"] != "customer c2" {
+		t.Errorf("lookup = %v, %v; want each invoice's customer's name", got, err)
+	}
+}
+
+func TestRollupSourcesListTheTablesThatLinkHereAndTheOnesLinkedTo(t *testing.T) {
+	w := setupRollups(t)
+
+	here, err := w.GetRollupSources(context.Background(), "t-c")
+	if err != nil || len(here) != 1 || here[0].TableID != "t-i" || here[0].LinkField != "customer" || here[0].Lookup || len(here[0].Fields) != 3 {
+		t.Errorf("sources of customers = %+v, %v; want invoices through customer with its 3 fields", here, err)
+	}
+
+	from, err := w.GetRollupSources(context.Background(), "t-i")
+	if err != nil || len(from) != 1 || from[0].TableID != "t-c" || !from[0].Lookup {
+		t.Errorf("sources of invoices = %+v, %v; want a lookup of customers", from, err)
+	}
+}

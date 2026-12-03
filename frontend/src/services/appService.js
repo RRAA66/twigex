@@ -12,6 +12,10 @@ const appService = {
         return axios.get(`/workspaces/${workspaceId}/table/${tableId}/rules`);
     },
 
+    getRollupSources(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/rollup-sources`);
+    },
+
     saveTableRules(workspaceId, tableId, rules) {
         return axios.put(`/workspaces/${workspaceId}/table/${tableId}/rules`, rules);
     },

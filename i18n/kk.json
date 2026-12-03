@@ -1764,6 +1764,10 @@
     "translation": "Формула толық емес немесе жарамсыз."
   },
   {
+    "id": "workspace.rollup_sources_failed",
+    "translation": "Байланысты жолдар бағанына қолдануға болатын деректерді жүктеу мүмкін болмады."
+  },
+  {
     "id": "workspace.task_page_retrieval_failed",
     "translation": "Тапсырма бетін алу сәтсіз аяқталды. Қайталап көріңіз."
   },

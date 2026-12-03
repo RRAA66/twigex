@@ -178,6 +178,10 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
 
     if (!spec || (!spec.name && spec.type !== "expression")) return "";
 
+    // A rollup is worked out by the server from the linked rows and comes in
+    // the row, under the column's own name.
+    if (spec.type === "rollup") return row?.[headerKey(header)] ?? "";
+
     if (spec.type === "expression") {
         if (!spec.source) return "";
         const fieldOf = (refText) =>
@@ -601,6 +605,8 @@ export const columnTotal = (header, rows, allHeaders = []) => {
     const spec = normalizeFormulaSpec(header?.formula);
 
     if (!spec || (!spec.name && spec.type !== "expression")) return "";
+
+    if (spec.type === "rollup") return "";
 
     if (spec.type === "expression") {
         const values = rows.map((row) =>
