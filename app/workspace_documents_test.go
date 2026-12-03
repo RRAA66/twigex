@@ -62,6 +62,26 @@ func TestADocumentRowsCalculationsAreWorkedOutFromTheSavedRow(t *testing.T) {
 	}
 }
 
+func TestADocumentRowsDateFunctionsAreStoredWithTheSave(t *testing.T) {
+	ws := &fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"due": {FieldType: "date"},
+			"days": {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "DATEDIF", Args: []model.FormulaArg{
+				{Type: "const", Value: "2026-03-28"}, {Type: "field", Value: "due"}, {Type: "const", Value: `"D"`},
+			}}},
+			"year": {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "YEAR", Args: []model.FormulaArg{{Type: "field", Value: "due"}}}},
+		},
+	}}
+	a := &App{}
+	a.Store.Workspace = ws
+
+	got := documentRules{a}.Calculate(context.Background(), "t-lines", []map[string]any{{"id": "l1", "due": "2026-03-30"}})
+
+	if got[0]["days"] != "2" || got[0]["year"] != "2026" {
+		t.Errorf("calculated %v, want days 2 and year 2026", got)
+	}
+}
+
 func TestADocumentsTotalIsAnAppsTotal(t *testing.T) {
 	r := documentRules{}
 	if got := r.Total("SUM", []any{"10.50", "2,25", nil}); got != "12.75" {
