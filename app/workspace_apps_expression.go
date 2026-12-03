@@ -53,6 +53,17 @@ type exprNode struct {
 // formula as well: it does not parse, or names a function or a field that
 // does not exist. lookup says whether a field exists and gives its value.
 func evaluateAppExpression(source string, lookup func(name string) (interface{}, bool)) (interface{}, bool) {
+	ast, ok := parseAppExpression(source)
+	if !ok {
+		return nil, false
+	}
+
+	return evaluateParsedExpression(ast, lookup)
+}
+
+// parseAppExpression reads a formula once, for a caller that works it out
+// for many rows.
+func parseAppExpression(source string) (*exprNode, bool) {
 	if len(source) > maxExpressionLength {
 		return nil, false
 	}
@@ -64,7 +75,12 @@ func evaluateAppExpression(source string, lookup func(name string) (interface{},
 
 	p := &exprParser{tokens: tokens}
 	ast, err := p.parse()
-	if err != nil || !expressionNamesKnown(ast, lookup) {
+
+	return ast, err == nil
+}
+
+func evaluateParsedExpression(ast *exprNode, lookup func(name string) (interface{}, bool)) (interface{}, bool) {
+	if !expressionNamesKnown(ast, lookup) {
 		return nil, false
 	}
 

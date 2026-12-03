@@ -6,7 +6,9 @@ package app
 import (
 	"context"
 	"maps"
+	"runtime"
 	"slices"
+	"sync"
 
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
@@ -18,13 +20,22 @@ type tableCalculations struct {
 	meta    *model.TableHeaderMeta
 	calcs   []tableCalculation
 	options func(linkedID, id string) (string, bool)
-	fields  []model.WorkspaceAppSectionField
-	named   map[string]bool
+	// mu guards fields and named, which a call replaces and never changes, so
+	// that rows may be worked out at once.
+	mu     sync.Mutex
+	fields []model.WorkspaceAppSectionField
+	named  map[string]bool
+	// read are the fields a calculation reads; only they are made ready.
+	read map[string]bool
+	// chained is whether a calculation reads another, so they are worked out
+	// twice.
+	chained bool
 }
 
 type tableCalculation struct {
 	name string
 	spec appFormula
+	ast  *exprNode
 }
 
 // tableCalculationsOf reads a table's calculated fields; it is nil when the
@@ -43,16 +54,45 @@ func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCal
 			continue
 		}
 
-		if spec, ok := parseAppFormula(f.Formula); ok {
-			calcs = append(calcs, tableCalculation{name: name, spec: spec})
+		spec, ok := parseAppFormula(f.Formula)
+		if !ok {
+			continue
 		}
+
+		calc := tableCalculation{name: name, spec: spec}
+		if spec.Type == "expression" {
+			calc.ast, _ = parseAppExpression(spec.Source)
+		}
+
+		calcs = append(calcs, calc)
 	}
 
 	if len(calcs) == 0 {
 		return nil
 	}
 
-	return &tableCalculations{meta: meta, calcs: calcs, options: a.appOptionNames(ctx)}
+	options := a.appOptionNames(ctx)
+	var optionsMu sync.Mutex
+	c := &tableCalculations{meta: meta, calcs: calcs, read: map[string]bool{}}
+	c.options = func(linkedID, id string) (string, bool) {
+		optionsMu.Lock()
+		defer optionsMu.Unlock()
+
+		return options(linkedID, id)
+	}
+
+	for _, f := range calcs {
+		for name := range meta.Fields {
+			if name == f.name || !referencesField(f.spec, name) {
+				continue
+			}
+
+			c.read[name] = true
+			c.chained = c.chained || c.has(name)
+		}
+	}
+
+	return c
 }
 
 func (c *tableCalculations) has(name string) bool {
@@ -61,7 +101,10 @@ func (c *tableCalculations) has(name string) bool {
 
 // fieldsFor lists the columns of row as the calculations may name them. Rows
 // read from one table share their columns, so the list is kept between them.
-func (c *tableCalculations) fieldsFor(row map[string]any) []model.WorkspaceAppSectionField {
+func (c *tableCalculations) fieldsFor(row map[string]any) ([]model.WorkspaceAppSectionField, map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	same := len(row) == len(c.named)
 	for name := range row {
 		if !same {
@@ -72,7 +115,7 @@ func (c *tableCalculations) fieldsFor(row map[string]any) []model.WorkspaceAppSe
 	}
 
 	if same {
-		return c.fields
+		return c.fields, c.named
 	}
 
 	c.fields = make([]model.WorkspaceAppSectionField, 0, len(row))
@@ -83,13 +126,17 @@ func (c *tableCalculations) fieldsFor(row map[string]any) []model.WorkspaceAppSe
 		c.named[name] = true
 	}
 
-	return c.fields
+	return c.fields, c.named
 }
 
 // input is a row's values as a calculation reads an app's answers.
 func (c *tableCalculations) input(row map[string]any) map[string]any {
-	input := make(map[string]any, len(row))
+	input := make(map[string]any, len(c.read))
 	for name, v := range row {
+		if !c.read[name] {
+			continue
+		}
+
 		input[name] = calculationValue(v, c.meta.Fields[name].FieldType)
 
 		linkedID := c.meta.Links[name]
@@ -109,11 +156,29 @@ func (c *tableCalculations) input(row map[string]any) map[string]any {
 func (c *tableCalculations) run(row map[string]any, input map[string]any) (map[string]string, map[string]any) {
 	text := map[string]string{}
 	results := map[string]any{}
-	fields := c.fieldsFor(row)
-	for range 2 {
+	fields, named := c.fieldsFor(row)
+	lookup := func(name string) (interface{}, bool) {
+		value, answered := input[name]
+		if answered && value == nil {
+			return exprNull{}, named[name]
+		}
+
+		return value, named[name]
+	}
+
+	passes := 1
+	if c.chained {
+		passes = 2
+	}
+
+	for range passes {
 		for _, f := range c.calcs {
 			if f.spec.Type == "expression" {
-				result, ok := appExpressionValue(f.spec.Source, fields, input)
+				if f.ast == nil {
+					continue
+				}
+
+				result, ok := evaluateParsedExpression(f.ast, lookup)
 				if !ok {
 					continue
 				}
@@ -142,3 +207,52 @@ func (c *tableCalculations) work(row map[string]any) map[string]string {
 
 	return text
 }
+
+// fill puts the values work gives into row.
+func (c *tableCalculations) fill(row map[string]any) {
+	for name, value := range c.work(row) {
+		row[name] = value
+	}
+}
+
+// withCalculatedValues puts the values the server works out for a table's
+// calculated fields into its rows, which are as the database holds them: a
+// field it cannot work out keeps what is stored. Call it before the rows'
+// links and options are filled in, as the calculations read them as stored.
+func (a *App) withCalculatedValues(ctx context.Context, tableID string, headers []model.WorkspaceHeaders, rows []map[string]interface{}) {
+	if len(rows) == 0 || !slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.HeaderUsage == "calculations" }) {
+		return
+	}
+
+	engine := a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
+		return
+	}
+
+	workers := min(runtime.GOMAXPROCS(0), 4, len(rows)/parallelRows)
+	if workers < 2 {
+		for _, row := range rows {
+			engine.fill(row)
+		}
+
+		return
+	}
+
+	var wg sync.WaitGroup
+	for w := range workers {
+		part := rows[w*len(rows)/workers : (w+1)*len(rows)/workers]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, row := range part {
+				engine.fill(row)
+			}
+		}()
+	}
+
+	wg.Wait()
+}
+
+// parallelRows is how many rows a worker is given at least: fewer are worked
+// out one after another, as starting a worker costs more than they do.
+const parallelRows = 200
