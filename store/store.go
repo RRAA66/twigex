@@ -573,7 +573,7 @@ type WorkspaceStore interface {
 	CreateTask(workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
 	SyncTaskKanban(ctx context.Context, workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
 	CreateTx(workspaceID, userID, name, description, prefix string, adminRole, userRole model.ProjectWorkspaceRole, member model.WorkspaceMember) error
-	UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard) (*map[string]interface{}, error)
+	UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error)
 	GenerateUniquePrefix() (string, error)
 	GetAll(ctx context.Context) ([]model.Workspace, error)
 	GetAllForUser(userID string) ([]model.Workspace, error)
@@ -607,7 +607,7 @@ type WorkspaceStore interface {
 	GetStatusTypeMap(tableID string) (map[string]string, error)
 	GetStatusOptions(ctx context.Context, tableID string) ([]map[string]string, error)
 	CreateTableField(params model.CreateFieldParams) (*model.WorkspaceHeaders, error)
-	ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string) (*map[string]interface{}, error)
+	ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string, by string) (*map[string]interface{}, error)
 	GetMembers(workspaceID string) ([]model.WorkspaceMember, error)
 	GetMembersForWorkspaces(ctx context.Context, workspaceIDs []string) (map[string][]model.WorkspaceMember, error)
 	GetGroupCounts(ctx context.Context, workspaceIDs []string) (map[string]int, error)
@@ -657,7 +657,7 @@ type WorkspaceStore interface {
 	GetSingleSelectCascadeInfo(tableID string) (parentTableName, fieldName string, err error)
 	GetJunctionTablesForLinkedTable(tableID string) ([]string, error)
 	GetJunctionTablesForMainTable(tableID string) ([]string, error)
-	DeleteTaskTx(tableID, tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
+	DeleteTaskTx(tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
 	DeleteTableView(ctx context.Context, workspaceID string, tableID string, viewID string) (bool, error)
 	DeleteTableField(workspaceID string, tableID string, fieldID string, parentFieldID string) error
 	GetFieldParentInfo(fieldID string) (parentFieldID string, parentTableID string, err error)

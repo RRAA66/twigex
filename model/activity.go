@@ -29,6 +29,10 @@ const (
 	ActivityTaskCreated       = "task_created"
 	ActivityTaskAssigned      = "task_assigned"
 	ActivityTaskDeleted       = "task_deleted"
+	// A document's row changed, with its old and new values.
+	ActivityTaskChanged       = "task_changed"
+	ActivityDocumentSubmitted = "document_submitted"
+	ActivityDocumentCancelled = "document_cancelled"
 )
 
 type Activity struct {

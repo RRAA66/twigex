@@ -71,3 +71,20 @@ type DocumentState struct {
 	ChangedBy string `json:"changed_by,omitempty"`
 	ChangedAt int64  `json:"changed_at,omitempty"`
 }
+
+// RowChanges is what one save changed in a row of a document, kept in the
+// row's history: its fields, and the lines a parent gained or lost, by name.
+type RowChanges struct {
+	Fields       []FieldChange `json:"fields,omitempty"`
+	LinesAdded   []string      `json:"lines_added,omitempty"`
+	LinesRemoved []string      `json:"lines_removed,omitempty"`
+}
+
+// FieldChange is one field's value before and after a save. Name is the
+// field's name as the history is read.
+type FieldChange struct {
+	Field string `json:"field"`
+	Name  string `json:"name,omitempty"`
+	Old   any    `json:"old"`
+	New   any    `json:"new"`
+}

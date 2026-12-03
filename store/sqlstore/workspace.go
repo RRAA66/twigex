@@ -210,7 +210,7 @@ func (w *workspaceRepository) CreateTx(workspaceID, userID, name, description, p
 // UpdateTaskTx updates a task field and conditionally syncs kanban sections/colors in one transaction.
 // The row's document is locked first and worked out again after; the guard
 // is checked once the row is locked.
-func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard) (*map[string]interface{}, error) {
+func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error) {
 	ctx := context.Background()
 	// Read committed, so the checks below and the document's totals read
 	// what an earlier save committed while this one waited for its lock.
@@ -226,6 +226,7 @@ func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, 
 	}()
 
 	doc := w.newDocSave()
+	doc.by = by
 	if err = doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}); err != nil {
 		return nil, err
 	}
@@ -241,6 +242,10 @@ func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, 
 	}
 
 	if err = w.checkRowGuardTx(ctx, tx, tableID, taskID, field, guard); err != nil {
+		return nil, err
+	}
+
+	if err = doc.remember(ctx, tx, tableID, taskID); err != nil {
 		return nil, err
 	}
 
@@ -4016,7 +4021,7 @@ func (w *workspaceRepository) GetJunctionTablesForMainTable(tableID string) ([]s
 // clears what pointed at each of them.
 // The documents the tasks belong to are locked first, and a deleted line's
 // parent is worked out again.
-func (w *workspaceRepository) DeleteTaskTx(tableID, tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
+func (w *workspaceRepository) DeleteTaskTx(tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
 	ctx := context.Background()
 	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -4032,6 +4037,7 @@ func (w *workspaceRepository) DeleteTaskTx(tableID, tableName string, isSingleSe
 
 	doc := w.newDocSave()
 	doc.deleting = true
+	doc.by = by
 	if err := doc.lockTx(ctx, tx, rowRef{tableID, taskIDs}); err != nil {
 		return false, err
 	}
@@ -5445,7 +5451,7 @@ type LinkedItem struct {
 // task's own table in the workspace, never taken from the caller. It returns
 // sql.ErrNoRows when the table, field or task is not there, and
 // model.ErrLinkTargetMissing when a row to link is not in the linked table.
-func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string) (*map[string]interface{}, error) {
+func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string, by string) (*map[string]interface{}, error) {
 	// Read committed, so that once the task is locked every read sees what
 	// an earlier save to the same task wrote, rather than the snapshot taken
 	// before it was locked.
@@ -5458,6 +5464,7 @@ func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, 
 
 	doc := w.newDocSave()
 	doc.fetch = true
+	doc.by = by
 	result, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, taskID, field, add, remove, doc)
 	if err != nil {
 		return nil, err
@@ -5644,7 +5651,7 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 		}
 	}
 
-	err = w.keepLineParentsTx(ctx, tx, lineLinkChange{
+	placed, err := w.keepLineParentsTx(ctx, tx, lineLinkChange{
 		tableID: tableID, taskID: taskID, taskTable: taskTable, field: field,
 		linkTableID: linkTableID, linkTable: linkTable,
 		targetTableID: targetTableID, targetTable: targetTable,
@@ -5653,6 +5660,10 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	for _, line := range placed {
+		doc.placed[line] = true
 	}
 
 	if err := doc.touch(ctx, tx, tableID, taskID, field); err != nil {

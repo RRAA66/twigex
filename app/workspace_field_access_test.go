@@ -289,7 +289,7 @@ func (h *hiddenRowStore) savedRow() *map[string]interface{} {
 	return &map[string]interface{}{"id": "task-1", "name": "Task", "cost": "900"}
 }
 
-func (h *hiddenRowStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool, _ model.RowWriteGuard) (*map[string]interface{}, error) {
+func (h *hiddenRowStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool, _ model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
 	return h.savedRow(), nil
 }
 

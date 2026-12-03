@@ -47,7 +47,7 @@ func (f *lockedDeleteStore) AnyRowLocked(_ context.Context, _ string, ids []stri
 	return slices.ContainsFunc(ids, func(id string) bool { return f.locked[id] }), nil
 }
 
-func (f *lockedDeleteStore) DeleteTaskTx(_, _ string, _ bool, ids []string, _ []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
+func (f *lockedDeleteStore) DeleteTaskTx(_, _, _ string, _ bool, ids []string, _ []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
 	f.deleted = ids
 	f.also = also
 

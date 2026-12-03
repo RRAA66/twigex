@@ -286,6 +286,8 @@ type TaskComment struct {
 	Content      string `json:"content"`
 	CreatedAt    int64  `json:"created_at"`
 	ActivityType string `json:"activity_type"`
+	// Changes is set for a change to a document's row.
+	Changes *RowChanges `json:"changes,omitempty"`
 }
 
 type WorkspaceFolder struct {

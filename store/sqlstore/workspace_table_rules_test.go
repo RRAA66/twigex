@@ -82,7 +82,7 @@ func markItems(t *testing.T, w *workspaceRepository) {
 }
 
 func linkLine(w *workspaceRepository, line string, add, remove []string) error {
-	_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-items", line, "invoice", add, remove)
+	_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-items", line, "invoice", add, remove, "")
 	return err
 }
 
@@ -126,7 +126,7 @@ func TestALineLinkedToItsParentTakesTheNextPlace(t *testing.T) {
 func TestALineAddedFromItsParentsSideIsPlacedToo(t *testing.T) {
 	w := setupInvoiceLines(t, true)
 
-	if _, err := w.ChangeTaskLinks(context.Background(), "ws", "t-inv", "p1", "items", []string{"l2", "l4"}, nil); err != nil {
+	if _, err := w.ChangeTaskLinks(context.Background(), "ws", "t-inv", "p1", "items", []string{"l2", "l4"}, nil, ""); err != nil {
 		t.Fatalf("link from the parent: %v", err)
 	}
 
@@ -146,11 +146,11 @@ func TestALineCannotMoveToAnotherParentOrLeaveItsOwn(t *testing.T) {
 		"second parent":       func() error { return linkLine(w, "l1", []string{"p2"}, nil) },
 		"unlinked":            func() error { return linkLine(w, "l1", nil, []string{"p1"}) },
 		"taken by other parent": func() error {
-			_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-inv", "p2", "items", []string{"l1"}, nil)
+			_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-inv", "p2", "items", []string{"l1"}, nil, "")
 			return err
 		},
 		"dropped by its parent": func() error {
-			_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-inv", "p1", "items", nil, []string{"l1"})
+			_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-inv", "p1", "items", nil, []string{"l1"}, "")
 			return err
 		},
 	} {
@@ -290,7 +290,7 @@ func TestDeletingAParentDeletesItsLines(t *testing.T) {
 		t.Fatalf("lines of p1 %+v, want zz_items l1, l2", lines)
 	}
 
-	if _, err := w.DeleteTaskTx("t-inv", "zz_inv", false, []string{"p1"}, nil, lines...); err != nil {
+	if _, err := w.DeleteTaskTx("t-inv", "zz_inv", "", false, []string{"p1"}, nil, lines...); err != nil {
 		t.Fatalf("DeleteTaskTx: %v", err)
 	}
 

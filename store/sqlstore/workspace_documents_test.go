@@ -91,7 +91,7 @@ func cell(t *testing.T, table, id, field string) string {
 }
 
 func setAmount(w *workspaceRepository, line, amount string) error {
-	_, err := w.UpdateTaskTx("ws", "t-items", line, "amount", amount, amount, true, false, false, model.RowWriteGuard{})
+	_, err := w.UpdateTaskTx("ws", "t-items", line, "amount", amount, amount, true, false, false, model.RowWriteGuard{}, "")
 	return err
 }
 
@@ -122,7 +122,7 @@ func TestALineEditSavesItsParent(t *testing.T) {
 func TestDeletingALineSavesItsParent(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 
-	if _, err := w.DeleteTaskTx("t-items", "zz_items", false, []string{"l2"}, nil); err != nil {
+	if _, err := w.DeleteTaskTx("t-items", "zz_items", "", false, []string{"l2"}, nil); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 
@@ -135,13 +135,13 @@ func TestAFieldTheRulesKeepIsRefused(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 
 	for _, field := range []string{"net", "number"} {
-		_, err := w.UpdateTaskTx("ws", "t-inv", "p1", field, "5", "5", true, false, false, model.RowWriteGuard{})
+		_, err := w.UpdateTaskTx("ws", "t-inv", "p1", field, "5", "5", true, false, false, model.RowWriteGuard{}, "")
 		if !errors.Is(err, model.ErrFieldKeptByRules) {
 			t.Errorf("edit of %s: %v, want ErrFieldKeptByRules", field, err)
 		}
 	}
 
-	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}); err != nil {
+	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Errorf("edit of a field the rules leave alone: %v", err)
 	}
 }
@@ -196,7 +196,7 @@ func TestATableOutsideDocumentsIsSavedAsBefore(t *testing.T) {
 		t.Errorf("net %q, want no totals for unmarked lines", got)
 	}
 
-	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "net", "5", "5", true, false, false, model.RowWriteGuard{}); err != nil {
+	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "net", "5", "5", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Errorf("edit of net on an unmarked table: %v", err)
 	}
 }
@@ -206,23 +206,23 @@ func TestTheGuardIsCheckedWithTheRowLocked(t *testing.T) {
 	mustExec(t, "UPDATE zz_items SET status = 'open' WHERE id = 'l1'")
 	mustExec(t, "INSERT INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES ('k1', 'ws', 't-items', 'l1', 'amount', 1)")
 
-	_, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{RespectLocks: true})
+	_, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{RespectLocks: true}, "")
 	if !errors.Is(err, model.ErrFieldLocked) {
 		t.Errorf("edit of a locked field: %v, want ErrFieldLocked", err)
 	}
 
-	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{}); err != nil {
+	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Errorf("edit anyway: %v", err)
 	}
 
 	from := "done"
-	_, err = w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from})
+	_, err = w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}, "")
 	if !errors.Is(err, model.ErrRowChanged) {
 		t.Errorf("move from a status the row no longer has: %v, want ErrRowChanged", err)
 	}
 
 	from = "open"
-	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}); err != nil {
+	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}, ""); err != nil {
 		t.Errorf("move from the row's status: %v", err)
 	}
 }

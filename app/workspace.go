@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -2787,7 +2788,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		guard.StatusFrom = &current
 	}
 
-	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors, guard)
+	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors, guard, user.ID)
 	switch {
 	case errors.Is(err, model.ErrFieldLocked):
 		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
@@ -4049,7 +4050,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		linkedViewersBefore = a.scopedViewers(ctx, workspaceID, header.ParentTableID, append(slices.Clone(add), remove...))
 	}
 
-	workspaceTask, err := a.Store.Workspace.ChangeTaskLinks(ctx, workspaceID, tableID, taskID, field, add, remove)
+	workspaceTask, err := a.Store.Workspace.ChangeTaskLinks(ctx, workspaceID, tableID, taskID, field, add, remove, user.ID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
@@ -5411,7 +5412,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
-	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, isSingleSelect, taskIDs, cascades, lines...)
+	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
 	if errors.Is(err, model.ErrDocumentClosed) {
 		return false, model.NewAppError("workspace.document_closed", http.StatusConflict)
 	}
@@ -7119,7 +7120,7 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 			}
 		}
 
-		comments = append(comments, model.TaskComment{
+		comment := model.TaskComment{
 			ID:           activity.ID,
 			ItemID:       activity.ItemID,
 			UserID:       activity.UserID,
@@ -7127,10 +7128,82 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 			CreatedAt:    activity.CreatedAt,
 			ActivityType: activity.Type,
 			Content:      fmt.Sprintf("Activity: %s by %s (App: %s)", activity.Type, displayName, activity.App),
-		})
+		}
+
+		if activity.Type == model.ActivityTaskChanged {
+			comment.Changes = &model.RowChanges{}
+			_ = json.Unmarshal([]byte(activity.ParametersJSON), comment.Changes)
+		}
+
+		comments = append(comments, comment)
 	}
 
+	a.nameChangedFields(ctx, tableID, comments)
+
 	return comments, nil
+}
+
+// nameChangedFields gives each changed field of a row's history its name,
+// and a select field's options theirs, as the table has them now.
+func (a *App) nameChangedFields(ctx context.Context, tableID string, comments []model.TaskComment) {
+	var changes []*model.FieldChange
+	for _, c := range comments {
+		if c.Changes == nil {
+			continue
+		}
+
+		for i := range c.Changes.Fields {
+			changes = append(changes, &c.Changes.Fields[i])
+		}
+	}
+
+	if len(changes) == 0 {
+		return
+	}
+
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to load the fields of a row's history", "table_id", tableID, "error", err)
+		return
+	}
+
+	options := map[string][]string{}
+	for _, change := range changes {
+		field := meta.Fields[change.Field]
+		change.Name = cmp.Or(field.DisplayName, change.Field)
+		if field.FieldType != "status" && field.FieldType != "single select" {
+			continue
+		}
+
+		for _, v := range []any{change.Old, change.New} {
+			if id, ok := v.(string); ok && id != "" {
+				options[meta.Links[change.Field]] = append(options[meta.Links[change.Field]], id)
+			}
+		}
+	}
+
+	names := map[string]string{}
+	for linkedID, ids := range options {
+		found, err := a.Store.Workspace.GetSingleSelectOptions(ctx, linkedID, ids)
+		if err != nil {
+			tlog.Errorw("Failed to name the options of a row's history", "table_id", tableID, "error", err)
+			continue
+		}
+
+		for id, option := range found {
+			names[id] = option.Name
+		}
+	}
+
+	for _, change := range changes {
+		if old, ok := change.Old.(string); ok && names[old] != "" {
+			change.Old = names[old]
+		}
+
+		if v, ok := change.New.(string); ok && names[v] != "" {
+			change.New = names[v]
+		}
+	}
 }
 
 func (a *App) AddTaskComment(ctx context.Context, workspaceID string, tableID string, taskID string, comment string, user model.User, mentionedUsers []string) (*model.TaskComment, *model.AppError) {
