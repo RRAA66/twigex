@@ -9732,14 +9732,9 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 		WHERE a.id = ? AND a.workspace_id = ?`
 	app := `SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?`
 	for _, query := range []string{
-		// The fields its submissions locked are free again once the app that
-		// wrote them is gone: only those its sections show, never a field
-		// the app did not take, such as one a status move locked.
-		`DELETE l FROM workspace_row_locks l
-			INNER JOIN workspace_app_submissions sub ON sub.task_id = l.row_id
-			INNER JOIN workspace_app_sections s ON s.id = sub.section_id AND s.table_id = l.table_id
-			INNER JOIN workspace_app_section_fields f ON f.section_id = s.id AND f.header_name = l.field_name AND f.visible = 1
-			WHERE sub.app_id IN (` + app + `)`,
+		// The locks on the rows stay: a lock belongs to its row, and one a
+		// status move set on a field the app also showed cannot be told from
+		// the app's own.
 		`DELETE FROM workspace_app_submission_links WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_submissions WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_sessions WHERE app_id IN (` + app + `)`,

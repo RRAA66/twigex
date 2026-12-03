@@ -108,22 +108,20 @@ func TestDataTableBelongsToWorkspaceOnlyForALiveDataTable(t *testing.T) {
 	}
 }
 
-func TestDeleteAppUnlocksTheFieldsItsSubmissionsLocked(t *testing.T) {
+func TestDeleteAppKeepsTheLocksOnItsRows(t *testing.T) {
 	db := requireDB(t)
 	resetWorkspaceAppTables(t)
 	cleanTables(t, "workspace_app_submissions", "workspace_row_locks")
 	seedWorkspaceApp(t, "app-a", "ws-a")
 	mustExec(t, "UPDATE workspace_app_section_fields SET header_name = 'price' WHERE section_id = 'sec-app-a'")
-	mustExec(t, "INSERT INTO workspace_app_section_fields (id, section_id, header_name, visible) VALUES ('fld-desc', 'sec-app-a', 'description', 0)")
 	mustExec(t, `INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id)
 		VALUES ('sub-1', 'ses-1', 'app-a', 'sec-app-a', 'row-1')`)
 
 	w := &workspaceRepository{Db: db}
 	ctx := context.Background()
-	if err := w.LockRowFields(ctx, "ws-a", "t1", "row-1", []string{"price", "notes", "description"}); err != nil {
-		t.Fatalf("LockRowFields: %v", err)
-	}
-	if err := w.LockRowFields(ctx, "ws-a", "t1", "row-2", []string{"price"}); err != nil {
+	// A status move locked the row's fields, price among them, which the app
+	// also showed and its submission locked.
+	if err := w.LockRowFields(ctx, "ws-a", "t1", "row-1", []string{"price", "notes"}); err != nil {
 		t.Fatalf("LockRowFields: %v", err)
 	}
 
@@ -131,17 +129,10 @@ func TestDeleteAppUnlocksTheFieldsItsSubmissionsLocked(t *testing.T) {
 		t.Fatalf("DeleteApp: %v", err)
 	}
 
-	for _, tc := range []struct {
-		row, field string
-		want       int
-	}{
-		{"row-1", "price", 0},
-		{"row-1", "notes", 1},
-		{"row-1", "description", 1},
-		{"row-2", "price", 1},
-	} {
-		if n := countRows(t, db, "SELECT COUNT(*) FROM workspace_row_locks WHERE row_id = '"+tc.row+"' AND field_name = '"+tc.field+"'"); n != tc.want {
-			t.Errorf("%s.%s locks = %d, want %d", tc.row, tc.field, n, tc.want)
+	for _, field := range []string{"price", "notes"} {
+		locked, err := w.IsFieldLocked(ctx, "t1", "row-1", field)
+		if err != nil || !locked {
+			t.Errorf("row-1.%s locked = %v, %v after its app was deleted, want it still locked", field, locked, err)
 		}
 	}
 }
