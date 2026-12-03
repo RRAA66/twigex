@@ -83,10 +83,12 @@ func TestRollupValuesAreWorkedOutFromTheLinkedLiveRows(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got, numeric, err := w.GetRollupValues(context.Background(), model.RollupQuery{TableID: "t-c", Rollup: tc.rollup, RowIDs: ids})
+		all, err := w.GetRollupValues(context.Background(), model.RollupQuery{TableID: "t-c", Rollups: []model.RollupSpec{tc.rollup}, RowIDs: ids})
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
+
+		got, numeric := all[0].Values, all[0].Numeric
 
 		if numeric != tc.numeric {
 			t.Errorf("%s: numeric = %v, want %v", tc.name, numeric, tc.numeric)
@@ -122,11 +124,16 @@ func TestRollupValuesAreWorkedOutFromTheLinkedLiveRows(t *testing.T) {
 
 func TestARollupLookupShowsTheFieldOfTheRowPicked(t *testing.T) {
 	w := setupRollups(t)
-	got, _, err := w.GetRollupValues(context.Background(), model.RollupQuery{
-		TableID: "t-i", Rollup: model.RollupSpec{TableID: "t-c", LinkField: "customer", SourceField: "name", Op: "LOOKUP"}, RowIDs: []string{"i1", "i4"},
+	all, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+		TableID: "t-i", Rollups: []model.RollupSpec{{TableID: "t-c", LinkField: "customer", SourceField: "name", Op: "LOOKUP"}}, RowIDs: []string{"i1", "i4"},
 	})
-	if err != nil || got["i1"] != "customer c1" || got["i4"] != "customer c2" {
-		t.Errorf("lookup = %v, %v; want each invoice's customer's name", got, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := all[0].Values
+	if got["i1"] != "customer c1" || got["i4"] != "customer c2" {
+		t.Errorf("lookup = %v; want each invoice's customer's name", got)
 	}
 }
 
@@ -141,5 +148,27 @@ func TestRollupSourcesListTheTablesThatLinkHereAndTheOnesLinkedTo(t *testing.T) 
 	from, err := w.GetRollupSources(context.Background(), "t-i")
 	if err != nil || len(from) != 1 || from[0].TableID != "t-c" || !from[0].Lookup {
 		t.Errorf("sources of invoices = %+v, %v; want a lookup of customers", from, err)
+	}
+}
+
+func TestRollupsOverTheSameLinkAreReadTogetherInTheOrderAsked(t *testing.T) {
+	w := setupRollups(t)
+	link := model.RollupSpec{TableID: "t-i", LinkField: "customer"}
+	sum, count, last := link, link, link
+	sum.Op, sum.SourceField = "SUM", "total"
+	count.Op = "COUNT"
+	last.Op, last.SourceField = "MAX", "issued"
+
+	all, err := w.GetRollupValues(context.Background(), model.RollupQuery{TableID: "t-c", Rollups: []model.RollupSpec{last, sum, count}, RowIDs: []string{"c1", "c2"}})
+	if err != nil || len(all) != 3 {
+		t.Fatalf("got %v, %v; want 3 results", all, err)
+	}
+
+	if all[0].Values["c1"] != "2026-05-01" || all[0].Numeric || all[2].Values["c1"] != "2" || !all[2].Numeric {
+		t.Errorf("results out of order or mistyped: %+v", all)
+	}
+
+	if g, _ := strconv.ParseFloat(all[1].Values["c1"], 64); g != 14.5 {
+		t.Errorf("sum = %q, want 14.5", all[1].Values["c1"])
 	}
 }

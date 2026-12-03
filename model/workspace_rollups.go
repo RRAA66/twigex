@@ -50,11 +50,18 @@ func (f FormulaSpec) Rollup() (RollupSpec, bool) {
 	return r, ok
 }
 
-// RollupQuery asks for a rollup's value on some rows of TableID.
+// RollupQuery asks for the value of rollups on some rows of TableID.
 type RollupQuery struct {
 	TableID string
-	Rollup  RollupSpec
+	Rollups []RollupSpec
 	RowIDs  []string
+}
+
+// RollupValues is one rollup's value by row id, for the rows that have one,
+// and whether the values are numbers.
+type RollupValues struct {
+	Values  map[string]string
+	Numeric bool
 }
 
 // RollupSource is a table a rollup can be built from: one that links to the

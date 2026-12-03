@@ -7,7 +7,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/twigex/twigex/model"
 )
@@ -30,104 +32,151 @@ func (w *workspaceRepository) rollupLinkOf(ctx context.Context, ownerTableID, fi
 	return l, err
 }
 
-// GetRollupValues gives the rollup's value for each of the rows that has one:
-// the linked rows' SUM, AVERAGE, MIN, MAX or COUNT, or the field of the row
-// picked. numeric is whether the values are numbers.
-func (w *workspaceRepository) GetRollupValues(ctx context.Context, q model.RollupQuery) (values map[string]string, numeric bool, err error) {
-	r := q.Rollup
-	lookup := r.Op == "LOOKUP"
-
-	owner, key, linked := r.TableID, "parent_table_item_id", "table_item_id"
-	want := q.TableID
-	if lookup {
-		owner, key, linked = q.TableID, "table_item_id", "parent_table_item_id"
-		want = r.TableID
+// GetRollupValues gives each rollup's value for the rows that have one, in the
+// order asked: the linked rows' SUM, AVERAGE, MIN, MAX or COUNT, or the field
+// of the row picked. Rollups over the same link are read together.
+func (w *workspaceRepository) GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	out := make([]model.RollupValues, len(q.Rollups))
+	for i := range out {
+		out[i].Values = map[string]string{}
 	}
 
-	link, err := w.rollupLinkOf(ctx, owner, r.LinkField)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && link.parentID != want) {
-		return map[string]string{}, false, nil
+	var order []string
+	groups := map[string][]int{}
+	for i, r := range q.Rollups {
+		key := fmt.Sprint(r.TableID, "|", r.LinkField, "|", r.Op == "LOOKUP")
+		if groups[key] == nil {
+			order = append(order, key)
+		}
+
+		groups[key] = append(groups[key], i)
 	}
 
-	if err != nil {
-		return nil, false, err
-	}
-
-	source, err := w.GetTableName(r.TableID)
-	if err != nil {
-		return nil, false, err
-	}
-
-	var fieldType string
-	if r.Op != "COUNT" {
-		err = w.Db.QueryRowContext(ctx, `SELECT field_type FROM workspace_fields WHERE table_id = ? AND field_name = ? AND deleted_at = 0 LIMIT 1`,
-			r.TableID, r.SourceField).Scan(&fieldType)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, false, err
+	for _, key := range order {
+		if err := w.readRollupsTx(ctx, q, groups[key], out); err != nil {
+			return nil, err
 		}
 	}
 
-	numeric = slices.Contains([]string{"number", "decimal", "calculations"}, fieldType)
+	return out, nil
+}
+
+func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQuery, which []int, out []model.RollupValues) error {
+	first := q.Rollups[which[0]]
+	lookup := first.Op == "LOOKUP"
+
+	owner, key, linked := first.TableID, "parent_table_item_id", "table_item_id"
+	want := q.TableID
+	if lookup {
+		owner, key, linked = q.TableID, "table_item_id", "parent_table_item_id"
+		want = first.TableID
+	}
+
+	link, err := w.rollupLinkOf(ctx, owner, first.LinkField)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && link.parentID != want) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	source, err := w.GetTableName(first.TableID)
+	if err != nil {
+		return err
+	}
+
 	table, err := quoteIdent(source)
 	if err != nil {
-		return nil, false, err
+		return err
 	}
 
 	junction, err := quoteIdent(link.junction)
 	if err != nil {
-		return nil, false, err
+		return err
 	}
 
-	aggregate := "COUNT(*)"
-	if r.Op != "COUNT" {
-		column, err := quoteIdent(r.SourceField)
-		if err != nil {
-			return nil, false, err
-		}
-
-		value := "s." + column
-		if numeric && r.Op != "LOOKUP" {
-			value = "CAST(NULLIF(CAST(s." + column + " AS CHAR), '') AS DECIMAL(30,6))"
-		}
-
-		aggregate = map[string]string{"SUM": "SUM", "AVERAGE": "AVG", "MIN": "MIN", "MAX": "MAX", "LOOKUP": "MIN"}[r.Op] + "(" + value + ")"
-	}
-
-	numeric = numeric || r.Op == "COUNT"
 	collation, err := w.rowIDCollation(ctx, source)
 	if err != nil {
-		return nil, false, err
+		return err
 	}
 
-	values = map[string]string{}
+	aggregates := make([]string, len(which))
+	for n, i := range which {
+		aggregates[n], out[i].Numeric, err = w.rollupAggregate(ctx, q.Rollups[i])
+		if err != nil {
+			return err
+		}
+	}
+
 	for chunk := range slices.Chunk(q.RowIDs, rollupBatch) {
-		rows, err := w.Db.QueryContext(ctx, "SELECT j."+key+", "+aggregate+" FROM "+junction+" j JOIN "+table+" s ON s.id = j."+linked+" COLLATE "+collation+
+		rows, err := w.Db.QueryContext(ctx, "SELECT j."+key+", "+strings.Join(aggregates, ", ")+" FROM "+junction+" j JOIN "+table+" s ON s.id = j."+linked+" COLLATE "+collation+
 			" WHERE j.parent_table_id = ? AND j."+key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0) GROUP BY j."+key,
 			append([]any{link.junctionID}, toInterfaceSlice(chunk)...)...)
 		if err != nil {
-			return nil, false, err
+			return err
 		}
 
 		for rows.Next() {
 			var id string
-			var v sql.NullString
-			if err := rows.Scan(&id, &v); err != nil {
-				rows.Close()
-				return nil, false, err
+			values := make([]sql.NullString, len(which))
+			dest := []any{&id}
+			for n := range values {
+				dest = append(dest, &values[n])
 			}
 
-			if v.Valid {
-				values[id] = v.String
+			if err := rows.Scan(dest...); err != nil {
+				rows.Close()
+				return err
+			}
+
+			for n, i := range which {
+				if values[n].Valid {
+					out[i].Values[id] = values[n].String
+				}
 			}
 		}
 
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, false, err
+			return err
 		}
 	}
 
-	return values, numeric, nil
+	return nil
+}
+
+// rollupAggregate is the SQL of one rollup over the rows joined as s, and
+// whether it gives a number.
+func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.RollupSpec) (string, bool, error) {
+	if r.Op == "COUNT" {
+		return "COUNT(*)", true, nil
+	}
+
+	column, err := quoteIdent(r.SourceField)
+	if err != nil {
+		return "", false, err
+	}
+
+	var fieldType string
+	err = w.Db.QueryRowContext(ctx, `SELECT field_type FROM workspace_fields WHERE table_id = ? AND field_name = ? AND deleted_at = 0 LIMIT 1`,
+		r.TableID, r.SourceField).Scan(&fieldType)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", false, err
+	}
+
+	value := "s." + column
+	numeric := r.Op != "LOOKUP" && slices.Contains([]string{"number", "decimal", "calculations"}, fieldType)
+	if numeric && fieldType == "calculations" {
+		value = "CAST(NULLIF(CAST(s." + column + " AS CHAR), '') AS DECIMAL(30,6))"
+	}
+
+	aggregate := map[string]string{"SUM": "SUM", "AVERAGE": "AVG", "MIN": "MIN", "MAX": "MAX", "LOOKUP": "MIN"}[r.Op] + "(" + value + ")"
+	if !numeric {
+		aggregate = "CAST(" + aggregate + " AS CHAR)"
+	}
+
+	return aggregate, numeric, nil
 }
 
 // GetRollupSources lists the tables a rollup on the table can be built from.

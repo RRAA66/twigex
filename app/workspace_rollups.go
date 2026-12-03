@@ -21,8 +21,7 @@ type tableRollup struct {
 }
 
 // fillRollups puts the value of each rollup into rows, which are as the
-// database holds them. It reads once for each rollup, however many rows,
-// and counts a row with nothing linked as the sum or count of nothing.
+// database holds them. It reads once, however many rollups, and counts a row with nothing linked as the sum or count of nothing.
 func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRollup, rows []map[string]any) {
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -35,16 +34,21 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 		return
 	}
 
-	for _, r := range rollups {
-		values, numeric, err := a.Store.Workspace.GetRollupValues(ctx, model.RollupQuery{TableID: tableID, Rollup: r.spec, RowIDs: ids})
-		if err != nil {
-			tlog.Errorw("Failed to work out a rollup", "table_id", tableID, "field", r.name, "error", err)
-			continue
-		}
+	specs := make([]model.RollupSpec, len(rollups))
+	for i, r := range rollups {
+		specs[i] = r.spec
+	}
 
+	got, err := a.Store.Workspace.GetRollupValues(ctx, model.RollupQuery{TableID: tableID, Rollups: specs, RowIDs: ids})
+	if err != nil {
+		tlog.Errorw("Failed to work out a table's rollups", "table_id", tableID, "error", err)
+		return
+	}
+
+	for i, r := range rollups {
 		for _, row := range rows {
 			id, _ := row["id"].(string)
-			row[r.name] = rollupText(r.spec.Op, values[id], numeric)
+			row[r.name] = rollupText(r.spec.Op, got[i].Values[id], got[i].Numeric)
 		}
 	}
 }

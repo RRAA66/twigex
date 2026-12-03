@@ -16,16 +16,21 @@ type rollupStore struct {
 	asked int
 }
 
-func (s *rollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) (map[string]string, bool, error) {
+func (s *rollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
 	s.asked++
-	switch q.Rollup.Op {
-	case "COUNT":
-		return map[string]string{"c1": "2"}, true, nil
-	case "MAX":
-		return map[string]string{"c1": "2026-05-01"}, false, nil
+	out := make([]model.RollupValues, len(q.Rollups))
+	for i, r := range q.Rollups {
+		switch r.Op {
+		case "COUNT":
+			out[i] = model.RollupValues{Values: map[string]string{"c1": "2"}, Numeric: true}
+		case "MAX":
+			out[i] = model.RollupValues{Values: map[string]string{"c1": "2026-05-01"}}
+		default:
+			out[i] = model.RollupValues{Values: map[string]string{"c1": "14.5", "c2": "3.456"}, Numeric: true}
+		}
 	}
 
-	return map[string]string{"c1": "14.5", "c2": "3.456"}, true, nil
+	return out, nil
 }
 
 func rollupFormula(op string) *model.FormulaSpec {
@@ -76,8 +81,8 @@ func TestRowsCarryTheRollupsOfTheirLinkedRowsAndCalculationsMayReadThem(t *testi
 		}
 	}
 
-	if s.asked != 3 {
-		t.Errorf("the store was asked %d times, want once for each rollup", s.asked)
+	if s.asked != 1 {
+		t.Errorf("the store was asked %d times, want once for all the rollups", s.asked)
 	}
 }
 
@@ -115,8 +120,8 @@ func TestAFooterTotalsARollupOverEveryRowInBatches(t *testing.T) {
 		t.Errorf("totals = %v, want billed 18125, invoices 2500 (a sum of counts) and no total for dates", totals)
 	}
 
-	if s.asked != 3*3 {
-		t.Errorf("the store was asked %d times, want 3 rollups for each of 3 batches", s.asked)
+	if s.asked != 3 {
+		t.Errorf("the store was asked %d times, want once for each of 3 batches", s.asked)
 	}
 }
 
