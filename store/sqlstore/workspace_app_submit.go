@@ -52,6 +52,7 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 		last[c] = v
 	}
 
+	doc := w.newDocSave()
 	for _, row := range s.Rows {
 		if row.AutoNumber != nil {
 			c := autoNumberCounter{row.TableID, row.AutoNumber.Field}
@@ -67,9 +68,13 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 			}
 		}
 
-		if err := w.createAppRowTx(ctx, tx, row); err != nil {
+		if err := w.createAppRowTx(ctx, tx, row, doc); err != nil {
 			return err
 		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
+		return err
 	}
 
 	for c, v := range last {
@@ -213,13 +218,17 @@ func autoNumberKey(v string) string {
 	return strings.ToLower(strings.TrimRight(v, " "))
 }
 
-func (w *workspaceRepository) createAppRowTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite) error {
+func (w *workspaceRepository) createAppRowTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite, doc *docSave) error {
 	if err := insertAppRowTx(ctx, tx, row); err != nil {
 		return err
 	}
 
+	if err := doc.add(ctx, tx, row.TableID, row.ID); err != nil {
+		return err
+	}
+
 	for _, field := range slices.Sorted(maps.Keys(row.Links)) {
-		if _, err := w.changeTaskLinksTx(ctx, tx, row.WorkspaceID, row.TableID, row.ID, field, row.Links[field], nil); err != nil {
+		if _, err := w.changeTaskLinksTx(ctx, tx, row.WorkspaceID, row.TableID, row.ID, field, row.Links[field], nil, doc); err != nil {
 			return err
 		}
 	}

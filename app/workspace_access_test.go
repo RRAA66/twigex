@@ -60,6 +60,10 @@ func (f *fakeAccessWorkspaceStore) GetLinesOf(context.Context, string, []string)
 	return nil, nil
 }
 
+func (f *fakeAccessWorkspaceStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetViewVisibility(_ context.Context, _ string) (bool, string, error) {
 	return true, "", nil
 }

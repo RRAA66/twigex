@@ -289,7 +289,7 @@ func (h *hiddenRowStore) savedRow() *map[string]interface{} {
 	return &map[string]interface{}{"id": "task-1", "name": "Task", "cost": "900"}
 }
 
-func (h *hiddenRowStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool) (*map[string]interface{}, error) {
+func (h *hiddenRowStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool, _ model.RowWriteGuard) (*map[string]interface{}, error) {
 	return h.savedRow(), nil
 }
 
@@ -350,6 +350,10 @@ func TestHeadersMarkTheFieldsTheRoleMayOnlyRead(t *testing.T) {
 type navTablesStore struct {
 	store.WorkspaceStore
 	columns []*sql.ColumnType
+}
+
+func (n navTablesStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return nil, nil
 }
 
 func (n navTablesStore) GetTableList(context.Context, string, string) ([]model.WorkspaceTable, error) {

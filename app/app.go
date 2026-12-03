@@ -91,6 +91,8 @@ func NewApp() *App {
 		Store:       *st,
 	}
 
+	a.Store.Workspace.SetDocumentRules(documentRules{a})
+
 	a.QueryEngine = &cubeEngine{
 		client:    cubeHTTPClient,
 		apiURL:    func() string { return *a.ConfigStore.Config.CollimatoSettings.CubeAPIURL },

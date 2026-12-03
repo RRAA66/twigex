@@ -2228,6 +2228,14 @@
     "translation": "Šī rinda pieder savam vecākierakstam, un to nevar pārvietot uz citu vai atstāt bez tā. Dzēsiet to un pievienojiet citam."
   },
   {
+    "id": "workspace.field_kept_by_rules",
+    "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma vai dokumenta numurs), to nevar ievadīt."
+  },
+  {
+    "id": "workspace.row_changed",
+    "translation": "Kāds pa to laiku mainīja šo rindu. Ielādējiet to no jauna un mēģiniet vēlreiz."
+  },
+  {
     "id": "workspace.table_rules_failed",
     "translation": "Neizdevās saglabāt tabulas noteikumus. Lūdzu, mēģiniet vēlreiz."
   },

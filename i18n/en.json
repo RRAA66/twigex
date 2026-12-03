@@ -2288,6 +2288,14 @@
     "translation": "This line belongs to its parent and can't be moved to another one or left without one. Delete it and add it to the other one instead."
   },
   {
+    "id": "workspace.field_kept_by_rules",
+    "translation": "This field is kept by the table's rules (a total or the document number) and can't be typed."
+  },
+  {
+    "id": "workspace.row_changed",
+    "translation": "Someone changed this row in the meantime. Reload it and try again."
+  },
+  {
     "id": "workspace.table_rules_failed",
     "translation": "Failed to save the table's rules. Please try again."
   },

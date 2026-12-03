@@ -2228,6 +2228,14 @@
     "translation": "Ta pozycja należy do swojego dokumentu i nie można jej przenieść do innego ani zostawić bez niego. Usuń ją i dodaj do drugiego."
   },
   {
+    "id": "workspace.field_kept_by_rules",
+    "translation": "To pole wypełniają reguły tabeli (suma lub numer dokumentu), nie można go wpisać."
+  },
+  {
+    "id": "workspace.row_changed",
+    "translation": "Ktoś w międzyczasie zmienił ten wiersz. Wczytaj go ponownie i spróbuj jeszcze raz."
+  },
+  {
     "id": "workspace.table_rules_failed",
     "translation": "Nie udało się zapisać reguł tabeli. Spróbuj ponownie."
   },

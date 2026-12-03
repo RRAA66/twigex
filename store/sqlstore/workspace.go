@@ -29,6 +29,8 @@ type workspaceRepository struct {
 	// rowIDCollations holds each row table's id collation by table name, as a
 	// table keeps the one it was created with.
 	rowIDCollations sync.Map
+
+	documentRules model.DocumentRules
 }
 
 func NewWorkspaceRepository(Db *sql.DB) (*workspaceRepository, error) {
@@ -111,6 +113,16 @@ func (w *workspaceRepository) CreateTask(workspaceID, tableID, name, userID, par
 			`, updated_at = UNIX_TIMESTAMP() WHERE id = ?`, args...); err != nil {
 			return nil, err
 		}
+	}
+
+	ctx := context.Background()
+	doc := w.newDocSave()
+	if err = doc.add(ctx, tx, tableID, taskID, columns...); err != nil {
+		return nil, err
+	}
+
+	if err = doc.finishTx(ctx, tx); err != nil {
+		return nil, err
 	}
 
 	task, err := w.SelectTaskByIDTx(tx, tableName, taskID)
@@ -196,8 +208,13 @@ func (w *workspaceRepository) CreateTx(workspaceID, userID, name, description, p
 }
 
 // UpdateTaskTx updates a task field and conditionally syncs kanban sections/colors in one transaction.
-func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool) (*map[string]interface{}, error) {
-	tx, err := w.Db.Begin()
+// The row's document is locked first and worked out again after; the guard
+// is checked once the row is locked.
+func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard) (*map[string]interface{}, error) {
+	ctx := context.Background()
+	// Read committed, so the checks below and the document's totals read
+	// what an earlier save committed while this one waited for its lock.
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -208,9 +225,46 @@ func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, 
 		}
 	}()
 
+	doc := w.newDocSave()
+	if err = doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}); err != nil {
+		return nil, err
+	}
+
+	kept, err := doc.keptField(ctx, tx, tableID, field)
+	if err != nil {
+		return nil, err
+	}
+
+	if kept {
+		err = model.ErrFieldKeptByRules
+		return nil, err
+	}
+
+	if err = w.checkRowGuardTx(ctx, tx, tableID, taskID, field, guard); err != nil {
+		return nil, err
+	}
+
 	result, err := w.UpdateTaskFieldTx(tx, workspaceID, tableID, taskID, field, typedValue, hasUpdatedAt)
 	if err != nil {
 		return nil, err
+	}
+
+	if result != nil {
+		err = doc.touch(ctx, tx, tableID, taskID, field)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	if len(doc.rows) > 0 {
+		if err = doc.finishTx(ctx, tx); err != nil {
+			return nil, err
+		}
+
+		if result, err = w.SelectTaskByIDTx(tx, doc.tables[tableID].name, taskID); err != nil {
+			return nil, err
+		}
 	}
 
 	if isKanbanField {
@@ -746,10 +800,34 @@ func (w *workspaceRepository) CreateMemberToTask(workspaceID string, tableID str
 		return err
 	}
 
-	_, err = w.Db.Exec(
-		fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, field),
-		userID, taskID)
-	return err
+	ctx := context.Background()
+	doc := w.newDocSave()
+	if t, err := doc.table(ctx, w.Db, tableID); err != nil || t == nil {
+		if err != nil {
+			return err
+		}
+
+		_, err = w.Db.Exec(
+			fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, field),
+			userID, taskID)
+		return err
+	}
+
+	return w.inTx(ctx, func(tx *sql.Tx) error {
+		if err := doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, field), userID, taskID); err != nil {
+			return err
+		}
+
+		if err := doc.touch(ctx, tx, tableID, taskID, fieldName); err != nil {
+			return err
+		}
+
+		return doc.finishTx(ctx, tx)
+	})
 }
 
 // appendFieldToGridItemOrder adds field to the grid view item_order JSON array if it is not already present.
@@ -2782,12 +2860,32 @@ func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, works
 		}
 	}
 
-	tx, err := w.Db.BeginTx(ctx, nil)
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err
 	}
 
 	defer tx.Rollback()
+
+	doc := w.newDocSave()
+	doc.fetch = true
+	t, err := doc.table(ctx, tx, tableID)
+	if err != nil {
+		return err
+	}
+
+	var trimmed []string
+	if t != nil {
+		trimmed, err = queryIDsTx(ctx, tx, "SELECT table_item_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id HAVING COUNT(*) > 1",
+			tableID, linkTableID)
+		if err != nil {
+			return err
+		}
+
+		if err := doc.lockTx(ctx, tx, rowRef{tableID, trimmed}); err != nil {
+			return err
+		}
+	}
 
 	dropped := "l.table_id = ? AND l.parent_table_id = ? AND l.id NOT IN (" +
 		"SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM `" + linkTable + "` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id) x)"
@@ -2808,6 +2906,16 @@ func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, works
 		tableID, linkTableID, tableID, linkTableID,
 	)
 	if err != nil {
+		return err
+	}
+
+	for _, id := range trimmed {
+		if err := doc.touch(ctx, tx, tableID, id, field); err != nil {
+			return err
+		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
 		return err
 	}
 
@@ -3906,8 +4014,11 @@ func (w *workspaceRepository) GetJunctionTablesForMainTable(tableID string) ([]s
 // operations inside a single transaction. cascades contains pre-resolved cleanup info.
 // DeleteTaskTx deletes the tasks together, a task and its subtasks, and
 // clears what pointed at each of them.
-func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
-	tx, err := w.Db.Begin()
+// The documents the tasks belong to are locked first, and a deleted line's
+// parent is worked out again.
+func (w *workspaceRepository) DeleteTaskTx(tableID, tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
+	ctx := context.Background()
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err
 	}
@@ -3919,8 +4030,17 @@ func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool
 		return false, err
 	}
 
+	doc := w.newDocSave()
+	if err := doc.lockTx(ctx, tx, rowRef{tableID, taskIDs}); err != nil {
+		return false, err
+	}
+
 	for _, taskID := range taskIDs {
 		if err := deleteTaskTx(tx, table, isSingleSelect, taskID, cascades); err != nil {
+			return false, err
+		}
+
+		if err := doc.touch(ctx, tx, tableID, taskID); err != nil {
 			return false, err
 		}
 	}
@@ -3936,6 +4056,10 @@ func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool
 				return false, err
 			}
 		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
+		return false, err
 	}
 
 	if err = tx.Commit(); err != nil {
@@ -5331,8 +5455,14 @@ func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, 
 
 	defer tx.Rollback()
 
-	result, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, taskID, field, add, remove)
+	doc := w.newDocSave()
+	doc.fetch = true
+	result, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, taskID, field, add, remove, doc)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
 		return nil, err
 	}
 
@@ -5344,8 +5474,9 @@ func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, 
 }
 
 // changeTaskLinksTx is ChangeTaskLinks inside the caller's transaction, which
-// must be read committed for the reason ChangeTaskLinks gives.
-func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx, workspaceID, tableID, taskID, field string, add, remove []string) (map[string]interface{}, error) {
+// must be read committed for the reason ChangeTaskLinks gives. The rows it
+// links are recorded in doc, for the caller to finish.
+func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx, workspaceID, tableID, taskID, field string, add, remove []string, doc *docSave) (map[string]interface{}, error) {
 	add = slices.Compact(slices.Sorted(slices.Values(add)))
 	remove = slices.Compact(slices.Sorted(slices.Values(remove)))
 
@@ -5380,6 +5511,10 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 	}
 
 	if err := checkIdents(taskTable, linkTable, targetTable); err != nil {
+		return nil, err
+	}
+
+	if err := doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}, rowRef{targetTableID, slices.Concat(add, remove)}); err != nil {
 		return nil, err
 	}
 
@@ -5517,6 +5652,18 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if err := doc.touch(ctx, tx, tableID, taskID, field); err != nil {
+		return nil, err
+	}
+
+	if bothDirections {
+		for _, id := range slices.Concat(added, removed) {
+			if err := doc.touch(ctx, tx, targetTableID, id); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	links, err := w.getCurrentLinkedItemsTx(tx, tableID, taskID, linkTableID, workspaceID)
@@ -7345,11 +7492,48 @@ func (w *workspaceRepository) ClearAssigneeByUserID(tableName, fieldName, userID
 		return err
 	}
 
-	_, err = w.Db.Exec(
-		fmt.Sprintf("UPDATE %s SET %s = '' WHERE %s = ?", table, field, field),
-		userID,
-	)
-	return err
+	ctx := context.Background()
+	var tableID string
+	if err := w.Db.QueryRowContext(ctx, `SELECT id FROM workspace_tables WHERE name = ?`, tableName).Scan(&tableID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	doc := w.newDocSave()
+	t, err := doc.table(ctx, w.Db, tableID)
+	if err != nil {
+		return err
+	}
+
+	if t == nil {
+		_, err = w.Db.Exec(
+			fmt.Sprintf("UPDATE %s SET %s = '' WHERE %s = ?", table, field, field),
+			userID,
+		)
+		return err
+	}
+
+	return w.inTx(ctx, func(tx *sql.Tx) error {
+		ids, err := queryIDsTx(ctx, tx, fmt.Sprintf("SELECT id FROM %s WHERE %s = ?", table, field), userID)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+
+		if err := doc.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s = '' WHERE %s = ?", table, field, field), userID); err != nil {
+			return err
+		}
+
+		for _, id := range ids {
+			if err := doc.touch(ctx, tx, tableID, id, fieldName); err != nil {
+				return err
+			}
+		}
+
+		return doc.finishTx(ctx, tx)
+	})
 }
 
 func (w *workspaceRepository) GetRoles(workspaceID string) ([]model.ProjectWorkspaceRole, error) {

@@ -78,10 +78,19 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 		return nil, err
 	}
 
+	doc := w.newDocSave()
+	if err := doc.add(ctx, tx, tableID, task.ID, slices.Collect(maps.Keys(task.Values))...); err != nil {
+		return nil, err
+	}
+
 	for _, field := range slices.Sorted(maps.Keys(task.Links)) {
-		if _, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, task.ID, field, task.Links[field], nil); err != nil {
+		if _, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, task.ID, field, task.Links[field], nil, doc); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
+		return nil, err
 	}
 
 	row, err := w.SelectTaskByIDTx(tx, tableName, task.ID)
