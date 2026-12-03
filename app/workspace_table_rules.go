@@ -799,8 +799,9 @@ func (a *App) convertSavedAppLines(ctx context.Context, appID string) {
 
 // convertAppLines converts the tables of one app, or of every app when appID
 // is empty, that no conversion has touched yet. A table that is the lines
-// of several tables' forms, or links to its parent through more than one
-// field, is left as it is and logged.
+// of several tables' forms, that an app also fills as a form of its own, or
+// that links to its parent through more than one field, is left as it is
+// and logged: deleting a parent would delete rows that may not be lines.
 func (a *App) convertAppLines(ctx context.Context, appID string) error {
 	pairs, err := a.Store.Workspace.GetAppLinePairs(ctx, appID)
 	if err != nil {
@@ -822,6 +823,11 @@ func (a *App) convertAppLines(ctx context.Context, appID string) error {
 	for _, tableID := range tables {
 		if len(parents[tableID]) > 1 {
 			tlog.Warnw("Left a table as it is: apps add its rows as lines of more than one table", "table_id", tableID)
+			continue
+		}
+
+		if parents[tableID][0].FilledAsForm {
+			tlog.Warnw("Left a table as it is: an app also fills it as a form of its own", "table_id", tableID)
 			continue
 		}
 
