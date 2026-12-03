@@ -3719,6 +3719,7 @@ type gridQuery struct {
 	tableName string
 	headers   []model.WorkspaceHeaders
 	hidden    map[string]bool
+	isColumn  func(string) bool
 	access    model.SQLFilter
 	filter    model.SQLFilter
 }
@@ -3872,6 +3873,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		tableName: tableName,
 		headers:   headers,
 		hidden:    hidden,
+		isColumn:  columnSet(colTypes),
 		access:    a.rowScope(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
 	}, nil

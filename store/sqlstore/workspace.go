@@ -3408,6 +3408,79 @@ func (w *workspaceRepository) CountBranches(ctx context.Context, tableName strin
 	return total, err
 }
 
+// StreamBranchRows calls fn with the given columns of every row of the
+// branches GetRootTasksPagedWithSubtasks pages by: the tasks that head one
+// under access and filter, and every task below them. It reads them as fn
+// takes them, so a table of any size is never held in memory.
+func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, fn func(map[string]interface{}) error) error {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return err
+	}
+
+	if err := checkIdents(columns...); err != nil {
+		return err
+	}
+
+	picked := make([]string, len(columns))
+	for i, c := range columns {
+		picked[i] = "main.`" + c + "`"
+	}
+
+	list := strings.Join(picked, ", ")
+	roots, args := effectiveRootsFrom(table, access, filter)
+
+	// Without a subtask the roots are every row, and the common table has none.
+	var hasSubtasks bool
+	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s AS main WHERE main.parent_task_id IS NOT NULL AND %s)", table, taskSourceWhere)).Scan(&hasSubtasks)
+	if err != nil {
+		return err
+	}
+
+	query := fmt.Sprintf("SELECT %s FROM %s", list, roots)
+	if hasSubtasks {
+		// UNION, not UNION ALL, so that a parent cycle ends the walk.
+		query = fmt.Sprintf(`WITH RECURSIVE branch (id) AS (
+			SELECT main.id FROM %s
+			UNION
+			SELECT main.id FROM %s AS main JOIN branch ON main.parent_task_id = branch.id WHERE %s
+		) SELECT %s FROM %s AS main JOIN branch ON branch.id = main.id`, roots, table, taskSourceWhere, list, table)
+	}
+
+	rows, err := w.Db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+
+	defer rows.Close()
+	values := make([]interface{}, len(columns))
+	ptrs := make([]interface{}, len(columns))
+	for i := range values {
+		ptrs[i] = &values[i]
+	}
+
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+
+		row := make(map[string]interface{}, len(columns))
+		for i, col := range columns {
+			if b, ok := values[i].([]byte); ok {
+				row[col] = string(b)
+			} else {
+				row[col] = values[i]
+			}
+		}
+
+		if err := fn(row); err != nil {
+			return err
+		}
+	}
+
+	return rows.Err()
+}
+
 // effectiveRootsFrom returns the FROM and WHERE of a query over the tasks
 // that head a branch of the grid: those that pass access and filter and have
 // no parent the user may see. A subtask whose parent the filter hides is

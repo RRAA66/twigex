@@ -595,6 +595,7 @@ type WorkspaceStore interface {
 	GetTableRowsFiltered(ctx context.Context, tableName string, filter model.SQLFilter) ([]map[string]interface{}, error)
 	GetRootTasksPagedWithSubtasks(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit, offset int, count bool) ([]map[string]interface{}, int, int, error)
 	CountBranches(ctx context.Context, tableName string, access, filter model.SQLFilter) (int, error)
+	StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, fn func(map[string]interface{}) error) error
 	GetTableRowByID(tableName, itemID string) (map[string]interface{}, error)
 	GetBranchPosition(ctx context.Context, tableName, taskID string, access, filter model.SQLFilter, sortSQL string) (int, error)
 	GetSubtaskIDs(ctx context.Context, tableName, taskID string, skipStatusIDs []string, access model.SQLFilter) ([]string, error)

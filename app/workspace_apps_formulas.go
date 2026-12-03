@@ -30,16 +30,27 @@ type appFormula struct {
 // not exist: the row is then left without it, as a row added in the grid is,
 // and the grid works it out on screen. fields are the section's fields.
 func appCalculation(formula interface{}, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (value string, ok bool) {
+	spec, ok := parseAppFormula(formula)
+	if !ok {
+		return "", false
+	}
+
+	return appCalculationOf(spec, fields, answers)
+}
+
+func parseAppFormula(formula interface{}) (appFormula, bool) {
+	var spec appFormula
 	raw, err := json.Marshal(formula)
 	if err != nil {
-		return "", false
+		return spec, false
 	}
 
-	var spec appFormula
-	if err := json.Unmarshal(raw, &spec); err != nil {
-		return "", false
-	}
+	return spec, json.Unmarshal(raw, &spec) == nil
+}
 
+// appCalculationOf is appCalculation for a formula already read, so that a
+// table's rows do not read it again for each.
+func appCalculationOf(spec appFormula, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (value string, ok bool) {
 	if spec.Type == "expression" {
 		return appExpression(spec.Source, fields, answers)
 	}
