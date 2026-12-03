@@ -169,7 +169,7 @@ func TestUpdatingADateWritesTheDayAndHandsItBack(t *testing.T) {
 		{"2028-02-29", "2028-02-29"},
 		{nil, ""},
 	} {
-		row, err := w.UpdateTaskTx("w1", "t1", "task-1", "due_date", "", tc.value, true, false, false)
+		row, err := w.UpdateTaskTx("w1", "t1", "task-1", "due_date", "", tc.value, true, false, false, model.RowWriteGuard{})
 		if err != nil {
 			t.Fatalf("%v: %v", tc.value, err)
 		}

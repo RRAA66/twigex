@@ -290,7 +290,7 @@ func TestDeletingAParentDeletesItsLines(t *testing.T) {
 		t.Fatalf("lines of p1 %+v, want zz_items l1, l2", lines)
 	}
 
-	if _, err := w.DeleteTaskTx("zz_inv", false, []string{"p1"}, nil, lines...); err != nil {
+	if _, err := w.DeleteTaskTx("t-inv", "zz_inv", false, []string{"p1"}, nil, lines...); err != nil {
 		t.Fatalf("DeleteTaskTx: %v", err)
 	}
 

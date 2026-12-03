@@ -573,7 +573,7 @@ type WorkspaceStore interface {
 	CreateTask(workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
 	SyncTaskKanban(ctx context.Context, workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
 	CreateTx(workspaceID, userID, name, description, prefix string, adminRole, userRole model.ProjectWorkspaceRole, member model.WorkspaceMember) error
-	UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool) (*map[string]interface{}, error)
+	UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard) (*map[string]interface{}, error)
 	GenerateUniquePrefix() (string, error)
 	GetAll(ctx context.Context) ([]model.Workspace, error)
 	GetAllForUser(userID string) ([]model.Workspace, error)
@@ -657,7 +657,7 @@ type WorkspaceStore interface {
 	GetSingleSelectCascadeInfo(tableID string) (parentTableName, fieldName string, err error)
 	GetJunctionTablesForLinkedTable(tableID string) ([]string, error)
 	GetJunctionTablesForMainTable(tableID string) ([]string, error)
-	DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
+	DeleteTaskTx(tableID, tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
 	DeleteTableView(ctx context.Context, workspaceID string, tableID string, viewID string) (bool, error)
 	DeleteTableField(workspaceID string, tableID string, fieldID string, parentFieldID string) error
 	GetFieldParentInfo(fieldID string) (parentFieldID string, parentTableID string, err error)
@@ -793,6 +793,8 @@ type WorkspaceStore interface {
 	ReadLinesSnapshot(ctx context.Context, q model.LinesQuery) (*model.LinesSnapshot, error)
 	ApplyLinesConversion(ctx context.Context, c model.LinesConversionWrite) error
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
+	SetDocumentRules(rules model.DocumentRules)
+	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
 	GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error

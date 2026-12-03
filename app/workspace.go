@@ -2771,6 +2771,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	locksRow := false
+	guard := model.RowWriteGuard{RespectLocks: !override || !a.canEditLockedFields(user, workspaceID, tableID)}
 	if field == "status" {
 		current := ""
 		if row, err := a.Store.Workspace.GetTableRowByID(tableName, taskID); err == nil && row != nil {
@@ -2783,10 +2784,20 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 
 		locksRow = locks
+		guard.StatusFrom = &current
 	}
 
-	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors)
-	if err != nil {
+	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors, guard)
+	switch {
+	case errors.Is(err, model.ErrFieldLocked):
+		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
+	case errors.Is(err, model.ErrRowChanged):
+		return nil, model.NewAppError("workspace.row_changed", http.StatusConflict)
+	case errors.Is(err, model.ErrFieldKeptByRules):
+		return nil, model.NewAppError("workspace.field_kept_by_rules", http.StatusConflict)
+	case errors.Is(err, model.ErrValueRejected):
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	case err != nil:
 		tlog.Errorw("Failed to update task", "workspace_id", workspaceID, "table_id", tableID, "task_id", taskID, "error", err)
 		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
 	}
@@ -2804,6 +2815,8 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	} else {
 		a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	}
+
+	a.publishDocuments(ctx, workspaceID, tableID, []string{taskID})
 
 	if field == "status" {
 		var assignee *model.WorkspaceMember
@@ -3158,7 +3171,7 @@ func (a *App) GetItemForTableByID(ctx context.Context, workspaceID, tableID, ite
 	hidden := hiddenOnly(restricted)
 	stripHiddenValues([]map[string]interface{}{item}, hidden)
 
-	return item, markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), restricted), nil
+	return item, markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), a.withKeptFields(ctx, tableID, restricted)), nil
 }
 
 // GetSubtasks returns the subtasks of a task that the user may see, shaped
@@ -3835,7 +3848,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 
 	restricted := a.restrictedFieldsFor(user, workspaceID, tableID)
 	hidden := hiddenOnly(restricted)
-	headers := markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden), restricted)
+	headers := markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden), a.withKeptFields(ctx, tableID, restricted))
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {
@@ -4037,6 +4050,8 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, invalid
 	case errors.Is(err, model.ErrLineParentFixed):
 		return nil, model.NewAppError("workspace.line_parent_fixed", http.StatusConflict)
+	case errors.Is(err, model.ErrValueRejected):
+		return nil, invalid
 	case err != nil:
 		tlog.Errorw("Failed to update task link",
 			"workspace_id", workspaceID,
@@ -4049,6 +4064,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	}
 
 	a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
+	a.publishDocuments(ctx, workspaceID, tableID, []string{taskID})
 	if workspaceTask != nil {
 		published := map[string]bool{}
 		for _, key := range []string{"secondLinkedItemsToAdd", "secondLinkedItemsToDelete"} {
@@ -5381,7 +5397,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
-	ok, err := a.Store.Workspace.DeleteTaskTx(tableName, isSingleSelect, taskIDs, cascades, lines...)
+	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, isSingleSelect, taskIDs, cascades, lines...)
 	if err != nil {
 		tlog.Errorw("Failed to delete task",
 			"workspace_id", workspaceID,
@@ -5396,6 +5412,8 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	for _, change := range subtasksDeleted {
 		a.publishProjectChange(ctx, change)
 	}
+
+	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
 
 	workspaceTaskName, err := a.Store.Workspace.GetTaskNameByID(workspaceID, tableID, taskID)
 	if err != nil {
@@ -6487,7 +6505,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 				table.DataBase = []map[string]any{}
 				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rawName); err == nil {
 					restricted := va.RestrictedFields(table.ID)
-					table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenOnly(restricted)), restricted)
+					table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenOnly(restricted)), a.withKeptFields(ctx, table.ID, restricted))
 				} else {
 					table.Headers = []model.WorkspaceHeaders{}
 				}
@@ -6526,7 +6544,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 				table.Total = totalCount
 				table.RootTotal = rootCount
 				table.DataBase = items
-				table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), restricted)
+				table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), a.withKeptFields(ctx, table.ID, restricted))
 			} else {
 				// An option table's rows, such as the statuses a task picks
 				// from, are assigned to no one, so assigned-only leaves them all.

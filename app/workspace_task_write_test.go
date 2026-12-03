@@ -132,7 +132,7 @@ func (f *fakeTaskWriteStore) GetSingleSelectOptions(_ context.Context, _ string,
 	return out, nil
 }
 
-func (f *fakeTaskWriteStore) UpdateTaskTx(_, _, _, _, _ string, value interface{}, _, _, _ bool) (*map[string]interface{}, error) {
+func (f *fakeTaskWriteStore) UpdateTaskTx(_, _, _, _, _ string, value interface{}, _, _, _ bool, _ model.RowWriteGuard) (*map[string]interface{}, error) {
 	f.writes++
 	f.written = value
 	return &map[string]interface{}{}, nil

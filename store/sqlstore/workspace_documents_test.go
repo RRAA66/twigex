@@ -1,0 +1,330 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package sqlstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/twigex/twigex/model"
+)
+
+// sumRules totals by adding up and works out one calculation: a line's
+// "doubled" is twice its amount.
+type sumRules struct{ calculated *int }
+
+func (r sumRules) Total(_ string, values []any) string {
+	var sum float64
+	for _, v := range values {
+		if v != nil {
+			f, _ := strconv.ParseFloat(fmt.Sprint(v), 64)
+			sum += f
+		}
+	}
+
+	return strconv.FormatFloat(sum, 'f', -1, 64)
+}
+
+func (r sumRules) Calculate(_ context.Context, tableID string, rows []map[string]any) []map[string]string {
+	out := make([]map[string]string, len(rows))
+	for i, row := range rows {
+		out[i] = map[string]string{}
+		if tableID != "t-items" {
+			continue
+		}
+
+		*r.calculated++
+		amount, _ := strconv.ParseFloat(fmt.Sprint(row["amount"]), 64)
+		out[i]["doubled"] = strconv.FormatFloat(amount*2, 'f', -1, 64)
+	}
+
+	return out
+}
+
+// setupDocuments is setupInvoiceLines with invoices totalling their lines'
+// amounts into net and numbering themselves, and l1, l2 lines of p1.
+func setupDocuments(t *testing.T, mark bool) (*workspaceRepository, *int) {
+	t.Helper()
+	w := setupInvoiceLines(t, mark)
+	cleanTables(t, "workspace_field_sequences", "workspace_row_locks")
+	mustExec(t, "ALTER TABLE zz_inv ADD COLUMN number TEXT NULL")
+	mustExec(t, "ALTER TABLE zz_items ADD COLUMN doubled TEXT NULL")
+
+	calculated := 0
+	w.SetDocumentRules(sumRules{&calculated})
+
+	err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: "t-inv", WorkspaceID: "ws", Rules: model.TableRules{
+		Totals:     []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-items", SourceField: "amount", Op: "SUM"}},
+		AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "INV-", Padding: 4},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, line := range []string{"l1", "l2"} {
+		if err := linkLine(w, line, []string{"p1"}, nil); err != nil {
+			t.Fatalf("link %s: %v", line, err)
+		}
+	}
+
+	return w, &calculated
+}
+
+func cell(t *testing.T, table, id, field string) string {
+	t.Helper()
+	var v *string
+	if err := testDB.QueryRow("SELECT `"+field+"` FROM `"+table+"` WHERE id = ?", id).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+
+	if v == nil {
+		return ""
+	}
+
+	return *v
+}
+
+func setAmount(w *workspaceRepository, line, amount string) error {
+	_, err := w.UpdateTaskTx("ws", "t-items", line, "amount", amount, amount, true, false, false, model.RowWriteGuard{})
+	return err
+}
+
+func TestALineEditSavesItsParent(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+
+	if got := cell(t, "zz_inv", "p1", "net"); got != "30" {
+		t.Fatalf("net after linking l1, l2 is %q, want 30", got)
+	}
+
+	if err := setAmount(w, "l1", "15"); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+
+	if got := cell(t, "zz_inv", "p1", "net"); got != "35" {
+		t.Errorf("net after l1 = 15 is %q, want 35", got)
+	}
+
+	if got := cell(t, "zz_items", "l1", "doubled"); got != "30" {
+		t.Errorf("l1 doubled %q, want 30: its calculation is stored on save", got)
+	}
+
+	if got := cell(t, "zz_inv", "p2", "net"); got != "" {
+		t.Errorf("p2 net %q, want it untouched", got)
+	}
+}
+
+func TestDeletingALineSavesItsParent(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+
+	if _, err := w.DeleteTaskTx("t-items", "zz_items", false, []string{"l2"}, nil); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if got := cell(t, "zz_inv", "p1", "net"); got != "10" {
+		t.Errorf("net after deleting l2 is %q, want 10", got)
+	}
+}
+
+func TestAFieldTheRulesKeepIsRefused(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+
+	for _, field := range []string{"net", "number"} {
+		_, err := w.UpdateTaskTx("ws", "t-inv", "p1", field, "5", "5", true, false, false, model.RowWriteGuard{})
+		if !errors.Is(err, model.ErrFieldKeptByRules) {
+			t.Errorf("edit of %s: %v, want ErrFieldKeptByRules", field, err)
+		}
+	}
+
+	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}); err != nil {
+		t.Errorf("edit of a field the rules leave alone: %v", err)
+	}
+}
+
+func TestAParentAddedInTheGridIsNumbered(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+
+	for i, id := range []string{"p3", "p4"} {
+		if _, err := w.CreateTask("ws", "t-inv", "New", "u1", "", id, 1, nil); err != nil {
+			t.Fatalf("create %s: %v", id, err)
+		}
+
+		if got, want := cell(t, "zz_inv", id, "number"), fmt.Sprintf("INV-%04d", i+1); got != want {
+			t.Errorf("%s number %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestAFetchRuleFillsFromTheLinkedRecordOnALinkChange(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: "t-items", WorkspaceID: "ws", LinesOfTableID: "t-inv", LinesLinkField: "invoice",
+		Rules: model.TableRules{FetchFrom: []model.TableFetchRule{{Field: "number", LinkField: "invoice", Col: "name"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := linkLine(w, "l3", []string{"p2"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cell(t, "zz_items", "l3", "number"); got != "Invoice p2" {
+		t.Errorf("l3 number %q, want the name of the invoice it picks", got)
+	}
+
+	if got := cell(t, "zz_inv", "p2", "net"); got != "30" {
+		t.Errorf("p2 net %q, want 30 once l3 is its line", got)
+	}
+}
+
+func TestATableOutsideDocumentsIsSavedAsBefore(t *testing.T) {
+	w, calculated := setupDocuments(t, false)
+
+	if err := setAmount(w, "l1", "15"); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+
+	if *calculated != 0 {
+		t.Errorf("worked out %d calculations on a table outside documents", *calculated)
+	}
+
+	if got := cell(t, "zz_inv", "p1", "net"); got != "" {
+		t.Errorf("net %q, want no totals for unmarked lines", got)
+	}
+
+	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "net", "5", "5", true, false, false, model.RowWriteGuard{}); err != nil {
+		t.Errorf("edit of net on an unmarked table: %v", err)
+	}
+}
+
+func TestTheGuardIsCheckedWithTheRowLocked(t *testing.T) {
+	w, _ := setupDocuments(t, false)
+	mustExec(t, "UPDATE zz_items SET status = 'open' WHERE id = 'l1'")
+	mustExec(t, "INSERT INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES ('k1', 'ws', 't-items', 'l1', 'amount', 1)")
+
+	_, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{RespectLocks: true})
+	if !errors.Is(err, model.ErrFieldLocked) {
+		t.Errorf("edit of a locked field: %v, want ErrFieldLocked", err)
+	}
+
+	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{}); err != nil {
+		t.Errorf("edit anyway: %v", err)
+	}
+
+	from := "done"
+	_, err = w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from})
+	if !errors.Is(err, model.ErrRowChanged) {
+		t.Errorf("move from a status the row no longer has: %v, want ErrRowChanged", err)
+	}
+
+	from = "open"
+	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}); err != nil {
+		t.Errorf("move from the row's status: %v", err)
+	}
+}
+
+func TestTwoLineEditsAtOnceLeaveTheRightTotal(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+
+	errs := make(chan error, 2)
+	for _, line := range []string{"l1", "l2"} {
+		go func() { errs <- setAmount(w, line, "100") }()
+	}
+
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := cell(t, "zz_inv", "p1", "net"); got != "200" {
+		t.Errorf("net %q after both lines became 100, want 200", got)
+	}
+}
+
+func TestATenThousandLineDocumentSavesFast(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+
+	const n = 10000
+	var lines, places strings.Builder
+	for i := range n {
+		sep := ","
+		if i == 0 {
+			sep = ""
+		}
+
+		fmt.Fprintf(&lines, "%s('big%d', 'Big %d', 1, %d, 0)", sep, i, i, i)
+		fmt.Fprintf(&places, "%s('big%d', 't-items', 'p2', %d)", sep, i, i+1)
+	}
+
+	mustExec(t, "INSERT INTO zz_items (id, name, amount, created_at, deleted_at) VALUES "+lines.String())
+	mustExec(t, "INSERT INTO workspace_line_positions (row_id, table_id, parent_id, position) VALUES "+places.String())
+
+	start := time.Now()
+	if err := setAmount(w, "big5", "2"); err != nil {
+		t.Fatal(err)
+	}
+
+	took := time.Since(start)
+	t.Logf("a line edit of a %d-line document took %v", n, took)
+
+	if got := cell(t, "zz_inv", "p2", "net"); got != strconv.Itoa(n+1) {
+		t.Errorf("net %q, want %d", got, n+1)
+	}
+
+	if took > 3*time.Second {
+		t.Errorf("a line edit of a %d-line document took %v", n, took)
+	}
+}
+
+func TestAnAppSubmissionStoresWhatTheSaveWorksOut(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	write := model.AppSessionWrite{
+		Session: model.WorkspaceAppSession{ID: "s1", AppID: "app", SubmittedBy: "u1", SubmittedAt: 100},
+		Rows: []model.AppRowWrite{{ID: "p9", WorkspaceID: "ws", TableID: "t-inv", TableName: "zz_inv", CreatedAt: 100,
+			Values: map[string]any{"name": "New", "net": "999"}}},
+	}
+
+	for i, id := range []string{"n1", "n2"} {
+		write.Rows = append(write.Rows, model.AppRowWrite{
+			ID: id, WorkspaceID: "ws", TableID: "t-items", TableName: "zz_items", CreatedAt: 100,
+			Values: map[string]any{"name": id, "amount": strconv.Itoa(5 * (i + 1))}, Links: map[string][]string{"invoice": {"p9"}},
+		})
+	}
+
+	if err := w.CreateAppSession(context.Background(), write); err != nil {
+		t.Fatalf("CreateAppSession: %v", err)
+	}
+
+	if got := cell(t, "zz_inv", "p9", "net"); got != "15" {
+		t.Errorf("net %q, want 15 worked out from the lines saved, not the 999 sent", got)
+	}
+
+	if got := cell(t, "zz_items", "n2", "doubled"); got != "20" {
+		t.Errorf("n2 doubled %q, want 20", got)
+	}
+
+	if got := cell(t, "zz_inv", "p9", "number"); got != "INV-0001" {
+		t.Errorf("number %q, want INV-0001 from the table's rule", got)
+	}
+}
+
+func TestAFormAddingALineSavesItsParent(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	cleanTables(t, "workspace_form_submissions", "workspace_forms")
+	mustExec(t, `INSERT INTO workspace_forms (id, workspace_id, table_id, name, public_token, active, created_by, created_at, updated_at)
+		VALUES ('form', 'ws', 't-items', 'Lines', 'tok-lines', 1, 'u1', 1, 1)`)
+
+	task := model.FormTask{ID: "f1", CreatedAt: 1, Values: map[string]any{"name": "From a form", "amount": "7"}, Links: map[string][]string{"invoice": {"p1"}}}
+	if _, err := w.CreateFormTask(context.Background(), "ws", "t-items", task, model.WorkspaceFormSubmission{ID: "fs1", FormID: "form", TaskID: "f1", SubmittedAt: 1}); err != nil {
+		t.Fatalf("CreateFormTask: %v", err)
+	}
+
+	if got := cell(t, "zz_inv", "p1", "net"); got != "37" {
+		t.Errorf("net %q, want 37 with the form's line", got)
+	}
+}

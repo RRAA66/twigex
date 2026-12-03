@@ -417,7 +417,7 @@ func TestATopLevelTaskIsStoredWithoutAParent(t *testing.T) {
 func TestDeleteTaskTxDeletesTheTasksTogether(t *testing.T) {
 	w := setupFilterTables(t)
 
-	if _, err := w.DeleteTaskTx(filterTaskTable, false, []string{"t3", "t4"}, nil); err != nil {
+	if _, err := w.DeleteTaskTx("t-filter", filterTaskTable, false, []string{"t3", "t4"}, nil); err != nil {
 		t.Fatal(err)
 	}
 
