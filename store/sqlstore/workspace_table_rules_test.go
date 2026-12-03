@@ -379,17 +379,21 @@ func TestGetAppLinePairsListsRepeatingTablesWithTheirFormsTable(t *testing.T) {
 	resetWorkspaceAppTables(t)
 	w := &workspaceRepository{Db: testDB}
 
-	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES ('a1', 'ws'), ('a2', 'ws')")
+	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES ('a1', 'ws'), ('a2', 'ws'), ('a3', 'ws'), ('a4', 'ws')")
 	mustExec(t, `INSERT INTO workspace_app_sections (id, app_id, table_id, workspace_id, section_type) VALUES
 		('s1', 'a1', 't-inv', 'ws', 'form'), ('s2', 'a1', 't-items', 'ws', 'repeating'),
-		('s3', 'a2', 't-items', '', 'list'), ('s4', 'a2', 't-other', 'ws2', 'form'), ('s5', 'a2', 't-rows', 'ws', 'repeating')`)
+		('s3', 'a2', 't-items', '', 'list'), ('s4', 'a2', 't-other', 'ws2', 'form'), ('s5', 'a2', 't-rows', 'ws', 'repeating'),
+		('s6', 'a3', 't-customers', 'ws', 'form'), ('s7', 'a3', 't-orders', 'ws', 'repeating'), ('s8', 'a4', 't-orders', 'ws', 'form')`)
 
 	pairs, err := w.GetAppLinePairs(context.Background(), "")
 	if err != nil {
 		t.Fatalf("GetAppLinePairs: %v", err)
 	}
 
-	want := []model.AppLinePair{{AppID: "a1", WorkspaceID: "ws", TableID: "t-items", ParentTableID: "t-inv"}}
+	want := []model.AppLinePair{
+		{AppID: "a1", WorkspaceID: "ws", TableID: "t-items", ParentTableID: "t-inv"},
+		{AppID: "a3", WorkspaceID: "ws", TableID: "t-orders", ParentTableID: "t-customers", FilledAsForm: true},
+	}
 	if !slices.Equal(pairs, want) {
 		t.Errorf("pairs %+v, want %+v", pairs, want)
 	}

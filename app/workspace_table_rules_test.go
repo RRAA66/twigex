@@ -218,7 +218,10 @@ type fakeLinesStore struct {
 }
 
 func (f *fakeLinesStore) GetAppLinePairs(context.Context, string) ([]model.AppLinePair, error) {
-	return []model.AppLinePair{{AppID: "a1", WorkspaceID: "ws", TableID: "t-items", ParentTableID: "t-inv"}}, nil
+	return []model.AppLinePair{
+		{AppID: "a1", WorkspaceID: "ws", TableID: "t-items", ParentTableID: "t-inv"},
+		{AppID: "a3", WorkspaceID: "ws", TableID: "t-orders", ParentTableID: "t-customers", FilledAsForm: true},
+	}, nil
 }
 
 func (f *fakeLinesStore) GetTableRules(_ context.Context, ids []string) ([]model.WorkspaceTableRules, error) {
@@ -233,14 +236,15 @@ func (f *fakeLinesStore) GetTableRules(_ context.Context, ids []string) ([]model
 }
 
 func (f *fakeLinesStore) GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error) {
-	if tableID != "t-items" {
+	parent := map[string]string{"t-items": "t-inv", "t-orders": "t-customers"}[tableID]
+	if parent == "" {
 		return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"net": {}, "number": {}}}, nil
 	}
 
 	return &model.TableHeaderMeta{
 		Fields:       map[string]model.WorkspaceFieldData{"invoice": {DisplayName: "Invoice"}, "amount": {}},
-		Links:        map[string]string{"invoice": "l-items-inv"},
-		LinkedTables: map[string]model.LinkedTableMeta{"l-items-inv": {ParentTableID: "t-inv"}},
+		Links:        map[string]string{"invoice": "l-" + tableID},
+		LinkedTables: map[string]model.LinkedTableMeta{"l-" + tableID: {ParentTableID: parent}},
 	}, nil
 }
 
@@ -291,7 +295,7 @@ func TestTheFirstStartConvertsEachAppsLinesOnceAndTheLatestAppWins(t *testing.T)
 	}
 
 	if len(ws.applied) != 1 {
-		t.Fatalf("converted %d times, want once", len(ws.applied))
+		t.Fatalf("converted %d times, want once and not the orders an app fills as a form", len(ws.applied))
 	}
 
 	items, inv := ws.rules["t-items"], ws.rules["t-inv"]

@@ -33,6 +33,9 @@ type AppLinePair struct {
 	WorkspaceID   string
 	TableID       string
 	ParentTableID string
+	// FilledAsForm is set when a form section of some app adds rows to the
+	// table itself, so its rows may be records of their own.
+	FilledAsForm bool
 }
 
 type TableRules struct {
