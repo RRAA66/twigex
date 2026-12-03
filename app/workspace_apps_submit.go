@@ -567,17 +567,45 @@ func storedNumber(value interface{}, fieldType string) (string, bool) {
 		return "", false
 	}
 
-	r, ok := new(big.Rat).SetString(text)
-	if !ok {
-		return "", false
-	}
-
 	places := 2
 	if fieldType == "number" {
 		places = 0
 	}
 
+	if alreadyStored(text, places) {
+		return text, true
+	}
+
+	r, ok := new(big.Rat).SetString(text)
+	if !ok {
+		return "", false
+	}
+
 	return r.FloatString(places), true
+}
+
+// alreadyStored is whether text is a plain number with exactly places
+// decimals, which storing leaves as it is. A column read back from the
+// database is, so a table's rows need not each be worked out as a fraction.
+func alreadyStored(text string, places int) bool {
+	whole, fraction, hasPoint := strings.Cut(text, ".")
+	if hasPoint != (places > 0) || len(fraction) != places || whole == "" {
+		return false
+	}
+
+	if len(whole) > 1 && whole[0] == '0' {
+		return false
+	}
+
+	for _, part := range []string{whole, fraction} {
+		for i := 0; i < len(part); i++ {
+			if part[i] < '0' || part[i] > '9' {
+				return false
+			}
+		}
+	}
+
+	return true
 }
 
 // fillHiddenDefaults gives a date field the page hides its default: the app

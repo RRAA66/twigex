@@ -148,7 +148,7 @@ func (a *App) PrepareTaskExport(ctx context.Context, workspaceIDs []string, user
 
 		for _, h := range list {
 			et.headers[h.Name] = h
-			if seen[h.Name] || taskExportSkipped[h.Name] || h.HeaderUsage == "calculations" {
+			if seen[h.Name] || taskExportSkipped[h.Name] {
 				continue
 			}
 
@@ -290,6 +290,7 @@ type exportLookups struct {
 }
 
 func (e *TaskExport) writeChunk(ctx context.Context, out *csv.Writer, t taskExportTable, rows []map[string]interface{}) error {
+	e.a.withCalculatedValues(ctx, t.table.ID, t.list, rows)
 	e.a.hydrateLinkedAndSingleSelect(ctx, rows, t.list)
 	lookups, err := e.lookups(ctx, t, rows)
 	if err != nil {

@@ -489,6 +489,7 @@ func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[stri
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
 	rows := []map[string]interface{}{row}
+	a.withCalculatedValues(ctx, tableID, headers, rows)
 	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
 	a.hydrateFileAttachments(ctx, rows, headers, tableID)
 	if !isSingleSelect {
