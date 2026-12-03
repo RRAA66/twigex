@@ -26,6 +26,8 @@ type footerColumn struct {
 	percent bool
 	// calc is set for a calculated column.
 	calc *tableCalculation
+	// rollup is set for a column that comes from linked rows.
+	rollup *tableRollup
 	// stored is a calculated column that holds the value typed into it.
 	stored      bool
 	sum         float64
@@ -112,13 +114,25 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	return totals, nil
 }
 
+// footerRollupRows is how many rows are read before their rollups are worked
+// out together.
+const footerRollupRows = 1000
+
 // footerTotals reads the rows stream gives once and totals each column.
 func footerTotals(stream func(func(map[string]any) error) error, cols []*footerColumn, engine *tableCalculations, dates []string) (map[string]any, error) {
-	err := stream(func(row map[string]any) error {
+	total := func(row map[string]any) {
 		var text map[string]string
 		var results map[string]any
 		for _, c := range cols {
 			if c.unsupported {
+				continue
+			}
+
+			if c.rollup != nil {
+				if n, ok := rollupNumber(row[c.name]); ok {
+					c.add(n)
+				}
+
 				continue
 			}
 
@@ -133,9 +147,34 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 
 			c.addCalculated(engine, row, text, results, dates)
 		}
+	}
+
+	var batch []map[string]any
+	flush := func() {
+		engine.fillRollups(batch)
+		for _, row := range batch {
+			total(row)
+		}
+
+		batch = batch[:0]
+	}
+
+	err := stream(func(row map[string]any) error {
+		if engine == nil || len(engine.rollups) == 0 {
+			total(row)
+			return nil
+		}
+
+		if batch = append(batch, row); len(batch) == footerRollupRows {
+			flush()
+		}
 
 		return nil
 	})
+	if err == nil && len(batch) > 0 {
+		flush()
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +284,18 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 		case "calculations":
 			c := &footerColumn{name: h.Name, fn: "SUM"}
 			cols = append(cols, c)
+			if r := engine.rollupOf(h.Name); r != nil {
+				c.rollup = r
+				c.fn = map[string]string{"AVERAGE": "AVERAGE", "MIN": "MIN", "MAX": "MAX"}[r.spec.Op]
+				if c.fn == "" {
+					c.fn = "SUM"
+				}
+
+				want("id")
+
+				continue
+			}
+
 			if engine == nil || !engine.has(h.Name) {
 				c.unsupported = true
 				continue
@@ -292,7 +343,7 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 	}
 
 	for _, c := range cols {
-		if c.calc == nil && !wanted[c.name] {
+		if c.calc == nil && c.rollup == nil && !wanted[c.name] {
 			c.unsupported = true
 		}
 	}

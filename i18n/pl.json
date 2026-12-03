@@ -1764,6 +1764,10 @@
     "translation": "Formuła jest niekompletna lub nieprawidłowa."
   },
   {
+    "id": "workspace.rollup_sources_failed",
+    "translation": "Nie udało się wczytać danych, z których może korzystać kolumna powiązanych wierszy."
+  },
+  {
     "id": "workspace.task_page_retrieval_failed",
     "translation": "Nie udało się pobrać strony zadania. Spróbuj ponownie."
   },
