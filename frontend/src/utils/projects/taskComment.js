@@ -36,9 +36,12 @@ const shown = (value) => (value === null || value === undefined || value === "" 
 // describeChanges tells a document row's change in one line: each field
 // with its old and new value, then the lines added and removed.
 function describeChanges(changes, translate) {
-    const parts = (changes?.fields || []).map(
+    const fields = (changes?.fields || []).map(
         (c) => `${c.name || c.field}: ${shown(c.old)} → ${shown(c.new)}`,
     );
+    const parts = fields.length
+        ? [`${translate("projects.task_comments.changed")} ${fields.join("; ")}`]
+        : [];
 
     if (changes?.lines_added?.length) {
         parts.push(
@@ -52,7 +55,7 @@ function describeChanges(changes, translate) {
         );
     }
 
-    return `${translate("projects.task_comments.changed")} ${parts.join("; ")}.`;
+    return `${parts.join("; ")}.`;
 }
 
 // toActivityRow is one entry of a task's history as the panel lists it: a

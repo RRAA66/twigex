@@ -87,6 +87,15 @@ describe("toActivityRow", () => {
         );
     });
 
+    it("tells lines added alone without the word for changed fields", () => {
+        const row = toActivityRow(
+            entry({ activity_type: "task_changed", changes: { lines_added: ["Pears"] } }),
+            deps,
+        );
+
+        expect(row.comment).toBe("<added_lines> Pears.");
+    });
+
     it("says a document was submitted or cancelled", () => {
         expect(toActivityRow(entry({ activity_type: "document_submitted" }), deps).comment).toBe(
             "<submitted_the_document>",
