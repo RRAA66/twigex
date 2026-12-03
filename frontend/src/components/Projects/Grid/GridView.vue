@@ -2496,7 +2496,10 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
         const tableId = props.isDialog
             ? props.dialogTableId || dialogTableID.value || route.params.tid
             : route.params.tid;
-        const viewId = props.isDialog ? props.dialogViewId || "" : route.params.fid;
+        // An address with no view opens the table's first, as loadData picks it.
+        const viewId = props.isDialog
+            ? props.dialogViewId || ""
+            : selectedView.value?.id || route.params.fid;
         const request = {
             workspace_id: workspaceId,
             table_id: tableId,
