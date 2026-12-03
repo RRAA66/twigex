@@ -575,6 +575,9 @@ const shownResult = (header, spec, row, allHeaders) => {
         : toNumber(v);
 };
 
+const isDateHeader = (h) =>
+    (h?.header_type || "").toUpperCase() === "DATE" || h?.header_usage === "date";
+
 const isPercentColumn = (header) =>
     String(header?.display_name || headerKey(header))
         .trim()
@@ -604,9 +607,25 @@ export const columnTotal = (header, rows, allHeaders = []) => {
             evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders),
         );
 
-        // A row with an empty date counts as 0 and gives a number, so one date
-        // is enough to know the column holds dates, which are not added up.
-        if (values.some((v) => v instanceof Date)) return "";
+        // Whether the result is a date is decided with every date field filled in,
+        // so a column whose rows all have an empty date is still known to hold
+        // dates, which are not added up. A date difference stays a number.
+        const dateKeys = (allHeaders || []).filter(isDateHeader).map(headerKey);
+        const filled = (row) => {
+            const copy = { ...row };
+
+            for (const k of dateKeys) if (!copy[k]) copy[k] = "2000-01-01";
+
+            return copy;
+        };
+        const holdsDates = [
+            ...values,
+            ...rows.map((row) =>
+                evaluateFormulaForRow({ ...header, formula: spec }, filled(row), allHeaders),
+            ),
+        ].some((v) => v instanceof Date);
+
+        if (holdsDates) return "";
 
         const nums = values
             .map((v) => (typeof v === "number" ? roundDecimals(v, 2) : readNumber(v)))
