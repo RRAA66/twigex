@@ -411,6 +411,8 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	switch {
 	case errors.Is(err, model.ErrLinkTargetMissing), errors.Is(err, model.ErrValueRejected):
 		return "", model.NewAppError("request.invalid", http.StatusBadRequest)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return "", model.NewAppError("workspace.document_closed", http.StatusConflict)
 	case errors.Is(err, sql.ErrNoRows):
 		return "", model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
 	case err != nil:

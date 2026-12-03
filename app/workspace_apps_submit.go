@@ -1081,6 +1081,8 @@ func (a *App) recordAppSubmission(ctx context.Context, user model.User, app *mod
 	switch {
 	case errors.Is(err, model.ErrLinkTargetMissing), errors.Is(err, model.ErrValueRejected):
 		return model.NewAppError("request.invalid", http.StatusBadRequest)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return model.NewAppError("workspace.document_closed", http.StatusConflict)
 	case err != nil:
 		tlog.Errorw("Failed to record an app submission", "app_id", app.ID, "error", err)
 		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)

@@ -2296,6 +2296,18 @@
     "translation": "Someone changed this row in the meantime. Reload it and try again."
   },
   {
+    "id": "workspace.document_closed",
+    "translation": "This document is submitted or cancelled, so it and its lines can't be changed."
+  },
+  {
+    "id": "workspace.document_state_move",
+    "translation": "This document can't move to that state: only a draft can be submitted, and only a submitted document cancelled."
+  },
+  {
+    "id": "workspace.not_a_document",
+    "translation": "Only a row of a table that has lines can be submitted or cancelled."
+  },
+  {
     "id": "workspace.table_rules_failed",
     "translation": "Failed to save the table's rules. Please try again."
   },

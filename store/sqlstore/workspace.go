@@ -4031,6 +4031,7 @@ func (w *workspaceRepository) DeleteTaskTx(tableID, tableName string, isSingleSe
 	}
 
 	doc := w.newDocSave()
+	doc.deleting = true
 	if err := doc.lockTx(ctx, tx, rowRef{tableID, taskIDs}); err != nil {
 		return false, err
 	}
@@ -7518,12 +7519,16 @@ func (w *workspaceRepository) ClearAssigneeByUserID(tableName, fieldName, userID
 			return err
 		}
 
+		doc.skipClosed = true
 		if err := doc.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
 			return err
 		}
 
-		if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s = '' WHERE %s = ?", table, field, field), userID); err != nil {
-			return err
+		ids = slices.DeleteFunc(ids, func(id string) bool { return doc.closed[id] })
+		for chunk := range slices.Chunk(ids, lineBatch) {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s = '' WHERE id IN (%s)", table, field, sqlPlaceholders(len(chunk))), toInterfaceSlice(chunk)...); err != nil {
+				return err
+			}
 		}
 
 		for _, id := range ids {

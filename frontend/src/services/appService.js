@@ -28,6 +28,16 @@ const appService = {
         return axios.post(`/workspaces/${workspaceId}/table/${tableId}/lines/unmark`);
     },
 
+    getDocumentState(workspaceId, tableId, taskId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/task/${taskId}/document`);
+    },
+
+    moveDocument(workspaceId, tableId, taskId, move) {
+        return axios.post(
+            `/workspaces/${workspaceId}/table/${tableId}/task/${taskId}/document/${move}`,
+        );
+    },
+
     getAllTablesForUser(workspaceId) {
         return axios.get(`/workspaces/${workspaceId}/apps/all-tables`);
     },

@@ -39,3 +39,35 @@ type RowWriteGuard struct {
 	// StatusFrom is the status a status move was allowed from.
 	StatusFrom *string
 }
+
+// A document, a parent row with its lines, is a draft until it is submitted;
+// a submitted one may be cancelled. Only a draft may change.
+const (
+	DocumentDraft     = "draft"
+	DocumentSubmitted = "submitted"
+	DocumentCancelled = "cancelled"
+)
+
+var (
+	// ErrDocumentClosed is returned for a change to a submitted or
+	// cancelled document or to one of its lines.
+	ErrDocumentClosed = errors.New("the document is submitted or cancelled")
+	// ErrDocumentStateMove is returned for a move a document's state does
+	// not allow: only a draft is submitted, and only a submitted one
+	// cancelled.
+	ErrDocumentStateMove = errors.New("the document cannot move to that state")
+	// ErrNotADocument is returned for a state move of a row that holds no
+	// lines.
+	ErrNotADocument = errors.New("the row is no document")
+)
+
+// DocumentState is the state of the document a row is, or belongs to as one
+// of its lines. Kind is "document", "line", or empty for a row of a table
+// that takes part in no document.
+type DocumentState struct {
+	Kind      string `json:"kind"`
+	State     string `json:"state,omitempty"`
+	ParentID  string `json:"parent_id,omitempty"`
+	ChangedBy string `json:"changed_by,omitempty"`
+	ChangedAt int64  `json:"changed_at,omitempty"`
+}

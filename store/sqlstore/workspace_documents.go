@@ -4,6 +4,7 @@
 package sqlstore
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -72,6 +73,12 @@ type docSave struct {
 	// fetch fills fetched values from a link the save changed. A form or
 	// an app sends them as their page showed them, maybe changed by hand.
 	fetch bool
+	// deleting lets a cancelled document be deleted itself.
+	deleting bool
+	// skipClosed has lockTx note the rows of closed documents in closed
+	// instead of refusing the save.
+	skipClosed bool
+	closed     map[string]bool
 }
 
 func (w *workspaceRepository) newDocSave() *docSave {
@@ -144,45 +151,26 @@ func (d *docSave) keptField(ctx context.Context, q querier, tableID, field strin
 	return t.kept(field), nil
 }
 
-// lockTx locks the documents the rows belong to, each parent once and all
-// in one order, before any of the rows is written: a line's parent, or the
-// row itself when it is a parent.
+// lockTx locks the documents the rows are or belong to, each once and all in
+// one order, before any of the rows is written: a row that holds lines, and
+// every parent up from a line. A submitted or cancelled document refuses
+// the save, but for a cancelled one being deleted itself.
 func (d *docSave) lockTx(ctx context.Context, tx *sql.Tx, refs ...rowRef) error {
-	parents := map[string][]string{}
+	docs := map[string][]string{}
+	owners := map[string][]string{}
 	for _, ref := range refs {
-		t, err := d.table(ctx, tx, ref.tableID)
+		found, err := d.ownersTx(ctx, tx, ref.tableID, ref.ids, docs)
 		if err != nil {
 			return err
 		}
 
-		if t == nil || len(ref.ids) == 0 {
-			continue
-		}
-
-		if !t.isParent() {
-			found, err := lineParentsTx(ctx, tx, t.id, ref.ids)
-			if err != nil {
-				return err
-			}
-
-			parents[t.linesOf] = append(parents[t.linesOf], slices.Collect(maps.Values(found))...)
-			continue
-		}
-
-		parents[t.id] = append(parents[t.id], ref.ids...)
+		maps.Copy(owners, found)
 	}
 
-	for _, tableID := range slices.Sorted(maps.Keys(parents)) {
-		t, err := d.table(ctx, tx, tableID)
-		if err != nil {
-			return err
-		}
-
-		if t == nil {
-			continue
-		}
-
-		ids := slices.Compact(slices.Sorted(slices.Values(parents[tableID])))
+	var locked []string
+	for _, tableID := range slices.Sorted(maps.Keys(docs)) {
+		t := d.tables[tableID]
+		ids := slices.Compact(slices.Sorted(slices.Values(docs[tableID])))
 		for chunk := range slices.Chunk(ids, lineBatch) {
 			rows, err := tx.QueryContext(ctx, "SELECT id FROM `"+t.name+"` WHERE id IN ("+sqlPlaceholders(len(chunk))+") ORDER BY id FOR UPDATE",
 				toInterfaceSlice(chunk)...)
@@ -192,9 +180,103 @@ func (d *docSave) lockTx(ctx context.Context, tx *sql.Tx, refs ...rowRef) error 
 
 			rows.Close()
 		}
+
+		locked = append(locked, ids...)
+	}
+
+	states, err := documentStatesTx(ctx, tx, locked)
+	if err != nil {
+		return err
+	}
+
+	d.closed = map[string]bool{}
+	for row, docIDs := range owners {
+		for _, id := range docIDs {
+			state := states[id]
+			if state == model.DocumentSubmitted || state == model.DocumentCancelled && !(d.deleting && id == row) {
+				d.closed[row] = true
+			}
+		}
+	}
+
+	if len(d.closed) > 0 && !d.skipClosed {
+		return model.ErrDocumentClosed
 	}
 
 	return nil
+}
+
+// ownersTx gives each row the documents it is or belongs to, from the row
+// itself up through its parents, and adds them to docs by table.
+func (d *docSave) ownersTx(ctx context.Context, tx querier, tableID string, ids []string, docs map[string][]string) (map[string][]string, error) {
+	owners := map[string][]string{}
+	from := map[string][]string{}
+	for _, id := range ids {
+		from[id] = []string{id}
+	}
+
+	for range maxDocumentDepth {
+		t, err := d.table(ctx, tx, tableID)
+		if err != nil || t == nil || len(from) == 0 {
+			return owners, err
+		}
+
+		if t.isParent() {
+			for id, rows := range from {
+				docs[t.id] = append(docs[t.id], id)
+				for _, row := range rows {
+					owners[row] = append(owners[row], id)
+				}
+			}
+		}
+
+		if t.linesOf == "" {
+			return owners, nil
+		}
+
+		parents, err := lineParentsTx(ctx, tx, t.id, slices.Collect(maps.Keys(from)))
+		if err != nil {
+			return nil, err
+		}
+
+		up := map[string][]string{}
+		for id, parent := range parents {
+			up[parent] = append(up[parent], from[id]...)
+		}
+
+		tableID, from = t.linesOf, up
+	}
+
+	return nil, errors.New("documents nest too deep")
+}
+
+// documentStatesTx reads the state of each document that left the draft.
+func documentStatesTx(ctx context.Context, q querier, ids []string) (map[string]string, error) {
+	states := map[string]string{}
+	for chunk := range slices.Chunk(ids, lineBatch) {
+		rows, err := q.QueryContext(ctx, `SELECT row_id, state FROM workspace_document_states WHERE row_id IN (`+sqlPlaceholders(len(chunk))+`)`,
+			toInterfaceSlice(chunk)...)
+		if err != nil {
+			return nil, err
+		}
+
+		for rows.Next() {
+			var id, state string
+			if err := rows.Scan(&id, &state); err != nil {
+				rows.Close()
+				return nil, err
+			}
+
+			states[id] = state
+		}
+
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	return states, nil
 }
 
 // touch records that a row of the table was written, with the fields
@@ -673,4 +755,135 @@ func queryIDsTx(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]s
 // GetLineParents gives the parent of each placed line of a table.
 func (w *workspaceRepository) GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error) {
 	return lineParentsTx(ctx, w.Db, tableID, rowIDs)
+}
+
+// closest is the state of the document that is furthest from a draft.
+func closest(states map[string]string, ids []string) string {
+	state := model.DocumentDraft
+	for _, id := range ids {
+		switch states[id] {
+		case model.DocumentCancelled:
+			return model.DocumentCancelled
+		case model.DocumentSubmitted:
+			state = model.DocumentSubmitted
+		}
+	}
+
+	return state
+}
+
+// GetDocumentState gives the state of the document a row is, or the one it
+// is a line of.
+func (w *workspaceRepository) GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error) {
+	d := w.newDocSave()
+	t, err := d.table(ctx, w.Db, tableID)
+	if err != nil || t == nil {
+		return &model.DocumentState{}, err
+	}
+
+	owners, err := d.ownersTx(ctx, w.Db, tableID, []string{rowID}, map[string][]string{})
+	if err != nil {
+		return nil, err
+	}
+
+	got := &model.DocumentState{Kind: "line", State: model.DocumentDraft}
+	if t.isParent() {
+		got.Kind = "document"
+	} else if len(owners[rowID]) == 0 {
+		return &model.DocumentState{Kind: "line"}, nil
+	} else {
+		got.ParentID = owners[rowID][0]
+	}
+
+	states, err := documentStatesTx(ctx, w.Db, owners[rowID])
+	if err != nil {
+		return nil, err
+	}
+
+	got.State = closest(states, owners[rowID])
+	if t.isParent() {
+		err = w.Db.QueryRowContext(ctx, `SELECT changed_by, changed_at FROM workspace_document_states WHERE row_id = ?`, rowID).Scan(&got.ChangedBy, &got.ChangedAt)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
+
+	return got, nil
+}
+
+// SetDocumentState moves a document on: a draft is submitted, a submitted
+// one cancelled. A submit works the document out once more, so it closes
+// with the values its rules give.
+func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error) {
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return nil, err
+	}
+
+	defer tx.Rollback()
+
+	d := w.newDocSave()
+	t, err := d.table(ctx, tx, tableID)
+	if err != nil {
+		return nil, err
+	}
+
+	if t == nil || !t.isParent() {
+		return nil, model.ErrNotADocument
+	}
+
+	d.skipClosed = true
+	if err := d.lockTx(ctx, tx, rowRef{tableID, []string{rowID}}); err != nil {
+		return nil, err
+	}
+
+	row, err := w.SelectTaskByIDTx(tx, t.name, rowID)
+	if err != nil {
+		return nil, err
+	}
+
+	if row == nil {
+		return nil, sql.ErrNoRows
+	}
+
+	if deleted, _ := strconv.ParseInt(fmt.Sprint((*row)["deleted_at"]), 10, 64); deleted > 0 {
+		return nil, sql.ErrNoRows
+	}
+
+	states, err := documentStatesTx(ctx, tx, []string{rowID})
+	if err != nil {
+		return nil, err
+	}
+
+	from := cmp.Or(states[rowID], model.DocumentDraft)
+	if from == model.DocumentDraft && d.closed[rowID] {
+		return nil, model.ErrDocumentClosed
+	}
+
+	if !(from == model.DocumentDraft && to == model.DocumentSubmitted || from == model.DocumentSubmitted && to == model.DocumentCancelled) {
+		return nil, model.ErrDocumentStateMove
+	}
+
+	if to == model.DocumentSubmitted {
+		if err := d.touch(ctx, tx, tableID, rowID); err != nil {
+			return nil, err
+		}
+
+		if err := d.finishTx(ctx, tx); err != nil {
+			return nil, err
+		}
+	}
+
+	got := &model.DocumentState{Kind: "document", State: to, ChangedBy: userID}
+	if err := tx.QueryRowContext(ctx, `SELECT UNIX_TIMESTAMP()`).Scan(&got.ChangedAt); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `INSERT INTO workspace_document_states (row_id, table_id, state, changed_by, changed_at) VALUES (?, ?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE state = VALUES(state), changed_by = VALUES(changed_by), changed_at = VALUES(changed_at)`,
+		rowID, tableID, to, userID, got.ChangedAt); err != nil {
+		return nil, err
+	}
+
+	return got, tx.Commit()
 }
