@@ -33,6 +33,10 @@ const (
 	ActivityTaskChanged       = "task_changed"
 	ActivityDocumentSubmitted = "document_submitted"
 	ActivityDocumentCancelled = "document_cancelled"
+	// ActivityDocumentAmended is on the copy, and ActivityDocumentAmendedInto
+	// on the document it was made from.
+	ActivityDocumentAmended     = "document_amended"
+	ActivityDocumentAmendedInto = "document_amended_into"
 )
 
 type Activity struct {

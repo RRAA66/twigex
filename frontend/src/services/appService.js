@@ -36,6 +36,12 @@ const appService = {
         return axios.get(`/workspaces/${workspaceId}/table/${tableId}/task/${taskId}/document`);
     },
 
+    amendDocument(workspaceId, tableId, taskId) {
+        return axios.post(
+            `/workspaces/${workspaceId}/table/${tableId}/task/${taskId}/document/amend`,
+        );
+    },
+
     moveDocument(workspaceId, tableId, taskId, move) {
         return axios.post(
             `/workspaces/${workspaceId}/table/${tableId}/task/${taskId}/document/${move}`,

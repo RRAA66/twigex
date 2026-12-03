@@ -7150,6 +7150,13 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 			_ = json.Unmarshal([]byte(activity.ParametersJSON), comment.Changes)
 		}
 
+		if activity.Type == model.ActivityDocumentAmended || activity.Type == model.ActivityDocumentAmendedInto {
+			comment.Document, _ = activity.Parameters["from"].(string)
+			if comment.Document == "" {
+				comment.Document, _ = activity.Parameters["to"].(string)
+			}
+		}
+
 		comments = append(comments, comment)
 	}
 

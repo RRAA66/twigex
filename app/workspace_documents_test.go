@@ -232,6 +232,39 @@ func TestADocumentsMoveRefusalReachesTheUser(t *testing.T) {
 	}
 }
 
+func (f *fakeDocumentStateStore) AmendDocument(_ context.Context, _, _, _, _ string) (*model.DocumentRef, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+
+	return &model.DocumentRef{ID: "copy-1", Name: "INV-1-1"}, nil
+}
+
+func TestAnAmendmentsRefusalReachesTheUser(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		id     string
+	}{
+		{model.ErrNotADocument, http.StatusBadRequest, "workspace.not_a_document"},
+		{model.ErrDocumentNotCancelled, http.StatusConflict, "workspace.document_not_cancelled"},
+	} {
+		a, base := taskWriteApp()
+		a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base, err: tc.err}
+
+		_, appErr := a.AmendDocument(context.Background(), "ws", "t-a", "task-1", workspaceAdmin)
+		if appErr == nil || appErr.Status != tc.status || appErr.ID != tc.id {
+			t.Errorf("%v: got %v, want %d %s", tc.err, appErr, tc.status, tc.id)
+		}
+	}
+
+	a, base := taskWriteApp()
+	a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base}
+	if got, appErr := a.AmendDocument(context.Background(), "ws", "t-a", "task-1", workspaceAdmin); appErr != nil || got.Name != "INV-1-1" {
+		t.Errorf("amend: %v, %v", got, appErr)
+	}
+}
+
 func TestAClosedDocumentsEditIsRefusedWithItsReason(t *testing.T) {
 	a, base := taskWriteApp()
 	a.Store.Workspace = &fakeGuardedWriteStore{fakeTaskWriteStore: base, err: model.ErrDocumentClosed}
