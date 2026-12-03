@@ -2244,6 +2244,10 @@
     "translation": "Šis dokuments ir iesniegts vai atcelts, tāpēc to un tā rindas nevar mainīt."
   },
   {
+    "id": "workspace.document_not_cancelled",
+    "translation": "Labot var tikai atceltu dokumentu."
+  },
+  {
     "id": "workspace.document_state_move",
     "translation": "Šo dokumentu nevar pārvietot uz šo stāvokli: iesniegt var tikai melnrakstu, un atcelt tikai iesniegtu dokumentu."
   },

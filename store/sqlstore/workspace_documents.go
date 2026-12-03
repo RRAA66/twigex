@@ -855,7 +855,7 @@ func (w *workspaceRepository) checkRowGuardTx(ctx context.Context, tx *sql.Tx, t
 	return model.ErrFieldLocked
 }
 
-func queryIDsTx(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
+func queryIDsTx(ctx context.Context, tx querier, query string, args ...any) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -928,6 +928,10 @@ func (w *workspaceRepository) GetDocumentState(ctx context.Context, tableID, row
 	if t.isParent() {
 		err = w.Db.QueryRowContext(ctx, `SELECT changed_by, changed_at FROM workspace_document_states WHERE row_id = ?`, rowID).Scan(&got.ChangedBy, &got.ChangedAt)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+
+		if got.AmendedFrom, got.AmendedBy, err = w.amendmentsOfTx(ctx, w.Db, t.name, rowID); err != nil {
 			return nil, err
 		}
 	}

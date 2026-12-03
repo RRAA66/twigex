@@ -59,6 +59,9 @@ var (
 	// ErrNotADocument is returned for a state move of a row that holds no
 	// lines.
 	ErrNotADocument = errors.New("the row is no document")
+	// ErrDocumentNotCancelled is returned for an amendment of a document
+	// that is a draft or submitted: only a cancelled one is amended.
+	ErrDocumentNotCancelled = errors.New("only a cancelled document is amended")
 )
 
 // DocumentState is the state of the document a row is, or belongs to as one
@@ -70,6 +73,16 @@ type DocumentState struct {
 	ParentID  string `json:"parent_id,omitempty"`
 	ChangedBy string `json:"changed_by,omitempty"`
 	ChangedAt int64  `json:"changed_at,omitempty"`
+	// AmendedFrom is the document this one was made from, and AmendedBy the
+	// drafts made from this one.
+	AmendedFrom *DocumentRef  `json:"amended_from,omitempty"`
+	AmendedBy   []DocumentRef `json:"amended_by,omitempty"`
+}
+
+// DocumentRef names a document.
+type DocumentRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // RowChanges is what one save changed in a row of a document, kept in the

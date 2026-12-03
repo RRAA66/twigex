@@ -80,6 +80,14 @@ export function toActivityRow(entry, { getUser, translate }) {
         case "document_cancelled":
             comment = translate(PLAIN_ACTIVITY[entry.activity_type]);
             break;
+        case "document_amended":
+            comment = translate("projects.task_comments.amended_the_document", {
+                name: entry.document,
+            });
+            break;
+        case "document_amended_into":
+            comment = translate("projects.task_comments.amended_into", { name: entry.document });
+            break;
         case "task_changed":
             comment = describeChanges(entry.changes, translate);
             break;

@@ -18,6 +18,21 @@ SPDX-License-Identifier: AGPL-3.0-only
             </span>
             <span v-if="closed" class="flex-1 text-gray-500">
                 {{ t("projects.document.closed") }}
+                <span v-if="state.amended_from" data-test="document-amended-from">
+                    {{ t("projects.document.amended_from", { name: state.amended_from.name }) }}
+                </span>
+                <span v-if="state.amended_by?.length" data-test="document-amended-by">
+                    {{
+                        t("projects.document.amended_as", {
+                            name: state.amended_by.map((d) => d.name).join(", "),
+                        })
+                    }}
+                </span>
+            </span>
+            <span v-else-if="state.amended_from" class="flex-1 text-gray-500">
+                <span data-test="document-amended-from">
+                    {{ t("projects.document.amended_from", { name: state.amended_from.name }) }}
+                </span>
             </span>
             <span v-else class="flex-1" />
             <button
@@ -39,6 +54,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @click="confirming = 'cancel'"
             >
                 {{ t("projects.document.cancel") }}
+            </button>
+            <button
+                v-if="canEdit && state.state === 'cancelled'"
+                type="button"
+                class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:opacity-50"
+                :disabled="busy"
+                data-test="document-amend"
+                @click="confirming = 'amend'"
+            >
+                {{ t("projects.document.amend") }}
             </button>
         </template>
         <span v-else class="text-gray-500">
@@ -125,6 +150,21 @@ const move = async () => {
     busy.value = true;
 
     try {
+        if (how === "amend") {
+            const { data } = await appService.amendDocument(
+                props.workspaceId,
+                props.tableId,
+                props.taskId,
+            );
+
+            useAlertStore().showSuccess(
+                t.value("projects.document.amended_done", { name: data.name }),
+            );
+            await load();
+
+            return;
+        }
+
         const { data } = await appService.moveDocument(
             props.workspaceId,
             props.tableId,
