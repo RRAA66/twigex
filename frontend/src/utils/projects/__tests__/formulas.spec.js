@@ -254,6 +254,37 @@ describe("columnTotal of an Advanced calculation", () => {
 
         expect(columnTotal(due, rows, dateHeaders)).toBe("");
     });
+    it("gives a date result no total when no row has a date", () => {
+        const invoiceDate = { name: "inv", header_usage: "date" };
+        const days = { name: "days", header_usage: "number" };
+        const due = {
+            name: "due",
+            header_usage: "calculations",
+            formula: { type: "expression", source: "[inv] + [days]" },
+        };
+        const rows = [
+            { inv: "", days: "30" },
+            { inv: "", days: "5" },
+        ];
+
+        expect(columnTotal(due, rows, [invoiceDate, days, due])).toBe("");
+    });
+
+    it("still totals the days between two dates", () => {
+        const inv = { name: "inv", header_usage: "date" };
+        const dueDate = { name: "dd", header_usage: "date" };
+        const gap = {
+            name: "gap",
+            header_usage: "calculations",
+            formula: { type: "expression", source: "[dd] - [inv]" },
+        };
+        const rows = [
+            { inv: "2026-11-01", dd: "2026-11-11" },
+            { inv: "2026-11-01", dd: "2026-11-06" },
+        ];
+
+        expect(columnTotal(gap, rows, [inv, dueDate, gap])).toBe(15);
+    });
 });
 
 describe("columnTotal", () => {
