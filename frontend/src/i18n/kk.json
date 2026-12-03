@@ -2820,6 +2820,7 @@
     "projects.table_rules.save": "Ережелерді сақтау",
     "projects.table_rules.lines_heading": "Жолдар",
     "projects.table_rules.lines_hint": "Бұл кестені басқа кестенің жолдары ретінде белгілеңіз, мысалы шот-фактуралардың позициялары. Сонда әр жол өз ата-жазбасы мен орнын сақтайды, ал ата-жазбаны жою оның жолдарын да жояды.",
+    "projects.table_rules.has_lines": "Оның жолдары: {tables}.",
     "projects.table_rules.marked": "{table} жолдары ({field} арқылы).",
     "projects.table_rules.link_field_label": "Кімнің жолдары",
     "projects.table_rules.link_field_placeholder": "— ата-жазбаға сілтемені таңдаңыз —",

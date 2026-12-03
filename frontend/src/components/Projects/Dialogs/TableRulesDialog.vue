@@ -22,6 +22,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </h4>
                 <p class="text-xs text-gray-500">{{ t("projects.table_rules.lines_hint") }}</p>
 
+                <p v-if="view.lines_tables.length">
+                    {{
+                        t("projects.table_rules.has_lines", {
+                            tables: view.lines_tables.map((l) => tableLabel(l.table_id)).join(", "),
+                        })
+                    }}
+                </p>
                 <p v-if="marked">
                     {{
                         t("projects.table_rules.marked", {

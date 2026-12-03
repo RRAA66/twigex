@@ -64,8 +64,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :item="item"
                             :can-edit="canEditItem(item)"
                             :can-delete="canDeleteItem(item)"
+                            :can-set-rules="
+                                !item.isFolder &&
+                                canEditItem(item) &&
+                                settingsStore.isAppBuilderAvailable
+                            "
                             @move="movingItem = $event"
                             @edit="itemActions?.rename($event)"
+                            @rules="itemActions?.openRules($event)"
                             @delete="itemActions?.remove($event)"
                         />
                     </li>

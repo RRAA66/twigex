@@ -101,4 +101,16 @@ describe("TableRulesDialog", () => {
         expect(text).not.toContain("Last conversion");
         expect(text).toContain("Rules can be set once this table is marked as lines");
     });
+
+    it("names a parent table's lines", async () => {
+        const text = (
+            await mountDialog({
+                rules: { table_id: "inv", rules: {} },
+                lines_tables: [{ table_id: "items", lines_of_table_id: "inv" }],
+                link_fields: [],
+            })
+        ).text();
+
+        expect(text).toContain("Its lines: Items.");
+    });
 });

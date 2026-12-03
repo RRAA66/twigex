@@ -509,5 +509,5 @@ function removeTableFromFolders(folders, tableId) {
     }
 }
 
-defineExpose({ rename, remove });
+defineExpose({ rename, remove, openRules });
 </script>
