@@ -47,49 +47,13 @@ func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map
 		out[i] = map[string]string{}
 	}
 
-	meta, err := r.a.Store.Workspace.GetTableHeaderMeta(tableID)
-	if err != nil {
-		tlog.Errorw("Failed to read a document table's fields", "table_id", tableID, "error", err)
+	engine := r.a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
 		return out
 	}
 
-	var calcs []model.WorkspaceAppSectionField
-	for _, name := range slices.Sorted(maps.Keys(meta.Fields)) {
-		f := meta.Fields[name]
-		if f.FieldType == "calculations" && f.Formula != nil && !model.IsServerKeptColumn(name) {
-			calcs = append(calcs, model.WorkspaceAppSectionField{HeaderName: name, FieldType: f.FieldType, Formula: f.Formula})
-		}
-	}
-
-	if len(calcs) == 0 {
-		return out
-	}
-
-	options := r.a.appOptionNames(ctx)
 	for i, row := range rows {
-		fields := make([]model.WorkspaceAppSectionField, 0, len(row))
-		input := make(map[string]any, len(row))
-		for name, v := range row {
-			f := meta.Fields[name]
-			fields = append(fields, model.WorkspaceAppSectionField{HeaderName: name, FieldType: f.FieldType, Formula: f.Formula})
-			input[name] = calculationValue(v, f.FieldType)
-
-			linkedID := meta.Links[name]
-			if id, ok := input[name].(string); ok && id != "" && meta.LinkedTables[linkedID].SingleSelect {
-				if option, found := options(linkedID, id); found {
-					input[name] = option
-				}
-			}
-		}
-
-		for range 2 {
-			for _, f := range calcs {
-				if value, ok := appCalculation(f.Formula, fields, input); ok {
-					input[f.HeaderName] = value
-					out[i][f.HeaderName] = value
-				}
-			}
-		}
+		out[i] = engine.work(row)
 	}
 
 	return out

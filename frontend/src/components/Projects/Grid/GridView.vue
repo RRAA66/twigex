@@ -978,16 +978,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         class="text-xs text-gray-600 truncate"
                                         style="padding-left: 6px"
                                     >
-                                        {{
-                                            formatCellValue(
-                                                columnTotal(
-                                                    withShownDecimals(getHeaderType(colIndex)),
-                                                    tableData,
-                                                    tableHeaders,
-                                                ),
-                                                withShownDecimals(getHeaderType(colIndex)),
-                                            )
-                                        }}
+                                        {{ footerTotal(getHeaderType(colIndex)) }}
                                     </span>
                                 </template>
                             </div>
@@ -2644,10 +2635,35 @@ const countLoad = useLatestRequest();
 
 let countedRequest = null;
 
+// The footer totals a column over every row the filter shows, which the server
+// works out; a column it leaves out, and the dialog, total the loaded page.
+const footerLoad = useLatestRequest();
+const serverTotals = ref(null);
+let settledTotalsKey = "";
+
+async function loadFooter(request, { keepShown = false } = {}) {
+    const req = footerLoad.start();
+
+    if (!keepShown) serverTotals.value = null;
+
+    try {
+        const { data } = await workspaceService.getFilteredTableData(
+            { ...request, footer_only: true },
+            req.signal,
+        );
+
+        if (!req.isCurrent()) return;
+        serverTotals.value = data?.totals || {};
+    } catch {
+        if (req.isCurrent()) serverTotals.value = {};
+    }
+}
+
 async function loadCount(request, { keepShown = false } = {}) {
     const req = countLoad.start();
 
     countedRequest = request;
+    loadFooter(request, { keepShown });
     if (!keepShown) {
         totalRows.value = null;
         rootTotalRows.value = null;
@@ -2749,6 +2765,7 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
             tableData.value = [];
         }
 
+        settledTotalsKey = pageTotalsKey.value;
         startRender();
         if (awaitingFilterLoad.value) {
             awaitingFilterLoad.value = false;
@@ -2994,6 +3011,32 @@ const withShownDecimals = (header) =>
     header?.header_usage === "decimal" || amountColumnKeys.value.has(headerKey(header))
         ? { ...header, decimals: 2 }
         : header;
+
+const pageTotalsKey = computed(() =>
+    props.isDialog
+        ? ""
+        : JSON.stringify(
+              tableHeaders.value
+                  .filter((h) => ["calculations", "decimal"].includes(h.header_usage))
+                  .map((h) =>
+                      columnTotal(withShownDecimals(h), tableData.value, tableHeaders.value),
+                  ),
+          ),
+);
+
+const footerTotal = (header) => {
+    const shown = withShownDecimals(header);
+    const served = serverTotals.value;
+
+    if (served && headerKey(header) in served)
+        return formatCellValue(served[headerKey(header)], shown);
+
+    // Until the server answers, a table longer than the page shows no total
+    // rather than the page's.
+    if (!props.isDialog && !served && (totalRows.value ?? 0) > itemsPerPage) return "…";
+
+    return formatCellValue(columnTotal(shown, tableData.value, tableHeaders.value), shown);
+};
 
 const getCellDisplayValue = (header, row) => {
     const usage = (header?.header_usage || "").toLowerCase();
@@ -3379,6 +3422,21 @@ watch(
 
 const RECOUNT_DELAY_MS = 300;
 let recountTimer = null;
+
+let footerTimer = null;
+
+// A cell edited on the page changes its totals, so they are asked for again.
+watch(pageTotalsKey, (key) => {
+    if (props.isDialog || !countedRequest || key === settledTotalsKey) return;
+    settledTotalsKey = key;
+    clearTimeout(footerTimer);
+    footerTimer = setTimeout(
+        () => loadFooter(countedRequest, { keepShown: true }),
+        RECOUNT_DELAY_MS,
+    );
+});
+
+onBeforeUnmount(() => clearTimeout(footerTimer));
 
 watch(
     () => workspaceStore.getGridCountToken,

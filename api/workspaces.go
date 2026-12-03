@@ -2638,9 +2638,23 @@ func (a *API) getFilteredTableData(w http.ResponseWriter, r *http.Request) {
 		Filters   model.FilterPayload `json:"filters"`
 		SkipCount bool                `json:"skip_count"`
 		CountOnly bool                `json:"count_only"`
+		// FooterOnly asks for the totals of the grid's columns over every row
+		// the filter shows.
+		FooterOnly bool `json:"footer_only"`
 	}{}
 
 	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	if s.FooterOnly {
+		totals, appErr := a.app.GetFilteredTableFooter(r.Context(), params["id"], params["tid"], params["view_id"], s.Filters, *user)
+		if appErr != nil {
+			respondAppError(w, r, appErr)
+			return
+		}
+
+		respondJSON(w, http.StatusOK, map[string]any{"totals": totals})
 		return
 	}
 
