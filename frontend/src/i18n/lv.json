@@ -2820,6 +2820,7 @@
     "projects.table_rules.save": "Saglabāt noteikumus",
     "projects.table_rules.lines_heading": "Rindas",
     "projects.table_rules.lines_hint": "Atzīmējiet šo tabulu kā citas tabulas rindas, piemēram, rēķinu pozīcijas rēķiniem. Tad katra rinda paliek pie sava vecāka un savā vietā, un, dzēšot vecāku, tiek dzēstas arī tā rindas.",
+    "projects.table_rules.has_lines": "Tās rindas: {tables}.",
     "projects.table_rules.marked": "{table} rindas (caur {field}).",
     "projects.table_rules.link_field_label": "Rindas tabulai",
     "projects.table_rules.link_field_placeholder": "— izvēlieties saiti uz vecāku —",

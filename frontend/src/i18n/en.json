@@ -2820,6 +2820,7 @@
     "projects.table_rules.save": "Save rules",
     "projects.table_rules.lines_heading": "Lines",
     "projects.table_rules.lines_hint": "Mark this table as the lines of another table, for example invoice items of invoices. Each line then keeps its parent and its place, and deleting a parent deletes its lines.",
+    "projects.table_rules.has_lines": "Its lines: {tables}.",
     "projects.table_rules.marked": "Lines of {table} (through {field}).",
     "projects.table_rules.link_field_label": "Lines of",
     "projects.table_rules.link_field_placeholder": "— choose the link to the parent —",

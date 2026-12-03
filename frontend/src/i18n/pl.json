@@ -2820,6 +2820,7 @@
     "projects.table_rules.save": "Zapisz reguły",
     "projects.table_rules.lines_heading": "Wiersze",
     "projects.table_rules.lines_hint": "Oznacz tę tabelę jako wiersze innej tabeli, na przykład pozycje faktur. Każdy wiersz zachowuje wtedy swojego rodzica i swoje miejsce, a usunięcie rodzica usuwa jego wiersze.",
+    "projects.table_rules.has_lines": "Jej wiersze: {tables}.",
     "projects.table_rules.marked": "Wiersze tabeli {table} (przez {field}).",
     "projects.table_rules.link_field_label": "Wiersze tabeli",
     "projects.table_rules.link_field_placeholder": "— wybierz powiązanie z rodzicem —",
