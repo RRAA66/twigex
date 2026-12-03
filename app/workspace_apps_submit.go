@@ -234,25 +234,27 @@ func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]stri
 	return section
 }
 
-// A repeating row's parent is unambiguous only when the submission has
-// exactly one form section.
-func appParentTableID(submitted []model.AppSectionSubmit, sections map[string]*appSubmitSection) string {
-	forms := map[string]string{}
+// appParentTables gives the tables exactly one form section of the
+// submission adds a row to: a repeating row's link to one of them can only
+// mean that row.
+func appParentTables(submitted []model.AppSectionSubmit, sections map[string]*appSubmitSection) map[string]bool {
+	forms := map[string]map[string]bool{}
 	for _, sec := range submitted {
 		if s, ok := sections[sec.SectionID]; ok && s.SectionType == "form" {
-			forms[s.ID] = s.TableID
+			if forms[s.TableID] == nil {
+				forms[s.TableID] = map[string]bool{}
+			}
+
+			forms[s.TableID][s.ID] = true
 		}
 	}
 
-	if len(forms) != 1 {
-		return ""
+	tables := map[string]bool{}
+	for tableID, ids := range forms {
+		tables[tableID] = len(ids) == 1
 	}
 
-	for _, tableID := range forms {
-		return tableID
-	}
-
-	return ""
+	return tables
 }
 
 // markLinesParents marks the sections of lines whose parent table a form
@@ -271,9 +273,9 @@ func markLinesParents(submitted []model.AppSectionSubmit, sections map[string]*a
 }
 
 // fillsParentLink answers whether col is the link of a repeating row that the
-// server fills in with the row the app's one form creates, or, for a line,
-// with the row of its parent table's form.
-func (s *appSubmitSection) fillsParentLink(col, parentTableID string) bool {
+// server fills in with the row a form creates in the linked table, or, for a
+// line, with the row of its parent table's form.
+func (s *appSubmitSection) fillsParentLink(col string, parentTables map[string]bool) bool {
 	if s.linesParent {
 		return s.SectionType == "repeating" && col == s.LinesLinkField
 	}
@@ -281,7 +283,7 @@ func (s *appSubmitSection) fillsParentLink(col, parentTableID string) bool {
 	linkedTableID, isLink := s.linkFields[col]
 	_, limited := s.restricted[col]
 
-	return s.SectionType == "repeating" && parentTableID != "" && isLink && linkedTableID == parentTableID && !limited
+	return s.SectionType == "repeating" && isLink && parentTables[linkedTableID] && !limited
 }
 
 // checkAppSubmission refuses a submission the user may not make, before
@@ -291,7 +293,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 	canCreate := map[string]bool{}
 	limitsByWorkspace := map[string]map[string][]string{}
 	sentFiles := map[string]bool{}
-	parentTableID := appParentTableID(req.Sections, sections)
+	parentTables := appParentTables(req.Sections, sections)
 	markLinesParents(req.Sections, sections)
 
 	rows := make([]*appSubmitRow, 0, len(req.Sections))
@@ -306,7 +308,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 		}
 
 		fields := maps.Clone(sec.Fields)
-		maps.DeleteFunc(fields, func(col string, _ interface{}) bool { return section.fillsParentLink(col, parentTableID) })
+		maps.DeleteFunc(fields, func(col string, _ interface{}) bool { return section.fillsParentLink(col, parentTables) })
 
 		row := &appSubmitRow{section: section, fields: fields}
 		if row.fields == nil {
@@ -388,7 +390,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 		}
 
 		for _, f := range section.required {
-			if section.fillsParentLink(f.HeaderName, parentTableID) {
+			if section.fillsParentLink(f.HeaderName, parentTables) {
 				continue
 			}
 			// Evaluated against the submission, so a client cannot skip a
@@ -793,11 +795,21 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 		write.Submissions = append(write.Submissions, appSubmission(write.Session, row.section.ID, rowWrite.ID, ""))
 	}
 
-	// A repeating row's parent is unambiguous only when the app has exactly
-	// one form section.
-	var parentID, parentTableID string
+	added := slices.Clone(forms)
+
+	formRows := map[string][]string{}
+	for _, row := range forms {
+		formRows[row.section.TableID] = append(formRows[row.section.TableID], row.id)
+	}
+
+	parentTables := map[string]bool{}
+	for tableID, ids := range formRows {
+		parentTables[tableID] = len(ids) == 1
+	}
+
+	var parentID string
 	if len(forms) == 1 {
-		parentID, parentTableID = write.Rows[0].ID, write.Rows[0].TableID
+		parentID = forms[0].id
 	}
 
 	for _, row := range rows {
@@ -818,14 +830,25 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 
 		// The client can't submit this link: the parent row doesn't exist
 		// until this request creates it.
-		for col := range row.section.linkFields {
-			if row.section.fillsParentLink(col, parentTableID) {
-				rowWrite.Links[col] = []string{parent}
+		for _, col := range slices.Sorted(maps.Keys(row.section.linkFields)) {
+			if !row.section.fillsParentLink(col, parentTables) {
+				continue
+			}
+
+			linked := parent
+			if !row.section.linesParent {
+				linked = formRows[row.section.linkFields[col]][0]
+			}
+
+			rowWrite.Links[col] = []string{linked}
+			if parent == "" {
+				parent = linked
 			}
 		}
 
 		write.Rows = append(write.Rows, rowWrite)
 		write.Submissions = append(write.Submissions, appSubmission(write.Session, row.section.ID, rowWrite.ID, parent))
+		added = append(added, row)
 	}
 
 	for _, row := range rows {
@@ -837,7 +860,81 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 		write.Links = append(write.Links, links...)
 	}
 
-	return write, nil
+	return write, a.linkListPicks(&write, added)
+}
+
+// linkListPicks writes the records the list sections picked into the link
+// that points at the list's table, on the rows the submission adds: its
+// forms' rows, or its repeating rows when it has no form. A table with no
+// such link or with several keeps the picks in the submission only, and so
+// does a link the submitter may not edit, one they filled themselves, or a
+// single link given more than one record.
+func (a *App) linkListPicks(write *model.AppSessionWrite, added []*appSubmitRow) *model.AppError {
+	picked := map[string][]string{}
+	for _, link := range write.Links {
+		if !slices.Contains(picked[link.TableID], link.RecordID) {
+			picked[link.TableID] = append(picked[link.TableID], link.RecordID)
+		}
+	}
+
+	if len(picked) == 0 {
+		return nil
+	}
+
+	kind := "repeating"
+	if slices.ContainsFunc(added, func(r *appSubmitRow) bool { return r.section.SectionType == "form" }) {
+		kind = "form"
+	}
+
+	metas := map[string]*model.TableHeaderMeta{}
+	for i, row := range added {
+		if row.section.SectionType != kind {
+			continue
+		}
+
+		meta, ok := metas[row.section.TableID]
+		if !ok {
+			var err error
+			if meta, err = a.Store.Workspace.GetTableHeaderMeta(row.section.TableID); err != nil {
+				tlog.Errorw("Failed to load the links of an app section's table", "section_id", row.section.ID, "table_id", row.section.TableID, "error", err)
+				return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+			}
+
+			metas[row.section.TableID] = meta
+		}
+
+		links := write.Rows[i].Links
+		for tableID, ids := range picked {
+			col := onlyLinkTo(meta, tableID)
+			_, limited := row.section.restricted[col]
+			if col == "" || limited || len(links[col]) > 0 || meta.SingleLinkFields[col] && len(ids) > 1 {
+				continue
+			}
+
+			links[col] = slices.Clone(ids)
+		}
+	}
+
+	return nil
+}
+
+// onlyLinkTo is the table's one link field to the linked table, or "" when
+// it has none or several.
+func onlyLinkTo(meta *model.TableHeaderMeta, linkedTableID string) string {
+	found := ""
+	for col, linked := range meta.Links {
+		if linked != linkedTableID || meta.Fields[col].FieldType != "link" {
+			continue
+		}
+
+		if found != "" {
+			return ""
+		}
+
+		found = col
+	}
+
+	return found
 }
 
 // The client's total is only a preview; it is worked out again here.

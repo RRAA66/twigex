@@ -123,14 +123,10 @@ func TestLinesGetTheirParentsRowWithTwoFormSections(t *testing.T) {
 	}
 
 	submitted := []model.AppSectionSubmit{{SectionID: "sec-client"}, {SectionID: "sec-inv"}, {SectionID: "sec-items"}}
-	parentTableID := appParentTableID(submitted, sections)
+	parentTables := appParentTables(submitted, sections)
 	markLinesParents(submitted, sections)
 
-	if parentTableID != "" {
-		t.Fatalf("two forms give the plain parent rule %q, want none", parentTableID)
-	}
-
-	if !sections["sec-items"].fillsParentLink("invoice", parentTableID) || sections["sec-items"].fillsParentLink("product", parentTableID) {
+	if !sections["sec-items"].fillsParentLink("invoice", parentTables) || sections["sec-items"].fillsParentLink("product", parentTables) {
 		t.Errorf("the lines' invoice link is not filled in, or another link is")
 	}
 }

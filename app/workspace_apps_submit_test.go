@@ -844,14 +844,14 @@ func TestSubmitPublicApp_RequiredParentLinkIsFilledNotAsked(t *testing.T) {
 	}
 }
 
-// With two forms the parent is not plain, so nothing is filled in and the
-// requirement stands.
+// With two forms on the order table the parent is not plain, so nothing is
+// filled in and the requirement stands.
 func TestSubmitPublicApp_RequiredLinkStandsWithTwoForms(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
-			{ID: "sec-form2", AppID: "app1", TableID: "t-client", SectionType: "form", AllowCreate: true},
+			{ID: "sec-form2", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 			{
 				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
 				Fields: []model.WorkspaceAppSectionField{
@@ -866,13 +866,68 @@ func TestSubmitPublicApp_RequiredLinkStandsWithTwoForms(t *testing.T) {
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
 			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
-			{SectionID: "sec-form2", TableID: "t-client", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Client 1"}},
+			{SectionID: "sec-form2", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 2"}},
 			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
 		},
 	}
 	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
 	if appErr == nil || appErr.ID != "workspace.app_submit_required_field" {
 		t.Errorf("got %v, want workspace.app_submit_required_field", appErr)
+	}
+}
+
+// Each form adds a row to its own table, so a repeating row's link to one of
+// those tables can only mean that form's row.
+func TestSubmitPublicApp_ParentLinkWithSeveralForms(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-client", AppID: "app1", TableID: "t-client", SectionType: "form", AllowCreate: true},
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{
+				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "order", Visible: true, Required: true, LinkedID: "link-tbl-order", ParentTableID: "t-order"},
+					{HeaderName: "vendor", Visible: true, LinkedID: "link-tbl-vendor", ParentTableID: "t-vendor"},
+				},
+			},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-client", TableID: "t-client", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Client 1"}},
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Item 1"}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	var orderID, parent string
+	for _, sub := range ws.submissions {
+		switch sub.SectionID {
+		case "sec-form":
+			orderID = sub.TaskID
+		case "sec-rep":
+			parent = sub.ParentTaskID
+		}
+	}
+
+	if orderID == "" || parent != orderID {
+		t.Errorf("item's parent %q, want the order %q", parent, orderID)
+	}
+
+	links := map[string][]string{}
+	for _, lc := range ws.linkCalls {
+		links[lc.field] = append(links[lc.field], lc.add...)
+	}
+
+	if !slices.Equal(links["order"], []string{orderID}) || len(links["vendor"]) != 0 {
+		t.Errorf("item links %v, want only the order %s", links, orderID)
 	}
 }
 
