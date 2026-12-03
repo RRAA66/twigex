@@ -859,3 +859,20 @@ describe("expressionWithIds / expressionWithLabels", () => {
         expect(expressionWithIds("[odd] * 2", [odd])).toBe("[odd] * 2");
     });
 });
+
+describe("a rollup column", () => {
+    const rollupHeader = {
+        header_name: "billed",
+        header_usage: "calculations",
+        formula: { type: "rollup", name: "ROLLUP", args: [] },
+    };
+
+    it("shows the value the server worked out and is not edited in the grid", () => {
+        expect(calculateRowValueForRow(rollupHeader, { billed: "14.5" })).toBe("14.5");
+        expect(isComputedCalculations(rollupHeader)).toBe(true);
+    });
+
+    it("leaves its total to the server", () => {
+        expect(columnTotal(rollupHeader, [{ billed: "14.5" }, { billed: "3" }])).toBe("");
+    });
+});

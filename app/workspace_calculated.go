@@ -18,9 +18,13 @@ import (
 // tableCalculations are a table's calculated fields, ready to be worked out
 // for any number of its rows with the engine an app's submission uses.
 type tableCalculations struct {
-	meta    *model.TableHeaderMeta
-	calcs   []tableCalculation
-	options func(linkedID, id string) (string, bool)
+	meta  *model.TableHeaderMeta
+	calcs []tableCalculation
+	// rollups are the fields that come from linked rows; fillRollups gives
+	// their values to a batch of rows.
+	rollups     []tableRollup
+	fillRollups func(rows []map[string]any)
+	options     func(linkedID, id string) (string, bool)
 	// mu guards fields and named, which a call replaces and never changes, so
 	// that rows may be worked out at once.
 	mu     sync.Mutex
@@ -49,9 +53,15 @@ func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCal
 	}
 
 	var calcs []tableCalculation
+	var rollups []tableRollup
 	for _, name := range slices.Sorted(maps.Keys(meta.Fields)) {
 		f := meta.Fields[name]
 		if f.FieldType != "calculations" || f.Formula == nil || model.IsServerKeptColumn(name) {
+			continue
+		}
+
+		if rollup, ok := f.Formula.Rollup(); ok {
+			rollups = append(rollups, tableRollup{name: name, spec: rollup})
 			continue
 		}
 
@@ -68,13 +78,14 @@ func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCal
 		calcs = append(calcs, calc)
 	}
 
-	if len(calcs) == 0 {
+	if len(calcs) == 0 && len(rollups) == 0 {
 		return nil
 	}
 
 	options := a.appOptionNames(ctx)
 	var optionsMu sync.Mutex
-	c := &tableCalculations{meta: meta, calcs: calcs, read: map[string]bool{}}
+	c := &tableCalculations{meta: meta, calcs: calcs, rollups: rollups, read: map[string]bool{}}
+	c.fillRollups = func(rows []map[string]any) { a.fillRollups(ctx, tableID, rollups, rows) }
 	c.options = func(linkedID, id string) (string, bool) {
 		optionsMu.Lock()
 		defer optionsMu.Unlock()
@@ -94,6 +105,19 @@ func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCal
 	}
 
 	return c
+}
+
+func (c *tableCalculations) rollupOf(name string) *tableRollup {
+	if c == nil {
+		return nil
+	}
+
+	i := slices.IndexFunc(c.rollups, func(r tableRollup) bool { return r.name == name })
+	if i < 0 {
+		return nil
+	}
+
+	return &c.rollups[i]
 }
 
 func (c *tableCalculations) has(name string) bool {
@@ -237,6 +261,14 @@ func (a *App) withCalculatedValues(ctx context.Context, tableID string, headers 
 
 	engine := a.tableCalculationsOf(ctx, tableID)
 	if engine == nil {
+		return
+	}
+
+	if len(engine.rollups) > 0 {
+		engine.fillRollups(rows)
+	}
+
+	if len(engine.calcs) == 0 {
 		return
 	}
 

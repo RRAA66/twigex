@@ -2780,6 +2780,7 @@ func (a *API) initWorkspaceApps() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.requireWorkspaceRoles(a.exportAppSessionsCSV)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.requireWorkspaceRoles(a.getSessionDetail)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.getTableRules)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rollup-sources", a.requireWorkspaceRoles(a.getRollupSources)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.saveTableRules)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/preview", a.requireWorkspaceRoles(a.previewLinesConversion)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/convert", a.requireWorkspaceRoles(a.convertLines)).Methods("POST")
@@ -2839,6 +2840,23 @@ func (a *API) getTableRules(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, view)
+}
+
+func (a *API) getRollupSources(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	sources, appErr := a.app.GetRollupSources(r.Context(), params["id"], params["tid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, sources)
 }
 
 func (a *API) saveTableRules(w http.ResponseWriter, r *http.Request) {

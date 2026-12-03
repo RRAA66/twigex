@@ -30,6 +30,9 @@ export function useFormulaEditor(tableHeaders) {
     // Both modes save to the formula column, in the two shapes payload()
     // returns.
     const mode = ref("simple");
+    // A rollup takes its value from linked rows; it names the table, the link
+    // field, what to take and how.
+    const rollup = ref({ table_id: "", link_field: "", field: "", op: "SUM" });
     const expressionSource = ref("");
     const isField = (refText) => !!resolveFieldRef(refText, tableHeaders.value);
     const expressionValidation = computed(() =>
@@ -119,6 +122,23 @@ export function useFormulaEditor(tableHeaders) {
     });
 
     const payload = () => {
+        if (mode.value === "rollup") {
+            const r = rollup.value;
+
+            if (!r.table_id || !r.link_field || (r.op !== "COUNT" && !r.field)) return null;
+
+            return {
+                type: "rollup",
+                name: "ROLLUP",
+                args: [
+                    { type: "table", value: r.table_id },
+                    { type: "link", value: r.link_field },
+                    ...(r.op === "COUNT" ? [] : [{ type: "source", value: r.field }]),
+                    { type: "op", value: r.op },
+                ],
+            };
+        }
+
         if (mode.value === "advanced") {
             const source = expressionSource.value.trim();
 
@@ -158,7 +178,19 @@ export function useFormulaEditor(tableHeaders) {
         expressionSource.value = expressionWithLabels(source || "", tableHeaders.value);
     };
 
+    const loadRollup = (spec) => {
+        const arg = (type) => spec.args?.find((a) => a.type === type)?.value || "";
+
+        rollup.value = {
+            table_id: arg("table"),
+            link_field: arg("link"),
+            field: arg("source"),
+            op: arg("op") || "SUM",
+        };
+    };
+
     const reset = () => {
+        rollup.value = { table_id: "", link_field: "", field: "", op: "SUM" };
         chosenFormula.value = null;
         formulaArgs.value = [];
         useMultipleFields.value = false;
@@ -172,6 +204,8 @@ export function useFormulaEditor(tableHeaders) {
         useMultipleFields,
         mode,
         expressionSource,
+        rollup,
+        loadRollup,
         expressionValidation,
         exampleExpression,
         allHeaders,
