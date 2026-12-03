@@ -288,6 +288,8 @@ type TaskComment struct {
 	ActivityType string `json:"activity_type"`
 	// Changes is set for a change to a document's row.
 	Changes *RowChanges `json:"changes,omitempty"`
+	// Document names the document an amendment was made from or into.
+	Document string `json:"document,omitempty"`
 }
 
 type WorkspaceFolder struct {

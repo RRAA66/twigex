@@ -2244,6 +2244,10 @@
     "translation": "Ten dokument jest zatwierdzony lub anulowany, więc nie można zmienić ani jego, ani jego pozycji."
   },
   {
+    "id": "workspace.document_not_cancelled",
+    "translation": "Poprawić można tylko anulowany dokument."
+  },
+  {
     "id": "workspace.document_state_move",
     "translation": "Tego dokumentu nie można przenieść do tego stanu: zatwierdzić można tylko szkic, a anulować tylko zatwierdzony dokument."
   },

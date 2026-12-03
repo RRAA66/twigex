@@ -36,6 +36,41 @@ func (a *App) GetDocumentState(ctx context.Context, workspaceID, tableID, taskID
 	return state, nil
 }
 
+// AmendDocument makes a draft copy of a cancelled document, for whoever may
+// edit it and add rows to its table.
+func (a *App) AmendDocument(ctx context.Context, workspaceID, tableID, taskID string, user model.User) (*model.DocumentRef, *model.AppError) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) ||
+		!a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionUpdateTask, model.PermissionUpdateTask) ||
+		!a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask) {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
+		return nil, appErr
+	}
+
+	dbCtx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	amended, err := a.Store.Workspace.AmendDocument(dbCtx, workspaceID, tableID, taskID, user.ID)
+	switch {
+	case errors.Is(err, model.ErrNotADocument):
+		return nil, model.NewAppError("workspace.not_a_document", http.StatusBadRequest)
+	case errors.Is(err, model.ErrDocumentNotCancelled):
+		return nil, model.NewAppError("workspace.document_not_cancelled", http.StatusConflict)
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+	case err != nil:
+		tlog.Errorw("Failed to amend a document", "table_id", tableID, "task_id", taskID, "error", err)
+		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	a.publishTaskRow(ctx, "task_created", workspaceID, tableID, amended.ID)
+	a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
+
+	return amended, nil
+}
+
 // MoveDocument submits a draft document or cancels a submitted one, for
 // whoever may edit the row.
 func (a *App) MoveDocument(ctx context.Context, workspaceID, tableID, taskID, to string, user model.User) (*model.DocumentState, *model.AppError) {

@@ -2786,6 +2786,7 @@ func (a *API) initWorkspaceApps() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/convert", a.requireWorkspaceRoles(a.convertLines)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/unmark", a.requireWorkspaceRoles(a.unmarkLines)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document", a.requireWorkspaceRoles(a.getDocumentState)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document/amend", a.requireWorkspaceRoles(a.amendDocument)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document/{move}", a.requireWorkspaceRoles(a.moveDocument)).Methods("POST")
 }
 
@@ -2823,6 +2824,23 @@ func (a *API) moveDocument(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, state)
+}
+
+func (a *API) amendDocument(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	amended, appErr := a.app.AmendDocument(r.Context(), params["id"], params["tid"], params["taskid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, amended)
 }
 
 func (a *API) getTableRules(w http.ResponseWriter, r *http.Request) {

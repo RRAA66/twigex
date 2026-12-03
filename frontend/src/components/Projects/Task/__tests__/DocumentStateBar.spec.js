@@ -11,7 +11,7 @@ import { useAlertStore } from "@/store/alerts";
 import { useSettingsStore } from "@/store/settings";
 
 vi.mock("@/services/appService", () => ({
-    default: { getDocumentState: vi.fn(), moveDocument: vi.fn() },
+    default: { getDocumentState: vi.fn(), moveDocument: vi.fn(), amendDocument: vi.fn() },
 }));
 
 async function mountBar(state, { appBuilder = true, canEdit = true } = {}) {
@@ -53,6 +53,40 @@ describe("DocumentStateBar", () => {
         expect(w.emitted("update:closed").at(-1)).toEqual([true]);
         expect(w.find("[data-test=document-submit]").exists()).toBe(false);
         expect(w.find("[data-test=document-cancel]").exists()).toBe(true);
+    });
+
+    it("amends a cancelled document once confirmed, and tells where the copy came from", async () => {
+        const w = await mountBar({
+            kind: "document",
+            state: "cancelled",
+            amended_by: [{ id: "p2", name: "INV-1-1" }],
+        });
+
+        expect(w.text()).toContain("Amended as INV-1-1");
+
+        appService.amendDocument.mockResolvedValue({ data: { id: "p2", name: "INV-1-1" } });
+        await w.find("[data-test=document-amend]").trigger("click");
+        w.findComponent(ConfirmDialog).vm.$emit("confirm");
+        await flushPromises();
+
+        expect(appService.amendDocument).toHaveBeenCalledWith("w1", "t-inv", "p1");
+    });
+
+    it("offers Amend only on a cancelled document, and shows a copy's origin", async () => {
+        let w = await mountBar({ kind: "document", state: "submitted" });
+
+        expect(w.find("[data-test=document-amend]").exists()).toBe(false);
+
+        w = await mountBar({
+            kind: "document",
+            state: "draft",
+            amended_from: { id: "p0", name: "INV-1" },
+        });
+        expect(w.find("[data-test=document-amend]").exists()).toBe(false);
+        expect(w.text()).toContain("Amended from INV-1");
+
+        w = await mountBar({ kind: "document", state: "cancelled" }, { canEdit: false });
+        expect(w.find("[data-test=document-amend]").exists()).toBe(false);
     });
 
     it("offers no move to whoever may not edit the row", async () => {
