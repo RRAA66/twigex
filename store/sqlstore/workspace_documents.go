@@ -193,7 +193,7 @@ func (d *docSave) lockTx(ctx context.Context, tx *sql.Tx, refs ...rowRef) error 
 	for row, docIDs := range owners {
 		for _, id := range docIDs {
 			state := states[id]
-			if state == model.DocumentSubmitted || state == model.DocumentCancelled && !(d.deleting && id == row) {
+			if state == model.DocumentSubmitted || state == model.DocumentCancelled && (!d.deleting || id != row) {
 				d.closed[row] = true
 			}
 		}
@@ -811,6 +811,9 @@ func (w *workspaceRepository) GetDocumentState(ctx context.Context, tableID, row
 	return got, nil
 }
 
+// documentMoves is the one state each state may move to.
+var documentMoves = map[string]string{model.DocumentDraft: model.DocumentSubmitted, model.DocumentSubmitted: model.DocumentCancelled}
+
 // SetDocumentState moves a document on: a draft is submitted, a submitted
 // one cancelled. A submit works the document out once more, so it closes
 // with the values its rules give.
@@ -860,7 +863,7 @@ func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, row
 		return nil, model.ErrDocumentClosed
 	}
 
-	if !(from == model.DocumentDraft && to == model.DocumentSubmitted || from == model.DocumentSubmitted && to == model.DocumentCancelled) {
+	if documentMoves[from] != to {
 		return nil, model.ErrDocumentStateMove
 	}
 
