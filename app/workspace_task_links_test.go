@@ -25,7 +25,7 @@ type fakeTaskLinkStore struct {
 	err         error
 }
 
-func (f *fakeTaskLinkStore) ChangeTaskLinks(_ context.Context, _, _, _, field string, add, remove []string) (*map[string]interface{}, error) {
+func (f *fakeTaskLinkStore) ChangeTaskLinks(_ context.Context, _, _, _, field string, add, remove []string, _ string) (*map[string]interface{}, error) {
 	f.calls++
 	f.field, f.add, f.remove = field, add, remove
 	if f.err != nil {

@@ -6,8 +6,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -92,7 +94,7 @@ type fakeGuardedWriteStore struct {
 	guard model.RowWriteGuard
 }
 
-func (f *fakeGuardedWriteStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool, guard model.RowWriteGuard) (*map[string]interface{}, error) {
+func (f *fakeGuardedWriteStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool, guard model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
 	f.guard = guard
 	return nil, f.err
 }
@@ -217,5 +219,42 @@ func TestAClosedDocumentsEditIsRefusedWithItsReason(t *testing.T) {
 	_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "name", "Renamed", workspaceAdmin, "", false)
 	if appErr == nil || appErr.Status != http.StatusConflict || appErr.ID != "workspace.document_closed" {
 		t.Errorf("got %v, want 409 workspace.document_closed", appErr)
+	}
+}
+
+func TestARowsHistoryNamesItsFieldsAndOptions(t *testing.T) {
+	ws := &fakeAppSubmitStore{
+		headerMeta: &model.TableHeaderMeta{
+			Fields: map[string]model.WorkspaceFieldData{
+				"cqty":    {Name: "cqty", DisplayName: "Qty", FieldType: "number"},
+				"cstage":  {Name: "cstage", DisplayName: "Stage", FieldType: "single select"},
+				"cstatus": {Name: "cstatus", DisplayName: "Status", FieldType: "status"},
+			},
+			Links: map[string]string{"cstage": "l-stage", "cstatus": "l-status"},
+		},
+		options:     []string{"o-new", "o-paid"},
+		optionNames: map[string]string{"o-new": "New", "o-paid": "Paid"},
+	}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	comments := []model.TaskComment{
+		{ActivityType: model.ActivityTaskCreated},
+		{ActivityType: model.ActivityTaskChanged, Changes: &model.RowChanges{Fields: []model.FieldChange{
+			{Field: "cqty", Old: "10", New: "20"},
+			{Field: "cstage", Old: "o-new", New: "o-paid"},
+			{Field: "cstatus", Old: nil, New: "o-gone"},
+			{Field: "cdropped", Old: "a", New: "b"},
+		}}},
+	}
+	a.nameChangedFields(context.Background(), "t-a", comments)
+
+	var got []string
+	for _, c := range comments[1].Changes.Fields {
+		got = append(got, fmt.Sprintf("%s: %v → %v", c.Name, c.Old, c.New))
+	}
+
+	want := []string{"Qty: 10 → 20", "Stage: New → Paid", "Status: <nil> → o-gone", "cdropped: a → b"}
+	if !slices.Equal(got, want) {
+		t.Errorf("history %q, want %q", got, want)
 	}
 }

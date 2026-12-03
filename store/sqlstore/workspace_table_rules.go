@@ -112,12 +112,12 @@ type lineLinkChange struct {
 // another parent, takes it from its parent or gives it two, and places a
 // line that gets its first parent last among that parent's lines. Either
 // end of the link may change it: the line's field, or the parent's field
-// that links back to it.
-func (w *workspaceRepository) keepLineParentsTx(ctx context.Context, tx *sql.Tx, c lineLinkChange) error {
+// that links back to it. It gives the lines it placed.
+func (w *workspaceRepository) keepLineParentsTx(ctx context.Context, tx *sql.Tx, c lineLinkChange) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT table_id, lines_of_table_id, lines_link_field FROM workspace_table_rules
 		WHERE table_id IN (?, ?) AND lines_of_table_id <> ''`, c.tableID, c.targetTableID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	type mark struct{ tableID, linesOf, field string }
@@ -127,7 +127,7 @@ func (w *workspaceRepository) keepLineParentsTx(ctx context.Context, tx *sql.Tx,
 		var m mark
 		if err := rows.Scan(&m.tableID, &m.linesOf, &m.field); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 
 		marks = append(marks, m)
@@ -135,7 +135,7 @@ func (w *workspaceRepository) keepLineParentsTx(ctx context.Context, tx *sql.Tx,
 
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
 	for _, m := range marks {
@@ -156,7 +156,7 @@ func (w *workspaceRepository) keepLineParentsTx(ctx context.Context, tx *sql.Tx,
 		}
 
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		if linesLinkID == c.reverseTableID {
@@ -164,41 +164,44 @@ func (w *workspaceRepository) keepLineParentsTx(ctx context.Context, tx *sql.Tx,
 		}
 	}
 
-	return nil
+	return nil, nil
 }
 
-func placeLinesTx(ctx context.Context, tx *sql.Tx, tableID, junctionID, junction, parentTable string, lines []string) error {
+func placeLinesTx(ctx context.Context, tx *sql.Tx, tableID, junctionID, junction, parentTable string, lines []string) ([]string, error) {
 	if err := checkIdents(junction, parentTable); err != nil {
-		return err
+		return nil, err
 	}
 
+	var placed []string
 	for _, line := range lines {
 		parents, err := junctionParentsTx(ctx, tx, junction, junctionID, line)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		var recorded string
 		err = tx.QueryRowContext(ctx, `SELECT parent_id FROM workspace_line_positions WHERE row_id = ?`, line).Scan(&recorded)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return nil, err
 		}
 
 		switch {
 		case recorded != "":
 			if len(parents) != 1 || parents[0] != recorded {
-				return model.ErrLineParentFixed
+				return nil, model.ErrLineParentFixed
 			}
 		case len(parents) > 1:
-			return model.ErrLineParentFixed
+			return nil, model.ErrLineParentFixed
 		case len(parents) == 1:
 			if err := appendLineTx(ctx, tx, tableID, parentTable, parents[0], line); err != nil {
-				return err
+				return nil, err
 			}
+
+			placed = append(placed, line)
 		}
 	}
 
-	return nil
+	return placed, nil
 }
 
 func junctionParentsTx(ctx context.Context, tx *sql.Tx, junction, junctionID, line string) ([]string, error) {

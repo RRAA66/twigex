@@ -79,10 +79,32 @@ type docSave struct {
 	// instead of refusing the save.
 	skipClosed bool
 	closed     map[string]bool
+	// by is the user saving; the save is kept in each changed row's history
+	// only when it is set.
+	by string
+	// before holds rows as they were before the caller wrote them.
+	before map[string]map[string]any
+	// placed and gone are the lines the save put under a parent or deleted.
+	placed  map[string]bool
+	gone    map[string]bool
+	names   map[string]string
+	history map[rowKey]*model.RowChanges
 }
 
+type rowKey struct{ tableID, id string }
+
 func (w *workspaceRepository) newDocSave() *docSave {
-	return &docSave{w: w, tables: map[string]*docTable{}, rows: map[string]map[string]map[string]bool{}, added: map[string]bool{}}
+	return &docSave{
+		w:       w,
+		tables:  map[string]*docTable{},
+		rows:    map[string]map[string]map[string]bool{},
+		added:   map[string]bool{},
+		before:  map[string]map[string]any{},
+		placed:  map[string]bool{},
+		gone:    map[string]bool{},
+		names:   map[string]string{},
+		history: map[rowKey]*model.RowChanges{},
+	}
 }
 
 // table reads what a table's rules say of documents; nil for a table that
@@ -302,6 +324,23 @@ func (d *docSave) touch(ctx context.Context, q querier, tableID, rowID string, f
 	return nil
 }
 
+// remember keeps a row as it is before the caller writes it, so its history
+// shows the old values; nothing when no history is kept.
+func (d *docSave) remember(ctx context.Context, tx *sql.Tx, tableID, rowID string) error {
+	t, err := d.table(ctx, tx, tableID)
+	if err != nil || t == nil || d.by == "" {
+		return err
+	}
+
+	row, err := d.w.SelectTaskByIDTx(tx, t.name, rowID)
+	if err != nil || row == nil {
+		return err
+	}
+
+	d.before[rowID] = *row
+	return nil
+}
+
 // add records a row the save adds.
 func (d *docSave) add(ctx context.Context, q querier, tableID, rowID string, fields ...string) error {
 	d.added[tableID+"/"+rowID] = true
@@ -320,7 +359,7 @@ func (d *docSave) finishTx(ctx context.Context, tx *sql.Tx) error {
 
 	for range maxDocumentDepth {
 		if len(work) == 0 {
-			return nil
+			return d.writeHistoryTx(ctx, tx)
 		}
 
 		next := map[string]map[string]map[string]bool{}
@@ -368,8 +407,15 @@ func (d *docSave) finishTx(ctx context.Context, tx *sql.Tx) error {
 				return err
 			}
 
-			for _, parent := range parents {
+			for line, parent := range parents {
 				later(t.linesOf, parent, nil)
+
+				switch changes := d.changesOf(t.linesOf, parent); {
+				case d.gone[line]:
+					changes.LinesRemoved = append(changes.LinesRemoved, d.names[line])
+				case d.placed[line]:
+					changes.LinesAdded = append(changes.LinesAdded, d.names[line])
+				}
 			}
 		}
 
@@ -387,7 +433,9 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 		return err
 	}
 
+	d.names[id] = fmt.Sprint(cmp.Or((*row)["name"], any("")))
 	if deleted, _ := strconv.ParseInt(fmt.Sprint((*row)["deleted_at"]), 10, 64); deleted > 0 {
+		d.gone[id] = true
 		return nil
 	}
 
@@ -449,7 +497,83 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 		}
 	}
 
+	d.keepChanges(t.id, id, *row, fields, changed)
+
 	return updateRowTx(ctx, tx, t.name, id, changed)
+}
+
+func (d *docSave) changesOf(tableID, id string) *model.RowChanges {
+	key := rowKey{tableID, id}
+	if d.history[key] == nil {
+		d.history[key] = &model.RowChanges{}
+	}
+
+	return d.history[key]
+}
+
+// keepChanges notes, for the row's history, the fields the caller wrote
+// with their values from before, and the fields the rules worked out.
+func (d *docSave) keepChanges(tableID, id string, row map[string]any, written map[string]bool, worked map[string]any) {
+	if d.by == "" || d.added[tableID+"/"+id] {
+		return
+	}
+
+	before, remembered := d.before[id]
+	if !remembered {
+		before = row
+	}
+
+	now := maps.Clone(row)
+	maps.Copy(now, worked)
+
+	for _, field := range slices.Sorted(maps.Keys(now)) {
+		_, isWorked := worked[field]
+		if !isWorked && (!written[field] || !remembered) || sameValue(before[field], now[field]) {
+			continue
+		}
+
+		changes := d.changesOf(tableID, id)
+		changes.Fields = append(changes.Fields, model.FieldChange{Field: field, Old: before[field], New: now[field]})
+	}
+}
+
+// writeHistoryTx adds one entry to the history of each row the save
+// changed, in one statement.
+func (d *docSave) writeHistoryTx(ctx context.Context, tx *sql.Tx) error {
+	if d.by == "" || len(d.history) == 0 {
+		return nil
+	}
+
+	keys := slices.SortedFunc(maps.Keys(d.history), func(a, b rowKey) int {
+		return cmp.Or(strings.Compare(a.tableID, b.tableID), strings.Compare(a.id, b.id))
+	})
+
+	var values []string
+	var args []any
+	for _, key := range keys {
+		changes := d.history[key]
+		if d.added[key.tableID+"/"+key.id] || len(changes.Fields) == 0 && len(changes.LinesAdded) == 0 && len(changes.LinesRemoved) == 0 {
+			continue
+		}
+
+		parameters, err := json.Marshal(changes)
+		if err != nil {
+			return err
+		}
+
+		values = append(values, "(?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())")
+		args = append(args, model.NewID(), model.AppProjects, model.ActivityTaskChanged, d.by, d.by, key.id, key.tableID, string(parameters))
+	}
+
+	d.history = map[rowKey]*model.RowChanges{}
+	if len(values) == 0 {
+		return nil
+	}
+
+	_, err := tx.ExecContext(ctx, `INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES `+
+		strings.Join(values, ", "), args...)
+
+	return err
 }
 
 func updateRowTx(ctx context.Context, tx *sql.Tx, table, id string, values map[string]any) error {
@@ -826,6 +950,7 @@ func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, row
 	defer tx.Rollback()
 
 	d := w.newDocSave()
+	d.by = userID
 	t, err := d.table(ctx, tx, tableID)
 	if err != nil {
 		return nil, err
@@ -885,6 +1010,12 @@ func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, row
 	if _, err := tx.ExecContext(ctx, `INSERT INTO workspace_document_states (row_id, table_id, state, changed_by, changed_at) VALUES (?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE state = VALUES(state), changed_by = VALUES(changed_by), changed_at = VALUES(changed_at)`,
 		rowID, tableID, to, userID, got.ChangedAt); err != nil {
+		return nil, err
+	}
+
+	activity := map[string]string{model.DocumentSubmitted: model.ActivityDocumentSubmitted, model.DocumentCancelled: model.ActivityDocumentCancelled}[to]
+	if _, err := tx.ExecContext(ctx, `INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, '{}', ?)`,
+		model.NewID(), model.AppProjects, activity, userID, userID, rowID, tableID, got.ChangedAt); err != nil {
 		return nil, err
 	}
 

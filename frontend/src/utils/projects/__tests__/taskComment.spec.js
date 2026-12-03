@@ -66,6 +66,36 @@ describe("toActivityRow", () => {
         expect(row).toMatchObject({ person: { name: "Unknown User" }, comment: "did a thing" });
     });
 
+    it("tells a document's change with old and new values and its lines", () => {
+        const row = toActivityRow(
+            entry({
+                activity_type: "task_changed",
+                changes: {
+                    fields: [
+                        { field: "c1", name: "Qty", old: "10", new: "20" },
+                        { field: "c2", old: null, new: "Paid" },
+                    ],
+                    lines_added: ["Fresh apples"],
+                    lines_removed: ["Oak board", "Nails"],
+                },
+            }),
+            deps,
+        );
+
+        expect(row.comment).toBe(
+            "<changed> Qty: 10 → 20; c2: — → Paid; <added_lines> Fresh apples; <removed_lines> Oak board, Nails.",
+        );
+    });
+
+    it("says a document was submitted or cancelled", () => {
+        expect(toActivityRow(entry({ activity_type: "document_submitted" }), deps).comment).toBe(
+            "<submitted_the_document>",
+        );
+        expect(toActivityRow(entry({ activity_type: "document_cancelled" }), deps).comment).toBe(
+            "<cancelled_the_document>",
+        );
+    });
+
     it("dates an entry from its seconds", () => {
         expect(toActivityRow(entry({ activity_type: "task_deleted" }), deps).dateTime).toBe(
             "2023-11-14T22:13:20.000Z",

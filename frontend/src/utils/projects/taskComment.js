@@ -27,7 +27,33 @@ const PLAIN_ACTIVITY = {
     task_created: "projects.task_comments.created_the_task",
     task_deleted: "projects.task_comments.deleted_the_task",
     project_deleted: "projects.task_comments.deleted_the_project",
+    document_submitted: "projects.task_comments.submitted_the_document",
+    document_cancelled: "projects.task_comments.cancelled_the_document",
 };
+
+const shown = (value) => (value === null || value === undefined || value === "" ? "—" : value);
+
+// describeChanges tells a document row's change in one line: each field
+// with its old and new value, then the lines added and removed.
+function describeChanges(changes, translate) {
+    const parts = (changes?.fields || []).map(
+        (c) => `${c.name || c.field}: ${shown(c.old)} → ${shown(c.new)}`,
+    );
+
+    if (changes?.lines_added?.length) {
+        parts.push(
+            `${translate("projects.task_comments.added_lines")} ${changes.lines_added.join(", ")}`,
+        );
+    }
+
+    if (changes?.lines_removed?.length) {
+        parts.push(
+            `${translate("projects.task_comments.removed_lines")} ${changes.lines_removed.join(", ")}`,
+        );
+    }
+
+    return `${translate("projects.task_comments.changed")} ${parts.join("; ")}.`;
+}
 
 // toActivityRow is one entry of a task's history as the panel lists it: a
 // comment, or a line saying what someone did. An invitation is told from
@@ -47,7 +73,12 @@ export function toActivityRow(entry, { getUser, translate }) {
         case "task_created":
         case "task_deleted":
         case "project_deleted":
+        case "document_submitted":
+        case "document_cancelled":
             comment = translate(PLAIN_ACTIVITY[entry.activity_type]);
+            break;
+        case "task_changed":
+            comment = describeChanges(entry.changes, translate);
             break;
         case "task_assigned":
             comment = `${translate("projects.task_comments.assigned_the_task_to")} ${nameOf(entry.affected_user)}.`;
