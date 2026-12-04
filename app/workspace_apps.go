@@ -1869,7 +1869,7 @@ func isExpressionFormula(formula interface{}) bool {
 	return spec["type"] == "expression"
 }
 
-var amountFunctions = []string{"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "ABS", "TAX_TOTAL", "TAX_AMOUNT"}
+var amountFunctions = []string{"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "SUBTRACT", "DIVIDE", "ABS", "TAX_TOTAL", "TAX_AMOUNT"}
 
 // decimalAmounts names a section's Simple calculations that work an amount
 // out from a decimal field, as withCalcDecimals in appSectionSync.js does,
