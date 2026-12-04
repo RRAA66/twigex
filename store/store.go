@@ -807,6 +807,10 @@ type WorkspaceStore interface {
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	SetDocumentRules(rules model.DocumentRules)
 	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
+	// RefreshStoredValues works out fields of up to limit live rows after
+	// the row id after again and stores what changed; last is "" when no
+	// row is left.
+	RefreshStoredValues(ctx context.Context, tableID string, fields []string, after string, limit int) (last string, err error)
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
 	GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error)

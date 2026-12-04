@@ -146,3 +146,78 @@ func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map
 
 	return merged
 }
+
+const (
+	refreshBatch = 500
+	// refreshBudget is how long a request stores values again itself; a
+	// larger table goes on after it has answered.
+	refreshBudget = time.Second
+)
+
+// refreshStoredValues stores again what the server works out for fields in
+// every live row of a table, in batches, and tells the table's viewers once
+// done so they read the rows again.
+func (a *App) refreshStoredValues(ctx context.Context, workspaceID, tableID string, fields []string) {
+	if len(fields) == 0 {
+		return
+	}
+
+	started := time.Now()
+	after := ""
+	for time.Since(started) < refreshBudget {
+		var err error
+		if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, refreshBatch); err != nil {
+			tlog.Errorw("Failed to store a table's values again", "table_id", tableID, "fields", fields, "error", err)
+			return
+		}
+
+		if after == "" {
+			a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, fields)
+			return
+		}
+	}
+
+	go a.refreshRestOfTable(context.WithoutCancel(ctx), workspaceID, tableID, fields, after)
+}
+
+func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID string, fields []string, after string) {
+	for after != "" {
+		batchCtx, cancel := a.dbCtx(ctx)
+		next, err := a.Store.Workspace.RefreshStoredValues(batchCtx, tableID, fields, after, refreshBatch)
+		cancel()
+		if err != nil {
+			tlog.Errorw("Failed to store a table's values again", "table_id", tableID, "fields", fields, "after", after, "error", err)
+			return
+		}
+
+		after = next
+	}
+
+	a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, fields)
+}
+
+func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tableID string, fields []string) {
+	a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: tableID,
+		data: map[string]any{"fields": fields}})
+}
+
+// readers lists name and the calculations that read it, directly or
+// through other calculations.
+func (c *tableCalculations) readers(name string) []string {
+	names := []string{name}
+	for grew := true; grew; {
+		grew = false
+		for _, f := range c.calcs {
+			if slices.Contains(names, f.name) {
+				continue
+			}
+
+			if slices.ContainsFunc(names, func(n string) bool { return referencesField(f.spec, n) }) {
+				names = append(names, f.name)
+				grew = true
+			}
+		}
+	}
+
+	return names
+}

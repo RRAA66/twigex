@@ -328,3 +328,71 @@ func TestAFormAddingALineSavesItsParent(t *testing.T) {
 		t.Errorf("net %q, want 37 with the form's line", got)
 	}
 }
+
+// refreshAll stores the table's values again in batches of two rows.
+func refreshAll(t *testing.T, w *workspaceRepository, tableID string, fields ...string) int {
+	t.Helper()
+	batches := 0
+	for after := ""; ; batches++ {
+		next, err := w.RefreshStoredValues(context.Background(), tableID, fields, after, 2)
+		if err != nil {
+			t.Fatalf("refresh after %q: %v", after, err)
+		}
+
+		if next == "" {
+			return batches
+		}
+
+		after = next
+	}
+}
+
+func TestStoredValuesAreWorkedOutAgainButNotOfAClosedDocument(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	mustExec(t, "ALTER TABLE zz_inv ADD COLUMN dsum TEXT NULL")
+	err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: "t-inv", WorkspaceID: "ws", Rules: model.TableRules{
+		Totals: []model.TableTotalRule{{TargetField: "dsum", LinesTableID: "t-items", SourceField: "doubled", Op: "SUM"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := linkLine(w, "l3", []string{"p2"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	mustExec(t, "UPDATE zz_items SET doubled = '1'")
+	mustExec(t, "UPDATE zz_inv SET dsum = NULL")
+	mustExec(t, "UPDATE zz_items SET deleted_at = 5 WHERE id = 'l4'")
+	mustExec(t, "INSERT INTO workspace_document_states (row_id, table_id, state, changed_by, changed_at) VALUES ('p1', 't-inv', 'submitted', 'u1', 1)")
+
+	if got := refreshAll(t, w, "t-items", "doubled"); got != 2 {
+		t.Errorf("%d batches of two for 3 live rows, want 2", got)
+	}
+
+	for line, want := range map[string]string{"l1": "1", "l2": "1", "l3": "60", "l4": "1"} {
+		if got := cell(t, "zz_items", line, "doubled"); got != want {
+			t.Errorf("%s doubled %q, want %q", line, got, want)
+		}
+	}
+
+	if got := cell(t, "zz_inv", "p2", "dsum"); got != "60" {
+		t.Errorf("p2 dsum %q, want 60: its line changed, so its total follows", got)
+	}
+
+	if got := cell(t, "zz_inv", "p1", "dsum"); got != "" {
+		t.Errorf("p1 dsum %q, want the submitted document untouched", got)
+	}
+}
+
+func TestStoredValuesOfATableOutsideDocumentsAreWorkedOutAgain(t *testing.T) {
+	w, _ := setupDocuments(t, false)
+
+	refreshAll(t, w, "t-items", "doubled")
+
+	for line, want := range map[string]string{"l1": "20", "l2": "40", "l3": "60", "l4": "80"} {
+		if got := cell(t, "zz_items", line, "doubled"); got != want {
+			t.Errorf("%s doubled %q, want %q", line, got, want)
+		}
+	}
+}

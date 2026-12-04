@@ -1025,3 +1025,148 @@ func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, row
 
 	return got, tx.Commit()
 }
+
+// RefreshStoredValues works the calculated fields named in fields out again
+// for a batch of a table's live rows, in id order after the row after, and
+// writes the values that changed in one transaction. Rows of a submitted or
+// cancelled document keep theirs. A parent whose lines changed is saved
+// again, so its totals follow.
+func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID string, fields []string, after string, limit int) (string, error) {
+	rules := w.documentRules
+	if rules == nil || len(fields) == 0 {
+		return "", nil
+	}
+
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return "", err
+	}
+
+	defer tx.Rollback()
+
+	var name string
+	if err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
+		return "", err
+	}
+
+	if err := checkIdents(name); err != nil {
+		return "", err
+	}
+
+	ids, err := queryIDsTx(ctx, tx, "SELECT id FROM `"+name+"` WHERE id > ? AND (deleted_at IS NULL OR deleted_at = 0) ORDER BY id LIMIT ?", after, limit)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+
+	d := w.newDocSave()
+	d.skipClosed = true
+	if err := d.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
+		return "", err
+	}
+
+	rows, err := tx.QueryContext(ctx, "SELECT * FROM `"+name+"` WHERE id IN ("+sqlPlaceholders(len(ids))+") ORDER BY id FOR UPDATE", toInterfaceSlice(ids)...)
+	if err != nil {
+		return "", err
+	}
+
+	stored, err := scanRowsToMaps(rows)
+	rows.Close()
+	if err != nil {
+		return "", err
+	}
+
+	calculated := rules.Calculate(ctx, tableID, stored)
+
+	changes := map[string]map[string]any{}
+	for i, row := range stored {
+		id := fmt.Sprint(row["id"])
+		if d.closed[id] {
+			continue
+		}
+
+		for _, field := range fields {
+			v, ok := calculated[i][field]
+			if !ok || sameValue(row[field], v) {
+				continue
+			}
+
+			if changes[field] == nil {
+				changes[field] = map[string]any{}
+			}
+
+			changes[field][id] = v
+		}
+	}
+
+	changed := map[string]bool{}
+	for _, field := range slices.Sorted(maps.Keys(changes)) {
+		if err := updateColumnTx(ctx, tx, name, field, changes[field]); err != nil {
+			return "", err
+		}
+
+		for id := range changes[field] {
+			changed[id] = true
+		}
+	}
+
+	if err := d.saveParentsTx(ctx, tx, tableID, slices.Sorted(maps.Keys(changed))); err != nil {
+		return "", err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+
+	return ids[len(ids)-1], nil
+}
+
+// saveParentsTx saves the parents of a table's lines again.
+func (d *docSave) saveParentsTx(ctx context.Context, tx *sql.Tx, tableID string, lines []string) error {
+	t := d.tables[tableID]
+	if t == nil || t.linesOf == "" || len(lines) == 0 {
+		return nil
+	}
+
+	if _, err := d.table(ctx, tx, t.linesOf); err != nil {
+		return err
+	}
+
+	parents, err := lineParentsTx(ctx, tx, tableID, lines)
+	if err != nil {
+		return err
+	}
+
+	for _, parent := range slices.Sorted(maps.Values(parents)) {
+		if err := d.touch(ctx, tx, t.linesOf, parent); err != nil {
+			return err
+		}
+	}
+
+	return d.finishTx(ctx, tx)
+}
+
+// updateColumnTx sets one column of many rows, each to its own value, in
+// one statement.
+func updateColumnTx(ctx context.Context, tx *sql.Tx, table, field string, values map[string]any) error {
+	column, err := quoteIdent(field)
+	if err != nil {
+		return err
+	}
+
+	ids := slices.Sorted(maps.Keys(values))
+	cases := strings.Repeat(" WHEN ? THEN ?", len(ids))
+	args := make([]any, 0, 3*len(ids))
+	for _, id := range ids {
+		args = append(args, id, values[id])
+	}
+
+	args = append(args, toInterfaceSlice(ids)...)
+	_, err = tx.ExecContext(ctx, "UPDATE `"+table+"` SET "+column+" = CASE id"+cases+" END WHERE id IN ("+sqlPlaceholders(len(ids))+")", args...)
+
+	var mysqlErr *mysql.MySQLError
+	if errors.As(err, &mysqlErr) && slices.Contains(rejectedValueErrors, mysqlErr.Number) {
+		return model.ErrValueRejected
+	}
+
+	return err
+}
