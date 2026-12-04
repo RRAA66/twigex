@@ -150,6 +150,48 @@ func (c formulaCalc) evaluate(spec *model.FormulaSpec) any {
 		}
 
 		return aggregate(fn, nums)
+	case "SUBTRACT":
+		// Like SUM, an answer with no number is skipped, so the first number
+		// left is the one the rest come off.
+		var nums []float64
+		for _, a := range args {
+			if n := jsToNumber(a); !math.IsNaN(n) && !math.IsInf(n, 0) {
+				nums = append(nums, n)
+			}
+		}
+
+		if len(nums) == 0 {
+			return ""
+		}
+
+		out := nums[0]
+		for _, n := range nums[1:] {
+			out -= n
+		}
+
+		return out
+	case "DIVIDE":
+		// An empty answer is not skipped, as it would change what is divided
+		// by: it makes the result empty, as a zero does.
+		if len(args) == 0 {
+			return ""
+		}
+
+		out := jsToNumber(args[0])
+		if math.IsNaN(out) || math.IsInf(out, 0) {
+			return ""
+		}
+
+		for _, a := range args[1:] {
+			n := jsToNumber(a)
+			if math.IsNaN(n) || math.IsInf(n, 0) || n == 0 {
+				return ""
+			}
+
+			out /= n
+		}
+
+		return out
 	case "ROUND", "ROUNDUP", "ROUNDDOWN":
 		n := jsToNumber(arg(0))
 		if math.IsNaN(n) || math.IsInf(n, 0) {
