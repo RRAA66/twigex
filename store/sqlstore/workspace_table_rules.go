@@ -361,6 +361,38 @@ func (w *workspaceRepository) LinesOrderSQL(ctx context.Context, tableID string)
 		"ORDER BY par.created_at DESC, lp.parent_id, lp.position, main.created_at DESC, main.id DESC", nil
 }
 
+// CountLines counts a table's live rows and those with no place under a
+// parent. Both read keys only: the table's primary key and the places'.
+func (w *workspaceRepository) CountLines(ctx context.Context, tableID string) (model.LinesNow, error) {
+	var now model.LinesNow
+	var name string
+	if err := w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
+		return now, err
+	}
+
+	table, err := quoteIdent(name)
+	if err != nil {
+		return now, err
+	}
+
+	var placeCollation string
+	err = w.Db.QueryRowContext(ctx, `SELECT COLLATION_NAME FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workspace_line_positions' AND COLUMN_NAME = 'row_id'`).Scan(&placeCollation)
+	if err != nil {
+		return now, err
+	}
+
+	if !identifierPattern.MatchString(placeCollation) {
+		return now, fmt.Errorf("unexpected collation %q", placeCollation)
+	}
+
+	err = w.Db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(lp.row_id IS NULL), 0) FROM `+table+` AS main
+		LEFT JOIN workspace_line_positions lp ON lp.row_id = main.id COLLATE `+placeCollation+`
+		WHERE main.deleted_at IS NULL OR main.deleted_at = 0`).Scan(&now.Lines, &now.NoParent)
+
+	return now, err
+}
+
 // GetLinesOf gives the live lines of the parent rows, by each table marked
 // as lines of parentTableID.
 func (w *workspaceRepository) GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error) {

@@ -485,3 +485,23 @@ func TestATableThatIsNotLinesKeepsNoLinesOrder(t *testing.T) {
 		t.Errorf("order %q, err %v, want none", order, err)
 	}
 }
+
+func TestCountLinesGivesTheLinesAndThoseWithoutAParentAsTheyAreNow(t *testing.T) {
+	w := setupInvoiceLines(t, true)
+	for _, line := range []string{"l1", "l2"} {
+		if err := linkLine(w, line, []string{"p1"}, nil); err != nil {
+			t.Fatalf("link %s: %v", line, err)
+		}
+	}
+
+	mustExec(t, "UPDATE zz_items SET deleted_at = 5 WHERE id = 'l4'")
+
+	got, err := w.CountLines(context.Background(), "t-items")
+	if err != nil {
+		t.Fatalf("CountLines: %v", err)
+	}
+
+	if want := (model.LinesNow{Lines: 3, NoParent: 1}); got != want {
+		t.Errorf("counted %+v, want %+v", got, want)
+	}
+}

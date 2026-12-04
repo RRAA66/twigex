@@ -324,6 +324,42 @@ type linesOrderStore struct {
 	order string
 }
 
+type linesNowStore struct {
+	fakeAccessWorkspaceStore
+	rules []model.WorkspaceTableRules
+}
+
+func (f *linesNowStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return f.rules, nil
+}
+
+func (f *linesNowStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{}, nil
+}
+
+func (f *linesNowStore) CountLines(context.Context, string) (model.LinesNow, error) {
+	return model.LinesNow{Lines: 13, NoParent: 2}, nil
+}
+
+func TestTheRulesViewOfATableOfLinesCountsItsLinesNow(t *testing.T) {
+	marked := model.WorkspaceTableRules{TableID: "t-items", LinesOfTableID: "t-inv", ConvertedAt: 5, Conversion: &model.LinesConvertPreview{Lines: 10, Placed: 10}}
+	a := &App{Store: store.Store{Workspace: &linesNowStore{rules: []model.WorkspaceTableRules{marked}}}}
+
+	view, appErr := a.tableRulesView(context.Background(), "ws", "t-items")
+	if appErr != nil {
+		t.Fatalf("view: %v", appErr)
+	}
+
+	if view.LinesNow == nil || *view.LinesNow != (model.LinesNow{Lines: 13, NoParent: 2}) {
+		t.Errorf("lines now %+v, want 13 lines and 2 without a parent beside the stored conversion", view.LinesNow)
+	}
+
+	view, _ = (&App{Store: store.Store{Workspace: &linesNowStore{}}}).tableRulesView(context.Background(), "ws", "t-inv")
+	if view.LinesNow != nil {
+		t.Errorf("a table that is not lines was counted: %+v", view.LinesNow)
+	}
+}
+
 func (f *linesOrderStore) LinesOrderSQL(context.Context, string) (string, error) { return f.order, nil }
 
 func TestATableOfLinesWithNoSortChosenKeepsItsParentsLinesTogether(t *testing.T) {
