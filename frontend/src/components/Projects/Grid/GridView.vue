@@ -709,7 +709,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         :title="t('projects.grid_view.pick_a_date')"
                                         @click.stop="openDatePicker($event, item, colIndex, header)"
                                     >
+                                        <LockClosedIcon
+                                            v-if="isReadOnlyHeader(header)"
+                                            class="h-3 w-3 flex-none text-red-400"
+                                            data-read-only-date
+                                            aria-hidden="true"
+                                        />
                                         <CalendarIcon
+                                            v-else
                                             class="h-4 w-4 flex-none text-gray-400"
                                             aria-hidden="true"
                                         />
@@ -773,7 +780,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 openDatePicker($event, item, colIndex, header)
                                             "
                                         >
+                                            <LockClosedIcon
+                                                v-if="isReadOnlyHeader(header)"
+                                                class="h-3 w-3 flex-none text-red-400"
+                                                data-read-only-date
+                                                aria-hidden="true"
+                                            />
                                             <CalendarIcon
+                                                v-else
                                                 class="h-4 w-4 flex-none text-gray-400"
                                                 aria-hidden="true"
                                             />
@@ -1445,6 +1459,7 @@ const {
     toggle: toggleDatePickerPopover,
 } = useDatePickerPopover({
     canOpen: (_item, colIndex) => canEditCell(tableHeaders.value[colIndex]),
+    isReadOnly: (_item, colIndex) => isReadOnlyHeader(tableHeaders.value[colIndex]),
     onOpen: (item) => bumpRowEdit(item.id),
 });
 
@@ -1534,8 +1549,8 @@ const canEditRow = computed(() => {
 });
 // Fields the user's role may see but not change, as the page's rows name them.
 const readOnlyFields = ref(new Set());
-const canEditCell = (header) =>
-    canEditRow.value && !header?.read_only && !readOnlyFields.value.has(header?.name);
+const isReadOnlyHeader = (header) => !!header?.read_only || readOnlyFields.value.has(header?.name);
+const canEditCell = (header) => canEditRow.value && !isReadOnlyHeader(header);
 const canCreateRow = computed(() => {
     if (props.isSingleSelect) return canManageOptions.value;
 
