@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS workspace_line_positions (
     table_id  VARCHAR(36) NOT NULL,
     parent_id VARCHAR(36) NOT NULL,
     position  INT         NOT NULL,
+    parent_created_at BIGINT NULL,
     PRIMARY KEY (row_id),
-    KEY idx_line_positions_parent (table_id, parent_id, position)
+    KEY idx_line_positions_parent (table_id, parent_id, position),
+    KEY idx_line_positions_order (table_id, parent_created_at DESC, parent_id, position)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
