@@ -437,6 +437,10 @@ const handleClickOutside = (event) => {
     // before confirmSingleLinkTruncate runs.
     if (showSingleLinkConfirm.value) return;
 
+    // A select inside the popover lists its options in a portal outside it;
+    // picking one with the mouse is not a click outside.
+    if (event.target instanceof Element && event.target.closest('[role="listbox"]')) return;
+
     const popoverContentElement =
         popoverContent.value instanceof Element
             ? popoverContent.value
