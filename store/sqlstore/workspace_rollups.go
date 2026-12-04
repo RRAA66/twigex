@@ -109,10 +109,20 @@ func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQ
 		}
 	}
 
+	// Checked per joined row, so a rule costs what the linked rows do, not the
+	// source table.
+	var scope string
+	var scopeArgs []any
+	if f := q.Scope[first.TableID]; f.SQL != "" {
+		scope = " AND EXISTS (SELECT 1 FROM " + table + " main WHERE main.id = s.id AND (" + f.SQL + "))"
+		scopeArgs = f.Args
+	}
+
 	for chunk := range slices.Chunk(q.RowIDs, rollupBatch) {
+		args := append([]any{link.junctionID}, toInterfaceSlice(chunk)...)
 		rows, err := w.Db.QueryContext(ctx, "SELECT j."+key+", "+strings.Join(aggregates, ", ")+" FROM "+junction+" j JOIN "+table+" s ON s.id = j."+linked+" COLLATE "+collation+
-			" WHERE j.parent_table_id = ? AND j."+key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0) GROUP BY j."+key,
-			append([]any{link.junctionID}, toInterfaceSlice(chunk)...)...)
+			" WHERE j.parent_table_id = ? AND j."+key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"+scope+" GROUP BY j."+key,
+			append(args, scopeArgs...)...)
 		if err != nil {
 			return err
 		}

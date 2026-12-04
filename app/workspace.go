@@ -3220,7 +3220,7 @@ func (a *App) GetSubtasks(ctx context.Context, workspaceID, tableID, parentID st
 	}
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
-	a.withCalculatedValues(ctx, tableID, headers, subtasks)
+	a.withCalculatedValues(a.withRollupViewer(ctx, user, workspaceID), tableID, headers, subtasks)
 	a.hydrateLinkedAndSingleSelect(ctx, subtasks, headers)
 	a.restrictLinkedItems(ctx, subtasks, headers, user, workspaceID)
 
@@ -3770,7 +3770,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 	// appended beneath them are not.
 	items = a.keepVisibleRows(dbCtx, items, q.tableName, q.access)
 
-	a.withCalculatedValues(dbCtx, tableID, q.headers, items)
+	a.withCalculatedValues(a.withRollupViewer(dbCtx, user, workspaceID), tableID, q.headers, items)
 	a.hydrateLinkedAndSingleSelect(dbCtx, items, q.headers)
 	a.restrictLinkedItems(dbCtx, items, q.headers, user, workspaceID)
 	a.hydrateFileAttachments(dbCtx, items, q.headers, tableID)
@@ -6562,7 +6562,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 
 				items = a.keepVisibleRows(context.Background(), items, rawName, a.rowScopeFilter(va, userID, table.ID))
 
-				a.withCalculatedValues(context.Background(), rt.ID, headers, items)
+				a.withCalculatedValues(withRollupAccess(context.Background(), va, userID), rt.ID, headers, items)
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
 				a.hideUnseenLinks(context.Background(), items, headers, userID, func(tableID string) model.SQLFilter {
 					return a.rowScopeFilter(va, userID, tableID)
