@@ -1761,6 +1761,7 @@
     "projects.grid_view.selected": "Wybrano:",
     "projects.grid_view.columns": "kolumna(y)",
     "projects.grid_view.this_formula_description": "Ta formuła obliczy wartości, używając",
+    "projects.grid_view.first_picked_column": "Pierwsza wybrana kolumna jest pierwsza: odejmuje się od niej pozostałe albo dzieli się ją przez pozostałe.",
     "projects.grid_view.same_folmula": "tej samej kolumny",
     "projects.grid_view.linked_table": "Połączona tabela",
     "projects.grid_view.new_field_name": "nowa nazwa pola",
