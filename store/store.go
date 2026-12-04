@@ -792,6 +792,11 @@ type WorkspaceStore interface {
 	GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error)
 	ReadLinesSnapshot(ctx context.Context, q model.LinesQuery) (*model.LinesSnapshot, error)
 	ApplyLinesConversion(ctx context.Context, c model.LinesConversionWrite) error
+	// LinesOrderSQL orders the grid of a table of lines that has no sort
+	// chosen; "" for any other table.
+	LinesOrderSQL(ctx context.Context, tableID string) (string, error)
+	// CountLines counts a table's live rows and those with no parent.
+	CountLines(ctx context.Context, tableID string) (model.LinesNow, error)
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	SetDocumentRules(rules model.DocumentRules)
 	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
