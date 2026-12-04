@@ -390,6 +390,13 @@ func (a *App) viewAudience(ctx context.Context, viewID string) (map[string]bool,
 // put it in place of the row they hold. Rows of single-select tables are
 // options, not tasks, so they go to everyone who can see the table.
 func (a *App) publishTaskRow(ctx context.Context, kind, workspaceID, tableID, taskID string) {
+	a.publishRowChange(ctx, kind, workspaceID, tableID, taskID)
+	a.publishRollupParents(ctx, workspaceID, a.rollupParentsOf(ctx, tableID, []string{taskID}))
+}
+
+// publishRowChange publishes one row; the rows whose rollups read it are not
+// sent, so that a rollup's own update does not start another.
+func (a *App) publishRowChange(ctx context.Context, kind, workspaceID, tableID, taskID string) {
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 
