@@ -9,6 +9,10 @@ import "errors"
 // another parent, take it from its parent, or give it two parents.
 var ErrLineParentFixed = errors.New("a line stays with its parent")
 
+// ErrFieldUsedByRules is returned for a delete of a field a table rule sets
+// or reads.
+var ErrFieldUsedByRules = errors.New("the field is used by a table rule")
+
 // WorkspaceTableRules are the rules a table keeps whatever saves its rows:
 // the table it holds the lines of, if any, and its totals, numbering and
 // fetched values.

@@ -3967,6 +3967,7 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 }
 
 func (w *workspaceRepository) DeleteTableField(workspaceID string, tableID string, fieldID string, parentFieldID string) error {
+	ctx := context.Background()
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return err
@@ -3977,6 +3978,23 @@ func (w *workspaceRepository) DeleteTableField(workspaceID string, tableID strin
 			tx.Rollback()
 		}
 	}()
+
+	columns, err := fieldColumnsTx(ctx, tx, fieldID, parentFieldID)
+	if err != nil {
+		return err
+	}
+
+	for _, c := range columns {
+		var used bool
+		if used, err = columnInTableRulesTx(ctx, tx, c); err != nil {
+			return err
+		}
+
+		if used {
+			err = model.ErrFieldUsedByRules
+			return err
+		}
+	}
 
 	_, err = tx.Exec("UPDATE workspace_fields SET deleted_at = UNIX_TIMESTAMP() WHERE workspace_id = ? AND table_id = ? AND id = ?", workspaceID, tableID, fieldID)
 	if err != nil {
@@ -4001,6 +4019,12 @@ func (w *workspaceRepository) DeleteTableField(workspaceID string, tableID strin
 		fieldID, parentFieldID)
 	if err != nil {
 		return err
+	}
+
+	for _, c := range columns {
+		if err = dropColumnFromAppsTx(ctx, tx, c); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()
@@ -9073,6 +9097,11 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 		if fields == nil {
 			fields = make([]model.WorkspaceAppSectionField, 0)
 		}
+
+		// A field of a deleted column would show as an empty text box.
+		fields = slices.DeleteFunc(fields, func(f model.WorkspaceAppSectionField) bool {
+			return f.WorkspaceFieldID == "" && model.SystemFieldData(sections[i].TableID, f.HeaderName) == nil
+		})
 
 		for j := range fields {
 			if fields[j].FieldType == "text" {

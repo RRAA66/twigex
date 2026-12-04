@@ -804,6 +804,9 @@ type WorkspaceStore interface {
 	CountLines(ctx context.Context, tableID string) (model.LinesNow, error)
 	// BackfillLinePositionDates gives places without their parent's date one.
 	BackfillLinePositionDates(ctx context.Context) error
+	// DeleteSectionFieldsOfDeletedColumns removes app section fields whose
+	// column is gone.
+	DeleteSectionFieldsOfDeletedColumns(ctx context.Context) error
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	SetDocumentRules(rules model.DocumentRules)
 	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)

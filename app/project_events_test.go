@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -778,5 +779,24 @@ func TestAFormulaThatCannotWorkIsRefused(t *testing.T) {
 		if appErr == nil || appErr.ID != "workspace.field_formula_invalid" {
 			t.Errorf("formula %+v: got %v, want workspace.field_formula_invalid", formula, appErr)
 		}
+	}
+}
+
+type fakeRuledFieldDeleteStore struct{ fakeFieldDeleteStore }
+
+func (fakeRuledFieldDeleteStore) DeleteTableField(_, _, _, _ string) error {
+	return fmt.Errorf("delete: %w", model.ErrFieldUsedByRules)
+}
+
+func TestDeletingAFieldATableRuleUsesIsAConflict(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeRuledFieldDeleteStore{fakeFieldDeleteStore{a.Store.Workspace.(perUserRoleStore)}}
+
+	_, appErr := a.DeleteWorkspaceTableField(context.Background(), "ws-a", "t-a", "field-1", false, "", workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusConflict || appErr.ID != "workspace.field_used_by_rules" {
+		t.Fatalf("got %v, want 409 workspace.field_used_by_rules", appErr)
+	}
+	if data := received(clients["member"]); data != nil {
+		t.Errorf("a refused delete was published: %v", data)
 	}
 }

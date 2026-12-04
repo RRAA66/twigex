@@ -2236,6 +2236,10 @@
     "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs vai datums no formulas), to nevar ievadīt."
   },
   {
+    "id": "workspace.field_used_by_rules",
+    "translation": "Šo lauku izmanto tabulas noteikumi (rindas, kopsummas, dokumenta numurs, ielasītās vērtības vai datuma formula). Vispirms noņemiet to tabulas izvēlnē \"Rindas un noteikumi\"."
+  },
+  {
     "id": "workspace.row_changed",
     "translation": "Kāds pa to laiku mainīja šo rindu. Ielādējiet to no jauna un mēģiniet vēlreiz."
   },
