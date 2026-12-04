@@ -4,6 +4,7 @@
 package app
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -144,6 +145,48 @@ func TestRoundDecimalsRoundsByTheWrittenDigits(t *testing.T) {
 	for _, tc := range cases {
 		if got := roundDecimals(tc.n, tc.places, math.Round); got != tc.want {
 			t.Errorf("roundDecimals(%v, %v) = %v, want %v", tc.n, tc.places, got, tc.want)
+		}
+	}
+}
+
+// The same inputs and outputs are checked by SUBTRACT_DIVIDE_VECTORS in
+// frontend/src/utils/projects/__tests__/formulas.spec.js, so the page and the
+// server agree. An answer is a number, a text or an empty text.
+func TestSimpleSubtractDivide(t *testing.T) {
+	cases := []struct {
+		fn     string
+		values []any
+		want   string
+	}{
+		{"SUBTRACT", []any{10.0, 3.0, 2.0}, "5"},
+		{"SUBTRACT", []any{10.0}, "10"},
+		{"SUBTRACT", []any{"10", "2.5"}, "7.5"},
+		{"SUBTRACT", []any{10.0, "", 4.0}, "6"},
+		{"SUBTRACT", []any{"", 10.0, 4.0}, "6"},
+		{"SUBTRACT", []any{"", ""}, ""},
+		{"SUBTRACT", []any{}, ""},
+		{"DIVIDE", []any{20.0, 4.0, 5.0}, "1"},
+		{"DIVIDE", []any{10.0, 4.0}, "2.5"},
+		{"DIVIDE", []any{10.0}, "10"},
+		{"DIVIDE", []any{10.0, 0.0}, ""},
+		{"DIVIDE", []any{10.0, 2.0, 0.0}, ""},
+		{"DIVIDE", []any{0.0, 5.0}, "0"},
+		{"DIVIDE", []any{10.0, ""}, ""},
+		{"DIVIDE", []any{"", 5.0}, ""},
+		{"DIVIDE", []any{}, ""},
+	}
+
+	for _, tc := range cases {
+		row := map[string]any{}
+		spec := model.FormulaSpec{Name: tc.fn}
+		for i, v := range tc.values {
+			name := fmt.Sprintf("f%d", i)
+			row[name] = v
+			spec.Args = append(spec.Args, model.FormulaArg{Type: "field", Value: name})
+		}
+
+		if got := formCalculation(&spec, calculationRow(row), time.UTC, time.Now()); got != tc.want {
+			t.Errorf("%s of %v: got %q, want %q", tc.fn, tc.values, got, tc.want)
 		}
 	}
 }
