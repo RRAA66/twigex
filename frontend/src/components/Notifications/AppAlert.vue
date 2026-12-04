@@ -5,9 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
     <!-- Global notification live region, render this permanently at the end of the document -->
+    <!-- Above every dialog, so an error a dialog's save meets is not hidden behind its backdrop -->
     <div
         aria-live="assertive"
-        class="z-50 pointer-events-none fixed inset-0 flex items-end px-4 py-6 sm:items-start sm:p-6"
+        class="z-[10001] pointer-events-none fixed inset-0 flex items-end px-4 py-6 sm:items-start sm:p-6"
     >
         <div class="flex w-full flex-col items-center space-y-4 sm:items-end">
             <!-- Notification panel, dynamically insert this into the live region when it needs to be displayed -->

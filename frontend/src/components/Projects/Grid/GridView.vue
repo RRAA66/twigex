@@ -25,6 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :can-edit-fields="canEditFields"
                 :can-manage-fields="canManageFields"
                 :read-only-fields="readOnlyFields"
+                :view-id="selectedView?.id ?? null"
                 @reorder="onHeaderDrop"
                 @resize-start="startResize"
                 @open-menu="(event, header) => toggleItemMenuPopover(event, header, 'field')"
@@ -1093,6 +1094,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :visible="itemPopoverVisible && parentComp === 'field'"
             :anchor="itemPopoverAnchor"
             :field="activePopoverItem"
+            :view-id="selectedView?.id ?? null"
             @close="
                 itemPopoverVisible = false;
                 activePopoverItem = null;

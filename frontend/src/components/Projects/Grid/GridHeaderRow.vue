@@ -157,6 +157,7 @@ const props = defineProps({
     // The fields the user's role may see but not change, marked so they know
     // before they click.
     readOnlyFields: { type: Set, default: () => new Set() },
+    viewId: { type: String, default: null },
 });
 
 const emit = defineEmits(["reorder", "resize-start", "open-menu", "add-field", "update-header"]);
@@ -208,7 +209,7 @@ const saveHeaderValue = (index) => {
         .updateDisplayName({
             workspace_id: route.params.id,
             table_id: tableID,
-            view_id: route.params.fid,
+            view_id: props.viewId || route.params.fid,
             header_name: editableHeader.header_name,
             display_name: valueToSave,
             visible: headers.value[index].visible,

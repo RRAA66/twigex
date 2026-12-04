@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { describe, expect, it, vi } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import GridHeaderRow from "@/components/Projects/Grid/GridHeaderRow.vue";
+import workspaceService from "@/services/workspaceService";
 
-vi.mock("@/services/workspaceService", () => ({ default: {} }));
+vi.mock("@/services/workspaceService", () => ({ default: { updateDisplayName: vi.fn() } }));
 
 async function mountHeaders(props) {
     const pinia = createPinia();
@@ -16,10 +17,10 @@ async function mountHeaders(props) {
 
     const router = createRouter({
         history: createMemoryHistory(),
-        routes: [{ path: "/:pathMatch(.*)*", component: { template: "<div/>" } }],
+        routes: [{ path: "/projects/:id/grid/:tid/view/:fid", component: { template: "<div/>" } }],
     });
 
-    await router.push("/p/w1/t1");
+    await router.push("/projects/w1/grid/t1/view/view-of-another-table");
     await router.isReady();
 
     return mount(GridHeaderRow, {
@@ -54,5 +55,30 @@ describe("GridHeaderRow", () => {
         const wrapper = await mountHeaders({});
 
         expect(readOnlyMarks(wrapper)).toEqual([false, false, false]);
+    });
+
+    it("renames a column in the view the grid shows, not the one the address names", async () => {
+        workspaceService.updateDisplayName.mockResolvedValue({ data: {} });
+        const wrapper = await mountHeaders({
+            canEditFields: true,
+            tableId: "t1",
+            viewId: "shown-view",
+        });
+
+        await wrapper.findAll(".header-cell")[2].trigger("dblclick");
+        const input = wrapper.find(".header-cell input");
+
+        await input.setValue("Due on");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+
+        expect(workspaceService.updateDisplayName).toHaveBeenCalledWith(
+            expect.objectContaining({
+                table_id: "t1",
+                view_id: "shown-view",
+                header_name: "amount",
+                display_name: "Due on",
+            }),
+        );
     });
 });
