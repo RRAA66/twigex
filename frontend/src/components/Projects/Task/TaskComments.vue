@@ -76,7 +76,10 @@ const loadComments = async () => {
 
         if (activityUserIds.length) await userStore.ensureUsers(activityUserIds);
 
-        const deps = { getUser: userStore.getUserById, translate: (key) => t.value(key) };
+        const deps = {
+            getUser: userStore.getUserById,
+            translate: (key, params) => t.value(key, params),
+        };
         const rows = response.data
             .map((entry) => toActivityRow(entry, deps))
             .sort((a, b) => new Date(a.dateTime) - new Date(b.dateTime));
