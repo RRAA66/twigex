@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
@@ -159,7 +160,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 	}
 
 	var rollups []tableRollup
-	if change.task != nil {
+	if change.task != nil && slices.ContainsFunc(change.headers, func(h model.WorkspaceHeaders) bool { return h.HeaderUsage == "calculations" }) {
 		if engine := a.tableCalculationsOf(ctx, change.tableID); engine != nil {
 			rollups = engine.rollups
 		}
