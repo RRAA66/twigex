@@ -150,3 +150,46 @@ func TestFormCalculationWorksOutAnAdvancedFormula(t *testing.T) {
 		}
 	}
 }
+
+// The same inputs and outputs are checked by SUBTRACT_DIVIDE_VECTORS in
+// frontend/src/utils/projects/__tests__/formulas.spec.js and by
+// TestSimpleSubtractDivide, so the page and both server paths agree.
+func TestAppCalculationSubtractsAndDivides(t *testing.T) {
+	cases := []struct {
+		fn     string
+		values []interface{}
+		want   string
+	}{
+		{"SUBTRACT", []interface{}{10.0, 3.0, 2.0}, "5"},
+		{"SUBTRACT", []interface{}{10.0}, "10"},
+		{"SUBTRACT", []interface{}{"10", "2.5"}, "7.5"},
+		{"SUBTRACT", []interface{}{10.0, "", 4.0}, "6"},
+		{"SUBTRACT", []interface{}{"", 10.0, 4.0}, "6"},
+		{"SUBTRACT", []interface{}{"", ""}, ""},
+		{"SUBTRACT", []interface{}{}, ""},
+		{"DIVIDE", []interface{}{20.0, 4.0, 5.0}, "1"},
+		{"DIVIDE", []interface{}{10.0, 4.0}, "2.5"},
+		{"DIVIDE", []interface{}{10.0}, "10"},
+		{"DIVIDE", []interface{}{10.0, 0.0}, ""},
+		{"DIVIDE", []interface{}{10.0, 2.0, 0.0}, ""},
+		{"DIVIDE", []interface{}{0.0, 5.0}, "0"},
+		{"DIVIDE", []interface{}{10.0, ""}, ""},
+		{"DIVIDE", []interface{}{"", 5.0}, ""},
+		{"DIVIDE", []interface{}{}, ""},
+	}
+
+	for _, tc := range cases {
+		answers := map[string]interface{}{}
+		args := make([]map[string]interface{}, len(tc.values))
+		for i, v := range tc.values {
+			name := "f" + strconv.Itoa(i)
+			answers[name] = v
+			args[i] = fieldArg(name)
+		}
+
+		got, ok := appCalculation(formula(tc.fn, args...), nil, answers)
+		if got != tc.want || !ok {
+			t.Errorf("%s of %v: got %q, %v; want %q, true", tc.fn, tc.values, got, ok, tc.want)
+		}
+	}
+}
