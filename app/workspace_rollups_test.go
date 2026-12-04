@@ -8,16 +8,21 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
 type rollupStore struct {
 	fakeDocumentStore
 	asked int
+	last  model.RollupQuery
 }
+
+func (s *rollupStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
 
 func (s *rollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
 	s.asked++
+	s.last = q
 	out := make([]model.RollupValues, len(q.Rollups))
 	for i, r := range q.Rollups {
 		switch r.Op {
@@ -65,7 +70,7 @@ func TestRowsCarryTheRollupsOfTheirLinkedRowsAndCalculationsMayReadThem(t *testi
 	a, s, headers := rollupFixture()
 	rows := []map[string]any{{"id": "c1", "billed": "stale"}, {"id": "c2"}, {"id": "c3"}}
 
-	a.withCalculatedValues(context.Background(), "t-c", headers, rows)
+	a.withCalculatedValues(withEveryRollupRow(context.Background()), "t-c", headers, rows)
 
 	want := []map[string]any{
 		{"billed": "14.5", "invoices": "2", "last": "2026-05-01", "twice": "29"},
@@ -86,10 +91,113 @@ func TestRowsCarryTheRollupsOfTheirLinkedRowsAndCalculationsMayReadThem(t *testi
 	}
 }
 
+type rollupAccess struct {
+	openAccess
+	scopes     []model.RowScope
+	hidden     map[string]string
+	unreadable bool
+}
+
+func (r rollupAccess) RowScopes(string) []model.RowScope { return r.scopes }
+
+func (r rollupAccess) RestrictedFields(string) map[string]string { return r.hidden }
+
+func (r rollupAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	if r.unreadable {
+		return nil
+	}
+
+	return tables
+}
+
+func rollupRowsFor(access interfaces.WorkspaceAccess) (map[string]any, *rollupStore) {
+	a, s, headers := rollupFixture()
+	rows := []map[string]any{{"id": "c1"}}
+	ctx := context.Background()
+	if access != nil {
+		ctx = withRollupAccess(ctx, access, "anna")
+	}
+
+	a.withCalculatedValues(ctx, "t-c", headers, rows)
+
+	return rows[0], s
+}
+
+func TestARollupCountsOnlyTheLinkedRowsTheViewerMaySee(t *testing.T) {
+	_, s := rollupRowsFor(rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}})
+	scope := s.last.Scope["t-i"]
+	if scope.SQL != "`created_by` = ?" || len(scope.Args) != 1 || scope.Args[0] != "anna" {
+		t.Errorf("scope = %+v, want the rows the viewer created", scope)
+	}
+
+	_, s = rollupRowsFor(rollupAccess{})
+	if scope := s.last.Scope["t-i"]; scope.SQL != "" {
+		t.Errorf("a viewer who sees every row got the scope %q", scope.SQL)
+	}
+
+	_, s = rollupRowsFor(nil)
+	if s.asked != 0 {
+		t.Error("a path with no viewer read the linked rows")
+	}
+}
+
+func TestARollupIsEmptyWhereTheViewerMayNotReadItsSource(t *testing.T) {
+	cases := map[string]rollupAccess{
+		"hidden field":     {hidden: map[string]string{"total": model.FieldAccessHidden}},
+		"unreadable table": {unreadable: true},
+		"no viewer":        {},
+	}
+
+	for name, access := range cases {
+		var row map[string]any
+		var s *rollupStore
+		if name == "no viewer" {
+			row, s = rollupRowsFor(nil)
+		} else {
+			row, s = rollupRowsFor(access)
+		}
+
+		if row["billed"] != "" || row["last"] != "" {
+			t.Errorf("%s: billed = %v, last = %v, want both empty", name, row["billed"], row["last"])
+		}
+
+		if name == "hidden field" && row["invoices"] != "2" {
+			t.Errorf("%s: a count of the rows visible reads no hidden field, got %v", name, row["invoices"])
+		}
+
+		if name != "hidden field" && s.asked != 0 {
+			t.Errorf("%s: the linked rows were read", name)
+		}
+	}
+}
+
+func TestARollupsViewDiffersOnlyForAViewerWithLessThanEveryRow(t *testing.T) {
+	a, _, _ := rollupFixture()
+	spec, _ := rollupFormula("SUM").Rollup()
+	rollups := []tableRollup{{name: "billed", spec: spec}}
+
+	cases := []struct {
+		name   string
+		access rollupAccess
+		differ bool
+	}{
+		{"sees every row", rollupAccess{}, false},
+		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, true},
+		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, true},
+		{"unreadable table", rollupAccess{unreadable: true}, true},
+	}
+
+	for _, c := range cases {
+		if got := a.rollupsDiffer(c.access, "anna", rollups); got != c.differ {
+			t.Errorf("%s: differs = %v, want %v", c.name, got, c.differ)
+		}
+	}
+}
+
 func TestAFooterTotalsARollupOverEveryRowInBatches(t *testing.T) {
 	a, s, headers := rollupFixture()
 	q := &gridQuery{headers: headers, isColumn: func(string) bool { return true }}
-	engine := a.tableCalculationsOf(context.Background(), "t-c")
+	engine := a.tableCalculationsOf(withEveryRollupRow(context.Background()), "t-c")
 	cols, columns, dates := footerColumns(q, engine)
 
 	if !slices.Contains(columns, "id") {
@@ -140,6 +248,54 @@ func TestARollupFormulaMustNameWhatItReads(t *testing.T) {
 	for name, c := range cases {
 		if c.f.IsValid() != c.ok {
 			t.Errorf("%s: IsValid = %v, want %v", name, c.f.IsValid(), c.ok)
+		}
+	}
+}
+
+// fakeRollupRowStore gives a row whose table has one rollup, and answers it
+// with the total of the rows the scope lets through.
+type fakeRollupRowStore struct {
+	fakeTaskRowStore
+	meta *model.TableHeaderMeta
+}
+
+func (f fakeRollupRowStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return f.meta, nil
+}
+
+func (f fakeRollupRowStore) GetTableName(tableID string) (string, error) {
+	return "tbl_" + tableID, nil
+}
+
+func (f fakeRollupRowStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
+
+func (f fakeRollupRowStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	total := "100"
+	if q.Scope["t-i"].SQL != "" {
+		total = "40"
+	}
+
+	return []model.RollupValues{{Values: map[string]string{"row-1": total}, Numeric: true}}, nil
+}
+
+func TestAChangeCarriesEachUsersOwnRollup(t *testing.T) {
+	roles := changeRoles{limits: map[string]map[string][]string{"assigned": {"t-i": {"i1"}}}}
+	a, clients := changeApp([]string{"member", "assigned"}, roles)
+	ws := a.Store.Workspace.(perUserRoleStore)
+	a.Store.Workspace = fakeRollupRowStore{
+		fakeTaskRowStore: fakeTaskRowStore{perUserRoleStore: ws},
+		meta:             &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"billed": {FieldType: "calculations", Formula: rollupFormula("SUM")}}},
+	}
+	a.publishProjectChange(context.Background(), projectChange{
+		kind: "task_updated", workspaceID: "ws-a", tableID: "t-c",
+		task:    map[string]interface{}{"id": "row-1", "billed": "100"},
+		headers: []model.WorkspaceHeaders{{Name: "billed", HeaderUsage: "calculations"}},
+	})
+
+	for user, want := range map[string]string{"member": "100", "assigned": "40"} {
+		row, _ := received(clients[user])["task"].(map[string]any)
+		if row["billed"] != want {
+			t.Errorf("%s sees billed = %v, want %s", user, row["billed"], want)
 		}
 	}
 }
