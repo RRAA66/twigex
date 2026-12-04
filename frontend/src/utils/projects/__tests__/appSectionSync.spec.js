@@ -650,6 +650,17 @@ describe("withCalcDecimals", () => {
         expect(fields[0].decimals).toBeUndefined();
     });
 
+    it("gives a subtraction or a division of a decimal field two decimals", () => {
+        const args = ["price", "price"].map((value) => ({ type: "field", value }));
+        const fields = withCalcDecimals([
+            field("price", "decimal"),
+            field("left", "calculations", { name: "SUBTRACT", args }),
+            field("share", "calculations", { name: "DIVIDE", args }),
+        ]);
+
+        expect(fields.map((f) => f.decimals)).toEqual([undefined, 2, 2]);
+    });
+
     it("leaves whole numbers, days, Advanced calculations and rounding as they are", () => {
         const fields = withCalcDecimals([
             field("qty", "number"),
