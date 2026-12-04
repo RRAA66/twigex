@@ -5,10 +5,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -309,5 +311,48 @@ func TestARowsHistoryNamesItsFieldsAndOptions(t *testing.T) {
 	want := []string{"Qty: 10 → 20", "Stage: New → Paid", "Status: <nil> → o-gone", "cdropped: a → b"}
 	if !slices.Equal(got, want) {
 		t.Errorf("history %q, want %q", got, want)
+	}
+}
+
+type setFieldVector struct {
+	Name   string         `json:"name"`
+	Source string         `json:"source"`
+	Fields map[string]any `json:"fields"`
+	Want   string         `json:"want"`
+}
+
+// The vectors are shared with setFields.spec.js, which works them out as the
+// app page previews them.
+func TestASetFieldRuleGivesTheDayTheBrowserShows(t *testing.T) {
+	raw, err := os.ReadFile("testdata/set_field_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []setFieldVector
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &App{}
+	a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+		"invoice_date": {FieldType: "date"},
+		"payment_days": {FieldType: "number"},
+	}}}
+
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			rules := []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Type: "expression", Source: v.Source}}}
+			got := documentRules{a}.SetFields(context.Background(), "t-inv", rules, []map[string]any{v.Fields})[0]["due_date"]
+
+			want := any(v.Want)
+			if v.Want == "" {
+				want = nil
+			}
+
+			if got != want {
+				t.Errorf("got %#v, want %#v", got, want)
+			}
+		})
 	}
 }

@@ -391,8 +391,8 @@ func (fakeFormulaStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, erro
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{}}, nil
 }
 
-// fakeRefreshStore holds a table whose c2 reads c1, and c3 neither; it
-// gives the rows in three batches.
+// fakeRefreshStore holds a table whose c2 reads c1, and c3 neither, with a
+// due date set from c2; it gives the rows in three batches.
 type fakeRefreshStore struct {
 	fakeFormulaStore
 	fields [][]string
@@ -406,6 +406,13 @@ func (f *fakeRefreshStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, e
 		"c2":  {FieldType: "calculations", Formula: expression("[c1] + 1")},
 		"c3":  {FieldType: "calculations", Formula: expression("[qty] - 1")},
 	}}, nil
+}
+
+func (f *fakeRefreshStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return []model.WorkspaceTableRules{{TableID: "t-a", Rules: model.TableRules{SetFields: []model.TableSetField{
+		{Field: "due_date", Formula: *expression("[c2]")},
+		{Field: "start_date", Formula: *expression("[c3]")},
+	}}}}, nil
 }
 
 func (f *fakeRefreshStore) RefreshStoredValues(_ context.Context, _ string, fields []string, after string, _ int) (string, error) {
@@ -429,8 +436,8 @@ func TestChangingAFormulaStoresTheValuesAgain(t *testing.T) {
 	}
 
 	for _, fields := range ws.fields {
-		if !slices.Equal(fields, []string{"c1", "c2"}) {
-			t.Errorf("stored again %v, want c1 and c2, which reads it", fields)
+		if !slices.Equal(fields, []string{"c1", "c2", "due_date"}) {
+			t.Errorf("stored again %v, want c1, c2 and the due date, which read it", fields)
 		}
 	}
 

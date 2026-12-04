@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/twigex/twigex/model"
@@ -31,7 +32,7 @@ type querier interface {
 }
 
 // docTable is a table that takes part in documents: it holds the lines of
-// another table, or another table holds its lines.
+// another table, or another table holds its lines, or its rules set a field.
 type docTable struct {
 	id, name    string
 	linesOf     string
@@ -50,7 +51,17 @@ func (t *docTable) kept(field string) bool {
 		return true
 	}
 
+	if slices.ContainsFunc(t.rules.SetFields, func(r model.TableSetField) bool { return r.Field == field }) {
+		return true
+	}
+
 	return slices.ContainsFunc(t.rules.Totals, func(r model.TableTotalRule) bool { return r.TargetField == field })
+}
+
+// isDocument answers whether the table holds lines or is lines, rather than
+// only keeping fields.
+func (t *docTable) isDocument() bool {
+	return t.linesOf != "" || t.isParent()
 }
 
 type rowRef struct {
@@ -145,7 +156,7 @@ func (d *docSave) table(ctx context.Context, q querier, tableID string) (*docTab
 		return nil, err
 	}
 
-	if t.linesOf == "" && !t.isParent() {
+	if !t.isDocument() && len(t.rules.SetFields) == 0 {
 		d.tables[tableID] = nil
 		return nil, nil
 	}
@@ -485,6 +496,13 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 	if rules := d.w.documentRules; rules != nil {
 		if calculated := rules.Calculate(ctx, t.id, []map[string]any{current}); len(calculated) == 1 {
 			for field, v := range calculated[0] {
+				set[field] = v
+				current[field] = v
+			}
+		}
+
+		for field, v := range setDays(ctx, rules, t, []map[string]any{current})[0] {
+			if !sameDay((*row)[field], v) {
 				set[field] = v
 			}
 		}
@@ -901,7 +919,7 @@ func closest(states map[string]string, ids []string) string {
 func (w *workspaceRepository) GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error) {
 	d := w.newDocSave()
 	t, err := d.table(ctx, w.Db, tableID)
-	if err != nil || t == nil {
+	if err != nil || t == nil || !t.isDocument() {
 		return &model.DocumentState{}, err
 	}
 
@@ -1077,6 +1095,16 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 
 	calculated := rules.Calculate(ctx, tableID, stored)
 
+	worked := make([]map[string]any, len(stored))
+	for i, row := range stored {
+		worked[i] = maps.Clone(row)
+		for field, v := range calculated[i] {
+			worked[i][field] = v
+		}
+	}
+
+	days := setDays(ctx, rules, d.tables[tableID], worked)
+
 	changes := map[string]map[string]any{}
 	for i, row := range stored {
 		id := fmt.Sprint(row["id"])
@@ -1085,8 +1113,14 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 		}
 
 		for _, field := range fields {
-			v, ok := calculated[i][field]
-			if !ok || sameValue(row[field], v) {
+			text, ok := calculated[i][field]
+			var v any = text
+			same := ok && sameValue(row[field], v)
+			if day, isDay := days[i][field]; isDay {
+				v, ok, same = day, true, sameDay(row[field], day)
+			}
+
+			if !ok || same {
 				continue
 			}
 
@@ -1118,6 +1152,29 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 	}
 
 	return ids[len(ids)-1], nil
+}
+
+// setDays works out the days a table's set-field rules give its rows; a
+// table without such rules gives each row none.
+func setDays(ctx context.Context, rules model.DocumentRules, t *docTable, rows []map[string]any) []map[string]any {
+	if t == nil || len(t.rules.SetFields) == 0 {
+		return make([]map[string]any, len(rows))
+	}
+
+	return rules.SetFields(ctx, t.id, t.rules.SetFields, rows)
+}
+
+// sameDay compares a stored DATE with a worked-out day or nil.
+func sameDay(stored, day any) bool {
+	if t, ok := stored.(time.Time); ok {
+		stored = t.Format(time.DateOnly)
+	}
+
+	if blank(stored) || blank(day) {
+		return blank(stored) && blank(day)
+	}
+
+	return strings.HasPrefix(fmt.Sprint(stored), fmt.Sprint(day))
 }
 
 // saveParentsTx saves the parents of a table's lines again.

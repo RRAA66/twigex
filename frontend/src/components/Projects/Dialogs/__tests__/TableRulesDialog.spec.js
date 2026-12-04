@@ -12,6 +12,7 @@ vi.mock("@/services/appService", () => ({
         getTableRules: vi.fn(),
         getAllTablesForUser: vi.fn(),
         getTableFieldsForApp: vi.fn(() => Promise.resolve({ data: [] })),
+        saveTableRules: vi.fn(),
     },
 }));
 
@@ -55,7 +56,7 @@ const convertedView = {
     link_fields: [{ name: "invoice", display_name: "Invoice", target_table_id: "inv" }],
 };
 
-async function mountDialog(view) {
+async function mountDialog(view, previewRows = []) {
     setActivePinia(createPinia());
     appService.getTableRules.mockResolvedValue({ data: view });
     appService.getAllTablesForUser.mockResolvedValue({
@@ -66,8 +67,14 @@ async function mountDialog(view) {
     });
 
     const w = mount(TableRulesDialog, {
-        props: { open: true, workspaceId: "ws", tableId: "items", tableName: "Items" },
-        global: { stubs: { FormDialog: { template: "<div><slot /></div>" } } },
+        props: { open: true, workspaceId: "ws", tableId: "items", tableName: "Items", previewRows },
+        global: {
+            stubs: {
+                FormDialog: {
+                    template: `<div><slot /><button data-test="confirm" @click="$emit('confirm')" /></div>`,
+                },
+            },
+        },
     });
 
     await flushPromises();
@@ -114,5 +121,58 @@ describe("TableRulesDialog", () => {
         ).text();
 
         expect(text).toContain("Its lines: Items.");
+    });
+
+    it("sets a date from a formula on a table without lines, previewed on its rows", async () => {
+        appService.getTableFieldsForApp.mockResolvedValue({
+            data: [
+                { name: "f_date", display_name: "Invoice date", field_type: "date" },
+                { name: "f_days", display_name: "Payment days", field_type: "number" },
+            ],
+        });
+        appService.saveTableRules.mockResolvedValue({
+            data: { rules: { table_id: "items", rules: {} }, lines_tables: [], link_fields: [] },
+        });
+        const rows = [
+            { id: "r1", name: "INV-1", f_date: "2026-10-01", f_days: "14" },
+            { id: "r2", name: "INV-2", f_days: "14" },
+        ];
+        const w = await mountDialog(
+            {
+                rules: {
+                    table_id: "items",
+                    rules: {
+                        set_fields: [
+                            {
+                                field: "due_date",
+                                formula: { type: "expression", source: "[f_date] + [f_days]" },
+                            },
+                        ],
+                    },
+                },
+                lines_tables: [],
+                link_fields: [],
+            },
+            rows,
+        );
+
+        expect(w.find("textarea").element.value).toBe("[Invoice date] + [Payment days]");
+        expect(w.find("[data-test=set-preview]").text()).toMatch(/INV-1: 2026-10-15\s*INV-2: —/);
+
+        await w.find("textarea").setValue('IF([Invoice date] = "", "", [Invoice date] + 1)');
+        expect(w.find("[data-test=set-preview]").text()).toContain("INV-1: 2026-10-02");
+
+        await w.find("[data-test=confirm]").trigger("click");
+        expect(appService.saveTableRules).toHaveBeenCalledWith("ws", "items", {
+            auto_number: null,
+            fetch_from: [],
+            totals: [],
+            set_fields: [
+                {
+                    field: "due_date",
+                    formula: { type: "expression", source: 'IF([f_date] = "", "", [f_date] + 1)' },
+                },
+            ],
+        });
     });
 });

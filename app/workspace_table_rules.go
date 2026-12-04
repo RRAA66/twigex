@@ -48,6 +48,7 @@ func applyTableRules(app *model.WorkspaceApp) {
 
 	for i := range app.Sections {
 		s := &app.Sections[i]
+		setFieldsFromTable(s, own[s.TableID].Rules.SetFields)
 		if !ruled(s.TableID) {
 			continue
 		}
@@ -85,6 +86,23 @@ func applyTableRules(app *model.WorkspaceApp) {
 		}
 
 		s.Fields = fields
+	}
+}
+
+// setFieldsFromTable shows the fields the table's rules set read-only, with
+// the formula the app previews them from.
+func setFieldsFromTable(s *model.WorkspaceAppSection, rules []model.TableSetField) {
+	if len(rules) == 0 {
+		return
+	}
+
+	s.Fields = slices.Clone(s.Fields)
+	for j := range s.Fields {
+		k := slices.IndexFunc(rules, func(r model.TableSetField) bool { return r.Field == s.Fields[j].HeaderName })
+		if k >= 0 {
+			s.Fields[j].ReadOnly = true
+			s.Fields[j].SetFormula = &rules[k].Formula
+		}
 	}
 }
 
@@ -191,7 +209,8 @@ func (a *App) tableRulesView(ctx context.Context, workspaceID, tableID string) (
 }
 
 // SaveTableRules sets the totals, numbering and fetched values of a table
-// that holds lines or whose lines another table holds.
+// that holds lines or whose lines another table holds, and the fields any
+// table's rules set. The rows take the fields set at once.
 func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, rules model.TableRules, user model.User) (*model.TableRulesView, *model.AppError) {
 	if appErr := a.checkTableRulesAccess(ctx, user, workspaceID, tableID); appErr != nil {
 		return nil, appErr
@@ -205,7 +224,8 @@ func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, r
 		return nil, appErr
 	}
 
-	if view.Rules.LinesOfTableID == "" && len(view.LinesTables) == 0 {
+	ruled := view.Rules.LinesOfTableID != "" || len(view.LinesTables) > 0
+	if !ruled && (rules.AutoNumber != nil || len(rules.Totals) > 0 || len(rules.FetchFrom) > 0) {
 		return nil, model.NewAppError("workspace.table_rules_not_lines", http.StatusBadRequest)
 	}
 
@@ -220,6 +240,13 @@ func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, r
 	}
 
 	a.indexAutoNumber(ctx, tableID, rules)
+
+	var set []string
+	for _, f := range rules.SetFields {
+		set = append(set, f.Field)
+	}
+
+	a.refreshStoredValues(ctx, workspaceID, tableID, set)
 
 	return view, nil
 }
@@ -249,6 +276,20 @@ func (a *App) checkTableRules(tableID string, rules model.TableRules, view *mode
 
 	for _, f := range rules.FetchFrom {
 		if !has(meta, f.Field) || meta.Links[f.LinkField] == "" || f.Col == "" {
+			return invalid
+		}
+	}
+
+	for i, f := range rules.SetFields {
+		if !slices.Contains(model.SetFieldTargets, f.Field) || f.Formula.Type != "expression" || !f.Formula.IsValid() {
+			return invalid
+		}
+
+		if _, ok := parseAppExpression(f.Formula.Source); !ok {
+			return invalid
+		}
+
+		if slices.ContainsFunc(rules.SetFields[:i], func(o model.TableSetField) bool { return o.Field == f.Field }) {
 			return invalid
 		}
 	}

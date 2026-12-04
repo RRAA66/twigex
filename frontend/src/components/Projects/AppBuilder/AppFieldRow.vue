@@ -48,6 +48,9 @@
             :id="`${id}-settings`"
             class="grid grid-cols-2 gap-3 border-t border-gray-200 bg-gray-50 p-4"
         >
+            <p v-if="field.setFormula" class="col-span-2 text-xs text-gray-500">
+                {{ t("projects.app_builder.field.set_by_table") }}
+            </p>
             <div class="col-span-2">
                 <label :for="`${id}-label`" :class="labelClass">
                     {{ t("projects.app_builder.field.label") }}

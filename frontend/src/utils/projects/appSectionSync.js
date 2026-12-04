@@ -13,6 +13,7 @@ import {
     stripQuotes,
     toNumber,
 } from "./formulas";
+import { setFieldDay } from "./setFields";
 
 // Columns every workspace task table has that a section never shows as one
 // of its own fields.
@@ -26,6 +27,7 @@ const fieldTypeOf = (f) => f.field_type || f.fieldType;
 const linkedIdOf = (f) => f.linked_id || f.linkedId;
 const fetchFromFieldOf = (f) => f.fetch_from_field || f.fetchFromField;
 const fetchFromColOf = (f) => f.fetch_from_col || f.fetchFromCol;
+const setFormulaOf = (f) => f.set_formula || f.setFormula || null;
 const visibilityRuleOf = (f) => f.visibility_rule || f.visibilityRule;
 const triggerFieldOf = (r) => r.trigger_field || r.triggerField;
 const conditionsOf = (r) => r.conditions;
@@ -240,33 +242,52 @@ export function storedNumber(value, type) {
 export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     const rows = dataStore[sectionId] || [];
     const calcFields = (section.fields || []).filter((f) => fieldTypeOf(f) === "calculations");
+    const setFields = (section.fields || []).filter(setFormulaOf);
 
-    if (!calcFields.length) return;
+    if (!calcFields.length && !setFields.length) return;
     for (const row of rows) {
         for (const field of calcFields) {
-            // A hidden field fetched from a picked record is still saved, so
-            // the calculation reads it as the server does.
-            const fetched = (section.fields || []).filter(
-                (f) => !f.visible && fetchFromFieldOf(f) && !SYSTEM_FIELDS.includes(headerKey(f)),
+            const val = evaluateFormulaForRow(
+                field,
+                shownRowOf(section, row),
+                section.fields || [],
             );
-            const shown = [...rowFields(section, row), ...fetched];
-            const shownRow = Object.fromEntries(
-                shown.map((f) => {
-                    const type = fieldTypeOf(f);
-                    const v = row[headerKey(f)];
-
-                    return [
-                        headerKey(f),
-                        type === "number" || type === "decimal" ? storedNumber(v, type) : v,
-                    ];
-                }),
-            );
-            const val = evaluateFormulaForRow(field, shownRow, section.fields || []);
 
             if (val instanceof Date) row[headerKey(field)] = formatCellValue(val);
             else row[headerKey(field)] = val === "" ? "" : String(val);
         }
+
+        // The table's rules set the field on save; the page shows the day
+        // they will.
+        for (const field of setFields) {
+            row[headerKey(field)] = setFieldDay(
+                setFormulaOf(field),
+                shownRowOf(section, row),
+                section.fields || [],
+            );
+        }
     }
+}
+
+function shownRowOf(section, row) {
+    // A hidden field fetched from a picked record is still saved, so
+    // the calculation reads it as the server does.
+    const fetched = (section.fields || []).filter(
+        (f) => !f.visible && fetchFromFieldOf(f) && !SYSTEM_FIELDS.includes(headerKey(f)),
+    );
+    const shown = [...rowFields(section, row), ...fetched];
+
+    return Object.fromEntries(
+        shown.map((f) => {
+            const type = fieldTypeOf(f);
+            const v = row[headerKey(f)];
+
+            return [
+                headerKey(f),
+                type === "number" || type === "decimal" ? storedNumber(v, type) : v,
+            ];
+        }),
+    );
 }
 
 // Must match reduceAggregateValues in app/workspace_apps.go, or the preview

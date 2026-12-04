@@ -960,6 +960,9 @@ type WorkspaceAppSectionField struct {
 	// ReadOnly is set for the user reading the app: their role may see the
 	// field but not change it. It is not stored.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// SetFormula is the formula the table's rules set the field from, which
+	// the app previews; it is not stored.
+	SetFormula *FormulaSpec `json:"set_formula,omitempty"`
 }
 
 // AppFieldDefaultToday fills a date field with the day the app is filled in.
