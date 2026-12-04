@@ -161,8 +161,8 @@ describe("formulaArgsFor", () => {
     });
 });
 
-// The same inputs and outputs are checked by TestSimpleSubtractDivide in
-// app/workspace_calculated_test.go, so the browser and the server agree.
+// The server checks the same inputs and outputs in its Go tests (the vectors
+// of TestSimpleSubtractDivide), so the browser and the server agree.
 const SUBTRACT_DIVIDE_VECTORS = [
     ["SUBTRACT", [10, 3, 2], 5],
     ["SUBTRACT", [10], 10],
