@@ -125,6 +125,16 @@ describe("useProjectRealtime", () => {
         expect(store.getTableHeaders[1].formula).toBeUndefined();
     });
 
+    it("reads the open table again once its stored values are refreshed", () => {
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "stored_values_refreshed", table_id: "t2", fields: ["c1"] }));
+        expect(store.getGridReloadToken).toBe(before);
+
+        deliver(change({ type: "stored_values_refreshed", table_id: "t1", fields: ["c1"] }));
+        expect(store.getGridReloadToken).toBe(before + 1);
+    });
+
     it("takes a deleted view out of the view menu", () => {
         store.setViewTypes([{ id: "v2" }, { id: "v3" }]);
         deliver(change({ type: "DELETE_VIEW", table_id: "t1", delete_id: "v2" }));

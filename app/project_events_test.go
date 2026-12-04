@@ -387,6 +387,59 @@ func (fakeFormulaStore) UpdateFieldFormula(context.Context, string, string, stri
 	return nil
 }
 
+func (fakeFormulaStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{}}, nil
+}
+
+// fakeRefreshStore holds a table whose c2 reads c1, and c3 neither; it
+// gives the rows in three batches.
+type fakeRefreshStore struct {
+	fakeFormulaStore
+	fields [][]string
+	after  []string
+}
+
+func (f *fakeRefreshStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+		"qty": {FieldType: "number"},
+		"c1":  {FieldType: "calculations", Formula: expression("[qty] * 2")},
+		"c2":  {FieldType: "calculations", Formula: expression("[c1] + 1")},
+		"c3":  {FieldType: "calculations", Formula: expression("[qty] - 1")},
+	}}, nil
+}
+
+func (f *fakeRefreshStore) RefreshStoredValues(_ context.Context, _ string, fields []string, after string, _ int) (string, error) {
+	f.fields = append(f.fields, fields)
+	f.after = append(f.after, after)
+
+	return map[string]string{"": "r500", "r500": "r1000"}[after], nil
+}
+
+func TestChangingAFormulaStoresTheValuesAgain(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	ws := &fakeRefreshStore{fakeFormulaStore: fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}}
+	a.Store.Workspace = ws
+
+	if appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", expression("[qty] * 3"), workspaceAdmin); appErr != nil {
+		t.Fatalf("UpdateCalculationsField: %v", appErr)
+	}
+
+	if !slices.Equal(ws.after, []string{"", "r500", "r1000"}) {
+		t.Errorf("batches after %q, want every row read once in order", ws.after)
+	}
+
+	for _, fields := range ws.fields {
+		if !slices.Equal(fields, []string{"c1", "c2"}) {
+			t.Errorf("stored again %v, want c1 and c2, which reads it", fields)
+		}
+	}
+
+	received(clients["member"])
+	if data := received(clients["member"]); data["type"] != "stored_values_refreshed" {
+		t.Errorf("published %v once done, want stored_values_refreshed", data)
+	}
+}
+
 func TestChangingAFormulaReachesThoseWhoSeeTheTable(t *testing.T) {
 	a, clients := changeApp([]string{"member", "hidden"}, changeRoles{hidden: map[string]bool{"hidden": true}})
 	a.Store.Workspace = fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}
