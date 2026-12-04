@@ -178,6 +178,29 @@ describe("FieldEditorPopover", () => {
         w.unmount();
     });
 
+    it("stays open when an option of a select inside it is clicked", async () => {
+        const w = await mountPopover();
+
+        await edit(w, { ...qty, header_usage: "calculations", formula: { name: "SUM", args: [] } });
+
+        const listbox = document.createElement("ul");
+        const option = document.createElement("li");
+
+        listbox.setAttribute("role", "listbox");
+        listbox.appendChild(option);
+        document.body.appendChild(listbox);
+        option.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        await flushPromises();
+
+        expect(bodyButton("Save")).toBeTruthy();
+
+        document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        await flushPromises();
+
+        expect(bodyButton("Save")).toBeFalsy();
+        w.unmount();
+    });
+
     it("refuses to save an advanced formula that does not parse", async () => {
         const w = await mountPopover();
         const showError = vi.spyOn(useAlertStore(), "showError");

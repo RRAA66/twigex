@@ -682,6 +682,9 @@ export const columnTotal = (header, rows, allHeaders = []) => {
         return combineTotals(name, nums);
     }
 
+    // The ratios of rows do not add up to a ratio of the whole.
+    if (name === "DIVIDE") return "";
+
     const nums = rows
         .map((row) => shownResult(header, spec, row, allHeaders))
         .filter(Number.isFinite);

@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             <span v-if="closed || state.amended_from" class="flex-1 text-gray-500">
                 <template v-if="closed">{{ t("projects.document.closed") }}</template>
                 <span v-if="state.amended_from" data-test="document-amended-from">
-                    {{ fromText[0] }}
+                    {{ closed ? " " : "" }}{{ fromText[0] }}
                     <button
                         type="button"
                         class="font-medium text-indigo-600 hover:underline"
@@ -31,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     {{ fromText[1] }}
                 </span>
                 <span v-if="state.amended_by?.length" data-test="document-amended-by">
-                    {{ asText[0] }}
+                    {{ closed ? " " : "" }}{{ asText[0] }}
                     <template v-for="(doc, i) in state.amended_by" :key="doc.id">
                         <template v-if="i">, </template>
                         <button
@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 {{ t("projects.document.cancel") }}
             </button>
             <button
-                v-if="canEdit && state.state === 'cancelled'"
+                v-if="canEdit && state.state === 'cancelled' && !state.amended_by?.length"
                 type="button"
                 class="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:opacity-50"
                 :disabled="busy"
