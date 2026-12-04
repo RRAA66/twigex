@@ -2419,10 +2419,17 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
             useAlertStore().showError(message);
         }
 
-        // A field the role may not change refuses any value, so leaving its
-        // editor open would show the refused value as if it were saved. Any
-        // other failure keeps what was typed, to try again.
-        if (error?.response?.data?.id === "workspace.field_not_editable") resetEditState();
+        // A field the role may not change, or a document that is closed,
+        // refuses any value, so leaving its editor open would show the refused
+        // value as if it were saved. Any other failure keeps what was typed,
+        // to try again.
+        if (
+            ["workspace.field_not_editable", "workspace.document_closed"].includes(
+                error?.response?.data?.id,
+            )
+        ) {
+            resetEditState();
+        }
 
         return false;
     }
@@ -3117,6 +3124,10 @@ function addFieldColumn(newFieldData) {
         ...item,
         [newFieldData.name]: column.empty(),
     }));
+
+    // Linked rows are worked out by the server, so the page and its footer are
+    // read again instead of waiting for a reload to fill the column.
+    if (newFieldData.formula?.type === "rollup") fetchPage(currentPage.value);
 }
 
 function patchHeader(name, patch) {
@@ -3131,6 +3142,8 @@ function patchHeader(name, patch) {
     if (patch.single_link !== undefined) {
         fetchPage(currentPage.value, { reuseCount: true });
     }
+
+    if (patch.formula?.type === "rollup") fetchPage(currentPage.value);
 }
 
 function handleEditField(field) {

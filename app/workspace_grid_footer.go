@@ -24,6 +24,9 @@ type footerColumn struct {
 	// fn is how the rows' numbers combine: SUM, AVERAGE, MIN or MAX.
 	fn      string
 	percent bool
+	// ratio is a DIVIDE column: ratios of rows do not add up to the ratio of
+	// the whole, so it has no total, as a percentage has none.
+	ratio bool
 	// calc is set for a calculated column.
 	calc *tableCalculation
 	// rollup is set for a column that comes from linked rows.
@@ -56,7 +59,7 @@ func (c *footerColumn) add(n float64) {
 
 // total is what the footer shows: "" for none.
 func (c *footerColumn) total() any {
-	if c.count == 0 || c.percent || c.holdsDates {
+	if c.count == 0 || c.percent || c.ratio || c.holdsDates {
 		return ""
 	}
 
@@ -308,6 +311,7 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 			}
 
 			name := strings.ToUpper(c.calc.spec.Name)
+			c.ratio = name == "DIVIDE"
 			if slices.Contains([]string{"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT"}, name) {
 				c.fn = name
 				if name == "PRODUCT" {
