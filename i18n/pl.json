@@ -2233,7 +2233,7 @@
   },
   {
     "id": "workspace.field_kept_by_rules",
-    "translation": "To pole wypełniają reguły tabeli (suma lub numer dokumentu), nie można go wpisać."
+    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu lub data z formuły), nie można go wpisać."
   },
   {
     "id": "workspace.row_changed",

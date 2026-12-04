@@ -2293,7 +2293,7 @@
   },
   {
     "id": "workspace.field_kept_by_rules",
-    "translation": "This field is kept by the table's rules (a total or the document number) and can't be typed."
+    "translation": "This field is kept by the table's rules (a total, the document number or a date set by a formula) and can't be typed."
   },
   {
     "id": "workspace.row_changed",
