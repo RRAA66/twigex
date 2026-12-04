@@ -70,9 +70,20 @@ type TableFetchRule struct {
 // TableRulesView is what the table settings show: the table's rules, the
 // tables marked as its lines, and its link fields a lines mark may use.
 type TableRulesView struct {
-	Rules       WorkspaceTableRules   `json:"rules"`
+	Rules WorkspaceTableRules `json:"rules"`
+	// LinesNow counts the table's lines as they are when the view is read,
+	// where Rules.Conversion is what the one conversion found; it is set for
+	// a table marked as lines.
+	LinesNow    *LinesNow             `json:"lines_now,omitempty"`
 	LinesTables []WorkspaceTableRules `json:"lines_tables"`
 	LinkFields  []TableLinkField      `json:"link_fields"`
+}
+
+// LinesNow is how many live rows a table of lines holds, and how many of them
+// have no parent.
+type LinesNow struct {
+	Lines    int `json:"lines"`
+	NoParent int `json:"no_parent"`
 }
 
 type TableLinkField struct {

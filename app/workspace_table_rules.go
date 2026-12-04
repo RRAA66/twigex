@@ -159,6 +159,16 @@ func (a *App) tableRulesView(ctx context.Context, workspaceID, tableID string) (
 		}
 	}
 
+	if view.Rules.LinesOfTableID != "" {
+		now, err := a.Store.Workspace.CountLines(ctx, tableID)
+		if err != nil {
+			tlog.Errorw("Failed to count a table's lines", "table_id", tableID, "error", err)
+			return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
+		}
+
+		view.LinesNow = &now
+	}
+
 	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
 	if err != nil {
 		tlog.Errorw("Failed to read a table's fields", "table_id", tableID, "error", err)

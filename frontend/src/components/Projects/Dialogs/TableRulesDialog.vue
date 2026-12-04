@@ -82,7 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{
                             preview
                                 ? t("projects.table_rules.preview_rules")
-                                : t("projects.table_rules.last_conversion", { date: convertedOn })
+                                : t("projects.table_rules.last_conversion")
                         }}
                     </h5>
                     <p v-if="!report.rules.length" class="text-gray-500">
@@ -132,9 +132,23 @@ SPDX-License-Identifier: AGPL-3.0-only
 
                     <p>
                         {{
-                            t("projects.table_rules.preview_lines", {
-                                placed: report.placed,
-                                lines: report.lines,
+                            t(
+                                preview
+                                    ? "projects.table_rules.preview_lines"
+                                    : "projects.table_rules.converted_report",
+                                {
+                                    placed: report.placed,
+                                    lines: report.lines,
+                                    date: convertedOn,
+                                },
+                            )
+                        }}
+                    </p>
+                    <p v-if="!preview && view.lines_now" data-test="lines-now">
+                        {{
+                            t("projects.table_rules.lines_now", {
+                                lines: view.lines_now.lines,
+                                noParent: view.lines_now.no_parent,
                             })
                         }}
                     </p>
