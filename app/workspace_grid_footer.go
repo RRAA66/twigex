@@ -92,7 +92,7 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	engine := a.tableCalculationsOf(dbCtx, tableID)
+	engine := a.tableCalculationsOf(a.withRollupViewer(dbCtx, user, workspaceID), tableID)
 	cols, columns, dates := footerColumns(q, engine)
 	if len(cols) == 0 {
 		return map[string]any{}, nil

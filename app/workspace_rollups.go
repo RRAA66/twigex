@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
@@ -20,8 +22,87 @@ type tableRollup struct {
 	spec model.RollupSpec
 }
 
+// rollupViewer is who a rollup is worked out for. It counts only the linked
+// rows the viewer may see, by the table's roles and row rules, and is empty
+// when the viewer may not read the table or the field it reads.
+type rollupViewer struct {
+	userID string
+	all    bool
+	load   func() interfaces.WorkspaceAccess
+	once   sync.Once
+	access interfaces.WorkspaceAccess
+}
+
+type rollupViewerKey struct{}
+
+// withRollupViewer says whose view of the linked rows the rollups worked out
+// under ctx show. Without one they are left empty, so a path that forgets it
+// shows less, not more.
+func (a *App) withRollupViewer(ctx context.Context, user model.User, workspaceID string) context.Context {
+	v := &rollupViewer{userID: user.ID, load: func() interfaces.WorkspaceAccess {
+		return a.resolveAccess(a.buildAccessInput(user, workspaceID))
+	}}
+
+	return context.WithValue(ctx, rollupViewerKey{}, v)
+}
+
+func withRollupAccess(ctx context.Context, access interfaces.WorkspaceAccess, userID string) context.Context {
+	return context.WithValue(ctx, rollupViewerKey{}, &rollupViewer{userID: userID, load: func() interfaces.WorkspaceAccess { return access }})
+}
+
+// withEveryRollupRow is for a reader who sees every row: a system admin, or a
+// change that is told to each member before their own copy is made.
+func withEveryRollupRow(ctx context.Context) context.Context {
+	return context.WithValue(ctx, rollupViewerKey{}, &rollupViewer{all: true})
+}
+
+func (v *rollupViewer) accessOf() interfaces.WorkspaceAccess {
+	v.once.Do(func() { v.access = v.load() })
+
+	return v.access
+}
+
+// sees reports whether the viewer may read what the rollup reads.
+func (v *rollupViewer) sees(spec model.RollupSpec) bool {
+	if v == nil {
+		return false
+	}
+
+	if v.all {
+		return true
+	}
+
+	access := v.accessOf()
+	if len(access.VisibleTables([]model.WorkspaceTable{{ID: spec.TableID}})) == 0 {
+		return false
+	}
+
+	return spec.Op == "COUNT" || !hiddenOnly(access.RestrictedFields(spec.TableID))[spec.SourceField]
+}
+
+func (a *App) rollupScope(v *rollupViewer, tableID string) model.SQLFilter {
+	if v == nil || v.all {
+		return model.SQLFilter{}
+	}
+
+	return a.rowScopeFilter(v.accessOf(), v.userID, tableID)
+}
+
+// rollupsDiffer reports whether the viewer's rollups could differ from those of
+// someone who sees every row.
+func (a *App) rollupsDiffer(access interfaces.WorkspaceAccess, userID string, rollups []tableRollup) bool {
+	v := &rollupViewer{userID: userID, load: func() interfaces.WorkspaceAccess { return access }}
+	for _, r := range rollups {
+		if !v.sees(r.spec) || a.rollupScope(v, r.spec.TableID).SQL != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
 // fillRollups puts the value of each rollup into rows, which are as the
-// database holds them. It reads once, however many rollups, and counts a row with nothing linked as the sum or count of nothing.
+// database holds them. It reads once per link, however many rollups, and counts a row with nothing linked as the sum or count of nothing.
 func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRollup, rows []map[string]any) {
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -34,18 +115,38 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 		return
 	}
 
-	specs := make([]model.RollupSpec, len(rollups))
-	for i, r := range rollups {
+	viewer, _ := ctx.Value(rollupViewerKey{}).(*rollupViewer)
+	scope := map[string]model.SQLFilter{}
+	var shown []tableRollup
+	for _, r := range rollups {
+		if !viewer.sees(r.spec) {
+			for _, row := range rows {
+				row[r.name] = ""
+			}
+
+			continue
+		}
+
+		scope[r.spec.TableID] = a.rollupScope(viewer, r.spec.TableID)
+		shown = append(shown, r)
+	}
+
+	if len(shown) == 0 {
+		return
+	}
+
+	specs := make([]model.RollupSpec, len(shown))
+	for i, r := range shown {
 		specs[i] = r.spec
 	}
 
-	got, err := a.Store.Workspace.GetRollupValues(ctx, model.RollupQuery{TableID: tableID, Rollups: specs, RowIDs: ids})
+	got, err := a.Store.Workspace.GetRollupValues(ctx, model.RollupQuery{TableID: tableID, Rollups: specs, RowIDs: ids, Scope: scope})
 	if err != nil {
 		tlog.Errorw("Failed to work out a table's rollups", "table_id", tableID, "error", err)
 		return
 	}
 
-	for i, r := range rollups {
+	for i, r := range shown {
 		for _, row := range rows {
 			id, _ := row["id"].(string)
 			row[r.name] = rollupText(r.spec.Op, got[i].Values[id], got[i].Numeric)
