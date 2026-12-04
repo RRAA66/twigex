@@ -354,8 +354,9 @@ func TestAGridOfLinesShowsTheNewestParentsLinesFirstInTheirPlaces(t *testing.T) 
 	}
 
 	// With a view's filter and a limit on the user's rows the same order holds,
-	// and a row's place in it is found the same way.
-	filter := model.SQLFilter{SQL: "main.id <> ?", Args: []any{"l3"}}
+	// and a row's place in it is found the same way. A filter names the
+	// table's columns without an alias.
+	filter := model.SQLFilter{SQL: "(status IS NULL OR status <> ?) AND name <> ?", Args: []any{"done", "Item 3"}}
 	access := model.SQLFilter{SQL: "main.name <> ?", Args: []any{"Item 1"}}
 	rows, _, _, err = w.GetRootTasksPagedWithSubtasks(ctx, "zz_items", access, filter, order, 100, 0, false)
 	if err != nil {
