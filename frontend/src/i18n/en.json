@@ -1741,6 +1741,7 @@
     "projects.grid_view.selected": "Selected:",
     "projects.grid_view.columns": "column(s)",
     "projects.grid_view.this_formula_description": "This formula will calculate values using the",
+    "projects.grid_view.first_picked_column": "The first column you pick comes first: the others are subtracted from it, or it is divided by them.",
     "projects.grid_view.same_folmula": "same column",
     "projects.grid_view.linked_table": "Linked table",
     "projects.grid_view.new_field_name": "new field name",
