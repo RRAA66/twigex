@@ -491,6 +491,8 @@ const AMOUNT_FUNCTIONS = [
     "MIN",
     "MAX",
     "PRODUCT",
+    "SUBTRACT",
+    "DIVIDE",
     "ABS",
     "TAX_TOTAL",
     "TAX_AMOUNT",
