@@ -33,7 +33,11 @@ const header = (name) => ({
     linked_id: "",
 });
 
-async function mountTask(permissions) {
+async function mountTask(
+    permissions,
+    headers = [header("name"), header("notes")],
+    item = { id: "r1", name: "A", notes: "kept", locked_fields: ["notes"] },
+) {
     globalThis.ResizeObserver = class {
         observe() {}
         unobserve() {}
@@ -47,8 +51,8 @@ async function mountTask(permissions) {
 
     const store = useWorkspaceStore();
 
-    store.setFullViewHeaders([header("name"), header("notes")]);
-    store.setSelectedItem({ id: "r1", name: "A", notes: "kept", locked_fields: ["notes"] });
+    store.setFullViewHeaders(headers);
+    store.setSelectedItem(item);
 
     const router = createRouter({
         history: createMemoryHistory(),
@@ -112,6 +116,20 @@ describe("FullTaskNavigation locked fields", () => {
             expect.objectContaining({ field: "notes", value: "changed", override: true }),
         );
         vi.useRealTimers();
+        w.unmount();
+    });
+
+    it("shows one lock on a kept date of a row an app locked", async () => {
+        const w = await mountTask(
+            ["update_task"],
+            [
+                header("name"),
+                { ...header("due_date"), header_usage: "default_date", read_only: true },
+            ],
+            { id: "r1", name: "A", due_date: "2026-12-15", locked_fields: ["due_date"] },
+        );
+
+        expect(w.findAll("svg.text-red-400")).toHaveLength(1);
         w.unmount();
     });
 });
