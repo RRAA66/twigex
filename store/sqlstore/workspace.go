@@ -3313,6 +3313,7 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 	}
 
 	roots, rootArgs := effectiveRootsFrom(table, access, filter)
+	fullSort := sortSQL
 	roots, sortSQL = withOrderJoins(roots, table, sortSQL)
 
 	var total int
@@ -3322,20 +3323,29 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		}
 	}
 
-	q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
-	if limit > 0 {
-		q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+	var all []map[string]interface{}
+	paged := false
+	if linesTable, collation, ok := linesFast(fullSort); ok && access.SQL == "" && filter.SQL == "" && limit > 0 {
+		if all, paged, err = w.linesPage(ctx, tableName, linesTable, collation, limit, offset); err != nil {
+			return nil, 0, 0, err
+		}
 	}
 
-	rows, err := w.Db.QueryContext(ctx, q, rootArgs...)
-	if err != nil {
-		return nil, 0, 0, err
-	}
+	if !paged {
+		q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
+		if limit > 0 {
+			q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+		}
 
-	defer rows.Close()
-	all, err := scanRowsToMaps(rows)
-	if err != nil {
-		return nil, 0, 0, err
+		rows, err := w.Db.QueryContext(ctx, q, rootArgs...)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+
+		defer rows.Close()
+		if all, err = scanRowsToMaps(rows); err != nil {
+			return nil, 0, 0, err
+		}
 	}
 
 	// BFS: collect descendants at every depth level until no more children are found.
