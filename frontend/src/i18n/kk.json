@@ -2900,6 +2900,7 @@
     "projects.table_rules.remove": "Алып тастау",
     "projects.table_rules.saved": "Ережелер сақталды.",
     "projects.table_rules.not_ruled": "Ережелерді осы кесте жолдар ретінде белгіленгенде немесе басқа кесте оның жолдары ретінде белгіленгенде орнатуға болады.",
+    "projects.table_rules.set_preview": "Алғашқы жолдарда алдын ала қарау",
     "projects.table_rules.set_preview_row": "{name}: {day}",
     "projects.table_rules.set_hint": "Өрісті қою үшін [ теріңіз. Нәтиже күн болмаса, күн бос қалады.",
     "projects.table_rules.set_formula_placeholder": "Мысалы: [Шот күні] + [Төлем күндері]",

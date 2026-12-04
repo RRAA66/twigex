@@ -20,6 +20,13 @@ const appService = {
         return axios.put(`/workspaces/${workspaceId}/table/${tableId}/rules`, rules);
     },
 
+    previewSetField(workspaceId, tableId, rule) {
+        return axios.post(
+            `/workspaces/${workspaceId}/table/${tableId}/rules/set-field-preview`,
+            rule,
+        );
+    },
+
     previewLines(workspaceId, tableId, data) {
         return axios.post(`/workspaces/${workspaceId}/table/${tableId}/lines/preview`, data);
     },

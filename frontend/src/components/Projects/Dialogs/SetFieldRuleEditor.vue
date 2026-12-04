@@ -65,6 +65,16 @@ SPDX-License-Identifier: AGPL-3.0-only
             {{ t(error.key, error.params) }}
         </p>
         <p v-else class="text-xs text-gray-500">{{ t("projects.table_rules.set_hint") }}</p>
+        <BaseButton
+            variant="secondary"
+            size="small"
+            :is-disabled="!rule.field || !rule.source?.trim() || !!error"
+            :is-loading="previewing"
+            data-test="set-preview-button"
+            @click="loadPreview"
+        >
+            {{ t("projects.table_rules.set_preview") }}
+        </BaseButton>
         <ul v-if="!error && preview.length" class="text-xs text-gray-600" data-test="set-preview">
             <li v-for="row in preview" :key="row.id">
                 {{
@@ -81,19 +91,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { computed, ref, toRef, useId } from "vue";
 import { t } from "@/i18n/index.js";
+import BaseButton from "@/components/BaseButton.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import { useFieldRefAutocomplete } from "@/composables/projects/useFieldRefAutocomplete";
+import appService from "@/services/appService";
+import { useAlertStore } from "@/store/alerts";
+import { extractErrorMessage } from "@/utils/errors";
 import { validateExpression } from "@/utils/projects/expressionParser";
 import { expressionWithIds, headerKey } from "@/utils/projects/formulas";
-import { setFieldDay } from "@/utils/projects/setFields";
 
 // One "set a date" rule: the built-in date it sets and the formula, written
 // with field labels, that gives the day.
 const props = defineProps({
     rule: { type: Object, required: true },
     fields: { type: Array, default: () => [] },
-    // Rows of the table to show what the formula gives them.
-    rows: { type: Array, default: () => [] },
+    workspaceId: { type: String, required: true },
+    tableId: { type: String, required: true },
 });
 
 const emit = defineEmits(["update", "remove"]);
@@ -124,18 +137,29 @@ const error = computed(() => {
 
     return checked.ok ? null : checked.error;
 });
-const preview = computed(() =>
-    props.rule.source?.trim()
-        ? props.rows.slice(0, 3).map((row) => ({
-              id: row.id,
-              name: row.name || row.id,
-              day: setFieldDay({ type: "expression", source: withIds.value }, row, props.fields),
-          }))
-        : [],
-);
+// The server works the rule out for the table's first rows, as a save will.
+const preview = ref([]);
+const previewing = ref(false);
+
+async function loadPreview() {
+    previewing.value = true;
+    try {
+        const res = await appService.previewSetField(props.workspaceId, props.tableId, {
+            field: props.rule.field,
+            formula: { type: "expression", source: withIds.value },
+        });
+
+        preview.value = res.data || [];
+    } catch (err) {
+        useAlertStore().showError(extractErrorMessage(err));
+    } finally {
+        previewing.value = false;
+    }
+}
 
 function onInput(event) {
     source.value = event.target.value;
+    preview.value = [];
     fieldRefs.onInput(event);
 }
 </script>
