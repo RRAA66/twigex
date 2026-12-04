@@ -170,6 +170,10 @@ func (f fakeTaskRowStore) GetLockedFieldsForRows(context.Context, string, []stri
 	return f.locked, nil
 }
 
+func (f fakeTaskRowStore) GetRollupParents(context.Context, string, []string) (map[string][]string, error) {
+	return nil, nil
+}
+
 func (f fakeTaskRowStore) GetTableMeta(tableID string) (string, bool, error) {
 	return "tbl_" + tableID, f.singleSelect[tableID], nil
 }
