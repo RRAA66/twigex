@@ -251,10 +251,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 <button
                                     type="button"
-                                    class="-mx-1 inline-flex min-w-0 items-center gap-x-1.5 rounded px-1 py-0.5 hover:bg-gray-100"
+                                    class="-mx-1 inline-flex min-w-0 items-center gap-x-1.5 rounded px-1 py-0.5 hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent"
+                                    :disabled="header.read_only"
                                     @click="toggleDatePickerPopover($event, getSelectedItem, index)"
                                 >
+                                    <LockClosedIcon
+                                        v-if="header.read_only"
+                                        class="h-3 w-3 flex-none text-red-400"
+                                        data-read-only-date
+                                        aria-hidden="true"
+                                    />
                                     <CalendarIcon
+                                        v-else
                                         class="h-4 w-4 flex-none text-gray-400"
                                         aria-hidden="true"
                                     />
@@ -1119,7 +1127,10 @@ const {
     item: activeDatePickerPopoverItem,
     colIndex: activeDatePickerColIndex,
     toggle: toggleDatePickerPopover,
-} = useDatePickerPopover({ canOpen: (_, index) => canEditAt(index) });
+} = useDatePickerPopover({
+    canOpen: (_, index) => canEditAt(index),
+    isReadOnly: (_, index) => !!setFullViewHeaders.value?.[index]?.read_only,
+});
 
 const activeDateValue = computed(() => {
     const header = setFullViewHeaders.value?.[activeDatePickerColIndex.value];

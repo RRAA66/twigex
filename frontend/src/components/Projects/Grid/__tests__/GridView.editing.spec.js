@@ -136,6 +136,23 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("locks a date a rule keeps, and says nothing about permission when it is clicked", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "due_date", header_type: "DECIMAL", header_usage: "date", read_only: true },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", due_date: "2026-12-15" });
+        const showError = vi.spyOn(useAlertStore(), "showError");
+        const cell = w.find("[data-id='r1'] [data-column-index='1']");
+
+        expect(cell.find("svg.text-red-400").exists()).toBe(true);
+        await cell.find("button").trigger("click");
+        await flushPromises();
+
+        expect(showError).not.toHaveBeenCalled();
+        w.unmount();
+    });
+
     it("offers adding and deleting rows only to a role that may", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },
