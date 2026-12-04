@@ -3124,6 +3124,10 @@ function addFieldColumn(newFieldData) {
         ...item,
         [newFieldData.name]: column.empty(),
     }));
+
+    // Linked rows are worked out by the server, so the page and its footer are
+    // read again instead of waiting for a reload to fill the column.
+    if (newFieldData.formula?.type === "rollup") fetchPage(currentPage.value);
 }
 
 function patchHeader(name, patch) {
@@ -3138,6 +3142,8 @@ function patchHeader(name, patch) {
     if (patch.single_link !== undefined) {
         fetchPage(currentPage.value, { reuseCount: true });
     }
+
+    if (patch.formula?.type === "rollup") fetchPage(currentPage.value);
 }
 
 function handleEditField(field) {
