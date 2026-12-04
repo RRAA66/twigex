@@ -7,6 +7,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -150,6 +151,49 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 		for _, row := range rows {
 			id, _ := row["id"].(string)
 			row[r.name] = rollupText(r.spec.Op, got[i].Values[id], got[i].Numeric)
+		}
+	}
+}
+
+// maxRollupPushes is how many rows of one table a change sends again for
+// their rollups; a change that reaches more, such as a customer's name read
+// by every invoice, leaves the rest to the next load.
+const maxRollupPushes = 50
+
+// rollupParentsOf finds, by table, the rows whose rollups read rowIDs of
+// tableID as the links stand now. Ask before a change as well as after, as a
+// row taken out of a link or deleted is found only before.
+func (a *App) rollupParentsOf(ctx context.Context, tableID string, rowIDs []string) map[string][]string {
+	if a.Server.NotificationHub == nil {
+		return nil
+	}
+
+	parents, err := a.Store.Workspace.GetRollupParents(ctx, tableID, rowIDs)
+	if err != nil {
+		tlog.Warnw("Failed to find the rows whose rollups a change affects", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	return parents
+}
+
+// publishRollupParents sends again the rows whose rollups a change affected,
+// each with the values every member may see.
+func (a *App) publishRollupParents(ctx context.Context, workspaceID string, parents ...map[string][]string) {
+	merged := map[string][]string{}
+	for _, byTable := range parents {
+		for tableID, ids := range byTable {
+			for _, id := range ids {
+				if !slices.Contains(merged[tableID], id) {
+					merged[tableID] = append(merged[tableID], id)
+				}
+			}
+		}
+	}
+
+	for tableID, ids := range merged {
+		for _, id := range ids[:min(len(ids), maxRollupPushes)] {
+			a.publishRowChange(ctx, "task_updated", workspaceID, tableID, id)
 		}
 	}
 }

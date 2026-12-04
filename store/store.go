@@ -670,6 +670,7 @@ type WorkspaceStore interface {
 	GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error)
 	GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error)
 	GetRollupSources(ctx context.Context, tableID string) ([]model.RollupSource, error)
+	GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error)
 	GetSingleSelectOptions(ctx context.Context, linkedID string, ids []string) (map[string]*model.TaskOrderField, error)
 	StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error
 	GetTaskPageKeys(ctx context.Context, sources []model.TaskSource, sort []model.SortParam, limit, offset int) ([]model.TaskKey, error)

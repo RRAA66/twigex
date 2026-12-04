@@ -4048,6 +4048,11 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		}
 	}
 
+	rollupsBefore := []map[string][]string{a.rollupParentsOf(ctx, tableID, []string{taskID})}
+	if header != nil && header.LinkBothDirections {
+		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+	}
+
 	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	var linkedViewersBefore map[string]map[string]bool
 	if header != nil && header.LinkBothDirections {
@@ -4079,6 +4084,12 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 
 	a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
 	a.publishDocuments(ctx, workspaceID, tableID, []string{taskID})
+	rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, tableID, []string{taskID}))
+	if header != nil && header.LinkBothDirections {
+		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+	}
+
+	a.publishRollupParents(ctx, workspaceID, rollupsBefore...)
 	if workspaceTask != nil {
 		published := map[string]bool{}
 		for _, key := range []string{"secondLinkedItemsToAdd", "secondLinkedItemsToDelete"} {
@@ -5420,6 +5431,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
+	rollupsBefore := a.rollupParentsOf(ctx, tableID, taskIDs)
 	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
 	if errors.Is(err, model.ErrDocumentClosed) {
 		return false, model.NewAppError("workspace.document_closed", http.StatusConflict)
@@ -5441,6 +5453,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
+	a.publishRollupParents(ctx, workspaceID, rollupsBefore)
 
 	workspaceTaskName, err := a.Store.Workspace.GetTaskNameByID(workspaceID, tableID, taskID)
 	if err != nil {
