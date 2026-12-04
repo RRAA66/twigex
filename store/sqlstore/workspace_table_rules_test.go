@@ -384,3 +384,92 @@ func TestATableThatIsNotLinesKeepsNoLinesOrder(t *testing.T) {
 		t.Errorf("order %q, err %v, want none", order, err)
 	}
 }
+
+func linesPageIDs(t *testing.T, w *workspaceRepository, order string, limit, offset int) []string {
+	t.Helper()
+	rows, _, _, err := w.GetRootTasksPagedWithSubtasks(context.Background(), "zz_items", model.SQLFilter{}, model.SQLFilter{}, order, limit, offset, false)
+	if err != nil {
+		t.Fatalf("page %d at %d: %v", limit, offset, err)
+	}
+
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, fmt.Sprint(r["id"]))
+	}
+
+	return ids
+}
+
+func TestAPageOfLinesReadFromThePlacesIsTheSameAsTheGeneralOrder(t *testing.T) {
+	w := setupInvoiceLines(t, true)
+	ctx := context.Background()
+	mustExec(t, "UPDATE zz_inv SET created_at = 2 WHERE id = 'p2'")
+
+	for _, step := range []struct{ line, parent string }{{"l1", "p1"}, {"l4", "p2"}, {"l2", "p1"}, {"l3", "p2"}} {
+		if err := linkLine(w, step.line, []string{step.parent}, nil); err != nil {
+			t.Fatalf("link %s: %v", step.line, err)
+		}
+	}
+
+	mustExec(t, "INSERT INTO zz_items (id, name, created_at, deleted_at) VALUES ('l5', 'Loose', 9, 0), ('l6', 'Older loose', 8, 0)")
+	mustExec(t, "UPDATE zz_items SET deleted_at = 5 WHERE id = 'l1'")
+
+	var dated int
+	mustScan(t, "SELECT COUNT(*) FROM workspace_line_positions WHERE parent_created_at IS NOT NULL", &dated)
+	if dated != 4 {
+		t.Fatalf("%d places carry their parent's date, want 4", dated)
+	}
+
+	order, err := w.LinesOrderSQL(ctx, "t-items")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tableID, collation, ok := linesFast(order)
+	if !ok {
+		t.Fatal("the lines order carries no index read")
+	}
+
+	want := []string{"l4", "l3", "l2", "l5", "l6"}
+	for _, size := range []int{1, 2, 3, 10} {
+		var got []string
+		for offset := 0; offset < 8; offset += size {
+			got = append(got, linesPageIDs(t, w, order, size, offset)...)
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("pages of %d give %v, want %v", size, got, want)
+		}
+	}
+
+	if _, paged, err := w.linesPage(ctx, "zz_items", tableID, collation, 10, 0); err != nil || !paged {
+		t.Errorf("read from the places: paged %v, %v", paged, err)
+	}
+
+	// While a place has no date yet the general query gives the same order,
+	// and the backfill dates it.
+	mustExec(t, "UPDATE workspace_line_positions SET parent_created_at = NULL WHERE row_id IN ('l4', 'l2')")
+
+	if _, paged, err := w.linesPage(ctx, "zz_items", tableID, collation, 10, 0); err != nil || paged {
+		t.Errorf("with undated places paged %v, %v, want the general query", paged, err)
+	}
+
+	if got := linesPageIDs(t, w, order, 10, 0); !slices.Equal(got, want) {
+		t.Errorf("undated places give %v, want %v", got, want)
+	}
+
+	if err := w.BackfillLinePositionDates(ctx); err != nil {
+		t.Fatalf("backfill: %v", err)
+	}
+
+	var p2, p1 int64
+	mustScan(t, "SELECT parent_created_at FROM workspace_line_positions WHERE row_id = 'l4'", &p2)
+	mustScan(t, "SELECT parent_created_at FROM workspace_line_positions WHERE row_id = 'l2'", &p1)
+	if p2 != 2 || p1 != 1 {
+		t.Errorf("backfilled dates %d and %d, want 2 and 1", p2, p1)
+	}
+
+	if got := linesPageIDs(t, w, order, 10, 0); !slices.Equal(got, want) {
+		t.Errorf("after the backfill %v, want %v", got, want)
+	}
+}

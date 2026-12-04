@@ -793,6 +793,8 @@ type WorkspaceStore interface {
 	// LinesOrderSQL orders the grid of a table of lines that has no sort
 	// chosen; "" for any other table.
 	LinesOrderSQL(ctx context.Context, tableID string) (string, error)
+	// BackfillLinePositionDates gives places without their parent's date one.
+	BackfillLinePositionDates(ctx context.Context) error
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
