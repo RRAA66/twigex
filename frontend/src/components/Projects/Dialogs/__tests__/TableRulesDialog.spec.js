@@ -50,6 +50,7 @@ const convertedView = {
             changed_totals_count: 1,
         },
     },
+    lines_now: { lines: 5, no_parent: 2 },
     lines_tables: [],
     link_fields: [{ name: "invoice", display_name: "Invoice", target_table_id: "inv" }],
 };
@@ -80,7 +81,8 @@ describe("TableRulesDialog", () => {
 
         expect(text).toContain("Lines of Invoices (through Invoice).");
         expect(text).toContain("Last conversion");
-        expect(text).toContain("2 of 3 lines get a place.");
+        expect(text).toMatch(/Converted on .+: 2 of 3 placed\./);
+        expect(text).toContain("Now: 5 lines, 2 without a parent.");
         expect(text).toContain("Lost line");
         expect(text).toContain("INV-1: total 5 → 7");
         expect(text).toMatch(/total = SUM\(price\)\s*From app Sales, section Invoice\s*· used/);
