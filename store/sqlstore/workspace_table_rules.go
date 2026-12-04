@@ -785,7 +785,7 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 		}
 	}
 
-	return w.inTx(ctx, func(tx *sql.Tx) error {
+	err = w.inTx(ctx, func(tx *sql.Tx) error {
 		for _, r := range c.Rules {
 			if err := saveTableRulesTx(ctx, tx, r); err != nil {
 				return err
@@ -794,6 +794,12 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	// The places are dated through the rules just saved, which name their parent.
+	return w.BackfillLinePositionDates(ctx)
 }
 
 type linkTableRef struct{ id, name string }

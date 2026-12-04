@@ -345,6 +345,12 @@ func TestAConversionPlacesLinksAndTotalsAndIsSafeToRunAgain(t *testing.T) {
 		t.Errorf("l2 links %v, want p1", got)
 	}
 
+	var undated int
+	mustScan(t, "SELECT COUNT(*) FROM workspace_line_positions WHERE parent_created_at IS NULL", &undated)
+	if undated != 0 {
+		t.Errorf("%d converted places have no date of their parent", undated)
+	}
+
 	var back, net string
 	mustScan(t, "SELECT COUNT(*) FROM zz_inv_items WHERE table_item_id = 'p1' AND parent_table_item_id = 'l2'", &back)
 	mustScan(t, "SELECT net FROM zz_inv WHERE id = 'p1'", &net)
