@@ -249,3 +249,17 @@ func TestAppCalculationSubtractsAndDivides(t *testing.T) {
 		}
 	}
 }
+
+func TestDecimalAmountsCountsASubtractionAndADivision(t *testing.T) {
+	args := []interface{}{fieldArg("price"), fieldArg("price")}
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "price", FieldType: "decimal"},
+		{HeaderName: "left", FieldType: "calculations", Formula: map[string]interface{}{"name": "SUBTRACT", "args": args}},
+		{HeaderName: "share", FieldType: "calculations", Formula: map[string]interface{}{"name": "DIVIDE", "args": args}},
+	}
+
+	got := decimalAmounts(fields)
+	if !got["left"] || !got["share"] || len(got) != 2 {
+		t.Errorf("got %v, want left and share", got)
+	}
+}
