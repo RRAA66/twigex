@@ -42,7 +42,18 @@ type TableRules struct {
 	Totals     []TableTotalRule `json:"totals,omitempty"`
 	AutoNumber *TableAutoNumber `json:"auto_number,omitempty"`
 	FetchFrom  []TableFetchRule `json:"fetch_from,omitempty"`
+	SetFields  []TableSetField  `json:"set_fields,omitempty"`
 }
+
+// TableSetField sets a built-in date of every row, its start or due date,
+// to the day Formula gives.
+type TableSetField struct {
+	Field   string      `json:"field"`
+	Formula FormulaSpec `json:"formula"`
+}
+
+// SetFieldTargets are the fields a TableSetField may set.
+var SetFieldTargets = []string{"start_date", "due_date"}
 
 // TableTotalRule sets TargetField of a parent row to Op over SourceField of
 // its lines in LinesTableID.

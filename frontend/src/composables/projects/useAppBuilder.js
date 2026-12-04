@@ -92,6 +92,7 @@ function mapSectionFromApi(s) {
             columnWidthPx: f.column_width || 0,
             visibilityRule: visibilityRuleFromApi(f.visibility_rule),
             defaultValue: f.default_value || "",
+            setFormula: f.set_formula || null,
         })),
     };
 }
@@ -159,6 +160,8 @@ export function appDraft(app, workspaceId, members, tables, savedSectionIds = []
                 column_width: f.columnWidthPx || 0,
                 visibility_rule: visibilityRuleToApi(f.visibilityRule),
                 default_value: f.defaultValue || "",
+                read_only: !!f.setFormula,
+                set_formula: f.setFormula || null,
             })),
         })),
     };

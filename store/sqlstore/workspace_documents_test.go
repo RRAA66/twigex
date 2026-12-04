@@ -47,6 +47,26 @@ func (r sumRules) Calculate(_ context.Context, tableID string, rows []map[string
 	return out
 }
 
+// SetFields reads a rule's formula as the field whose number of days after
+// 2026-01-01 is the date; a blank gives none.
+func (r sumRules) SetFields(_ context.Context, _ string, rules []model.TableSetField, rows []map[string]any) []map[string]any {
+	out := make([]map[string]any, len(rows))
+	for i, row := range rows {
+		out[i] = map[string]any{}
+		for _, rule := range rules {
+			days, err := strconv.ParseFloat(fmt.Sprint(row[rule.Formula.Source]), 64)
+			if err != nil {
+				out[i][rule.Field] = nil
+				continue
+			}
+
+			out[i][rule.Field] = time.Date(2026, 1, 1+int(days), 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+		}
+	}
+
+	return out
+}
+
 // setupDocuments is setupInvoiceLines with invoices totalling their lines'
 // amounts into net and numbering themselves, and l1, l2 lines of p1.
 func setupDocuments(t *testing.T, mark bool) (*workspaceRepository, *int) {
@@ -394,5 +414,119 @@ func TestStoredValuesOfATableOutsideDocumentsAreWorkedOutAgain(t *testing.T) {
 		if got := cell(t, "zz_items", line, "doubled"); got != want {
 			t.Errorf("%s doubled %q, want %q", line, got, want)
 		}
+	}
+}
+
+// day reads a row's due date as YYYY-MM-DD.
+func day(t *testing.T, table, id string) string {
+	t.Helper()
+
+	return strings.TrimSuffix(cell(t, table, id, "due_date"), "T00:00:00Z")
+}
+
+// dueFrom sets the table's rules to a due date the given field's days after
+// 2026-01-01, keeping the totals and numbering of setupDocuments.
+func dueFrom(t *testing.T, w *workspaceRepository, tableID, field string) {
+	t.Helper()
+	rules := model.TableRules{SetFields: []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Type: "expression", Source: field}}}}
+	if tableID == "t-inv" {
+		rules.Totals = []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-items", SourceField: "amount", Op: "SUM"}}
+	}
+
+	if err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: tableID, WorkspaceID: "ws", Rules: rules}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestASetFieldRuleSetsTheDateOnEverySaveOfADraft(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	dueFrom(t, w, "t-inv", "net")
+
+	if err := setAmount(w, "l1", "15"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := day(t, "zz_inv", "p1"); got != "2026-02-05" {
+		t.Errorf("p1 due %q after its net became 35, want 2026-02-05", got)
+	}
+
+	mustExec(t, "UPDATE zz_inv SET due_date = '2020-01-01' WHERE id = 'p2'")
+	if _, err := w.UpdateTaskTx("ws", "t-inv", "p2", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := day(t, "zz_inv", "p2"); got != "" {
+		t.Errorf("p2 due %q with no net, want it blank rather than a wrong date", got)
+	}
+
+	if err := linkLine(w, "l3", []string{"p2"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := day(t, "zz_inv", "p2"); got != "2026-01-31" {
+		t.Errorf("p2 due %q once l3 is its line, want 2026-01-31", got)
+	}
+
+	_, err := w.UpdateTaskTx("ws", "t-inv", "p1", "due_date", "2026-05-05", "2026-05-05", true, false, false, model.RowWriteGuard{}, "")
+	if !errors.Is(err, model.ErrFieldKeptByRules) {
+		t.Errorf("edit of the due date a rule sets: %v, want ErrFieldKeptByRules", err)
+	}
+
+	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "start_date", "2026-01-02", "2026-01-02", true, false, false, model.RowWriteGuard{}, ""); err != nil {
+		t.Errorf("edit of the start date no rule sets: %v", err)
+	}
+
+	if _, err := w.SetDocumentState(context.Background(), "t-inv", "p1", model.DocumentSubmitted, "u1"); err != nil {
+		t.Fatal(err)
+	}
+
+	mustExec(t, "UPDATE zz_inv SET due_date = '2020-01-01' WHERE id = 'p1'")
+	mustExec(t, "UPDATE zz_inv SET net = '3' WHERE id = 'p2'")
+	refreshAll(t, w, "t-inv", "due_date")
+
+	if got := day(t, "zz_inv", "p1"); got != "2020-01-01" {
+		t.Errorf("submitted p1 due %q after a fill, want it left as it is", got)
+	}
+
+	if got := day(t, "zz_inv", "p2"); got != "2026-01-04" {
+		t.Errorf("draft p2 due %q after a fill, want 2026-01-04", got)
+	}
+}
+
+func TestASetFieldRuleKeepsTheDateOfATableOutsideDocuments(t *testing.T) {
+	w, _ := setupDocuments(t, false)
+	dueFrom(t, w, "t-items", "amount")
+
+	refreshAll(t, w, "t-items", "due_date")
+	for line, want := range map[string]string{"l1": "2026-01-11", "l2": "2026-01-21", "l4": "2026-02-10"} {
+		if got := day(t, "zz_items", line); got != want {
+			t.Errorf("%s due %q after a fill, want %q", line, got, want)
+		}
+	}
+
+	if err := setAmount(w, "l1", "1"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := day(t, "zz_items", "l1"); got != "2026-01-02" {
+		t.Errorf("l1 due %q after its amount became 1, want 2026-01-02", got)
+	}
+
+	if _, err := w.CreateTask("ws", "t-items", "New", "u1", "", "l9", 1, map[string]any{"due_date": "2030-01-01"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := day(t, "zz_items", "l9"); got != "" {
+		t.Errorf("a new row's due %q with no amount, want the rule's blank over the date sent", got)
+	}
+
+	_, err := w.UpdateTaskTx("ws", "t-items", "l1", "due_date", "2026-05-05", "2026-05-05", true, false, false, model.RowWriteGuard{}, "")
+	if !errors.Is(err, model.ErrFieldKeptByRules) {
+		t.Errorf("edit of the due date a rule sets: %v, want ErrFieldKeptByRules", err)
+	}
+
+	state, err := w.GetDocumentState(context.Background(), "t-items", "l1")
+	if err != nil || state.Kind != "" {
+		t.Errorf("state %+v, %v: a table that only sets a field holds no documents", state, err)
 	}
 }

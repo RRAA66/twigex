@@ -4704,7 +4704,8 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 
 	if _, rollup := formula.Rollup(); !rollup {
 		if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && engine.has(fieldName) {
-			a.refreshStoredValues(ctx, workspaceID, tableID, engine.readers(fieldName))
+			fields := engine.readers(fieldName)
+			a.refreshStoredValues(ctx, workspaceID, tableID, append(fields, a.setFieldsReading(ctx, tableID, fields)...))
 		}
 	}
 

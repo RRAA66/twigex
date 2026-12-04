@@ -10,7 +10,8 @@ import (
 
 var (
 	// ErrFieldKeptByRules is returned for an edit of a field its table's
-	// rules keep: a total over the lines, or the auto-number.
+	// rules keep: a total over the lines, the auto-number, or a date a
+	// set-field rule works out.
 	ErrFieldKeptByRules = errors.New("the field is kept by its table's rules")
 	// ErrFieldLocked is returned when a field turns out locked once its row
 	// is.
@@ -29,6 +30,9 @@ type DocumentRules interface {
 	Calculate(ctx context.Context, tableID string, rows []map[string]any) []map[string]string
 	// Total reduces the lines' values with op, as an app's totals do.
 	Total(op string, values []any) string
+	// SetFields gives each row the days its table's set-field rules work
+	// out, by field: a day as YYYY-MM-DD, or nil.
+	SetFields(ctx context.Context, tableID string, rules []TableSetField, rows []map[string]any) []map[string]any
 }
 
 // RowWriteGuard is what a cell edit checks again once its row is locked,

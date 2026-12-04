@@ -225,6 +225,28 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(store.sec1[1].total).toBe("5");
         });
 
+        it("recomputeSectionCalcFields shows the day a table rule will set", () => {
+            const section = {
+                fields: [
+                    s.field("invoice_date", { ...s.fieldType("date"), visible: true }),
+                    s.field("days", { ...s.fieldType("number"), visible: true }),
+                    s.field("due_date", {
+                        ...s.fieldType("default_date"),
+                        visible: true,
+                        set_formula: {
+                            type: "expression",
+                            source: 'IF([invoice_date] = "", "", [invoice_date] + [days])',
+                        },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ invoice_date: "2026-10-01", days: "14" }, { days: "14" }] };
+
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0].due_date).toBe("2026-10-15");
+            expect(store.sec1[1].due_date).toBe("");
+        });
+
         it("recomputeSectionCalcFields reads a hidden field fetched from a picked record", () => {
             const section = {
                 fields: [

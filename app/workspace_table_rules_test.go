@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -374,5 +375,98 @@ func TestATableOfLinesWithNoSortChosenKeepsItsParentsLinesTogether(t *testing.T)
 	a.Store.Workspace = &linesOrderStore{}
 	if got, want := a.gridOrder(context.Background(), "t-other", nil, known), gridSortSQL(nil, known); got != want {
 		t.Errorf("a table that is not lines gave %q, want %q", got, want)
+	}
+}
+
+// setFieldsStore holds a table without lines, keeps the rules saved and the
+// fields stored again.
+type setFieldsStore struct {
+	fakeReadAccessStore
+	rules     map[string]model.WorkspaceTableRules
+	refreshed [][]string
+}
+
+func (f *setFieldsStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return slices.Collect(maps.Values(f.rules)), nil
+}
+
+func (f *setFieldsStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"net": {}, "number": {}}}, nil
+}
+
+func (f *setFieldsStore) SaveTableRules(_ context.Context, r model.WorkspaceTableRules) error {
+	f.rules[r.TableID] = r
+	return nil
+}
+
+func (f *setFieldsStore) RefreshStoredValues(_ context.Context, _ string, fields []string, _ string, _ int) (string, error) {
+	f.refreshed = append(f.refreshed, fields)
+	return "", nil
+}
+
+func dueRule(source string) model.TableSetField {
+	return model.TableSetField{Field: "due_date", Formula: model.FormulaSpec{Type: "expression", Source: source}}
+}
+
+func TestAnyTableMaySetADateByARuleAndItsRowsTakeIt(t *testing.T) {
+	ws := &setFieldsStore{rules: map[string]model.WorkspaceTableRules{}}
+	ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
+	ws.tableOwner = map[string]string{"t-plain": "ws"}
+	a := readAccessApp(&ws.fakeReadAccessStore)
+	a.Store.Workspace = ws
+
+	for _, bad := range []model.TableRules{
+		{SetFields: []model.TableSetField{{Field: "net", Formula: dueRule("[net]").Formula}}},
+		{SetFields: []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Name: "TODAY"}}}},
+		{SetFields: []model.TableSetField{dueRule("[net] +")}},
+		{SetFields: []model.TableSetField{dueRule("[net]"), dueRule("[number]")}},
+	} {
+		if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", bad, workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_invalid" {
+			t.Errorf("rules %+v: %v, want workspace.table_rules_invalid", bad, appErr)
+		}
+	}
+
+	numbered := model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "number", Padding: 4}, SetFields: []model.TableSetField{dueRule("[net]")}}
+	if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", numbered, workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_not_lines" {
+		t.Errorf("numbering a table without lines: %v, want workspace.table_rules_not_lines", appErr)
+	}
+
+	rules := model.TableRules{SetFields: []model.TableSetField{dueRule(`IF([net] = "", "", [net] + 14)`)}}
+	if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", rules, workspaceAdmin); appErr != nil {
+		t.Fatalf("save: %v", appErr)
+	}
+
+	if got := ws.rules["t-plain"].Rules.SetFields; len(got) != 1 || got[0].Field != "due_date" {
+		t.Errorf("saved %+v", got)
+	}
+
+	if len(ws.refreshed) != 1 || !slices.Equal(ws.refreshed[0], []string{"due_date"}) {
+		t.Errorf("stored again %v, want the due date of every row", ws.refreshed)
+	}
+
+	restricted := a.withKeptFields(context.Background(), "t-plain", nil)
+	if restricted["due_date"] != model.FieldAccessReadOnly {
+		t.Errorf("restricted %v, want the due date read-only in the grid", restricted)
+	}
+}
+
+func TestAnAppShowsTheDateATableRuleSetsReadOnly(t *testing.T) {
+	app := salesApp()
+	app.Sections[0].Fields = append(app.Sections[0].Fields, model.WorkspaceAppSectionField{HeaderName: "due_date"})
+	app.TableRules = []model.WorkspaceTableRules{{TableID: "t-inv", Rules: model.TableRules{SetFields: []model.TableSetField{dueRule("[net]")}}}}
+
+	applyTableRules(app)
+
+	due := app.Sections[0].Fields[2]
+	if !due.ReadOnly || due.SetFormula == nil || due.SetFormula.Source != "[net]" {
+		t.Errorf("due date %+v, want it read-only with the rule's formula to preview", due)
+	}
+
+	if app.Sections[0].Fields[1].ReadOnly || app.Sections[0].RulesFromTable || app.Sections[0].AutoNumberPrefix != "APP-" {
+		t.Errorf("a table that only sets a date changed the rest of the app: %+v", app.Sections[0])
+	}
+
+	if fields := usableSectionFields(app.Sections[0].Fields, map[string]string{"net": model.FieldAccessReadOnly}); !fields[2].ReadOnly {
+		t.Error("a role's field access made the date the table sets editable")
 	}
 }

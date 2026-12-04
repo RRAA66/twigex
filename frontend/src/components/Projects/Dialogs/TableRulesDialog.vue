@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         :open="open"
         :title="t('projects.table_rules.title', { table: tableName })"
         :confirm-label="t('projects.table_rules.save')"
-        :confirm-disabled="!ruled || busy"
+        :confirm-disabled="!view || busy"
         :loading="saving"
         width="sm:max-w-2xl"
         scrollable
@@ -187,6 +187,30 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </div>
             </section>
 
+            <section class="space-y-2">
+                <h4 class="font-semibold text-gray-900">
+                    {{ t("projects.table_rules.set_heading") }}
+                </h4>
+                <p class="text-xs text-gray-500">{{ t("projects.table_rules.set_intro") }}</p>
+                <SetFieldRuleEditor
+                    v-for="(row, i) in rules.set_fields"
+                    :key="i"
+                    :rule="row"
+                    :fields="fields[tableId] || []"
+                    :rows="previewRows"
+                    @update="Object.assign(row, $event)"
+                    @remove="rules.set_fields.splice(i, 1)"
+                />
+                <button
+                    v-if="rules.set_fields.length < 2"
+                    type="button"
+                    class="text-xs font-medium text-indigo-600"
+                    @click="rules.set_fields.push({ field: '', source: '' })"
+                >
+                    {{ t("projects.table_rules.add") }}
+                </button>
+            </section>
+
             <section v-if="ruled" class="space-y-4">
                 <h4 class="font-semibold text-gray-900">
                     {{ t("projects.table_rules.rules_heading") }}
@@ -347,17 +371,20 @@ import BaseButton from "@/components/BaseButton.vue";
 import BaseCheckbox from "@/components/BaseCheckbox.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
+import SetFieldRuleEditor from "@/components/Projects/Dialogs/SetFieldRuleEditor.vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { expressionWithIds, expressionWithLabels } from "@/utils/projects/formulas";
 
-// A table's lines mark and the totals, numbering and fetched values its
-// rows keep whatever saves them.
+// A table's lines mark and the totals, numbering, fetched values and set
+// dates its rows keep whatever saves them.
 const props = defineProps({
     open: { type: Boolean, default: false },
     workspaceId: { type: String, required: true },
     tableId: { type: String, required: true },
     tableName: { type: String, default: "" },
+    previewRows: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(["close"]);
@@ -380,6 +407,7 @@ const rules = reactive({
     auto_number: { field: "", prefix: "", padding: 4 },
     fetch_from: [],
     totals: [],
+    set_fields: [],
 });
 
 const report = computed(() => preview.value || view.value?.rules.conversion || null);
@@ -496,6 +524,10 @@ function showRules(saved) {
     rules.auto_number = { field: "", prefix: "", padding: 4, ...(r.auto_number || {}) };
     rules.fetch_from = (r.fetch_from || []).map((x) => ({ ...x }));
     rules.totals = (r.totals || []).map((x) => ({ ...x }));
+    rules.set_fields = (r.set_fields || []).map((x) => ({
+        field: x.field,
+        source: expressionWithLabels(x.formula?.source || "", fields[props.tableId]),
+    }));
 }
 
 async function load() {
@@ -507,6 +539,7 @@ async function load() {
         const [rulesRes, tablesRes] = await Promise.all([
             appService.getTableRules(props.workspaceId, props.tableId),
             appService.getAllTablesForUser(props.workspaceId),
+            loadFields(props.tableId),
         ]);
 
         tables.value = tablesRes.data || [];
@@ -576,6 +609,15 @@ async function saveRules() {
             auto_number: numbered.value ? rules.auto_number : null,
             fetch_from: rules.fetch_from.filter((r) => r.field && r.link_field && r.col),
             totals: rules.totals.filter((r) => r.target_field && r.source_field),
+            set_fields: rules.set_fields
+                .filter((r) => r.field && r.source.trim())
+                .map((r) => ({
+                    field: r.field,
+                    formula: {
+                        type: "expression",
+                        source: expressionWithIds(r.source, fields[props.tableId]),
+                    },
+                })),
         });
 
         view.value = res.data;

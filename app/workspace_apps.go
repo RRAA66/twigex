@@ -353,7 +353,7 @@ func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map
 			continue
 		}
 
-		f.ReadOnly = limited
+		f.ReadOnly = f.ReadOnly || limited
 		kept = append(kept, f)
 	}
 

@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -57,6 +58,81 @@ func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map
 	}
 
 	return out
+}
+
+// SetFields works each row's set-field rules out with the engine its
+// calculations use, from the row with its calculations worked out.
+func (r documentRules) SetFields(ctx context.Context, tableID string, rules []model.TableSetField, rows []map[string]any) []map[string]any {
+	out := make([]map[string]any, len(rows))
+	engine := r.a.setFieldsEngine(ctx, tableID, rules)
+	for i, row := range rows {
+		var results map[string]any
+		if engine != nil {
+			_, results = engine.run(row, engine.input(row))
+		}
+
+		out[i] = map[string]any{}
+		for _, rule := range rules {
+			out[i][rule.Field] = ruleDay(results[rule.Field])
+		}
+	}
+
+	return out
+}
+
+// setFieldsEngine reads a table's set-field rules as calculations named by
+// the field each sets.
+func (a *App) setFieldsEngine(ctx context.Context, tableID string, rules []model.TableSetField) *tableCalculations {
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to read a table's fields to work out its set-field rules", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	c := &tableCalculations{meta: meta, read: map[string]bool{}}
+	for _, rule := range rules {
+		spec, ok := parseAppFormula(rule.Formula)
+		if !ok || spec.Type != "expression" {
+			continue
+		}
+
+		calc := tableCalculation{name: rule.Field, spec: spec}
+		calc.ast, _ = parseAppExpression(spec.Source)
+		c.calcs = append(c.calcs, calc)
+
+		for _, name := range append(slices.Collect(maps.Keys(meta.Fields)), model.SetFieldTargets...) {
+			if referencesField(spec, name) {
+				c.read[name] = true
+			}
+		}
+	}
+
+	options := a.appOptionNames(ctx)
+	var optionsMu sync.Mutex
+	c.options = func(linkedID, id string) (string, bool) {
+		optionsMu.Lock()
+		defer optionsMu.Unlock()
+
+		return options(linkedID, id)
+	}
+
+	return c
+}
+
+// ruleDay is the day a set-field rule stores: a date, or text that starts
+// as a date field's value does, as YYYY-MM-DD; nil for a blank and for
+// anything else, which is never stored as a wrong date.
+func ruleDay(v any) any {
+	t, ok := exprAsDate(v)
+	if !ok {
+		return nil
+	}
+
+	if year := t.In(time.Local).Year(); year < 1000 || year > 9999 {
+		return nil
+	}
+
+	return exprDateText(t)[:len(time.DateOnly)]
 }
 
 // calculationValue is a saved value as an app's answer gives it: text, a
@@ -116,17 +192,23 @@ func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map
 	}
 
 	i := slices.IndexFunc(rules, func(r model.WorkspaceTableRules) bool { return r.TableID == tableID })
-	if i < 0 || !ruledTables(rules)(tableID) {
+	if i < 0 {
 		return restricted
 	}
 
 	var kept []string
-	if n := rules[i].Rules.AutoNumber; n != nil && n.Field != "" {
-		kept = append(kept, n.Field)
+	for _, f := range rules[i].Rules.SetFields {
+		kept = append(kept, f.Field)
 	}
 
-	for _, t := range rules[i].Rules.Totals {
-		kept = append(kept, t.TargetField)
+	if ruledTables(rules)(tableID) {
+		if n := rules[i].Rules.AutoNumber; n != nil && n.Field != "" {
+			kept = append(kept, n.Field)
+		}
+
+		for _, t := range rules[i].Rules.Totals {
+			kept = append(kept, t.TargetField)
+		}
 	}
 
 	if len(kept) == 0 {
@@ -220,4 +302,30 @@ func (c *tableCalculations) readers(name string) []string {
 	}
 
 	return names
+}
+
+// setFieldsReading lists the fields a table's set-field rules set from any
+// of names.
+func (a *App) setFieldsReading(ctx context.Context, tableID string, names []string) []string {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules to store its dates again", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	var set []string
+	for _, r := range rules {
+		if r.TableID != tableID {
+			continue
+		}
+
+		for _, f := range r.Rules.SetFields {
+			spec, ok := parseAppFormula(f.Formula)
+			if ok && slices.ContainsFunc(names, func(n string) bool { return referencesField(spec, n) }) {
+				set = append(set, f.Field)
+			}
+		}
+	}
+
+	return set
 }
