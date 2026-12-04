@@ -2900,6 +2900,7 @@
     "projects.table_rules.remove": "Noņemt",
     "projects.table_rules.saved": "Noteikumi saglabāti.",
     "projects.table_rules.not_ruled": "Noteikumus var iestatīt, kad šī tabula ir atzīmēta kā rindas vai cita tabula ir atzīmēta kā tās rindas.",
+    "projects.table_rules.set_preview": "Priekšskatīt pirmajās rindās",
     "projects.table_rules.set_preview_row": "{name}: {day}",
     "projects.table_rules.set_hint": "Ieraksti [, lai ievietotu lauku. Ja rezultāts nav datums, datums paliek tukšs.",
     "projects.table_rules.set_formula_placeholder": "Piemēram: [Rēķina datums] + [Apmaksas dienas]",

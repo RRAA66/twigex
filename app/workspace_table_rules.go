@@ -281,15 +281,7 @@ func (a *App) checkTableRules(tableID string, rules model.TableRules, view *mode
 	}
 
 	for i, f := range rules.SetFields {
-		if !slices.Contains(model.SetFieldTargets, f.Field) || f.Formula.Type != "expression" || !f.Formula.IsValid() {
-			return invalid
-		}
-
-		if _, ok := parseAppExpression(f.Formula.Source); !ok {
-			return invalid
-		}
-
-		if slices.ContainsFunc(rules.SetFields[:i], func(o model.TableSetField) bool { return o.Field == f.Field }) {
+		if !validSetField(f) || slices.ContainsFunc(rules.SetFields[:i], func(o model.TableSetField) bool { return o.Field == f.Field }) {
 			return invalid
 		}
 	}
@@ -315,6 +307,64 @@ func (a *App) checkTableRules(tableID string, rules model.TableRules, view *mode
 	}
 
 	return nil
+}
+
+// validSetField answers whether a set-field rule sets a field a rule may,
+// from an Advanced formula that reads.
+func validSetField(f model.TableSetField) bool {
+	if !slices.Contains(model.SetFieldTargets, f.Field) || f.Formula.Type != "expression" || !f.Formula.IsValid() {
+		return false
+	}
+
+	_, ok := parseAppExpression(f.Formula.Source)
+
+	return ok
+}
+
+const setFieldPreviewRows = 5
+
+// PreviewSetField works a set-field rule out for the table's first rows
+// with the engine a save uses, without saving anything.
+func (a *App) PreviewSetField(ctx context.Context, workspaceID, tableID string, rule model.TableSetField, user model.User) ([]model.SetFieldPreview, *model.AppError) {
+	if appErr := a.checkTableRulesAccess(ctx, user, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	if !validSetField(rule) {
+		return nil, model.NewAppError("workspace.table_rules_invalid", http.StatusBadRequest)
+	}
+
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	name, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to read a table's name", "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
+	}
+
+	rows, err := a.Store.Workspace.GetTableRowsPage(ctx, name, model.SQLFilter{}, nil, setFieldPreviewRows)
+	if err != nil {
+		tlog.Errorw("Failed to read a table's rows to preview a rule", "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
+	}
+
+	rules := documentRules{a}
+	for i, calculated := range rules.Calculate(ctx, tableID, rows) {
+		for field, v := range calculated {
+			rows[i][field] = v
+		}
+	}
+
+	previews := make([]model.SetFieldPreview, len(rows))
+	for i, set := range rules.SetFields(ctx, tableID, []model.TableSetField{rule}, rows) {
+		previews[i] = model.SetFieldPreview{ID: fmt.Sprint(rows[i]["id"]), Name: fmt.Sprint(cmp.Or(rows[i]["name"], any("")))}
+		if day, ok := set[rule.Field].(string); ok {
+			previews[i].Day = day
+		}
+	}
+
+	return previews, nil
 }
 
 // indexAutoNumber indexes the numbered column. Without the index numbering

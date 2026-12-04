@@ -34,7 +34,6 @@ SPDX-License-Identifier: AGPL-3.0-only
         :workspace-id="rulesTable.workspace_id || route.params.id"
         :table-id="rulesTable.id"
         :table-name="tableName(rulesTable)"
-        :preview-rows="route.params.tid === rulesTable.id ? workspaceStore.getTableData : []"
         @close="closeRules"
     />
 </template>

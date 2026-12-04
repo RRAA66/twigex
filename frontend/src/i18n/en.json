@@ -2900,6 +2900,7 @@
     "projects.table_rules.remove": "Remove",
     "projects.table_rules.saved": "Rules saved.",
     "projects.table_rules.not_ruled": "Rules can be set once this table is marked as lines, or another table is marked as its lines.",
+    "projects.table_rules.set_preview": "Preview on the first rows",
     "projects.table_rules.set_preview_row": "{name}: {day}",
     "projects.table_rules.set_hint": "Type [ to insert a field. A result that is not a date leaves the date blank.",
     "projects.table_rules.set_formula_placeholder": "For example: [Invoice date] + [Payment days]",

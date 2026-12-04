@@ -55,6 +55,14 @@ type TableSetField struct {
 // SetFieldTargets are the fields a TableSetField may set.
 var SetFieldTargets = []string{"start_date", "due_date"}
 
+// SetFieldPreview is the day a TableSetField gives one of the table's rows;
+// Day is "" for none.
+type SetFieldPreview struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Day  string `json:"day"`
+}
+
 // TableTotalRule sets TargetField of a parent row to Op over SourceField of
 // its lines in LinesTableID.
 type TableTotalRule struct {

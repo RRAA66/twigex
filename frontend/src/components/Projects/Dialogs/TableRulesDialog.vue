@@ -197,7 +197,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                     :key="i"
                     :rule="row"
                     :fields="fields[tableId] || []"
-                    :rows="previewRows"
+                    :workspace-id="workspaceId"
+                    :table-id="tableId"
                     @update="Object.assign(row, $event)"
                     @remove="rules.set_fields.splice(i, 1)"
                 />
@@ -384,7 +385,6 @@ const props = defineProps({
     workspaceId: { type: String, required: true },
     tableId: { type: String, required: true },
     tableName: { type: String, default: "" },
-    previewRows: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(["close"]);

@@ -470,3 +470,35 @@ func TestAnAppShowsTheDateATableRuleSetsReadOnly(t *testing.T) {
 		t.Error("a role's field access made the date the table sets editable")
 	}
 }
+
+func (f *setFieldsStore) GetTableName(string) (string, error) { return "zz_plain", nil }
+
+func (f *setFieldsStore) GetTableRowsPage(_ context.Context, _ string, _ model.SQLFilter, _ []string, limit int) ([]map[string]interface{}, error) {
+	return []map[string]any{{"id": "r1", "name": "INV-1", "net": "2026-10-01"}, {"id": "r2", "name": "INV-2", "net": nil}}[:min(2, limit)], nil
+}
+
+func TestASetFieldRuleIsPreviewedOnTheTablesRows(t *testing.T) {
+	ws := &setFieldsStore{rules: map[string]model.WorkspaceTableRules{}}
+	ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
+	ws.tableOwner = map[string]string{"t-plain": "ws"}
+	a := readAccessApp(&ws.fakeReadAccessStore)
+	a.Store.Workspace = ws
+
+	got, appErr := a.PreviewSetField(context.Background(), "ws", "t-plain", dueRule(`IF([net] = "", "", [net] + 14)`), workspaceAdmin)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	want := []model.SetFieldPreview{{ID: "r1", Name: "INV-1", Day: "2026-10-15"}, {ID: "r2", Name: "INV-2"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("preview %+v, want %+v", got, want)
+	}
+
+	if _, appErr := a.PreviewSetField(context.Background(), "ws", "t-plain", dueRule("[net] +"), workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_invalid" {
+		t.Errorf("a formula that does not read: %v, want workspace.table_rules_invalid", appErr)
+	}
+
+	if len(ws.refreshed) != 0 || len(ws.rules) != 0 {
+		t.Error("a preview saved something")
+	}
+}

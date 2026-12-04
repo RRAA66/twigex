@@ -2900,6 +2900,7 @@
     "projects.table_rules.remove": "Usuń",
     "projects.table_rules.saved": "Reguły zapisane.",
     "projects.table_rules.not_ruled": "Reguły można ustawić, gdy ta tabela zostanie oznaczona jako wiersze lub inna tabela zostanie oznaczona jako jej wiersze.",
+    "projects.table_rules.set_preview": "Podgląd na pierwszych wierszach",
     "projects.table_rules.set_preview_row": "{name}: {day}",
     "projects.table_rules.set_hint": "Wpisz [, aby wstawić pole. Wynik, który nie jest datą, zostawia datę pustą.",
     "projects.table_rules.set_formula_placeholder": "Na przykład: [Data faktury] + [Dni płatności]",
