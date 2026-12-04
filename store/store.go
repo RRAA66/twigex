@@ -829,8 +829,8 @@ type WorkspaceStore interface {
 	// after the last session read.
 	GetAppSessionsPage(ctx context.Context, appID string, dateFrom, dateTo int64, limit int, after *model.WorkspaceAppSession) ([]model.WorkspaceAppSession, error)
 	GetAppSessionsSubmissions(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmission, error)
-	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error)
-	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error)
+	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error)
+	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string, visible []model.AppSessionScope) (string, error)
 	GetAppSessionsLinkedItems(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmissionLink, error)
 	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }

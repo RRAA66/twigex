@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/csv"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -636,6 +637,30 @@ func TestMySubmissions_OnlyTheUsersOwn(t *testing.T) {
 	_, appErr = a.GetMyAppSubmission(context.Background(), "tok", "theirs", testAppUser)
 	if appErr == nil || appErr.Status != http.StatusNotFound {
 		t.Errorf("someone else's session: %v, want 404", appErr)
+	}
+}
+
+// The user's submissions are matched through the row of the app's first form
+// section, so one whose row was deleted drops out of the list and the show.
+func TestMySubmissions_AskForTheMainRowToBeAlive(t *testing.T) {
+	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
+	fake.sessions = []*model.WorkspaceAppSession{{ID: "mine", AppID: "app1", SubmittedBy: "u1"}}
+	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	want := []model.AppSessionScope{{SectionID: "sec-form", TableName: "t-order"}}
+
+	if _, appErr := a.GetMyAppSubmissions(context.Background(), "tok", testAppUser); appErr != nil {
+		t.Fatalf("GetMyAppSubmissions: %v", appErr)
+	}
+	if !reflect.DeepEqual(fake.mainScopes, want) {
+		t.Errorf("list scope = %+v, want %+v", fake.mainScopes, want)
+	}
+
+	fake.mainScopes = nil
+	if _, appErr := a.GetMyAppSubmission(context.Background(), "tok", "mine", testAppUser); appErr != nil {
+		t.Fatalf("GetMyAppSubmission: %v", appErr)
+	}
+	if !reflect.DeepEqual(fake.mainScopes, want) {
+		t.Errorf("show scope = %+v, want %+v", fake.mainScopes, want)
 	}
 }
 

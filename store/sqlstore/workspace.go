@@ -9564,11 +9564,18 @@ func (w *workspaceRepository) appSessionsSeen(ctx context.Context, visible []mod
 	return model.SQLFilter{SQL: "(" + strings.Join(parts, " OR ") + ")", Args: args}, nil
 }
 
-func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int) ([]model.WorkspaceAppSession, error) {
+// GetAppSessionsBySubmitter lists the user's sessions that still hold a row of
+// one of the visible sections, newest first; nil visible keeps them all.
+func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error) {
+	seen, err := w.appSessionsSeen(ctx, visible)
+	if err != nil {
+		return nil, err
+	}
+
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT id, app_id, submitted_by, submitted_at, COALESCE(submitter_info, 'null')
-		 FROM workspace_app_sessions WHERE app_id = ? AND submitted_by = ? ORDER BY submitted_at DESC LIMIT ?`,
-		appID, userID, limit)
+		 FROM workspace_app_sessions WHERE app_id = ? AND submitted_by = ? AND `+seen.SQL+` ORDER BY submitted_at DESC, id DESC LIMIT ?`,
+		append([]any{appID, userID}, append(seen.Args, limit)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -9588,11 +9595,18 @@ func (w *workspaceRepository) GetAppSessionsBySubmitter(ctx context.Context, app
 	return sessions, rows.Err()
 }
 
-func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessionID, appID string) (string, error) {
+// GetAppSessionSubmitter is who sent the session, none when it holds no row of
+// the visible sections any more; nil visible keeps every session.
+func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessionID, appID string, visible []model.AppSessionScope) (string, error) {
+	seen, err := w.appSessionsSeen(ctx, visible)
+	if err != nil {
+		return "", err
+	}
+
 	var submitter string
-	err := w.Db.QueryRowContext(ctx,
-		`SELECT COALESCE(submitted_by, '') FROM workspace_app_sessions WHERE id = ? AND app_id = ?`,
-		sessionID, appID).Scan(&submitter)
+	err = w.Db.QueryRowContext(ctx,
+		`SELECT COALESCE(submitted_by, '') FROM workspace_app_sessions WHERE id = ? AND app_id = ? AND `+seen.SQL,
+		append([]any{sessionID, appID}, seen.Args...)...).Scan(&submitter)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

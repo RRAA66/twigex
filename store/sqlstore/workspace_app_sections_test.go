@@ -359,6 +359,51 @@ func TestGetAppSessionsKeepsTheSessionsWithARowTheViewerSees(t *testing.T) {
 	}
 }
 
+// My submissions lists the user's sessions whose main row is still there, the
+// count of the limit left to the live ones however many were deleted, and
+// opening a session of a deleted row finds nobody who sent it.
+func TestGetAppSessionsBySubmitterSkipsADeletedMainRow(t *testing.T) {
+	seedAppSectionTable(t)
+	cleanTables(t, "workspace_app_sessions", "workspace_app_submissions", "workspace_app_submission_links")
+	mustExec(t, `INSERT INTO zz_app_sec_tasks (id, name, assignee, created_at, deleted_at) VALUES
+		('r-live', 'Live', 'u1', 1, 0), ('r-null', 'Null', 'u1', 1, NULL), ('r-gone', 'Gone', 'u1', 1, 5)`)
+	sessions := []struct{ id, row string }{{"s-live", "r-live"}, {"s-null", "r-null"}}
+	for i := 0; i < 5; i++ {
+		sessions = append(sessions, struct{ id, row string }{fmt.Sprintf("s-gone%d", i), "r-gone"})
+	}
+	sessions = append(sessions, struct{ id, row string }{"s-hard", "r-hard"})
+	for i, s := range sessions {
+		mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at) VALUES (?, 'app-s', 'u9', ?)", s.id, 10-i)
+		mustExec(t, "INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id) VALUES (?, ?, 'app-s', 'sec-form', ?)", "sub-"+s.id, s.id, s.row)
+	}
+
+	w := &workspaceRepository{Db: testDB}
+	main := []model.AppSessionScope{{SectionID: "sec-form", TableName: "zz_app_sec_tasks"}}
+	got, err := w.GetAppSessionsBySubmitter(context.Background(), "app-s", "u9", 2, main)
+	if err != nil {
+		t.Fatalf("GetAppSessionsBySubmitter: %v", err)
+	}
+
+	var ids []string
+	for _, s := range got {
+		ids = append(ids, s.ID)
+	}
+	if strings.Join(ids, ",") != "s-live,s-null" {
+		t.Errorf("listed %v with a limit of 2, want the two live ones", ids)
+	}
+
+	all, err := w.GetAppSessionsBySubmitter(context.Background(), "app-s", "u9", 50, nil)
+	if err != nil || len(all) != len(sessions) {
+		t.Errorf("without a scope: %d sessions (%v), want all %d", len(all), err, len(sessions))
+	}
+
+	for id, want := range map[string]string{"s-live": "u9", "s-gone0": "", "s-hard": "", "s-none": ""} {
+		if got, err := w.GetAppSessionSubmitter(context.Background(), id, "app-s", main); err != nil || got != want {
+			t.Errorf("submitter of %s = %q (%v), want %q", id, got, err, want)
+		}
+	}
+}
+
 // Each session's rows come in the order they were sent, the same second's in
 // the order of their ids, as reading one session gave them.
 func TestGetAppSessionsSubmissionsAndLinksReadManySessions(t *testing.T) {
