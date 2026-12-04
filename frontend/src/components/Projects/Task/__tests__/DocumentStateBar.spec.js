@@ -8,10 +8,16 @@ import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import DocumentStateBar from "@/components/Projects/Task/DocumentStateBar.vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
+import workspaceService from "@/services/workspaceService";
 import { useSettingsStore } from "@/store/settings";
+import { useWorkspaceStore } from "@/store/workspaces";
 
 vi.mock("@/services/appService", () => ({
     default: { getDocumentState: vi.fn(), moveDocument: vi.fn(), amendDocument: vi.fn() },
+}));
+
+vi.mock("@/services/workspaceService", () => ({
+    default: { getItemForTableByID: vi.fn() },
 }));
 
 async function mountBar(state, { appBuilder = true, canEdit = true } = {}) {
@@ -87,6 +93,27 @@ describe("DocumentStateBar", () => {
 
         w = await mountBar({ kind: "document", state: "cancelled" }, { canEdit: false });
         expect(w.find("[data-test=document-amend]").exists()).toBe(false);
+    });
+
+    it("opens the other document when its name is clicked", async () => {
+        const w = await mountBar({
+            kind: "document",
+            state: "draft",
+            amended_from: { id: "p0", name: "INV-1" },
+        });
+
+        workspaceService.getItemForTableByID.mockResolvedValue({
+            data: { item: { id: "p0", name: "INV-1" } },
+        });
+        await w.find("[data-test=document-open]").trigger("click");
+        await flushPromises();
+
+        expect(workspaceService.getItemForTableByID).toHaveBeenCalledWith({
+            workspace_id: "w1",
+            table_id: "t-inv",
+            task_id: "p0",
+        });
+        expect(useWorkspaceStore().getSelectedItem.id).toBe("p0");
     });
 
     it("offers no move to whoever may not edit the row", async () => {
