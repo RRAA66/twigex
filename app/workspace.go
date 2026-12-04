@@ -3073,7 +3073,7 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		filter = a.filterSQLForHeaders(tableID, headers, filters, a.filterLocation(filters, user))
 	}
 
-	sortSQL := gridSortSQL(filters.Sort, columnSet(colTypes))
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes))
 	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
@@ -3748,7 +3748,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	offset := (page - 1) * limit
 
-	sortSQL := gridSortSQL(filters.Sort, headerSet(q.headers))
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers))
 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -3879,6 +3879,20 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		access:    a.rowScope(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
 	}, nil
+}
+
+// gridOrder is gridSortSQL, except that a table of lines with no sort chosen
+// shows each parent's lines together, in their places.
+func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known func(string) bool) string {
+	if buildSortSQL(sort, known) == buildSortSQL(nil, nil) && known("created_at") {
+		if order, err := a.Store.Workspace.LinesOrderSQL(ctx, tableID); err == nil && order != "" {
+			return order
+		} else if err != nil {
+			tlog.Errorw("Failed to read the order of a table of lines", "table_id", tableID, "error", err)
+		}
+	}
+
+	return gridSortSQL(sort, known)
 }
 
 // gridSortSQL orders a grid by the sort asked for or, without one, newest
