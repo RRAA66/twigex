@@ -284,11 +284,16 @@ func TestAChangeCarriesEachUsersOwnRollup(t *testing.T) {
 	ws := a.Store.Workspace.(perUserRoleStore)
 	a.Store.Workspace = fakeRollupRowStore{
 		fakeTaskRowStore: fakeTaskRowStore{perUserRoleStore: ws},
-		meta:             &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"billed": {FieldType: "calculations", Formula: rollupFormula("SUM")}}},
+		meta: &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+			"billed": {FieldType: "calculations", Formula: rollupFormula("SUM")},
+			"twice":  {FieldType: "calculations", Formula: expression("[billed] * 2")},
+			"more":   {FieldType: "calculations", Formula: expression("[twice] + 1")},
+			"plain":  {FieldType: "calculations", Formula: expression("1 + 1")},
+		}},
 	}
 	a.publishProjectChange(context.Background(), projectChange{
 		kind: "task_updated", workspaceID: "ws-a", tableID: "t-c",
-		task:    map[string]interface{}{"id": "row-1", "billed": "100"},
+		task:    map[string]interface{}{"id": "row-1", "billed": "100", "twice": "200", "more": "201", "plain": "x"},
 		headers: []model.WorkspaceHeaders{{Name: "billed", HeaderUsage: "calculations"}},
 	})
 
@@ -297,5 +302,20 @@ func TestAChangeCarriesEachUsersOwnRollup(t *testing.T) {
 		if row["billed"] != want {
 			t.Errorf("%s sees billed = %v, want %s", user, row["billed"], want)
 		}
+
+		_, hasTwice := row["twice"]
+		_, hasMore := row["more"]
+		if hasTwice != (user == "member") || hasMore != hasTwice || row["plain"] != "x" {
+			t.Errorf("%s: twice present = %v, plain = %v; a calculation over the rollup must not carry the full total to a restricted viewer", user, hasTwice, row["plain"])
+		}
+	}
+}
+
+func TestCalculationsOverARollupAreFoundThroughOtherCalculations(t *testing.T) {
+	a, _, _ := rollupFixture()
+	engine := a.tableCalculationsOf(withEveryRollupRow(context.Background()), "t-c")
+
+	if got := engine.fromRollups(); len(got) != 1 || got[0] != "twice" {
+		t.Errorf("fromRollups = %v, want [twice]", got)
 	}
 }
