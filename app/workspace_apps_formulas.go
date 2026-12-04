@@ -197,6 +197,48 @@ func scalarFormula(name string, args []interface{}) (interface{}, bool) {
 	}
 
 	switch name {
+	case "SUBTRACT":
+		// Like SUM, an answer with no number is skipped, so the first number
+		// left is the one the rest come off.
+		var nums []float64
+		for _, a := range args {
+			if n, ok := formulaNumber(a); ok {
+				nums = append(nums, n)
+			}
+		}
+
+		if len(nums) == 0 {
+			return "", true
+		}
+
+		out := nums[0]
+		for _, n := range nums[1:] {
+			out -= n
+		}
+
+		return out, true
+	case "DIVIDE":
+		// An empty answer is not skipped, as it would change what is divided
+		// by: it makes the result empty, as a zero does.
+		if len(args) == 0 {
+			return "", true
+		}
+
+		out, ok := formulaNumber(args[0])
+		if !ok {
+			return "", true
+		}
+
+		for _, a := range args[1:] {
+			n, ok := formulaNumber(a)
+			if !ok || n == 0 {
+				return "", true
+			}
+
+			out /= n
+		}
+
+		return out, true
 	case "ROUND", "ROUNDUP", "ROUNDDOWN":
 		n, ok := formulaNumber(arg(0))
 		if !ok {
