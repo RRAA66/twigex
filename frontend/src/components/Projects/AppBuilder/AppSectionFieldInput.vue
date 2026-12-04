@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <input
             :value="value ?? ''"
             :type="inputType"
-            :step="type === 'decimal' ? '0.01' : undefined"
+            :inputmode="type === 'decimal' ? 'decimal' : undefined"
             :aria-label="formField.label"
             :aria-invalid="error ? 'true' : undefined"
             :aria-describedby="error ? errorId : undefined"
@@ -24,7 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             class="block w-full min-w-[60px] rounded-md border-0 px-2 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
             :class="error ? 'ring-red-600' : 'ring-gray-300'"
             :placeholder="formField.placeholder"
-            @input="emit('update:modelValue', $event.target.value)"
+            @input="onInput"
         />
         <p v-if="error" :id="errorId" class="mt-1 text-xs text-red-600">{{ error }}</p>
     </div>
@@ -52,6 +52,7 @@ import { appRowsLoader } from "@/composables/projects/appRowsLoader";
 import { appFieldLabel, appFormField, storedNumber } from "@/utils/projects/appSectionSync";
 import { formFieldType, linkedTableId } from "@/utils/projects/forms";
 import { formatCellValue } from "@/utils/projects/formulas";
+import useDateOperations from "@/composables/useDateOperations.js";
 import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
 
 const PLAIN_TYPES = ["text", "url", "number", "decimal"];
@@ -82,7 +83,30 @@ const formField = computed(() => ({
 
 const type = computed(() => formFieldType(formField.value));
 
-const inputType = computed(() => (type.value === "decimal" ? "number" : type.value));
+// A decimal is typed as text: a number input shows the browser's separator,
+// while the amounts beside it, as in the grid, show a point.
+const inputType = computed(() => (type.value === "decimal" ? "text" : type.value));
+
+const { getDate, getTimestampFromDateString } = useDateOperations();
+
+function onInput(event) {
+    if (type.value !== "decimal") {
+        emit("update:modelValue", event.target.value);
+
+        return;
+    }
+
+    const typed = event.target.value.replace(",", ".");
+
+    if (!/^-?\d*\.?\d*$/.test(typed)) {
+        event.target.value = value.value ?? "";
+
+        return;
+    }
+
+    event.target.value = typed;
+    emit("update:modelValue", typed);
+}
 
 const value = computed(() => (props.modelValue === "" ? null : props.modelValue));
 
@@ -108,6 +132,7 @@ function shownValue(v, rounded) {
     }
 
     if (["number", "decimal"].includes(type.value)) return String(storedNumber(v, type.value));
+    if (type.value === "date") return getDate(getTimestampFromDateString(v)) || String(v);
 
     return String(v);
 }
