@@ -229,7 +229,8 @@ func junctionParentsTx(ctx context.Context, tx *sql.Tx, junction, junctionID, li
 // first, so two lines added to it at once take different places.
 func appendLineTx(ctx context.Context, tx *sql.Tx, tableID, parentTable, parentID, line string) error {
 	var locked string
-	if err := tx.QueryRowContext(ctx, "SELECT id FROM `"+parentTable+"` WHERE id = ? FOR UPDATE", parentID).Scan(&locked); err != nil {
+	var created sql.NullInt64
+	if err := tx.QueryRowContext(ctx, "SELECT id, created_at FROM `"+parentTable+"` WHERE id = ? FOR UPDATE", parentID).Scan(&locked, &created); err != nil {
 		return err
 	}
 
@@ -240,8 +241,8 @@ func appendLineTx(ctx context.Context, tx *sql.Tx, tableID, parentTable, parentI
 		return err
 	}
 
-	_, err = tx.ExecContext(ctx, `INSERT INTO workspace_line_positions (row_id, table_id, parent_id, position) VALUES (?, ?, ?, ?)`,
-		line, tableID, parentID, last+1)
+	_, err = tx.ExecContext(ctx, `INSERT INTO workspace_line_positions (row_id, table_id, parent_id, position, parent_created_at) VALUES (?, ?, ?, ?, ?)`,
+		line, tableID, parentID, last+1, created.Int64)
 
 	return err
 }
@@ -301,19 +302,30 @@ func (w *workspaceRepository) sortLines(ctx context.Context, linked map[string][
 }
 
 // linesOrderSplit separates, in what LinesOrderSQL gives, the joins the order
-// reads from the ORDER BY itself.
+// reads, the ORDER BY itself, and what the index-driven page needs.
 const linesOrderSplit = "\x00"
 
 // withOrderJoins puts the joins a lines order needs after the table of a
 // roots query, whose FROM starts with "table AS main", and gives the plain
 // ORDER BY. Any other sort passes through.
 func withOrderJoins(roots, table, sortSQL string) (string, string) {
-	join, order, found := strings.Cut(sortSQL, linesOrderSplit)
-	if !found {
+	parts := strings.Split(sortSQL, linesOrderSplit)
+	if len(parts) < 2 {
 		return roots, sortSQL
 	}
 
-	return strings.Replace(roots, table+" AS main", table+" AS main "+join, 1), order
+	return strings.Replace(roots, table+" AS main", table+" AS main "+parts[0], 1), parts[1]
+}
+
+// linesFast is what a lines order carries for reading a page from the
+// places' index: the lines table's id and the collation of the places' keys.
+func linesFast(sortSQL string) (tableID, collation string, ok bool) {
+	parts := strings.Split(sortSQL, linesOrderSplit)
+	if len(parts) != 4 {
+		return "", "", false
+	}
+
+	return parts[2], parts[3], true
 }
 
 // LinesOrderSQL is the sort of a grid of lines with no sort chosen: the lines
@@ -327,6 +339,8 @@ func withOrderJoins(roots, table, sortSQL string) (string, string) {
 // lines table without its alias, which a second table with the same column
 // names would make ambiguous. The tables may differ in collation, so each
 // comparison is made in the collation of the side whose key must stay in use.
+// Without a filter or a limit on the user's rows, linesPage reads the page
+// from the places' own index instead, which is what keeps it fast.
 func (w *workspaceRepository) LinesOrderSQL(ctx context.Context, tableID string) (string, error) {
 	var parentName string
 	err := w.Db.QueryRowContext(ctx, `SELECT p.name FROM workspace_table_rules r
@@ -364,7 +378,120 @@ func (w *workspaceRepository) LinesOrderSQL(ctx context.Context, tableID string)
 	return "LEFT JOIN workspace_line_positions lp ON lp.row_id = main.id COLLATE " + placeCollation +
 		" LEFT JOIN (SELECT id AS parent_row, created_at AS parent_created FROM " + parent + ") par ON par.parent_row = lp.parent_id COLLATE " + parentCollation +
 		linesOrderSplit +
-		"ORDER BY par.parent_created DESC, lp.parent_id, lp.position, main.created_at DESC, main.id DESC", nil
+		"ORDER BY par.parent_created DESC, lp.parent_id, lp.position, main.created_at DESC, main.id DESC" +
+		linesOrderSplit + tableID + linesOrderSplit + placeCollation, nil
+}
+
+// linesPage reads one page of root rows of a lines table in the order of
+// LinesOrderSQL, the placed lines through the index on the places and then
+// those with no place. It reports false when the places do not all have their
+// parent's date yet (a backfill has not reached them), when the order must be
+// worked out by the general query.
+func (w *workspaceRepository) linesPage(ctx context.Context, tableName, tableID, placeCollation string, limit, offset int) ([]map[string]interface{}, bool, error) {
+	var pending int
+	err := w.Db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM workspace_line_positions WHERE table_id = ? AND parent_created_at IS NULL)`, tableID).Scan(&pending)
+	if err != nil || pending == 1 {
+		return nil, false, err
+	}
+
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, false, err
+	}
+
+	collation, err := w.rowIDCollation(ctx, tableName)
+	if err != nil {
+		return nil, false, err
+	}
+
+	live := "(main.deleted_at IS NULL OR main.deleted_at = 0) AND " + model.TopLevelTaskSQL
+	placed := ` FROM workspace_line_positions lp STRAIGHT_JOIN ` + table + ` main ON main.id = lp.row_id COLLATE ` + collation +
+		` WHERE lp.table_id = ? AND ` + live
+
+	read := func(q string, args ...any) ([]map[string]interface{}, error) {
+		rows, err := w.Db.QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+
+		defer rows.Close()
+
+		return scanRowsToMaps(rows)
+	}
+
+	page, err := read("SELECT main.*"+placed+" ORDER BY lp.parent_created_at DESC, lp.parent_id, lp.position LIMIT ? OFFSET ?", tableID, limit, offset)
+	if err != nil || len(page) >= limit {
+		return page, err == nil, err
+	}
+
+	// The placed lines ran out inside this page, or before it.
+	var before int
+	if len(page) > 0 || offset == 0 {
+		before = offset + len(page)
+	} else if err := w.Db.QueryRowContext(ctx, "SELECT COUNT(*)"+placed, tableID).Scan(&before); err != nil {
+		return nil, false, err
+	}
+
+	rest, err := read("SELECT main.* FROM "+table+" main WHERE "+live+
+		" AND NOT EXISTS (SELECT 1 FROM workspace_line_positions lp WHERE lp.row_id = main.id COLLATE "+placeCollation+")"+
+		" ORDER BY main.created_at DESC, main.id DESC LIMIT ? OFFSET ?", limit-len(page), max(0, offset-before))
+	if err != nil {
+		return nil, false, err
+	}
+
+	return append(page, rest...), true, nil
+}
+
+// BackfillLinePositionDates gives the places that have no date of their
+// parent yet the parent's created_at, table by table (a place whose parent is
+// gone gets 0). It does nothing once every place has one.
+func (w *workspaceRepository) BackfillLinePositionDates(ctx context.Context) error {
+	rows, err := w.Db.QueryContext(ctx, `SELECT DISTINCT lp.table_id, p.name FROM workspace_line_positions lp
+		JOIN workspace_table_rules r ON r.table_id = lp.table_id
+		JOIN workspace_tables p ON p.id = r.lines_of_table_id
+		WHERE lp.parent_created_at IS NULL`)
+	if err != nil {
+		return err
+	}
+
+	type todo struct{ tableID, parent string }
+
+	var all []todo
+	for rows.Next() {
+		var t todo
+		if err := rows.Scan(&t.tableID, &t.parent); err != nil {
+			rows.Close()
+			return err
+		}
+
+		all = append(all, t)
+	}
+
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, t := range all {
+		parent, err := quoteIdent(t.parent)
+		if err != nil {
+			return err
+		}
+
+		collation, err := w.rowIDCollation(ctx, t.parent)
+		if err != nil {
+			return err
+		}
+
+		if _, err := w.Db.ExecContext(ctx, `UPDATE workspace_line_positions lp JOIN `+parent+` p ON p.id = lp.parent_id COLLATE `+collation+`
+			SET lp.parent_created_at = COALESCE(p.created_at, 0) WHERE lp.table_id = ? AND lp.parent_created_at IS NULL`, t.tableID); err != nil {
+			return err
+		}
+	}
+
+	_, err = w.Db.ExecContext(ctx, `UPDATE workspace_line_positions SET parent_created_at = 0 WHERE parent_created_at IS NULL`)
+
+	return err
 }
 
 // CountLines counts a table's live rows and those with no place under a
@@ -661,7 +788,7 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 		}
 	}
 
-	return w.inTx(ctx, func(tx *sql.Tx) error {
+	err = w.inTx(ctx, func(tx *sql.Tx) error {
 		for _, r := range c.Rules {
 			if err := saveTableRulesTx(ctx, tx, r); err != nil {
 				return err
@@ -670,6 +797,12 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	// The places are dated through the rules just saved, which name their parent.
+	return w.BackfillLinePositionDates(ctx)
 }
 
 type linkTableRef struct{ id, name string }
