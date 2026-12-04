@@ -97,7 +97,7 @@ export function useFormulaEditor(tableHeaders) {
 
         if (f.arity === "variadic") {
             const args =
-                useMultipleFields.value && Array.isArray(formulaArgs.value)
+                (useMultipleFields.value || f.fieldsOnly) && Array.isArray(formulaArgs.value)
                     ? formulaArgs.value.map((v) => ({
                           type: "field",
                           value: v ? headerKey(v) : "",

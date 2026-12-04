@@ -1736,6 +1736,7 @@
     "projects.grid_view.selected": "Таңдалды:",
     "projects.grid_view.columns": "баған(дар)",
     "projects.grid_view.this_formula_description": "Бұл формула мәндерді мыналарды пайдаланып есептейді",
+    "projects.grid_view.first_picked_column": "Бірінші таңдалған баған бірінші болады: қалғандары одан алынады немесе ол қалғандарына бөлінеді.",
     "projects.grid_view.same_folmula": "сол баған",
     "projects.grid_view.linked_table": "Байланысты кесте",
     "projects.grid_view.new_field_name": "жаңа өріс атауы",
