@@ -42,7 +42,7 @@ func TestOnlyACancelledDocumentIsAmended(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 	cleanTables(t, "workspace_document_amendments")
 	amend := func() error {
-		_, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1")
+		_, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", nil)
 		return err
 	}
 
@@ -58,7 +58,7 @@ func TestOnlyACancelledDocumentIsAmended(t *testing.T) {
 		t.Errorf("amend of a submitted document: %v, want ErrDocumentNotCancelled", err)
 	}
 
-	if _, err := w.AmendDocument(context.Background(), "ws", "t-items", "l1", "u1"); !errors.Is(err, model.ErrNotADocument) {
+	if _, err := w.AmendDocument(context.Background(), "ws", "t-items", "l1", "u1", nil); !errors.Is(err, model.ErrNotADocument) {
 		t.Errorf("amend of a line: %v, want ErrNotADocument", err)
 	}
 
@@ -79,7 +79,7 @@ func TestAnAmendedDocumentIsADraftCopyWithItsLinesInOrder(t *testing.T) {
 		}
 	}
 
-	first, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1")
+	first, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", nil)
 	if err != nil || first.Name != "INV-0001-1" {
 		t.Fatalf("amend: %+v, %v; want INV-0001-1", first, err)
 	}
@@ -109,7 +109,7 @@ func TestAnAmendedDocumentIsADraftCopyWithItsLinesInOrder(t *testing.T) {
 		t.Errorf("copy state %+v, %v; want a draft amended from INV-0001", copied, err)
 	}
 
-	second, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1")
+	second, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", nil)
 	if err != nil || second.Name != "INV-0001-2" {
 		t.Fatalf("second amend: %+v, %v; want INV-0001-2", second, err)
 	}
@@ -134,5 +134,102 @@ func TestAnAmendedDocumentIsADraftCopyWithItsLinesInOrder(t *testing.T) {
 
 	if !slices.Equal(kinds, []string{"document_amended", "document_amended_into", "document_amended_into"}) {
 		t.Errorf("history entries %v, want one on the copy and one on the old document for each amendment (2 on p1)", kinds)
+	}
+}
+
+func cancelled(t *testing.T, w *workspaceRepository, id string) {
+	t.Helper()
+	for _, to := range []string{model.DocumentSubmitted, model.DocumentCancelled} {
+		if err := move(t, w, id, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAnAmendmentOfAnAmendmentIsNumberedFromTheOriginal(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	cleanTables(t, "workspace_document_amendments")
+	mustExec(t, "UPDATE zz_inv SET number = 'INV-0001', name = 'INV-0001' WHERE id = 'p1'")
+	cancelled(t, w, "p1")
+
+	first, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", nil)
+	if err != nil || first.Name != "INV-0001-1" {
+		t.Fatalf("amend: %+v, %v; want INV-0001-1", first, err)
+	}
+
+	cancelled(t, w, first.ID)
+	second, err := w.AmendDocument(context.Background(), "ws", "t-inv", first.ID, "u1", nil)
+	if err != nil || second.Name != "INV-0001-2" {
+		t.Errorf("amend of the copy: %+v, %v; want INV-0001-2, not INV-0001-1-1", second, err)
+	}
+}
+
+type fakeCopier struct {
+	copied, removed []string
+	failOn          int
+}
+
+func (f *fakeCopier) CopyAttachmentFile(_ context.Context, from, to model.WorkspaceAttachment) error {
+	if f.failOn > 0 && len(f.copied)+1 == f.failOn {
+		return errors.New("disk full")
+	}
+
+	f.copied = append(f.copied, from.ID+">"+to.ID)
+
+	return nil
+}
+
+func (f *fakeCopier) RemoveAttachmentFile(_ context.Context, a model.WorkspaceAttachment) {
+	f.removed = append(f.removed, a.ID)
+}
+
+func TestAnAmendedDocumentGetsCopiesOfItsFiles(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	cleanTables(t, "workspace_document_amendments", "workspace_attachments")
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at)
+		VALUES ('f-file', 'ws', 't-inv', 'scan', 'Scan', 'file', 1, 0)`)
+	for _, a := range []struct {
+		id, name string
+		at       int
+	}{{"a1", "one.pdf", 1}, {"a2", "two.png", 2}} {
+		mustExec(t, `INSERT INTO workspace_attachments (id, workspace_id, table_id, field_id, task_id, user_id, name, size, mime_type, width, height, created_at, updated_at, deleted_at)
+			VALUES (?, 'ws', 't-inv', 'f-file', 'p1', 'u0', ?, 10, 'application/octet-stream', 0, 0, ?, ?, 0)`, a.id, a.name, a.at, a.at)
+	}
+
+	cancelled(t, w, "p1")
+
+	failing := &fakeCopier{failOn: 2}
+	if _, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", failing); err == nil {
+		t.Fatal("an amendment whose second file could not be copied was kept")
+	}
+
+	var docs, rows int
+	_ = testDB.QueryRow("SELECT COUNT(*) FROM zz_inv").Scan(&docs)
+	_ = testDB.QueryRow("SELECT COUNT(*) FROM workspace_attachments").Scan(&rows)
+	if docs != 2 || rows != 2 || len(failing.removed) != 1 {
+		t.Errorf("after the failure: %d documents, %d attachments, %d files removed; want 2, 2 and the 1 copy made removed", docs, rows, len(failing.removed))
+	}
+
+	files := &fakeCopier{}
+	amended, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(files.copied) != 2 || len(files.removed) != 0 {
+		t.Errorf("copied %v, removed %v; want both files copied and none removed", files.copied, files.removed)
+	}
+
+	got, err := w.GetAttachmentsForTasks(context.Background(), "t-inv", "f-file", []string{amended.ID, "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got[amended.ID]) != 2 || len(got["p1"]) != 2 || got[amended.ID][0]["name"] != "two.png" || got[amended.ID][1]["name"] != "one.pdf" {
+		t.Errorf("attachments %v, want the copy to hold both files in the old order and the old row to keep its own", got)
+	}
+
+	if got[amended.ID][0]["id"] == got["p1"][0]["id"] {
+		t.Error("the copy shares an attachment with the old row")
 	}
 }

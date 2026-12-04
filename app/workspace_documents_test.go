@@ -232,7 +232,7 @@ func TestADocumentsMoveRefusalReachesTheUser(t *testing.T) {
 	}
 }
 
-func (f *fakeDocumentStateStore) AmendDocument(_ context.Context, _, _, _, _ string) (*model.DocumentRef, error) {
+func (f *fakeDocumentStateStore) AmendDocument(_ context.Context, _, _, _, _ string, _ model.AttachmentCopier) (*model.DocumentRef, error) {
 	if f.err != nil {
 		return nil, f.err
 	}

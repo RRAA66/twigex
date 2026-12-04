@@ -52,7 +52,7 @@ func (a *App) AmendDocument(ctx context.Context, workspaceID, tableID, taskID st
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	amended, err := a.Store.Workspace.AmendDocument(dbCtx, workspaceID, tableID, taskID, user.ID)
+	amended, err := a.Store.Workspace.AmendDocument(dbCtx, workspaceID, tableID, taskID, user.ID, projectFiles{a})
 	switch {
 	case errors.Is(err, model.ErrNotADocument):
 		return nil, model.NewAppError("workspace.not_a_document", http.StatusBadRequest)
