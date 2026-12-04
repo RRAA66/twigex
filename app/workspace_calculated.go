@@ -120,6 +120,37 @@ func (c *tableCalculations) rollupOf(name string) *tableRollup {
 	return &c.rollups[i]
 }
 
+// fromRollups lists the calculations that read a rollup, directly or through
+// other calculations.
+func (c *tableCalculations) fromRollups() []string {
+	reads := map[string]bool{}
+	for _, r := range c.rollups {
+		reads[r.name] = true
+	}
+
+	var names []string
+	for grew := true; grew; {
+		grew = false
+		for _, f := range c.calcs {
+			if reads[f.name] {
+				continue
+			}
+
+			for name := range reads {
+				if referencesField(f.spec, name) {
+					reads[f.name] = true
+					names = append(names, f.name)
+					grew = true
+
+					break
+				}
+			}
+		}
+	}
+
+	return names
+}
+
 func (c *tableCalculations) has(name string) bool {
 	return slices.ContainsFunc(c.calcs, func(f tableCalculation) bool { return f.name == name })
 }
