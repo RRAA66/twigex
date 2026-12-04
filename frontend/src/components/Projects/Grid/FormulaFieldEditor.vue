@@ -220,8 +220,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <div
                     v-if="
                         chosenFormula.arity === 'variadic' &&
-                        ['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(chosenFormula?.name) &&
-                        useMultipleFields
+                        (chosenFormula.fieldsOnly ||
+                            (['SUM', 'AVERAGE', 'PRODUCT', 'MIN', 'MAX'].includes(
+                                chosenFormula?.name,
+                            ) &&
+                                useMultipleFields))
                     "
                 >
                     <label class="block text-sm font-medium text-gray-900">
@@ -231,6 +234,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                             t("projects.select_one_or_more")
                         }}</span>
                     </label>
+                    <p v-if="chosenFormula.fieldsOnly" class="text-xs text-gray-500">
+                        {{ t("projects.grid_view.first_picked_column") }}
+                    </p>
 
                     <div
                         class="mt-2 max-h-60 overflow-y-auto border border-gray-300 rounded-md bg-white p-2"
