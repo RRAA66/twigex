@@ -33,6 +33,7 @@ func footerFixture() (*gridQuery, *tableCalculations, func(func(map[string]any) 
 			"avg":    {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "AVERAGE", Args: fields("qty", "rate")}},
 			"typed":  {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "SUM"}},
 			"later":  {FieldType: "calculations", Formula: expression("[due] + 1")},
+			"ratio":  {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "DIVIDE", Args: fields("qty", "rate")}},
 		},
 	}}
 	a := &App{}
@@ -48,6 +49,7 @@ func footerFixture() (*gridQuery, *tableCalculations, func(func(map[string]any) 
 		{Name: "avg", HeaderUsage: "calculations"},
 		{Name: "typed", HeaderUsage: "calculations"},
 		{Name: "later", HeaderUsage: "calculations"},
+		{Name: "ratio", HeaderUsage: "calculations"},
 	}
 
 	q := &gridQuery{headers: headers, isColumn: func(string) bool { return true }}
@@ -88,6 +90,7 @@ func TestAFooterTotalsEveryRowTheStreamGivesNotAPage(t *testing.T) {
 		"avg":    1.526,
 		"typed":  125.0,
 		"later":  "",
+		"ratio":  "",
 	}
 
 	for name, w := range want {
