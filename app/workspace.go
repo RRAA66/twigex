@@ -4169,7 +4169,28 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	}
 
 	if !updated {
-		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+		// A column some paths added to the table without the view's order
+		// shows in the grid all the same, so it is put in the order now.
+		meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+		if err != nil {
+			tlog.Errorw("Failed to read a table's fields to rename one",
+				"workspace_id", workspaceID,
+				"table_id", tableID,
+				"error", err,
+			)
+			return nil, model.NewAppError("workspace.display_name_update_failed", http.StatusInternalServerError)
+		}
+
+		if _, ok := meta.Fields[tableFieldName]; !ok {
+			return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+		}
+
+		items = append(items, map[string]interface{}{
+			"name":         tableFieldName,
+			"display_name": displayName,
+			"visible":      visible,
+			"width":        "100",
+		})
 	}
 
 	updatedJSON, err := json.Marshal(items)
