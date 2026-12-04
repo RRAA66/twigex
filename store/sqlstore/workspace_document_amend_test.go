@@ -137,6 +137,45 @@ func TestAnAmendedDocumentIsADraftCopyWithItsLinesInOrder(t *testing.T) {
 	}
 }
 
+func TestAnAmendedDocumentIsLockedAsTheRowsItCopies(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	cleanTables(t, "workspace_document_amendments", "workspace_row_locks")
+	var lineID string
+	if err := testDB.QueryRow(`SELECT row_id FROM workspace_line_positions WHERE table_id = 't-items' AND parent_id = 'p1' ORDER BY position LIMIT 1`).Scan(&lineID); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	if err := w.LockRowFields(ctx, "ws", "t-inv", "p1", []string{"due_date", "number"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.LockRowFields(ctx, "ws", "t-items", lineID, []string{"amount"}); err != nil {
+		t.Fatal(err)
+	}
+
+	cancelled(t, w, "p1")
+	amended, err := w.AmendDocument(ctx, "ws", "t-inv", "p1", "u1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	locks, err := w.GetLockedFieldsForRows(ctx, "t-inv", []string{amended.ID})
+	if err != nil || !slices.Equal(locks[amended.ID], []string{"due_date", "number"}) {
+		t.Errorf("copy locks %v, %v; want due_date and number, as the old row's", locks[amended.ID], err)
+	}
+
+	var copiedLine string
+	if err := testDB.QueryRow(`SELECT row_id FROM workspace_line_positions WHERE table_id = 't-items' AND parent_id = ? ORDER BY position LIMIT 1`, amended.ID).Scan(&copiedLine); err != nil {
+		t.Fatal(err)
+	}
+
+	lineLocks, err := w.GetLockedFieldsForRows(ctx, "t-items", []string{copiedLine})
+	if err != nil || !slices.Equal(lineLocks[copiedLine], []string{"amount"}) {
+		t.Errorf("copied line locks %v, %v; want amount, as the old line's", lineLocks[copiedLine], err)
+	}
+}
+
 func cancelled(t *testing.T, w *workspaceRepository, id string) {
 	t.Helper()
 	for _, to := range []string{model.DocumentSubmitted, model.DocumentCancelled} {

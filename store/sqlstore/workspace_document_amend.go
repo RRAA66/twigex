@@ -122,9 +122,14 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 		return nil, err
 	}
 
+	locks, err := rowLocksTx(ctx, tx, tableID, rowID)
+	if err != nil {
+		return nil, err
+	}
+
 	newID := model.NewID()
 	err = w.createAppRowTx(ctx, tx, model.AppRowWrite{
-		ID: newID, WorkspaceID: workspaceID, TableID: tableID, TableName: t.name, CreatedAt: now, Values: values, Links: links,
+		ID: newID, WorkspaceID: workspaceID, TableID: tableID, TableName: t.name, CreatedAt: now, Values: values, Links: links, LockFields: locks,
 	}, d)
 	if err != nil {
 		return nil, err
@@ -353,6 +358,12 @@ func (w *workspaceRepository) copiedValuesTx(ctx context.Context, tx *sql.Tx, d 
 	return values, nil
 }
 
+// rowLocksTx names the locked fields of a row, so that a copy of a row made
+// through an app is locked as the app locked the row.
+func rowLocksTx(ctx context.Context, tx *sql.Tx, tableID, rowID string) ([]string, error) {
+	return queryIDsTx(ctx, tx, `SELECT field_name FROM workspace_row_locks WHERE table_id = ? AND row_id = ? ORDER BY field_name`, tableID, rowID)
+}
+
 // copiedLinksTx lists what a row links to, by link field. The field that
 // links a line to its parent, and a parent's field that links back to its
 // lines, are left out: the copy gets its own.
@@ -444,9 +455,14 @@ func (w *workspaceRepository) copyLinesTx(ctx context.Context, tx *sql.Tx, d *do
 		}
 
 		links[lines.linkField] = []string{newParent}
+		locks, err := rowLocksTx(ctx, tx, linesID, id)
+		if err != nil {
+			return err
+		}
+
 		newLine := model.NewID()
 		err = w.createAppRowTx(ctx, tx, model.AppRowWrite{
-			ID: newLine, WorkspaceID: workspaceID, TableID: linesID, TableName: lines.name, CreatedAt: now, Values: values, Links: links,
+			ID: newLine, WorkspaceID: workspaceID, TableID: linesID, TableName: lines.name, CreatedAt: now, Values: values, Links: links, LockFields: locks,
 		}, d)
 		if err != nil {
 			return err
