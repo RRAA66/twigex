@@ -16,6 +16,7 @@ import {
     resolveFieldRef,
     roundDecimals,
 } from "../formulas";
+import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 
 const calc = (formula, extra = {}) => ({
     name: "total",
@@ -857,5 +858,47 @@ describe("expressionWithIds / expressionWithLabels", () => {
 
         expect(expressionWithLabels("[odd] * 2", [odd])).toBe("[odd] * 2");
         expect(expressionWithIds("[odd] * 2", [odd])).toBe("[odd] * 2");
+    });
+});
+
+// The same inputs and outputs are checked by TestSimpleSubtractDivide in
+// app/workspace_calculated_test.go, so the browser and the server agree.
+const SUBTRACT_DIVIDE_VECTORS = [
+    ["SUBTRACT", [10, 3, 2], 5],
+    ["SUBTRACT", [10], 10],
+    ["SUBTRACT", ["10", "2.5"], 7.5],
+    ["SUBTRACT", [10, "", 4], 6],
+    ["SUBTRACT", ["", 10, 4], 6],
+    ["SUBTRACT", ["", ""], ""],
+    ["SUBTRACT", [], ""],
+    ["DIVIDE", [20, 4, 5], 1],
+    ["DIVIDE", [10, 4], 2.5],
+    ["DIVIDE", [10], 10],
+    ["DIVIDE", [10, 0], ""],
+    ["DIVIDE", [10, 2, 0], ""],
+    ["DIVIDE", [0, 5], 0],
+    ["DIVIDE", [10, ""], ""],
+    ["DIVIDE", ["", 5], ""],
+    ["DIVIDE", [], ""],
+];
+
+describe("SUBTRACT and DIVIDE", () => {
+    it.each(SUBTRACT_DIVIDE_VECTORS)("%s of %j is %j", (name, values, want) => {
+        const names = values.map((_, i) => `f${i}`);
+        const row = Object.fromEntries(values.map((v, i) => [`f${i}`, v]));
+
+        expect(calculateRowValueForRow(calc({ name, args: fields(...names) }), row)).toBe(want);
+    });
+
+    it("subtracts typed constants too", () => {
+        const args = ["9", "4"].map((value) => ({ type: "const", value }));
+
+        expect(calculateRowValueForRow(calc({ name: "SUBTRACT", args }), {})).toBe(5);
+    });
+
+    it("is offered by the formula list with the fields picked in order", () => {
+        const names = POPULAR_FORMULAS.filter((f) => f.fieldsOnly).map((f) => f.name);
+
+        expect(names).toEqual(["SUBTRACT", "DIVIDE"]);
     });
 });

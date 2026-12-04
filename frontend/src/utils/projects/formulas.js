@@ -249,6 +249,25 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
             return nums.length ? nums.reduce((a, b) => a * b, 1) : 0;
         }
 
+        // Like SUM, a field with no number is skipped, so the first number left
+        // is the one the rest come off.
+        case "SUBTRACT": {
+            const nums = rawArgs.map(toNumber).filter(Number.isFinite);
+
+            return nums.length ? nums.slice(1).reduce((a, b) => a - b, nums[0]) : "";
+        }
+
+        // Unlike SUBTRACT an empty value is not skipped: leaving out a divisor
+        // would change the answer, so it makes the result empty, as a zero does.
+        case "DIVIDE": {
+            const nums = rawArgs.map(toNumber);
+
+            if (!nums.length || !nums.every(Number.isFinite)) return "";
+            if (nums.slice(1).includes(0)) return "";
+
+            return nums.slice(1).reduce((a, b) => a / b, nums[0]);
+        }
+
         case "MIN": {
             const nums = rawArgs.map(toNumber).filter(Number.isFinite);
 
