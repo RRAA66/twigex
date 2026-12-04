@@ -172,3 +172,40 @@ func TestRollupsOverTheSameLinkAreReadTogetherInTheOrderAsked(t *testing.T) {
 		t.Errorf("sum = %q, want 14.5", all[1].Values["c1"])
 	}
 }
+
+func TestARollupCountsOnlyTheLinkedRowsTheScopeKeeps(t *testing.T) {
+	w := setupRollups(t)
+	rollups := []model.RollupSpec{
+		{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "SUM"},
+		{TableID: "t-i", LinkField: "customer", Op: "COUNT"},
+	}
+
+	cases := map[string]struct {
+		scope      model.SQLFilter
+		sum, count string
+	}{
+		"no scope":                  {model.SQLFilter{}, "14.5", "2"},
+		"a record limit":            {model.SQLFilter{SQL: "main.id IN (?)", Args: []any{"i1"}}, "10.5", "1"},
+		"an unqualified owner rule": {model.SQLFilter{SQL: "`name` = ?", Args: []any{"invoice i2"}}, "4", "1"},
+		"nothing shown":             {model.SQLFilter{SQL: "1 = 0"}, "", ""},
+	}
+
+	for name, tc := range cases {
+		got, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+			TableID: "t-c", Rollups: rollups, RowIDs: []string{"c1"}, Scope: map[string]model.SQLFilter{"t-i": tc.scope},
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		if g := got[0].Values["c1"]; g != tc.sum {
+			if f, err := strconv.ParseFloat(g, 64); tc.sum == "" || err != nil || strconv.FormatFloat(f, 'f', -1, 64) != tc.sum {
+				t.Errorf("%s: sum = %q, want %q", name, g, tc.sum)
+			}
+		}
+
+		if g := got[1].Values["c1"]; g != tc.count {
+			t.Errorf("%s: count = %q, want %q", name, g, tc.count)
+		}
+	}
+}

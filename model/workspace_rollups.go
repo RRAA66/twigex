@@ -55,6 +55,10 @@ type RollupQuery struct {
 	TableID string
 	Rollups []RollupSpec
 	RowIDs  []string
+	// Scope limits the rows read from a source table, by its id, to those the
+	// filter keeps; it is written against the table aliased as main. A source
+	// table with no entry is read whole.
+	Scope map[string]SQLFilter
 }
 
 // RollupValues is one rollup's value by row id, for the rows that have one,

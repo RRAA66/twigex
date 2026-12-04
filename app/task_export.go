@@ -290,7 +290,7 @@ type exportLookups struct {
 }
 
 func (e *TaskExport) writeChunk(ctx context.Context, out *csv.Writer, t taskExportTable, rows []map[string]interface{}) error {
-	e.a.withCalculatedValues(ctx, t.table.ID, t.list, rows)
+	e.a.withCalculatedValues(withEveryRollupRow(ctx), t.table.ID, t.list, rows)
 	e.a.hydrateLinkedAndSingleSelect(ctx, rows, t.list)
 	lookups, err := e.lookups(ctx, t, rows)
 	if err != nil {

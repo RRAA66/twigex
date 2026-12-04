@@ -63,7 +63,7 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 
-	recipients, ownTasksOnly, hiddenFields := a.projectChangeRecipients(ctx, change)
+	recipients, ownTasksOnly, hiddenFields, rollupViews := a.projectChangeRecipients(ctx, change)
 	if len(recipients) == 0 {
 		return
 	}
@@ -88,12 +88,16 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		return
 	}
 
-	personal := make(map[string]bool, len(ownTasksOnly)+len(hiddenFields))
+	personal := make(map[string]bool, len(ownTasksOnly)+len(hiddenFields)+len(rollupViews))
 	for userID := range ownTasksOnly {
 		personal[userID] = true
 	}
 
 	for userID := range hiddenFields {
+		personal[userID] = true
+	}
+
+	for userID := range rollupViews {
 		personal[userID] = true
 	}
 
@@ -106,6 +110,14 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		task := maps.Clone(change.task)
 		if seesOwnOnly := ownTasksOnly[userID]; seesOwnOnly != nil {
 			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
+		}
+
+		// The shared copy counts every linked row; this one counts those the
+		// user may see.
+		if access := rollupViews[userID]; access != nil {
+			if engine := a.tableCalculationsOf(ctx, change.tableID); engine != nil {
+				a.fillRollups(withRollupAccess(ctx, access, userID), change.tableID, engine.rollups, []map[string]interface{}{task})
+			}
 		}
 
 		stripHiddenValues([]map[string]interface{}{task}, hiddenFields[userID])
@@ -124,9 +136,10 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 // projectChangeRecipients returns who may hear of a change and, for the
 // recipients who see only their own tasks in a table the changed task links
 // to, which tables those are, so their copy hides the links to others' tasks.
-func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter, map[string]map[string]bool) {
+func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter, map[string]map[string]bool, map[string]interfaces.WorkspaceAccess) {
 	ownTasksOnly := map[string]func(string) model.SQLFilter{}
 	hiddenFields := map[string]map[string]bool{}
+	rollupViews := map[string]interfaces.WorkspaceAccess{}
 	members := a.connectedMembers(ctx, change.workspaceID)
 
 	recipients := make(map[string]bool)
@@ -142,7 +155,14 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			recipients[user.ID] = true
 		}
 
-		return recipients, ownTasksOnly, hiddenFields
+		return recipients, ownTasksOnly, hiddenFields, rollupViews
+	}
+
+	var rollups []tableRollup
+	if change.task != nil {
+		if engine := a.tableCalculationsOf(ctx, change.tableID); engine != nil {
+			rollups = engine.rollups
+		}
 	}
 
 	inputs := a.buildAccessInputs(ctx, candidates, change.workspaceID)
@@ -166,13 +186,17 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			hiddenFields[user.ID] = hidden
 		}
 
+		if len(rollups) > 0 && a.rollupsDiffer(access, user.ID, rollups) {
+			rollupViews[user.ID] = access
+		}
+
 		scoped := func(tableID string) bool { return len(access.RowScopes(tableID)) > 0 }
 		if change.task != nil && linksToOwnTasksOnly(change.headers, scoped) {
 			ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
 		}
 	}
 
-	return recipients, ownTasksOnly, hiddenFields
+	return recipients, ownTasksOnly, hiddenFields, rollupViews
 }
 
 // connectedMembers returns the connected users who are members of the
@@ -489,7 +513,7 @@ func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[stri
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
 	rows := []map[string]interface{}{row}
-	a.withCalculatedValues(ctx, tableID, headers, rows)
+	a.withCalculatedValues(withEveryRollupRow(ctx), tableID, headers, rows)
 	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
 	a.hydrateFileAttachments(ctx, rows, headers, tableID)
 	if !isSingleSelect {
