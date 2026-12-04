@@ -366,6 +366,13 @@ describe("columnTotal", () => {
         expect(columnTotal(total, [{ qty: "", price: "" }])).toBe("");
     });
 
+    it("gives a DIVIDE column no total, as a ratio does not add up", () => {
+        const ratio = calc({ name: "DIVIDE", args: fields("a", "b") });
+
+        expect(calculateRowValueForRow(ratio, { a: 6, b: 4 })).toBe(1.5);
+        expect(columnTotal(ratio, rows)).toBe("");
+    });
+
     it("is empty for a column that is not a calculation, or without rows", () => {
         expect(columnTotal({ name: "a", header_usage: "number" }, rows)).toBe("");
         expect(columnTotal(calc({ name: "SUM", args: [] }), null)).toBe("");

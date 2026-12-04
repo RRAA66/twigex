@@ -422,3 +422,66 @@ func TestSavingRulesKeepsTheRecordOfTheLastConversion(t *testing.T) {
 		t.Errorf("after unmarking %+v, want the conversion record kept", r)
 	}
 }
+
+func TestAGridOfLinesShowsTheNewestParentsLinesFirstInTheirPlaces(t *testing.T) {
+	w := setupInvoiceLines(t, true)
+	ctx := context.Background()
+	mustExec(t, "UPDATE zz_inv SET created_at = 2 WHERE id = 'p2'")
+
+	for _, step := range []struct{ line, parent string }{{"l1", "p1"}, {"l4", "p2"}, {"l2", "p1"}, {"l3", "p2"}} {
+		if err := linkLine(w, step.line, []string{step.parent}, nil); err != nil {
+			t.Fatalf("link %s: %v", step.line, err)
+		}
+	}
+
+	mustExec(t, "INSERT INTO zz_items (id, name, created_at, deleted_at) VALUES ('l5', 'Loose', 9, 0)")
+
+	order, err := w.LinesOrderSQL(ctx, "t-items")
+	if err != nil {
+		t.Fatalf("LinesOrderSQL: %v", err)
+	}
+
+	rows, _, _, err := w.GetRootTasksPagedWithSubtasks(ctx, "zz_items", model.SQLFilter{}, model.SQLFilter{}, order, 100, 0, false)
+	if err != nil {
+		t.Fatalf("page: %v", err)
+	}
+
+	var got []string
+	for _, r := range rows {
+		got = append(got, fmt.Sprint(r["id"]))
+	}
+
+	if want := []string{"l4", "l3", "l1", "l2", "l5"}; !slices.Equal(got, want) {
+		t.Errorf("grid order %v, want %v", got, want)
+	}
+
+	// With a view's filter and a limit on the user's rows the same order holds,
+	// and a row's place in it is found the same way.
+	filter := model.SQLFilter{SQL: "main.id <> ?", Args: []any{"l3"}}
+	access := model.SQLFilter{SQL: "main.name <> ?", Args: []any{"Item 1"}}
+	rows, _, _, err = w.GetRootTasksPagedWithSubtasks(ctx, "zz_items", access, filter, order, 100, 0, false)
+	if err != nil {
+		t.Fatalf("filtered page: %v", err)
+	}
+
+	got = nil
+	for _, r := range rows {
+		got = append(got, fmt.Sprint(r["id"]))
+	}
+
+	if want := []string{"l4", "l2", "l5"}; !slices.Equal(got, want) {
+		t.Errorf("filtered order %v, want %v", got, want)
+	}
+
+	if pos, err := w.GetBranchPosition(ctx, "zz_items", "l2", model.SQLFilter{}, model.SQLFilter{}, order); err != nil || pos != 4 {
+		t.Errorf("l2 is at %d (%v), want 4", pos, err)
+	}
+}
+
+func TestATableThatIsNotLinesKeepsNoLinesOrder(t *testing.T) {
+	w := setupInvoiceLines(t, false)
+
+	if order, err := w.LinesOrderSQL(context.Background(), "t-items"); err != nil || order != "" {
+		t.Errorf("order %q, err %v, want none", order, err)
+	}
+}
