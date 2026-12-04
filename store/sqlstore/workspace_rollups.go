@@ -6,6 +6,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -187,6 +188,97 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 	}
 
 	return aggregate, numeric, nil
+}
+
+// GetRollupParents gives, by table, the rows whose rollups or lookups read the
+// given rows of sourceTableID, as the links stand now.
+func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error) {
+	parents := map[string][]string{}
+	if len(rowIDs) == 0 {
+		return parents, nil
+	}
+
+	found, err := w.Db.QueryContext(ctx, `SELECT table_id, formula FROM workspace_fields
+		WHERE field_type = 'calculations' AND deleted_at = 0 AND formula LIKE '%"rollup"%' AND formula LIKE ?`, "%"+sourceTableID+"%")
+	if err != nil {
+		return nil, err
+	}
+
+	type holder struct {
+		tableID string
+		spec    model.RollupSpec
+	}
+
+	var holders []holder
+	for found.Next() {
+		var tableID, text string
+		if err := found.Scan(&tableID, &text); err != nil {
+			found.Close()
+			return nil, err
+		}
+
+		var f model.FormulaSpec
+		if json.Unmarshal([]byte(text), &f) != nil {
+			continue
+		}
+
+		if spec, ok := f.Rollup(); ok && spec.TableID == sourceTableID {
+			holders = append(holders, holder{tableID, spec})
+		}
+	}
+
+	found.Close()
+	if err := found.Err(); err != nil {
+		return nil, err
+	}
+
+	for _, h := range holders {
+		// A rollup reads rows that link to the owner; a lookup reads the row
+		// the owner links to.
+		owner, key, linked := sourceTableID, "parent_table_item_id", "table_item_id"
+		if h.spec.Op == "LOOKUP" {
+			owner, key, linked = h.tableID, "table_item_id", "parent_table_item_id"
+		}
+
+		link, err := w.rollupLinkOf(ctx, owner, h.spec.LinkField)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		junction, err := quoteIdent(link.junction)
+		if err != nil {
+			return nil, err
+		}
+
+		rows, err := w.Db.QueryContext(ctx, "SELECT DISTINCT "+key+" FROM "+junction+" WHERE parent_table_id = ? AND "+linked+" IN ("+sqlPlaceholders(len(rowIDs))+")",
+			append([]any{link.junctionID}, toInterfaceSlice(rowIDs)...)...)
+		if err != nil {
+			return nil, err
+		}
+
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+
+			if !slices.Contains(parents[h.tableID], id) {
+				parents[h.tableID] = append(parents[h.tableID], id)
+			}
+		}
+
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	return parents, nil
 }
 
 // GetRollupSources lists the tables a rollup on the table can be built from.

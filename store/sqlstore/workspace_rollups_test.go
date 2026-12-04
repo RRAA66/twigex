@@ -209,3 +209,37 @@ func TestARollupCountsOnlyTheLinkedRowsTheScopeKeeps(t *testing.T) {
 		}
 	}
 }
+
+func TestRollupParentsAreTheRowsWhoseRollupsReadTheChangedRows(t *testing.T) {
+	w := setupRollups(t)
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at, formula)
+		VALUES ('f9', 'ws', 't-c', 'billed', 'Billed', 'calculations', 3, 0,
+		'{"type":"rollup","name":"ROLLUP","args":[{"type":"table","value":"t-i"},{"type":"link","value":"customer"},{"type":"source","value":"total"},{"type":"op","value":"SUM"}]}')`)
+
+	parents := func(table string, ids ...string) map[string][]string {
+		t.Helper()
+		got, err := w.GetRollupParents(context.Background(), table, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return got
+	}
+
+	if got := parents("t-i", "i1", "i2", "i4"); len(got["t-c"]) != 2 {
+		t.Errorf("parents of i1, i2, i4 = %v, want c1 and c2 once each", got)
+	}
+
+	if got := parents("t-i", "i3"); len(got["t-c"]) != 1 || got["t-c"][0] != "c1" {
+		t.Errorf("parents of the deleted i3 = %v, want c1", got)
+	}
+
+	if got := parents("t-c", "c1"); len(got) != 0 {
+		t.Errorf("a table nothing reads has parents %v", got)
+	}
+
+	mustExec(t, "DELETE FROM zz_roll_ic WHERE table_item_id = 'i1'")
+	if got := parents("t-i", "i1"); len(got) != 0 {
+		t.Errorf("parents of a row taken out of its link = %v, so they must be asked for before the change", got)
+	}
+}

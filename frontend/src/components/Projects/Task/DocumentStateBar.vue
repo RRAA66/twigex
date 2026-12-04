@@ -16,22 +16,34 @@ SPDX-License-Identifier: AGPL-3.0-only
             >
                 {{ t(`projects.document.${state.state}`) }}
             </span>
-            <span v-if="closed" class="flex-1 text-gray-500">
-                {{ t("projects.document.closed") }}
+            <span v-if="closed || state.amended_from" class="flex-1 text-gray-500">
+                <template v-if="closed">{{ t("projects.document.closed") }}</template>
                 <span v-if="state.amended_from" data-test="document-amended-from">
-                    {{ t("projects.document.amended_from", { name: state.amended_from.name }) }}
+                    {{ fromText[0] }}
+                    <button
+                        type="button"
+                        class="font-medium text-indigo-600 hover:underline"
+                        data-test="document-open"
+                        @click="openDocument(state.amended_from)"
+                    >
+                        {{ state.amended_from.name }}
+                    </button>
+                    {{ fromText[1] }}
                 </span>
                 <span v-if="state.amended_by?.length" data-test="document-amended-by">
-                    {{
-                        t("projects.document.amended_as", {
-                            name: state.amended_by.map((d) => d.name).join(", "),
-                        })
-                    }}
-                </span>
-            </span>
-            <span v-else-if="state.amended_from" class="flex-1 text-gray-500">
-                <span data-test="document-amended-from">
-                    {{ t("projects.document.amended_from", { name: state.amended_from.name }) }}
+                    {{ asText[0] }}
+                    <template v-for="(doc, i) in state.amended_by" :key="doc.id">
+                        <template v-if="i">, </template>
+                        <button
+                            type="button"
+                            class="font-medium text-indigo-600 hover:underline"
+                            data-test="document-open"
+                            @click="openDocument(doc)"
+                        >
+                            {{ doc.name }}
+                        </button>
+                    </template>
+                    {{ asText[1] }}
                 </span>
             </span>
             <span v-else class="flex-1" />
@@ -85,7 +97,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
+import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
+import { useWorkspaceStore } from "@/store/workspaces";
 import { useSettingsStore } from "@/store/settings";
 import { extractErrorMessage } from "@/utils/errors";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
@@ -103,6 +117,17 @@ const settingsStore = useSettingsStore();
 const state = ref({ kind: "" });
 const busy = ref(false);
 const confirming = ref("");
+
+// The sentence around a name changes its order by language, so the name is cut
+// out of the translation and put back as a link.
+const MARK = "\u0001";
+const around = (key) =>
+    t
+        .value(key, { name: MARK })
+        .split(MARK)
+        .map((part) => part.trim());
+const fromText = computed(() => around("projects.document.amended_from"));
+const asText = computed(() => around("projects.document.amended_as"));
 
 const closed = computed(() => !!state.value.state && state.value.state !== "draft");
 
@@ -142,6 +167,20 @@ const load = async () => {
 };
 
 watch(() => [props.workspaceId, props.tableId, props.taskId], load, { immediate: true });
+
+const openDocument = async (doc) => {
+    try {
+        const { data } = await workspaceService.getItemForTableByID({
+            workspace_id: props.workspaceId,
+            table_id: props.tableId,
+            task_id: doc.id,
+        });
+
+        useWorkspaceStore().setSelectedItem(data.item);
+    } catch (error) {
+        useAlertStore().showError(extractErrorMessage(error));
+    }
+};
 
 const move = async () => {
     const how = confirming.value;

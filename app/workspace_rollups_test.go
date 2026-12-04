@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -263,6 +264,14 @@ func (f fakeRollupRowStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, 
 	return f.meta, nil
 }
 
+func (f fakeRollupRowStore) GetRollupParents(_ context.Context, tableID string, _ []string) (map[string][]string, error) {
+	if tableID == "t-i" {
+		return map[string][]string{"t-c": {"row-1"}}, nil
+	}
+
+	return nil, nil
+}
+
 func (f fakeRollupRowStore) GetTableName(tableID string) (string, error) {
 	return "tbl_" + tableID, nil
 }
@@ -317,5 +326,27 @@ func TestCalculationsOverARollupAreFoundThroughOtherCalculations(t *testing.T) {
 
 	if got := engine.fromRollups(); len(got) != 1 || got[0] != "twice" {
 		t.Errorf("fromRollups = %v, want [twice]", got)
+	}
+}
+
+func TestAChangeToALinkedRowSendsTheRowsWhoseRollupsReadIt(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	ws := a.Store.Workspace.(perUserRoleStore)
+	a.Store.Workspace = fakeRollupRowStore{
+		fakeTaskRowStore: fakeTaskRowStore{perUserRoleStore: ws, rows: map[string]map[string]interface{}{
+			"inv-1": {"id": "inv-1", "name": "Invoice"}, "row-1": {"id": "row-1", "name": "Customer"},
+		}},
+		meta: &model.TableHeaderMeta{},
+	}
+	a.publishTaskRow(context.Background(), "task_updated", "ws-a", "t-i", "inv-1")
+
+	var got []string
+	for data := received(clients["member"]); data != nil; data = received(clients["member"]) {
+		row, _ := data["task"].(map[string]any)
+		got = append(got, fmt.Sprint(data["table_id"], "/", row["id"]))
+	}
+
+	if !slices.Equal(got, []string{"t-i/inv-1", "t-c/row-1"}) {
+		t.Errorf("sent %v, want the invoice and then the customer whose rollups read it", got)
 	}
 }

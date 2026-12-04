@@ -24,13 +24,36 @@ const maxAmendments = 1000
 // AmendDocument makes a draft copy of a cancelled document with all its
 // lines, in their order, numbered after it, in one transaction. The copy's
 // totals and calculations are worked out by the same save as any other.
-func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, tableID, rowID, userID string) (*model.DocumentRef, error) {
+func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, tableID, rowID, userID string, files model.AttachmentCopier) (*model.DocumentRef, error) {
 	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
 
 	defer tx.Rollback()
+
+	// A file is copied when its row is, so one made for a copy that is not
+	// kept goes with it.
+	var copied []model.WorkspaceAttachment
+	kept := false
+	defer func() {
+		if !kept && files != nil {
+			for _, c := range copied {
+				files.RemoveAttachmentFile(context.WithoutCancel(ctx), c)
+			}
+		}
+	}()
+
+	copyFiles := func(fromTable, fromRow, toTable, toRow string) error {
+		if files == nil {
+			return nil
+		}
+
+		made, err := w.copyAttachmentsTx(ctx, tx, files, fromTable, fromRow, toTable, toRow, userID)
+		copied = append(copied, made...)
+
+		return err
+	}
 
 	d := w.newDocSave()
 	d.by = userID
@@ -73,7 +96,12 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 	}
 
 	oldNumber := fmt.Sprint(cmp.Or(amendedValue(old, number), amendedValue(old, "name"), any(rowID)))
-	newNumber, err := freeAmendmentNumberTx(ctx, tx, t.name, number, oldNumber)
+	original, err := originalNumberTx(ctx, tx, t.name, number, rowID, oldNumber)
+	if err != nil {
+		return nil, err
+	}
+
+	newNumber, err := freeAmendmentNumberTx(ctx, tx, t.name, number, original)
 	if err != nil {
 		return nil, err
 	}
@@ -102,8 +130,12 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 		return nil, err
 	}
 
+	if err := copyFiles(tableID, rowID, tableID, newID); err != nil {
+		return nil, err
+	}
+
 	for _, linesID := range t.linesTables {
-		if err := w.copyLinesTx(ctx, tx, d, workspaceID, linesID, rowID, newID, now); err != nil {
+		if err := w.copyLinesTx(ctx, tx, d, workspaceID, linesID, rowID, newID, now, copyFiles); err != nil {
 			return nil, err
 		}
 	}
@@ -127,7 +159,61 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 		}
 	}
 
-	return &model.DocumentRef{ID: newID, Name: newNumber}, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	kept = true
+
+	return &model.DocumentRef{ID: newID, Name: newNumber}, nil
+}
+
+// copyAttachmentsTx gives the new row a copy of each file of the old one, in
+// its file fields, with the file copied by files; it returns the copies it
+// made, also when it fails part way.
+func (w *workspaceRepository) copyAttachmentsTx(ctx context.Context, tx *sql.Tx, files model.AttachmentCopier, fromTable, fromRow, toTable, toRow, userID string) ([]model.WorkspaceAttachment, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT a.id, a.workspace_id, a.field_id, a.name, a.size, a.mime_type, a.width, a.height, COALESCE(a.storage_id, ''), a.created_at
+		FROM workspace_attachments a
+		JOIN workspace_fields f ON f.id = a.field_id AND f.field_type = 'file' AND f.deleted_at = 0
+		WHERE a.table_id = ? AND a.task_id = ? AND a.deleted_at = 0 ORDER BY a.created_at, a.id`, fromTable, fromRow)
+	if err != nil {
+		return nil, err
+	}
+
+	var found []model.WorkspaceAttachment
+	for rows.Next() {
+		a := model.WorkspaceAttachment{TableID: fromTable, TaskID: fromRow}
+		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.FieldID, &a.Name, &a.Size, &a.MimeType, &a.Width, &a.Height, &a.StorageID, &a.CreatedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+
+		found = append(found, a)
+	}
+
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var made []model.WorkspaceAttachment
+	for _, from := range found {
+		to := from
+		to.ID, to.TableID, to.TaskID, to.UserID = model.NewID(), toTable, toRow, userID
+		to.UpdatedAt = from.CreatedAt
+		if err := files.CopyAttachmentFile(ctx, from, to); err != nil {
+			return made, err
+		}
+
+		made = append(made, to)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO workspace_attachments (id, workspace_id, table_id, field_id, task_id, user_id, name, size, mime_type, width, height, storage_id, created_at, updated_at, deleted_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, 0)`,
+			to.ID, to.WorkspaceID, to.TableID, to.FieldID, to.TaskID, to.UserID, to.Name, to.Size, to.MimeType, to.Width, to.Height, to.StorageID, to.CreatedAt, to.UpdatedAt); err != nil {
+			return made, err
+		}
+	}
+
+	return made, nil
 }
 
 func amendedValue(row *map[string]any, column string) any {
@@ -138,7 +224,49 @@ func amendedValue(row *map[string]any, column string) any {
 	return (*row)[column]
 }
 
-// freeAmendmentNumberTx gives the old number with the first -1, -2... that no
+// originalNumberTx is the number of the document the chain of amendments
+// started from, so that an amendment of X-1 is numbered X-2, not X-1-1. It is
+// the row's own number when the row is no amendment or the original is gone.
+func originalNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, rowID, own string) (string, error) {
+	root := rowID
+	for range maxAmendments {
+		var from string
+		err := tx.QueryRowContext(ctx, `SELECT amended_from FROM workspace_document_amendments WHERE row_id = ?`, root).Scan(&from)
+		if err == sql.ErrNoRows {
+			break
+		}
+
+		if err != nil {
+			return "", err
+		}
+
+		root = from
+	}
+
+	if root == rowID {
+		return own, nil
+	}
+
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return "", err
+	}
+
+	column, err := quoteIdent(field)
+	if err != nil {
+		return "", err
+	}
+
+	var number sql.NullString
+	err = tx.QueryRowContext(ctx, "SELECT "+column+" FROM "+table+" WHERE id = ? AND (deleted_at IS NULL OR deleted_at = 0)", root).Scan(&number)
+	if err == sql.ErrNoRows || (err == nil && number.String == "") {
+		return own, nil
+	}
+
+	return number.String, err
+}
+
+// freeAmendmentNumberTx gives// freeAmendmentNumberTx gives the old number with the first -1, -2... that no
 // live row of the column has.
 func freeAmendmentNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, old string) (string, error) {
 	table, err := quoteIdent(tableName)
@@ -284,7 +412,7 @@ func (w *workspaceRepository) copiedLinksTx(ctx context.Context, tx *sql.Tx, d *
 // copyLinesTx copies the live lines of a document, in their order, under the
 // copy: each line is linked to its new parent as it is made, so the lines are
 // placed in the order they are made in.
-func (w *workspaceRepository) copyLinesTx(ctx context.Context, tx *sql.Tx, d *docSave, workspaceID, linesID, oldParent, newParent string, now int64) error {
+func (w *workspaceRepository) copyLinesTx(ctx context.Context, tx *sql.Tx, d *docSave, workspaceID, linesID, oldParent, newParent string, now int64, copyFiles func(fromTable, fromRow, toTable, toRow string) error) error {
 	lines, err := d.table(ctx, tx, linesID)
 	if err != nil || lines == nil {
 		return err
@@ -316,10 +444,15 @@ func (w *workspaceRepository) copyLinesTx(ctx context.Context, tx *sql.Tx, d *do
 		}
 
 		links[lines.linkField] = []string{newParent}
+		newLine := model.NewID()
 		err = w.createAppRowTx(ctx, tx, model.AppRowWrite{
-			ID: model.NewID(), WorkspaceID: workspaceID, TableID: linesID, TableName: lines.name, CreatedAt: now, Values: values, Links: links,
+			ID: newLine, WorkspaceID: workspaceID, TableID: linesID, TableName: lines.name, CreatedAt: now, Values: values, Links: links,
 		}, d)
 		if err != nil {
+			return err
+		}
+
+		if err := copyFiles(linesID, id, linesID, newLine); err != nil {
 			return err
 		}
 	}

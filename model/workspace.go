@@ -5,6 +5,7 @@ package model
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -597,6 +598,13 @@ type WorkspaceAttachment struct {
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
 	DeletedAt   int64  `json:"deleted_at"`
+}
+
+// AttachmentCopier copies the file behind an attachment to the place of
+// another, and removes such a copy when what it was made for is not kept.
+type AttachmentCopier interface {
+	CopyAttachmentFile(ctx context.Context, from, to WorkspaceAttachment) error
+	RemoveAttachmentFile(ctx context.Context, attachment WorkspaceAttachment)
 }
 
 type SavedFilterInfo struct {
