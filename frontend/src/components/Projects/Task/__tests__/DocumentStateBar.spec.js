@@ -77,6 +77,7 @@ describe("DocumentStateBar", () => {
         await flushPromises();
 
         expect(appService.amendDocument).toHaveBeenCalledWith("w1", "t-inv", "p1");
+        expect(useWorkspaceStore().gridReloadToken).toBe(1);
         expect(w.text()).toContain("Amended as INV-1-1");
         expect(w.find("[data-test=document-amend]").exists()).toBe(false);
     });

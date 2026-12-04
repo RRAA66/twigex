@@ -25,6 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :can-edit-fields="canEditFields"
                 :can-manage-fields="canManageFields"
                 :read-only-fields="readOnlyFields"
+                :view-id="selectedView?.id ?? null"
                 @reorder="onHeaderDrop"
                 @resize-start="startResize"
                 @open-menu="(event, header) => toggleItemMenuPopover(event, header, 'field')"
@@ -710,13 +711,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         @click.stop="openDatePicker($event, item, colIndex, header)"
                                     >
                                         <LockClosedIcon
-                                            v-if="isReadOnlyHeader(header)"
+                                            v-if="showsDateLock(item, header)"
                                             class="h-3 w-3 flex-none text-red-400"
                                             data-read-only-date
                                             aria-hidden="true"
                                         />
                                         <CalendarIcon
-                                            v-else
+                                            v-else-if="!isReadOnlyHeader(header)"
                                             class="h-4 w-4 flex-none text-gray-400"
                                             aria-hidden="true"
                                         />
@@ -781,13 +782,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             "
                                         >
                                             <LockClosedIcon
-                                                v-if="isReadOnlyHeader(header)"
+                                                v-if="showsDateLock(item, header)"
                                                 class="h-3 w-3 flex-none text-red-400"
                                                 data-read-only-date
                                                 aria-hidden="true"
                                             />
                                             <CalendarIcon
-                                                v-else
+                                                v-else-if="!isReadOnlyHeader(header)"
                                                 class="h-4 w-4 flex-none text-gray-400"
                                                 aria-hidden="true"
                                             />
@@ -1093,6 +1094,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :visible="itemPopoverVisible && parentComp === 'field'"
             :anchor="itemPopoverAnchor"
             :field="activePopoverItem"
+            :view-id="selectedView?.id ?? null"
             @close="
                 itemPopoverVisible = false;
                 activePopoverItem = null;
@@ -1551,6 +1553,9 @@ const canEditRow = computed(() => {
 const readOnlyFields = ref(new Set());
 const isReadOnlyHeader = (header) => !!header?.read_only || readOnlyFields.value.has(header?.name);
 const canEditCell = (header) => canEditRow.value && !isReadOnlyHeader(header);
+// A locked row's field shows its lock before the value, so a kept date shows no second one.
+const showsDateLock = (item, header) =>
+    isReadOnlyHeader(header) && !item?.locked_fields?.includes(header?.name);
 const canCreateRow = computed(() => {
     if (props.isSingleSelect) return canManageOptions.value;
 

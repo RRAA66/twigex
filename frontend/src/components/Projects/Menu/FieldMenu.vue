@@ -59,6 +59,8 @@ const props = defineProps({
     field: { type: Object, default: null },
     // An option of a single select field, shown as a board's column.
     isOption: { type: Boolean, default: false },
+    // The view the grid shows, which an address naming another view falls back to.
+    viewId: { type: String, default: null },
 });
 
 const emit = defineEmits(["close", "editFieldPanel"]);
@@ -154,7 +156,7 @@ async function renameField() {
         const response = await workspaceService.updateDisplayName({
             workspace_id: route.params.id,
             table_id: route.params.tid,
-            view_id: route.params.fid,
+            view_id: props.viewId || route.params.fid,
             header_name: field.name,
             display_name: name.value,
             visible: field.visible,

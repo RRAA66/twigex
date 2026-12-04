@@ -153,6 +153,24 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("shows one lock on a kept date of a row an app locked", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "due_date", header_type: "DECIMAL", header_usage: "date", read_only: true },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, {
+            id: "r1",
+            name: "A",
+            due_date: "2026-12-15",
+            locked_fields: ["due_date"],
+        });
+
+        expect(w.findAll("[data-id='r1'] [data-column-index='1'] svg.text-red-400")).toHaveLength(
+            1,
+        );
+        w.unmount();
+    });
+
     it("offers adding and deleting rows only to a role that may", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },

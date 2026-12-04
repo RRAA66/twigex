@@ -789,7 +789,7 @@ async function saveDisplayNameIfChanged() {
         const response = await workspaceService.updateDisplayName({
             workspace_id: route.params.id,
             table_id: route.params.tid,
-            view_id: route.params.fid,
+            view_id: props.viewId || route.params.fid,
             header_name: editingField.value.name,
             display_name: updated,
             visible: editingField.value.visible,

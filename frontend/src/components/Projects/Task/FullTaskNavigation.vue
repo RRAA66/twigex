@@ -256,13 +256,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     @click="toggleDatePickerPopover($event, getSelectedItem, index)"
                                 >
                                     <LockClosedIcon
-                                        v-if="header.read_only"
+                                        v-if="header.read_only && !isLocked(header.name)"
                                         class="h-3 w-3 flex-none text-red-400"
                                         data-read-only-date
                                         aria-hidden="true"
                                     />
                                     <CalendarIcon
-                                        v-else
+                                        v-else-if="!header.read_only"
                                         class="h-4 w-4 flex-none text-gray-400"
                                         aria-hidden="true"
                                     />

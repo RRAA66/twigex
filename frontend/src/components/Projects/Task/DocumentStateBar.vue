@@ -199,6 +199,8 @@ const move = async () => {
             useAlertStore().showSuccess(
                 t.value("projects.document.amended_done", { name: data.name }),
             );
+            // The server's news of the copy skips the tab that asked for it.
+            useWorkspaceStore().bumpGridReloadToken();
             await load();
 
             return;

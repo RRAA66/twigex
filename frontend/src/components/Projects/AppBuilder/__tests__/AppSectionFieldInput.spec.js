@@ -202,4 +202,35 @@ describe("AppSectionFieldInput", () => {
 
         expect(w.find("[aria-readonly='true']").text()).toBe("3.50");
     });
+
+    it("shows a date kept by a rule as the date pickers show theirs", () => {
+        const due = {
+            header_name: "due_date",
+            label: "Due Date",
+            field_type: "default_date",
+            read_only: true,
+        };
+
+        mountInput({ field: due, modelValue: "2026-12-17" });
+
+        expect(w.text()).toContain("17.12.2026");
+        expect(w.text()).not.toContain("2026-12-17");
+    });
+
+    it("shows and takes a decimal with a point, as its amount beside it shows one", async () => {
+        const rate = { header_name: "rate", label: "Rate", field_type: "decimal" };
+
+        mountInput({ field: rate, modelValue: "1249.99", cell: true });
+        const input = w.find("input");
+
+        expect(input.attributes("type")).toBe("text");
+        expect(input.element.value).toBe("1249.99");
+
+        await input.setValue("9,95");
+        expect(w.emitted("update:modelValue").at(-1)).toEqual(["9.95"]);
+        expect(input.element.value).toBe("9.95");
+
+        await input.setValue("9.9x");
+        expect(w.emitted("update:modelValue")).toHaveLength(1);
+    });
 });
