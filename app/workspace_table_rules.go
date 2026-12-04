@@ -798,6 +798,16 @@ func (a *App) ConvertAppLinesOnce() {
 	})
 }
 
+// BackfillLinePositionDates dates the places that came before their parent's
+// date was kept with them, which lets a grid of lines read its page from an
+// index. It runs beside the server, and does nothing when none is left; until
+// it has run the grid works the order out the slower way.
+func (a *App) BackfillLinePositionDates() {
+	if err := a.Store.Workspace.BackfillLinePositionDates(context.Background()); err != nil {
+		tlog.Errorw("Failed to date the places of lines", "error", err)
+	}
+}
+
 // convertSavedAppLines converts the tables a saved app adds lines to, as the
 // first start after the update did for the apps it found. The app is saved
 // whatever happens, so a failure is only logged.
