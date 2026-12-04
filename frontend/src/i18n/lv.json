@@ -1753,6 +1753,7 @@
     "projects.grid_view.selected": "Atlasīts:",
     "projects.grid_view.columns": "kolonna(-as)",
     "projects.grid_view.this_formula_description": "Šī formula aprēķinās vērtības, izmantojot",
+    "projects.grid_view.first_picked_column": "Pirmā izvēlētā kolonna ir pirmā: no tās atņem pārējās, vai to dala ar pārējām.",
     "projects.grid_view.same_folmula": "to pašu kolonnu",
     "projects.grid_view.linked_table": "Saistītā tabula",
     "projects.grid_view.new_field_name": "jaunā lauka nosaukums",
