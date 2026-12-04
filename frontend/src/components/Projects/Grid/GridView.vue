@@ -2428,10 +2428,17 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
             useAlertStore().showError(message);
         }
 
-        // A field the role may not change refuses any value, so leaving its
-        // editor open would show the refused value as if it were saved. Any
-        // other failure keeps what was typed, to try again.
-        if (error?.response?.data?.id === "workspace.field_not_editable") resetEditState();
+        // A field the role may not change, or a document that is closed,
+        // refuses any value, so leaving its editor open would show the refused
+        // value as if it were saved. Any other failure keeps what was typed,
+        // to try again.
+        if (
+            ["workspace.field_not_editable", "workspace.document_closed"].includes(
+                error?.response?.data?.id,
+            )
+        ) {
+            resetEditState();
+        }
 
         return false;
     }

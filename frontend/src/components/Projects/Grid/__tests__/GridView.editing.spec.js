@@ -89,6 +89,38 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("puts the cell back and says why when the document is closed", async () => {
+        workspaceService.updateTask.mockRejectedValue({
+            response: {
+                status: 409,
+                data: {
+                    id: "workspace.document_closed",
+                    error: "This document is submitted or cancelled.",
+                },
+            },
+        });
+
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "qty", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", qty: "12" });
+        const showError = vi.spyOn(useAlertStore(), "showError");
+
+        await w.find("[data-id='r1'] [data-column-index='1'] .clickable-area").trigger("click");
+
+        const input = w.find("[data-id='r1'] [data-column-index='1'] input");
+
+        await input.setValue("13");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+
+        expect(showError).toHaveBeenCalledWith("This document is submitted or cancelled.");
+        expect(w.find("[data-id='r1'] [data-column-index='1'] input").exists()).toBe(false);
+        expect(w.find("[data-id='r1'] [data-column-index='1']").text()).toContain("12");
+        w.unmount();
+    });
+
     it("opens no editor on a field the role may only read", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },
