@@ -1423,7 +1423,12 @@ func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model
 		return nil, appErr
 	}
 
-	sessions, err := a.Store.Workspace.GetAppSessionsBySubmitter(ctx, app.ID, user.ID, mySubmissionsLimit)
+	alive, appErr := a.mainRowScope(app)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	sessions, err := a.Store.Workspace.GetAppSessionsBySubmitter(ctx, app.ID, user.ID, mySubmissionsLimit, alive)
 	if err != nil {
 		tlog.Errorw("Failed to list the user's app submissions", "app_id", app.ID, "error", err)
 		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
@@ -1439,6 +1444,26 @@ func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model
 
 const mySubmissionsLimit = 100
 
+// mainRowScope matches a session by its main record, the row of the app's
+// first form section, so a submission whose row was deleted is no longer the
+// user's to list or open. Nil, matching every session, when the app has no
+// form section.
+func (a *App) mainRowScope(app *model.WorkspaceApp) ([]model.AppSessionScope, *model.AppError) {
+	i := slices.IndexFunc(app.Sections, func(s model.WorkspaceAppSection) bool { return s.SectionType == "form" })
+	if i < 0 {
+		return nil, nil
+	}
+
+	main := app.Sections[i]
+	tableName, err := a.Store.Workspace.GetTableName(main.TableID)
+	if err != nil {
+		tlog.Errorw("Failed to get the table of an app's main section", "section_id", main.ID, "table_id", main.TableID, "error", err)
+		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+	}
+
+	return []model.AppSessionScope{{SectionID: main.ID, TableName: tableName}}, nil
+}
+
 func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, user *model.User) (*model.SessionDetail, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -1452,7 +1477,12 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 		return nil, appErr
 	}
 
-	submitter, err := a.Store.Workspace.GetAppSessionSubmitter(ctx, sessionID, app.ID)
+	alive, appErr := a.mainRowScope(app)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	submitter, err := a.Store.Workspace.GetAppSessionSubmitter(ctx, sessionID, app.ID, alive)
 	if err != nil {
 		tlog.Errorw("Failed to read who submitted an app session", "app_id", app.ID, "session_id", sessionID, "error", err)
 		return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)

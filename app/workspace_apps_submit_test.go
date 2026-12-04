@@ -35,6 +35,7 @@ type fakeAppSubmitStore struct {
 	appByTokenErr    error
 	workspaceMembers map[string]bool
 	appMembers       map[string]int
+	mainScopes       []model.AppSessionScope
 	rows             []map[string]interface{}
 	submissions      []*model.WorkspaceAppSubmission
 	linkCalls        []linkCall
@@ -183,7 +184,8 @@ func (f *fakeAppSubmitStore) GetAppPermissionsForRoles(context.Context, []string
 	return f.appPerms, nil
 }
 
-func (f *fakeAppSubmitStore) GetAppSessionsBySubmitter(_ context.Context, _, userID string, _ int) ([]model.WorkspaceAppSession, error) {
+func (f *fakeAppSubmitStore) GetAppSessionsBySubmitter(_ context.Context, _, userID string, _ int, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error) {
+	f.mainScopes = visible
 	var mine []model.WorkspaceAppSession
 	for _, session := range f.sessions {
 		if session.SubmittedBy == userID {
@@ -193,7 +195,8 @@ func (f *fakeAppSubmitStore) GetAppSessionsBySubmitter(_ context.Context, _, use
 	return mine, nil
 }
 
-func (f *fakeAppSubmitStore) GetAppSessionSubmitter(_ context.Context, sessionID, _ string) (string, error) {
+func (f *fakeAppSubmitStore) GetAppSessionSubmitter(_ context.Context, sessionID, _ string, visible []model.AppSessionScope) (string, error) {
+	f.mainScopes = visible
 	for _, session := range f.sessions {
 		if session.ID == sessionID {
 			return session.SubmittedBy, nil
