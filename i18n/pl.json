@@ -2236,6 +2236,10 @@
     "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu lub data z formuły), nie można go wpisać."
   },
   {
+    "id": "workspace.field_used_by_rules",
+    "translation": "To pole jest używane przez reguły tabeli (pozycje, sumy, numer dokumentu, pobierane wartości lub formuła daty). Najpierw usuń je w \"Wiersze i reguły\" w menu tabeli."
+  },
+  {
     "id": "workspace.row_changed",
     "translation": "Ktoś w międzyczasie zmienił ten wiersz. Wczytaj go ponownie i spróbuj jeszcze raz."
   },

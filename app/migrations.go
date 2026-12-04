@@ -4,6 +4,8 @@
 package app
 
 import (
+	"context"
+
 	"github.com/twigex/twigex/tlog"
 )
 
@@ -17,6 +19,9 @@ type appMigration struct {
 var appMigrations = []appMigration{
 	{name: "task_dates_as_days", run: func(a *App) error {
 		return a.Store.Workspace.ConvertTaskDatesToDays()
+	}},
+	{name: "app_section_fields_of_deleted_columns", run: func(a *App) error {
+		return a.Store.Workspace.DeleteSectionFieldsOfDeletedColumns(context.Background())
 	}},
 }
 

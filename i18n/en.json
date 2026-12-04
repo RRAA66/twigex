@@ -2296,6 +2296,10 @@
     "translation": "This field is kept by the table's rules (a total, the document number or a date set by a formula) and can't be typed."
   },
   {
+    "id": "workspace.field_used_by_rules",
+    "translation": "This field is used by the table's rules (lines, totals, document number, fetched values or a date formula). Remove it from \"Lines and rules\" in the table menu first."
+  },
+  {
     "id": "workspace.row_changed",
     "translation": "Someone changed this row in the meantime. Reload it and try again."
   },
