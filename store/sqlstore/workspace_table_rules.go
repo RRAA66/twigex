@@ -319,7 +319,10 @@ func withOrderJoins(roots, table, sortSQL string) (string, string) {
 // of a table. The grid's queries put the joins it starts with after their
 // table (withOrderJoins) and read the rest as an ORDER BY; reading each row's
 // place and parent through joins took a fifth of the time of reading them in
-// the ORDER BY at 100,000 lines. The tables may differ in collation, so each
+// the ORDER BY at 100,000 lines. The parents come through a derived table
+// that holds only the two columns used, as a filter may name a column of the
+// lines table without its alias, which a second table with the same column
+// names would make ambiguous. The tables may differ in collation, so each
 // comparison is made in the collation of the side whose key must stay in use.
 func (w *workspaceRepository) LinesOrderSQL(ctx context.Context, tableID string) (string, error) {
 	var parentName string
@@ -356,9 +359,9 @@ func (w *workspaceRepository) LinesOrderSQL(ctx context.Context, tableID string)
 	}
 
 	return "LEFT JOIN workspace_line_positions lp ON lp.row_id = main.id COLLATE " + placeCollation +
-		" LEFT JOIN " + parent + " par ON par.id = lp.parent_id COLLATE " + parentCollation +
+		" LEFT JOIN (SELECT id AS parent_row, created_at AS parent_created FROM " + parent + ") par ON par.parent_row = lp.parent_id COLLATE " + parentCollation +
 		linesOrderSplit +
-		"ORDER BY par.created_at DESC, lp.parent_id, lp.position, main.created_at DESC, main.id DESC", nil
+		"ORDER BY par.parent_created DESC, lp.parent_id, lp.position, main.created_at DESC, main.id DESC", nil
 }
 
 // CountLines counts a table's live rows and those with no place under a
