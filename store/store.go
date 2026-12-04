@@ -790,6 +790,9 @@ type WorkspaceStore interface {
 	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
 	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
 	GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error)
+	// LinesOrderSQL orders the grid of a table of lines that has no sort
+	// chosen; "" for any other table.
+	LinesOrderSQL(ctx context.Context, tableID string) (string, error)
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error

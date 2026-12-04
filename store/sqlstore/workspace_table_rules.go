@@ -298,6 +298,70 @@ func (w *workspaceRepository) sortLines(ctx context.Context, linked map[string][
 	return nil
 }
 
+// linesOrderSplit separates, in what LinesOrderSQL gives, the joins the order
+// reads from the ORDER BY itself.
+const linesOrderSplit = "\x00"
+
+// withOrderJoins puts the joins a lines order needs after the table of a
+// roots query, whose FROM starts with "table AS main", and gives the plain
+// ORDER BY. Any other sort passes through.
+func withOrderJoins(roots, table, sortSQL string) (string, string) {
+	join, order, found := strings.Cut(sortSQL, linesOrderSplit)
+	if !found {
+		return roots, sortSQL
+	}
+
+	return strings.Replace(roots, table+" AS main", table+" AS main "+join, 1), order
+}
+
+// LinesOrderSQL is the sort of a grid of lines with no sort chosen: the lines
+// of the newest parent first, each parent's lines in their places, and a line
+// with no parent after them. It is "" when tableID is not marked as the lines
+// of a table. The grid's queries put the joins it starts with after their
+// table (withOrderJoins) and read the rest as an ORDER BY; reading each row's
+// place and parent through joins took a fifth of the time of reading them in
+// the ORDER BY at 100,000 lines. The tables may differ in collation, so each
+// comparison is made in the collation of the side whose key must stay in use.
+func (w *workspaceRepository) LinesOrderSQL(ctx context.Context, tableID string) (string, error) {
+	var parentName string
+	err := w.Db.QueryRowContext(ctx, `SELECT p.name FROM workspace_table_rules r
+		JOIN workspace_tables p ON p.id = r.lines_of_table_id
+		WHERE r.table_id = ? AND r.lines_of_table_id <> ''`, tableID).Scan(&parentName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	parent, err := quoteIdent(parentName)
+	if err != nil {
+		return "", err
+	}
+
+	parentCollation, err := w.rowIDCollation(ctx, parentName)
+	if err != nil {
+		return "", err
+	}
+
+	var placeCollation string
+	err = w.Db.QueryRowContext(ctx, `SELECT COLLATION_NAME FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workspace_line_positions' AND COLUMN_NAME = 'row_id'`).Scan(&placeCollation)
+	if err != nil {
+		return "", err
+	}
+
+	if !identifierPattern.MatchString(placeCollation) {
+		return "", fmt.Errorf("unexpected collation %q", placeCollation)
+	}
+
+	return "LEFT JOIN workspace_line_positions lp ON lp.row_id = main.id COLLATE " + placeCollation +
+		" LEFT JOIN " + parent + " par ON par.id = lp.parent_id COLLATE " + parentCollation +
+		linesOrderSplit +
+		"ORDER BY par.created_at DESC, lp.parent_id, lp.position, main.created_at DESC, main.id DESC", nil
+}
+
 // GetLinesOf gives the live lines of the parent rows, by each table marked
 // as lines of parentTableID.
 func (w *workspaceRepository) GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error) {

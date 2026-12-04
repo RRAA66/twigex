@@ -4,10 +4,12 @@
 package app
 
 import (
+	"context"
 	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
 )
 
 // salesApp is an invoice form with a repeating section of its lines, each
@@ -131,5 +133,31 @@ func TestLinesGetTheirParentsRowWithTwoFormSections(t *testing.T) {
 
 	if !sections["sec-items"].fillsParentLink("invoice", parentTableID) || sections["sec-items"].fillsParentLink("product", parentTableID) {
 		t.Errorf("the lines' invoice link is not filled in, or another link is")
+	}
+}
+
+type linesOrderStore struct {
+	fakeAccessWorkspaceStore
+	order string
+}
+
+func (f *linesOrderStore) LinesOrderSQL(context.Context, string) (string, error) { return f.order, nil }
+
+func TestATableOfLinesWithNoSortChosenKeepsItsParentsLinesTogether(t *testing.T) {
+	a := &App{Store: store.Store{Workspace: &linesOrderStore{order: "ORDER BY lines"}}}
+	known := func(string) bool { return true }
+	chosen := []model.SortParam{{Field: "created_at", Direction: "asc"}}
+
+	if got := a.gridOrder(context.Background(), "t-items", nil, known); got != "ORDER BY lines" {
+		t.Errorf("no sort chosen gave %q, want the lines order", got)
+	}
+
+	if got, want := a.gridOrder(context.Background(), "t-items", chosen, known), gridSortSQL(chosen, known); got != want {
+		t.Errorf("a chosen sort gave %q, want %q", got, want)
+	}
+
+	a.Store.Workspace = &linesOrderStore{}
+	if got, want := a.gridOrder(context.Background(), "t-other", nil, known), gridSortSQL(nil, known); got != want {
+		t.Errorf("a table that is not lines gave %q, want %q", got, want)
 	}
 }
