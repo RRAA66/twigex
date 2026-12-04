@@ -118,6 +118,11 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		if access := rollupViews[userID]; access != nil {
 			if engine := a.tableCalculationsOf(ctx, change.tableID); engine != nil {
 				a.fillRollups(withRollupAccess(ctx, access, userID), change.tableID, engine.rollups, []map[string]interface{}{task})
+				// A calculation over a rollup holds the full count; the client
+				// keeps what it has until it reloads the row.
+				for _, name := range engine.fromRollups() {
+					delete(task, name)
+				}
 			}
 		}
 
