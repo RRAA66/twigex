@@ -797,6 +797,8 @@ type WorkspaceStore interface {
 	LinesOrderSQL(ctx context.Context, tableID string) (string, error)
 	// CountLines counts a table's live rows and those with no parent.
 	CountLines(ctx context.Context, tableID string) (model.LinesNow, error)
+	// BackfillLinePositionDates gives places without their parent's date one.
+	BackfillLinePositionDates(ctx context.Context) error
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
