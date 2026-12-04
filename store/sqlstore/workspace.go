@@ -3318,6 +3318,7 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 	}
 
 	roots, rootArgs := effectiveRootsFrom(table, access, filter)
+	roots, sortSQL = withOrderJoins(roots, table, sortSQL)
 
 	var total int
 	if count {
@@ -3555,6 +3556,8 @@ func (w *workspaceRepository) GetBranchPosition(ctx context.Context, tableName, 
 	}
 
 	from, args := effectiveRootsFrom(table, access, filter)
+	from, sortSQL = withOrderJoins(from, table, sortSQL)
+
 	return w.positionIn(from, args, root, sortSQL)
 }
 
