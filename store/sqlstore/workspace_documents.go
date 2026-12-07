@@ -794,8 +794,8 @@ func fetchValueTx(ctx context.Context, tx *sql.Tx, tableID, id string, f model.T
 	return v.String, true, nil
 }
 
-// takeNumberTx takes the next free number from the table's counter, as an
-// app submission does.
+// takeNumberTx takes the next free number from the table's counter. The
+// document save and an app submission both number rows through it.
 func takeNumberTx(ctx context.Context, tx *sql.Tx, t *docTable, n model.TableAutoNumber) (string, error) {
 	if model.IsServerKeptColumn(n.Field) {
 		return "", nil
@@ -808,14 +808,7 @@ func takeNumberTx(ctx context.Context, tx *sql.Tx, t *docTable, n model.TableAut
 
 	number := model.AppAutoNumber{Field: n.Field, Prefix: n.Prefix, Padding: padding}
 
-	_, err := tx.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, t.id, n.Field)
-	if err != nil {
-		return "", err
-	}
-
-	var last int64
-	err = tx.QueryRowContext(ctx, `SELECT current_val FROM workspace_field_sequences WHERE table_id = ? AND field_name = ? FOR UPDATE`,
-		t.id, n.Field).Scan(&last)
+	last, err := lockNumberCounterTx(ctx, tx, t.id, n.Field)
 	if err != nil {
 		return "", err
 	}
@@ -828,6 +821,26 @@ func takeNumberTx(ctx context.Context, tx *sql.Tx, t *docTable, n model.TableAut
 	_, err = tx.ExecContext(ctx, `UPDATE workspace_field_sequences SET current_val = ? WHERE table_id = ? AND field_name = ?`, next, t.id, n.Field)
 
 	return number.Format(next), err
+}
+
+// lockNumberCounterTx locks the counter until the commit, so concurrent
+// writes number one after another and a rolled-back one takes no number.
+func lockNumberCounterTx(ctx context.Context, tx *sql.Tx, tableID, field string) (int64, error) {
+	const lock = `SELECT current_val FROM workspace_field_sequences WHERE table_id = ? AND field_name = ? FOR UPDATE`
+
+	// The counter is made only when it is missing: an INSERT IGNORE over an
+	// existing one takes a shared lock that two writers then deadlock on.
+	var last int64
+	err := tx.QueryRowContext(ctx, lock, tableID, field).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, tableID, field); err != nil {
+			return 0, err
+		}
+
+		err = tx.QueryRowContext(ctx, lock, tableID, field).Scan(&last)
+	}
+
+	return last, err
 }
 
 // checkRowGuardTx checks again, with the row locked, what the caller

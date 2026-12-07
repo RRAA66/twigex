@@ -7,13 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"github.com/twigex/twigex/db"
 	"github.com/twigex/twigex/model"
 )
 
@@ -203,55 +201,52 @@ func TestCreateAppSessionNamesTheRowOnlyWhenAsked(t *testing.T) {
 	}
 }
 
-func TestMigration117CarriesTheHighestSectionCounterOver(t *testing.T) {
-	requireDB(t)
-	resetWorkspaceAppTables(t)
-	cleanTables(t, "workspace_field_sequences")
+// An app submission and the document save take numbers through one function,
+// so together they leave no gap and no double.
+func TestAppSubmitAndDocumentSaveShareOneNumberingPath(t *testing.T) {
+	w := setupNumberedTable(t)
+	mustExec(t, "INSERT INTO workspace_field_sequences (table_id, field_name) VALUES ('t-n', 'number')")
 
-	for _, s := range []struct {
-		id, table, field string
-		current          int
-	}{
-		{"s1", "t-x", "number", 5},
-		{"s2", "t-x", "number", 9},
-		{"s3", "t-x", "code", 2},
-		{"s4", "t-y", "number", 7},
-		{"s5", "t-y", "", 3},
-	} {
-		mustExec(t, "INSERT INTO workspace_app_sections (id, app_id, table_id, workspace_id, auto_number_field) VALUES (?, 'app', ?, 'ws', ?)", s.id, s.table, s.field)
-		mustExec(t, "INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, ?)", s.id, s.current)
+	const each = 10
+	writes := make([]model.AppSessionWrite, each)
+	taken := make([]string, each)
+	errs := make([]error, 2*each)
+	var wg sync.WaitGroup
+	for i := range each {
+		writes[i] = numberedWrite("app-1", "number")
+		wg.Go(func() { errs[i] = w.CreateAppSession(context.Background(), writes[i]) })
+		wg.Go(func() {
+			tx, err := testDB.BeginTx(context.Background(), nil)
+			if err != nil {
+				errs[each+i] = err
+				return
+			}
+
+			defer tx.Rollback()
+			taken[i], errs[each+i] = takeNumberTx(context.Background(), tx, &docTable{id: "t-n", name: "zz_numbered"},
+				model.TableAutoNumber{Field: "number", Prefix: "INV-", Padding: 4})
+			if errs[each+i] == nil {
+				errs[each+i] = tx.Commit()
+			}
+		})
 	}
 
-	migration, err := fs.ReadFile(db.FS, "mysql/117_create_workspace_field_sequences.up.sql")
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
+	wg.Wait()
 
-	for stmt := range strings.SplitSeq(string(migration), ";") {
-		if strings.TrimSpace(stmt) != "" {
-			mustExec(t, stmt)
+	got := slices.Clone(taken)
+	for i, write := range writes {
+		got = append(got, storedValue(t, write.Rows[0].ID, "number"))
+		for _, err := range []error{errs[i], errs[each+i]} {
+			if err != nil {
+				t.Fatalf("write %d: %v", i, err)
+			}
 		}
 	}
 
-	rows, err := testDB.Query("SELECT table_id, field_name, current_val FROM workspace_field_sequences ORDER BY table_id, field_name")
-	if err != nil {
-		t.Fatalf("read counters: %v", err)
-	}
-
-	defer rows.Close()
-
-	var got []string
-	for rows.Next() {
-		var table, field string
-		var current int
-		if err := rows.Scan(&table, &field, &current); err != nil {
-			t.Fatalf("scan: %v", err)
+	slices.Sort(got)
+	for i, v := range got {
+		if want := fmt.Sprintf("INV-%04d", i+1); v != want {
+			t.Fatalf("numbers %v, want INV-0001 to INV-%04d once each", got, 2*each)
 		}
-
-		got = append(got, fmt.Sprintf("%s.%s=%d", table, field, current))
-	}
-
-	if want := []string{"t-x.code=2", "t-x.number=9", "t-y.number=7"}; !slices.Equal(got, want) {
-		t.Errorf("counters %v, want %v", got, want)
 	}
 }

@@ -36,35 +36,26 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 
 	defer tx.Rollback()
 
-	// Held until the commit, so concurrent submissions number one after
-	// another and a rolled-back one takes no number.
-	last := make(map[autoNumberCounter]int64, len(counters))
+	// Locked in one order, so two submissions do not wait on each other's
+	// counters; each row then takes its number as the document save does.
 	for _, c := range counters {
-		var v int64
-		err := tx.QueryRowContext(ctx,
-			`SELECT current_val FROM workspace_field_sequences WHERE table_id = ? AND field_name = ? FOR UPDATE`,
-			c.tableID, c.field,
-		).Scan(&v)
-		if err != nil {
+		if _, err := lockNumberCounterTx(ctx, tx, c.tableID, c.field); err != nil {
 			return err
 		}
-
-		last[c] = v
 	}
 
 	doc := w.newDocSave()
 	for _, row := range s.Rows {
-		if row.AutoNumber != nil {
-			c := autoNumberCounter{row.TableID, row.AutoNumber.Field}
-			n, err := nextFreeAutoNumberTx(ctx, tx, row, last[c])
+		if n := row.AutoNumber; n != nil {
+			number, err := takeNumberTx(ctx, tx, &docTable{id: row.TableID, name: row.TableName},
+				model.TableAutoNumber{Field: n.Field, Prefix: n.Prefix, Padding: n.Padding})
 			if err != nil {
 				return err
 			}
 
-			last[c] = n
-			row.Values[row.AutoNumber.Field] = row.AutoNumber.Format(n)
-			if row.AutoNumber.Name {
-				row.Values["name"] = row.AutoNumber.Format(n)
+			row.Values[n.Field] = number
+			if n.Name {
+				row.Values["name"] = number
 			}
 		}
 
@@ -75,13 +66,6 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 
 	if err := doc.finishTx(ctx, tx); err != nil {
 		return err
-	}
-
-	for c, v := range last {
-		_, err := tx.ExecContext(ctx, `UPDATE workspace_field_sequences SET current_val = ? WHERE table_id = ? AND field_name = ?`, v, c.tableID, c.field)
-		if err != nil {
-			return err
-		}
 	}
 
 	_, err = tx.ExecContext(ctx,
