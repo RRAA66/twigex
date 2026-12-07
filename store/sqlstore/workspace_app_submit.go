@@ -4,7 +4,6 @@
 package sqlstore
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -17,17 +16,9 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
+// CreateAppSession writes a submission's rows through the document save,
+// which gives each row the name its table's rule works out in its Values.
 func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppSessionWrite) error {
-	counters := autoNumberCounters(s.Rows)
-	// Created before the transaction, so two first submissions don't both
-	// insert the counter; an unused counter at 0 takes no number.
-	for _, c := range counters {
-		_, err := w.Db.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, c.tableID, c.field)
-		if err != nil {
-			return err
-		}
-	}
-
 	// Read committed, as changeTaskLinksTx needs.
 	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -36,29 +27,8 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 
 	defer tx.Rollback()
 
-	// Locked in one order, so two submissions do not wait on each other's
-	// counters; each row then takes its number as the document save does.
-	for _, c := range counters {
-		if _, err := lockNumberCounterTx(ctx, tx, c.tableID, c.field); err != nil {
-			return err
-		}
-	}
-
 	doc := w.newDocSave()
 	for _, row := range s.Rows {
-		if n := row.AutoNumber; n != nil {
-			number, err := takeNumberTx(ctx, tx, &docTable{id: row.TableID, name: row.TableName},
-				model.TableAutoNumber{Field: n.Field, Prefix: n.Prefix, Padding: n.Padding})
-			if err != nil {
-				return err
-			}
-
-			row.Values[n.Field] = number
-			if n.Name {
-				row.Values["name"] = number
-			}
-		}
-
 		if err := w.createAppRowTx(ctx, tx, row, doc); err != nil {
 			return err
 		}
@@ -66,6 +36,12 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 
 	if err := doc.finishTx(ctx, tx); err != nil {
 		return err
+	}
+
+	for _, row := range s.Rows {
+		if name := doc.names[row.ID]; name != "" && blank(row.Values["name"]) {
+			row.Values["name"] = name
+		}
 	}
 
 	_, err = tx.ExecContext(ctx,
@@ -99,30 +75,6 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 	return tx.Commit()
 }
 
-type autoNumberCounter struct{ tableID, field string }
-
-// autoNumberCounters lists the counters a write numbers from, sorted, so
-// submissions lock them in the same order.
-func autoNumberCounters(rows []model.AppRowWrite) []autoNumberCounter {
-	var counters []autoNumberCounter
-	for _, row := range rows {
-		if row.AutoNumber == nil {
-			continue
-		}
-
-		c := autoNumberCounter{row.TableID, row.AutoNumber.Field}
-		if !slices.Contains(counters, c) {
-			counters = append(counters, c)
-		}
-	}
-
-	slices.SortFunc(counters, func(a, b autoNumberCounter) int {
-		return cmp.Or(cmp.Compare(a.tableID, b.tableID), cmp.Compare(a.field, b.field))
-	})
-
-	return counters
-}
-
 const (
 	autoNumberBatch    = 20
 	maxAutoNumberSkips = 1000
@@ -132,13 +84,13 @@ var errAutoNumbersTaken = errors.New("the next auto-numbers are all taken")
 
 // nextFreeAutoNumberTx gives the first number after last whose value no live
 // row of the column has yet, such as one typed into Grid by hand.
-func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite, last int64) (int64, error) {
-	table, err := quoteIdent(row.TableName)
+func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, tableName string, number model.AppAutoNumber, last int64) (int64, error) {
+	table, err := quoteIdent(tableName)
 	if err != nil {
 		return 0, err
 	}
 
-	column, err := quoteIdent(row.AutoNumber.Field)
+	column, err := quoteIdent(number.Field)
 	if err != nil {
 		return 0, err
 	}
@@ -154,7 +106,7 @@ func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite
 	for _, look := range looks {
 		candidates := make([]any, look.count)
 		for i := range candidates {
-			candidates[i] = row.AutoNumber.Format(look.first + int64(i))
+			candidates[i] = number.Format(look.first + int64(i))
 		}
 
 		query := fmt.Sprintf("SELECT %s FROM %s WHERE %s IN (%s) AND (deleted_at IS NULL OR deleted_at = 0)",

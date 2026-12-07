@@ -6,14 +6,12 @@ package app
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -22,39 +20,20 @@ import (
 
 const maxLinesListed = 50
 
-// ruledTables answers whether a table keeps its own rules: it holds the
-// lines of another table, or another table holds its lines.
-func ruledTables(all []model.WorkspaceTableRules) func(tableID string) bool {
-	ruled := map[string]bool{}
-	for _, r := range all {
-		if r.LinesOfTableID != "" {
-			ruled[r.TableID] = true
-			ruled[r.LinesOfTableID] = true
-		}
-	}
-
-	return func(tableID string) bool { return ruled[tableID] }
-}
-
-// applyTableRules gives each section of a ruled table its table's totals,
-// numbering and fetched values in place of the section's own, so the app
-// page previews and the submit works out what the table says.
+// applyTableRules shows each section its table's totals, numbering, fetched
+// values and name, which the app page previews and a submission reads.
 func applyTableRules(app *model.WorkspaceApp) {
-	ruled := ruledTables(app.TableRules)
 	own := map[string]model.WorkspaceTableRules{}
 	for _, r := range app.TableRules {
 		own[r.TableID] = r
 	}
 
+	linesOf := func(lines, parent string) bool { return own[lines].LinesOfTableID == parent && parent != "" }
+
 	for i := range app.Sections {
 		s := &app.Sections[i]
-		setFieldsFromTable(s, own[s.TableID].Rules.SetFields)
-		if !ruled(s.TableID) {
-			continue
-		}
-
 		table := own[s.TableID]
-		s.RulesFromTable = true
+		setFieldsFromTable(s, table.Rules.SetFields)
 		s.LinesOfTableID, s.LinesLinkField = table.LinesOfTableID, table.LinesLinkField
 
 		s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, s.AutoNumberPadding = false, "", "", 0
@@ -62,12 +41,17 @@ func applyTableRules(app *model.WorkspaceApp) {
 			s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, s.AutoNumberPadding = true, n.Field, n.Prefix, n.Padding
 		}
 
+		s.NameFillSectionID, s.NameFillField = "", ""
+		if n := table.Rules.NameFrom; n != nil && n.Field != "" {
+			s.NameFillSectionID, s.NameFillField = s.ID, n.Field
+		}
+
 		s.AggregationRules = nil
 		for _, t := range table.Rules.Totals {
 			j := slices.IndexFunc(app.Sections, func(src model.WorkspaceAppSection) bool {
 				return src.TableID == t.LinesTableID && src.SectionType == "repeating"
 			})
-			if s.SectionType == "form" && j >= 0 {
+			if s.SectionType == "form" && j >= 0 && linesOf(t.LinesTableID, s.TableID) {
 				s.AggregationRules = append(s.AggregationRules, model.AggregationRule{
 					TargetField: t.TargetField, SourceSectionID: app.Sections[j].ID, SourceField: t.SourceField, Op: t.Op,
 				})
@@ -102,35 +86,6 @@ func setFieldsFromTable(s *model.WorkspaceAppSection, rules []model.TableSetFiel
 		if k >= 0 {
 			s.Fields[j].ReadOnly = true
 			s.Fields[j].SetFormula = &rules[k].Formula
-		}
-	}
-}
-
-// keepSectionRules leaves a section of a ruled table the rules it has
-// stored: the builder was shown its table's, which are not the app's to
-// save.
-func keepSectionRules(sections []model.WorkspaceAppSection, current *model.WorkspaceApp) {
-	ruled := ruledTables(current.TableRules)
-	for i := range sections {
-		s := &sections[i]
-		j := slices.IndexFunc(current.Sections, func(c model.WorkspaceAppSection) bool { return c.ID == s.ID })
-		if j < 0 || !ruled(current.Sections[j].TableID) {
-			continue
-		}
-
-		stored := current.Sections[j]
-		s.AggregationRules = stored.AggregationRules
-		s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, s.AutoNumberPadding =
-			stored.AutoNumberEnabled, stored.AutoNumberField, stored.AutoNumberPrefix, stored.AutoNumberPadding
-
-		fetch := map[string][2]string{}
-		for _, f := range stored.Fields {
-			fetch[f.HeaderName] = [2]string{f.FetchFromField, f.FetchFromCol}
-		}
-
-		for k := range s.Fields {
-			r := fetch[s.Fields[k].HeaderName]
-			s.Fields[k].FetchFromField, s.Fields[k].FetchFromCol = r[0], r[1]
 		}
 	}
 }
@@ -208,9 +163,9 @@ func (a *App) tableRulesView(ctx context.Context, workspaceID, tableID string) (
 	return view, nil
 }
 
-// SaveTableRules sets the totals, numbering and fetched values of a table
-// that holds lines or whose lines another table holds, and the fields any
-// table's rules set. The rows take the fields set at once.
+// SaveTableRules sets a table's numbering, fetched values, name and set
+// fields, and its totals when another table holds its lines. The rows take
+// the fields set at once.
 func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, rules model.TableRules, user model.User) (*model.TableRulesView, *model.AppError) {
 	if appErr := a.checkTableRulesAccess(ctx, user, workspaceID, tableID); appErr != nil {
 		return nil, appErr
@@ -224,8 +179,7 @@ func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, r
 		return nil, appErr
 	}
 
-	ruled := view.Rules.LinesOfTableID != "" || len(view.LinesTables) > 0
-	if !ruled && (rules.AutoNumber != nil || len(rules.Totals) > 0 || len(rules.FetchFrom) > 0) {
+	if len(rules.Totals) > 0 && len(view.LinesTables) == 0 {
 		return nil, model.NewAppError("workspace.table_rules_not_lines", http.StatusBadRequest)
 	}
 
@@ -233,6 +187,7 @@ func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, r
 		return nil, appErr
 	}
 
+	rules.FromApps = view.Rules.Rules.FromApps
 	view.Rules.Rules = rules
 	if err := a.Store.Workspace.SaveTableRules(ctx, view.Rules); err != nil {
 		tlog.Errorw("Failed to save a table's rules", "table_id", tableID, "error", err)
@@ -254,8 +209,8 @@ func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, r
 var tableTotalOps = []string{"SUM", "AVERAGE", "MIN", "MAX"}
 
 // checkTableRules refuses a rule on a field the table does not have, a total
-// over a table that does not hold its lines, or a fetch through a field that
-// is not a link.
+// over a table that does not hold its lines, a fetch through a field that is
+// not a link, or a name from the name itself.
 func (a *App) checkTableRules(tableID string, rules model.TableRules, view *model.TableRulesView) *model.AppError {
 	invalid := model.NewAppError("workspace.table_rules_invalid", http.StatusBadRequest)
 
@@ -278,6 +233,10 @@ func (a *App) checkTableRules(tableID string, rules model.TableRules, view *mode
 		if !has(meta, f.Field) || meta.Links[f.LinkField] == "" || f.Col == "" {
 			return invalid
 		}
+	}
+
+	if n := rules.NameFrom; n != nil && (n.Field == "name" || !has(meta, n.Field) && meta.Links[n.Field] == "") {
+		return invalid
 	}
 
 	for i, f := range rules.SetFields {
@@ -441,10 +400,6 @@ func (a *App) ConvertLines(ctx context.Context, workspaceID, tableID string, req
 		return nil, appErr
 	}
 
-	if !c.preview.Ready {
-		return nil, model.NewAppError("workspace.lines_convert_choose", http.StatusBadRequest)
-	}
-
 	// A conversion of a large table outlasts a request's usual time.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
 	defer cancel()
@@ -476,12 +431,12 @@ func (a *App) workOutLinesConversion(ctx context.Context, workspaceID, tableID s
 		return nil, appErr
 	}
 
-	return a.linesConversionFor(ctx, workspaceID, tableID, req, false)
+	return a.linesConversionFor(ctx, workspaceID, tableID, req)
 }
 
-// linesConversionFor works out a conversion. Where apps differ on a rule and
-// no winner is picked, latestWins picks the app saved last.
-func (a *App) linesConversionFor(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, latestWins bool) (*linesConversion, *model.AppError) {
+// linesConversionFor works out a conversion, with the totals the parent
+// table keeps over the lines.
+func (a *App) linesConversionFor(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest) (*linesConversion, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -529,38 +484,13 @@ func (a *App) linesConversionFor(ctx context.Context, workspaceID, tableID strin
 		return nil, failed("link table", err)
 	}
 
-	apps, err := a.Store.Workspace.GetAppsUsingTables(ctx, []string{tableID, req.LinesOfTableID})
-	if err != nil {
-		return nil, failed("apps", err)
-	}
-
 	name := a.fieldNames(ctx, workspaceID)
 	c := &linesConversion{}
-	c.preview.Rules = linesRuleChoices(apps, tableID, req.LinesOfTableID, req.Winners, name, latestWins)
-	c.preview.Ready = !slices.ContainsFunc(c.preview.Rules, func(r model.LinesRuleChoice) bool { return r.Chosen == "" })
-
 	lineRules := view.Rules
 	lineRules.WorkspaceID, lineRules.LinesOfTableID, lineRules.LinesLinkField = workspaceID, req.LinesOfTableID, req.LinkField
 	lineRules.ConvertedAt, lineRules.Conversion = time.Now().Unix(), &c.preview
 	parentRules := parentView.Rules
 	parentRules.WorkspaceID = workspaceID
-	for _, choice := range c.preview.Rules {
-		chosen := choice.Options[slices.IndexFunc(choice.Options, func(o model.LinesRuleOption) bool { return o.SectionID == choice.Chosen })].Rules
-		into := &lineRules.Rules
-		if choice.TableID == req.LinesOfTableID {
-			into = &parentRules.Rules
-		}
-
-		switch {
-		case strings.HasPrefix(choice.Kind, "totals"):
-			into.Totals = slices.DeleteFunc(into.Totals, func(t model.TableTotalRule) bool { return t.LinesTableID == tableID })
-			into.Totals = append(into.Totals, chosen.Totals...)
-		case strings.HasPrefix(choice.Kind, "auto_number"):
-			into.AutoNumber = chosen.AutoNumber
-		case strings.HasPrefix(choice.Kind, "fetch_from"):
-			into.FetchFrom = chosen.FetchFrom
-		}
-	}
 
 	var totals []model.TableTotalRule
 	for _, t := range parentRules.Rules.Totals {
@@ -720,126 +650,6 @@ func (a *App) fieldNames(ctx context.Context, workspaceID string) func(tableID, 
 	}
 }
 
-type foundRules struct {
-	kind    string
-	rules   model.TableRules
-	summary []string
-}
-
-// linesRuleChoices lists, by kind of rule and table, each distinct version
-// of it the apps' sections on the two tables have, and the one a conversion
-// copies: the only one, or the winner picked.
-func linesRuleChoices(apps []model.WorkspaceApp, tableID, parentTableID string, winners map[string]string, name func(tableID, field string) string, latestWins bool) []model.LinesRuleChoice {
-	slices.SortStableFunc(apps, func(x, y model.WorkspaceApp) int { return cmp.Compare(x.Name, y.Name) })
-
-	choices := map[string]*model.LinesRuleChoice{}
-	seen := map[string]bool{}
-	for _, app := range apps {
-		for _, s := range app.Sections {
-			if s.TableID != tableID && s.TableID != parentTableID {
-				continue
-			}
-
-			for _, found := range sectionRules(app, s, tableID, parentTableID, name) {
-				key := found.kind + ":" + s.TableID
-				if choices[key] == nil {
-					choices[key] = &model.LinesRuleChoice{Kind: key, TableID: s.TableID}
-				}
-
-				raw, _ := json.Marshal(found.rules)
-				if seen[key+string(raw)] {
-					continue
-				}
-
-				seen[key+string(raw)] = true
-				choices[key].Options = append(choices[key].Options, model.LinesRuleOption{
-					SectionID: s.ID, AppName: app.Name, AppUpdatedAt: app.UpdatedAt, SectionName: s.Name, Summary: found.summary, Rules: found.rules,
-				})
-			}
-		}
-	}
-
-	list := make([]model.LinesRuleChoice, 0, len(choices))
-	for _, key := range slices.Sorted(maps.Keys(choices)) {
-		choice := *choices[key]
-		isOption := func(o model.LinesRuleOption) bool { return o.SectionID == winners[key] }
-		switch {
-		case len(choice.Options) == 1:
-			choice.Chosen = choice.Options[0].SectionID
-		case slices.ContainsFunc(choice.Options, isOption):
-			choice.Chosen = winners[key]
-		case latestWins:
-			latest := slices.MaxFunc(choice.Options, func(x, y model.LinesRuleOption) int { return cmp.Compare(x.AppUpdatedAt, y.AppUpdatedAt) })
-			choice.Chosen = latest.SectionID
-		}
-
-		list = append(list, choice)
-	}
-
-	return list
-}
-
-// sectionRules are the rules an app section keeps that a table would keep
-// once its rows are lines: numbering, fetched values and, on a form of the
-// parent table, totals over the lines.
-func sectionRules(app model.WorkspaceApp, s model.WorkspaceAppSection, tableID, parentTableID string, name func(tableID, field string) string) []foundRules {
-	var found []foundRules
-	if s.AutoNumberEnabled && s.AutoNumberField != "" && !model.IsServerKeptColumn(s.AutoNumberField) {
-		n := &model.TableAutoNumber{Field: s.AutoNumberField, Prefix: s.AutoNumberPrefix, Padding: cmp.Or(s.AutoNumberPadding, 4)}
-		found = append(found, foundRules{kind: "auto_number", rules: model.TableRules{AutoNumber: n}, summary: []string{
-			fmt.Sprintf("%s: %s%0*d", name(s.TableID, n.Field), n.Prefix, n.Padding, 1),
-		}})
-	}
-
-	var fetch foundRules
-	for _, f := range s.Fields {
-		if f.FetchFromField == "" || f.FetchFromCol == "" || model.IsServerKeptColumn(f.HeaderName) {
-			continue
-		}
-
-		fetch.rules.FetchFrom = append(fetch.rules.FetchFrom, model.TableFetchRule{Field: f.HeaderName, LinkField: f.FetchFromField, Col: f.FetchFromCol})
-
-		target := ""
-		if i := slices.IndexFunc(s.Fields, func(l model.WorkspaceAppSectionField) bool { return l.HeaderName == f.FetchFromField }); i >= 0 {
-			target = s.Fields[i].ParentTableID
-		}
-
-		fetch.summary = append(fetch.summary, fmt.Sprintf("%s ← %s › %s", name(s.TableID, f.HeaderName), name(s.TableID, f.FetchFromField), name(target, f.FetchFromCol)))
-	}
-
-	if len(fetch.rules.FetchFrom) > 0 {
-		fetch.kind = "fetch_from"
-		found = append(found, fetch)
-	}
-
-	if s.TableID != parentTableID || s.SectionType != "form" {
-		return found
-	}
-
-	var totals foundRules
-	for _, r := range s.AggregationRules {
-		i := slices.IndexFunc(app.Sections, func(src model.WorkspaceAppSection) bool { return src.ID == r.SourceSectionID })
-		if i < 0 || app.Sections[i].TableID != tableID || model.IsServerKeptColumn(r.TargetField) {
-			continue
-		}
-
-		op := r.Op
-		if !slices.Contains(tableTotalOps, op) {
-			op = "SUM"
-		}
-
-		totals.rules.Totals = append(totals.rules.Totals, model.TableTotalRule{TargetField: r.TargetField, LinesTableID: tableID, SourceField: r.SourceField, Op: op})
-		totals.summary = append(totals.summary, fmt.Sprintf("%s = %s(%s)", name(parentTableID, r.TargetField), op, name(tableID, r.SourceField)))
-	}
-
-	if len(totals.rules.Totals) > 0 {
-		totals.kind = "totals"
-		found = append(found, totals)
-	}
-
-	return found
-}
-
 // linesDeletedWith are the lines that go with deleted parent rows, as
 // subtasks go with their task: the user must be able to delete them, and a
 // locked line blocks its parent.
@@ -873,20 +683,6 @@ func (a *App) linesDeletedWith(ctx context.Context, user model.User, workspaceID
 	}
 
 	return lines, nil
-}
-
-// ConvertAppLinesOnce makes, once after the update that brought lines, every
-// table an app adds lines to the lines of its parent table. It runs beside
-// the server, never in its way; a run cut short is finished by the next
-// start, as each table is converted at most once.
-func (a *App) ConvertAppLinesOnce() {
-	if !*a.ConfigStore.Config.FeatureFlags.AppBuilder {
-		return
-	}
-
-	a.runMigration("lines_owned_by_parents", func() error {
-		return a.convertAppLines(context.Background(), "")
-	})
 }
 
 // BackfillLinePositionDates dates the places that came before their parent's
@@ -980,7 +776,7 @@ func (a *App) convertLinesOnce(ctx context.Context, p model.AppLinePair) error {
 	}
 
 	started := time.Now()
-	c, appErr := a.linesConversionFor(ctx, p.WorkspaceID, p.TableID, model.LinesConvertRequest{LinesOfTableID: p.ParentTableID, LinkField: links[0]}, true)
+	c, appErr := a.linesConversionFor(ctx, p.WorkspaceID, p.TableID, model.LinesConvertRequest{LinesOfTableID: p.ParentTableID, LinkField: links[0]})
 	if appErr != nil {
 		tlog.Warnw("Left a table as it is: its conversion to lines could not be worked out", "table_id", p.TableID, "error", appErr.ID)
 		return nil
@@ -996,15 +792,14 @@ func (a *App) convertLinesOnce(ctx context.Context, p model.AppLinePair) error {
 	}
 
 	log := tlog.Infow
-	differ := slices.ContainsFunc(c.preview.Rules, func(r model.LinesRuleChoice) bool { return len(r.Options) > 1 })
-	if c.preview.NoParentCount+c.preview.TwoParentsCount+c.preview.ChangedTotalsCount > 0 || differ {
+	if c.preview.NoParentCount+c.preview.TwoParentsCount+c.preview.ChangedTotalsCount > 0 {
 		log = tlog.Warnw
 	}
 
 	log("Made a table the lines of its parent table; its table settings list what to check",
 		"table_id", p.TableID, "parent_table_id", p.ParentTableID, "lines", c.preview.Lines, "placed", c.preview.Placed,
 		"no_parent", c.preview.NoParentCount, "two_parents", c.preview.TwoParentsCount,
-		"changed_totals", c.preview.ChangedTotalsCount, "apps_differ", differ, "took_ms", time.Since(started).Milliseconds())
+		"changed_totals", c.preview.ChangedTotalsCount, "took_ms", time.Since(started).Milliseconds())
 
 	return nil
 }

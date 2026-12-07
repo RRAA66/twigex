@@ -59,7 +59,7 @@ func startServer(cmd *cobra.Command, args []string) {
 
 	a.DoAppMigrations()
 
-	go a.ConvertAppLinesOnce()
+	go a.MoveSectionRulesOnce()
 	go a.BackfillLinePositionDates()
 
 	a.RecordVersion()

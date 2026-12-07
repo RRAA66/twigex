@@ -896,6 +896,9 @@ type AggregationRule struct {
 	Op              string `json:"op"`
 }
 
+// WorkspaceAppSection is a part of an app on one table. Its NameFill*,
+// AggregationRules and AutoNumber* fields, and its fields' FetchFrom*, show
+// the rules of its table, which the app page previews; they are not stored.
 type WorkspaceAppSection struct {
 	ID                string                     `json:"id"`
 	AppID             string                     `json:"app_id"`
@@ -924,9 +927,6 @@ type WorkspaceAppSection struct {
 	// NewRowStatuses are the statuses the viewer may give a row the section
 	// adds; nil when their role does not limit status moves.
 	NewRowStatuses *[]string `json:"new_row_statuses,omitempty"`
-	// RulesFromTable marks a section whose totals, numbering and fetched
-	// values are its table's, shown here but set in the table's settings.
-	RulesFromTable bool `json:"rules_from_table,omitempty"`
 	// LinesOfTableID and LinesLinkField are set when the section's table
 	// holds the lines of that table, through that link field.
 	LinesOfTableID string `json:"lines_of_table_id,omitempty"`

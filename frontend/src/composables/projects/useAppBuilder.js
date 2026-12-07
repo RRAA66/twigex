@@ -186,13 +186,6 @@ function appPayload(app, workspaceId) {
             allow_edit: false,
             allow_delete: false,
             columns: 1,
-            name_fill_section_id: s.nameFillSectionId || "",
-            name_fill_field: s.nameFillField || "",
-            aggregation_rules: s.aggregationRules || [],
-            auto_number_enabled: !!s.autoNumberEnabled,
-            auto_number_field: s.autoNumberField || "",
-            auto_number_prefix: s.autoNumberPrefix || "",
-            auto_number_padding: s.autoNumberPadding || 4,
             display_mode: s.displayMode || "vertical",
             fields: s.fields.map((f, fi) => ({
                 id: f.id || "",
@@ -203,8 +196,6 @@ function appPayload(app, workspaceId) {
                 visible: !!f.visible,
                 sort_order: fi,
                 column_position: { full: 0, left: 1, right: 2 }[f.columnWidth] ?? 0,
-                fetch_from_field: f.fetchFromField || "",
-                fetch_from_col: f.fetchFromCol || "",
                 table_column: f.tableColumn !== false,
                 column_width: f.columnWidthPx || 0,
                 visibility_rule: visibilityRuleToApi(f.visibilityRule),
@@ -355,10 +346,7 @@ export function useAppBuilder(workspaceId, appId) {
             const nameField = s.fields.find((f) => f.name === "name");
 
             if (!nameField || nameField.visible) continue;
-            const autoFillConfigured = s.nameFillSectionId && s.nameFillField;
-            const autoNumberConfigured = s.autoNumberEnabled && s.autoNumberField;
-
-            if (!autoFillConfigured && !autoNumberConfigured) {
+            if (!s.nameFillField) {
                 nameFillErrors[s.id] = true;
                 fieldExpandRequest[s.id] = "name";
                 nextTick(() => {
@@ -498,13 +486,13 @@ export function useAppBuilder(workspaceId, appId) {
 
         if (!section) return;
         Object.assign(section, patch);
-        if (patch.nameFillField) delete nameFillErrors[sectionId];
     }
 
     function updateField(sectionId, fieldName, patch) {
         const field = findSection(sectionId)?.fields.find((f) => f.name === fieldName);
 
         if (field) Object.assign(field, patch);
+        if (fieldName === "name" && patch.visible) delete nameFillErrors[sectionId];
     }
 
     function removeSection(sectionId) {

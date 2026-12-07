@@ -14,8 +14,8 @@ var ErrLineParentFixed = errors.New("a line stays with its parent")
 var ErrFieldUsedByRules = errors.New("the field is used by a table rule")
 
 // WorkspaceTableRules are the rules a table keeps whatever saves its rows:
-// the table it holds the lines of, if any, and its totals, numbering and
-// fetched values.
+// the table it holds the lines of, if any, and its totals, numbering,
+// fetched values and name.
 type WorkspaceTableRules struct {
 	TableID        string     `json:"table_id"`
 	WorkspaceID    string     `json:"workspace_id"`
@@ -28,6 +28,35 @@ type WorkspaceTableRules struct {
 	ConvertedAt int64                `json:"converted_at,omitempty"`
 	Conversion  *LinesConvertPreview `json:"conversion,omitempty"`
 	UpdatedAt   int64                `json:"updated_at"`
+}
+
+// AppSectionRules are the rules an app section kept itself before its table
+// kept them, as an older schema's columns hold them.
+type AppSectionRules struct {
+	SectionID   string
+	SectionName string
+	SectionType string
+	AppName     string
+	WorkspaceID string
+	TableID     string
+	// NameFillSectionID is "" when the section names no row; the section of
+	// NameFillTableID names it from NameFillField.
+	NameFillSectionID string
+	NameFillTableID   string
+	NameFillField     string
+	AutoNumber        *TableAutoNumber
+	FetchFrom         []TableFetchRule
+	Totals            []AppSectionTotal
+}
+
+// AppSectionTotal is a section's total over the rows of SourceTableID that
+// a section of SourceType adds.
+type AppSectionTotal struct {
+	TargetField   string
+	SourceTableID string
+	SourceType    string
+	SourceField   string
+	Op            string
 }
 
 // AppLinePair is a table an app adds lines to, from a repeating section, and
@@ -47,7 +76,46 @@ type TableRules struct {
 	AutoNumber *TableAutoNumber `json:"auto_number,omitempty"`
 	FetchFrom  []TableFetchRule `json:"fetch_from,omitempty"`
 	SetFields  []TableSetField  `json:"set_fields,omitempty"`
+	NameFrom   *TableNameFrom   `json:"name_from,omitempty"`
+	// FromApps is what moving the apps' section rules to the table found;
+	// a save of the rules keeps it.
+	FromApps *AppRulesMove `json:"from_apps,omitempty"`
 }
+
+// TableNameFrom names a row that has no name after Field, or after the name
+// of the record Field picks when it is a link.
+type TableNameFrom struct {
+	Field string `json:"field"`
+}
+
+// AppRulesMove is when the rules apps kept on their sections moved to the
+// table, and the ones that did not.
+type AppRulesMove struct {
+	MovedAt   int64              `json:"moved_at"`
+	Conflicts []AppRulesConflict `json:"conflicts,omitempty"`
+}
+
+// AppRulesConflict is an app section's rule the move left out, and why:
+// AppRulesDiffer, AppRulesTableKept, AppRulesNotLines or
+// AppRulesOtherSection.
+type AppRulesConflict struct {
+	Kind    string `json:"kind"`
+	App     string `json:"app"`
+	Section string `json:"section"`
+	Summary string `json:"summary"`
+	Reason  string `json:"reason"`
+}
+
+const (
+	// AppRulesDiffer: apps differ on the rule and the table had none.
+	AppRulesDiffer = "differ"
+	// AppRulesTableKept: the table already had its own rule.
+	AppRulesTableKept = "table_kept"
+	// AppRulesNotLines: a total over rows that could not be made lines.
+	AppRulesNotLines = "not_lines"
+	// AppRulesOtherSection: a name filled from another section's row.
+	AppRulesOtherSection = "other_section"
+)
 
 // TableSetField sets a built-in date of every row, its start or due date,
 // to the day Formula gives.
@@ -172,16 +240,13 @@ type LinesConversionWrite struct {
 	Rules    []WorkspaceTableRules
 }
 
-// LinesConvertRequest marks a table as the lines of another. Winners picks,
-// by rule kind, the app section whose rules win where apps differ.
+// LinesConvertRequest marks a table as the lines of another.
 type LinesConvertRequest struct {
-	LinesOfTableID string            `json:"lines_of_table_id"`
-	LinkField      string            `json:"link_field"`
-	Winners        map[string]string `json:"winners,omitempty"`
+	LinesOfTableID string `json:"lines_of_table_id"`
+	LinkField      string `json:"link_field"`
 }
 
 type LinesConvertPreview struct {
-	Rules              []LinesRuleChoice  `json:"rules"`
 	Lines              int                `json:"lines"`
 	Placed             int                `json:"placed"`
 	NoParent           []LineProblem      `json:"no_parent"`
@@ -190,28 +255,8 @@ type LinesConvertPreview struct {
 	TwoParentsCount    int                `json:"two_parents_count"`
 	ChangedTotals      []LinesTotalChange `json:"changed_totals"`
 	ChangedTotalsCount int                `json:"changed_totals_count"`
-	// Ready is false while apps differ on a rule and no winner is picked.
-	Ready bool `json:"ready"`
 	// Took is how long the preview or the conversion took, in milliseconds.
 	Took int64 `json:"took_ms"`
-}
-
-// LinesRuleChoice is one kind of rule the conversion copies to TableID, with
-// each distinct version the apps have and the one it copies.
-type LinesRuleChoice struct {
-	Kind    string            `json:"kind"`
-	TableID string            `json:"table_id"`
-	Options []LinesRuleOption `json:"options"`
-	Chosen  string            `json:"chosen"`
-}
-
-type LinesRuleOption struct {
-	SectionID    string     `json:"section_id"`
-	AppName      string     `json:"app_name"`
-	AppUpdatedAt int64      `json:"app_updated_at"`
-	SectionName  string     `json:"section_name"`
-	Summary      []string   `json:"summary"`
-	Rules        TableRules `json:"rules"`
 }
 
 type LineProblem struct {

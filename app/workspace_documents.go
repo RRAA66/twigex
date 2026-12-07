@@ -201,12 +201,14 @@ func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map
 		kept = append(kept, f.Field)
 	}
 
-	if ruledTables(rules)(tableID) {
-		if n := rules[i].Rules.AutoNumber; n != nil && n.Field != "" {
-			kept = append(kept, n.Field)
-		}
+	if n := rules[i].Rules.AutoNumber; n != nil && n.Field != "" {
+		kept = append(kept, n.Field)
+	}
 
-		for _, t := range rules[i].Rules.Totals {
+	for _, t := range rules[i].Rules.Totals {
+		if slices.ContainsFunc(rules, func(r model.WorkspaceTableRules) bool {
+			return r.TableID == t.LinesTableID && r.LinesOfTableID == tableID
+		}) {
 			kept = append(kept, t.TargetField)
 		}
 	}

@@ -17,13 +17,6 @@ vi.mock("@/services/appService", () => ({
     },
 }));
 
-const option = (sectionId, app, summary) => ({
-    section_id: sectionId,
-    app_name: app,
-    section_name: "Invoice",
-    summary: [summary],
-});
-
 const convertedView = {
     rules: {
         table_id: "items",
@@ -32,17 +25,6 @@ const convertedView = {
         converted_at: 1764720000,
         rules: { totals: [] },
         conversion: {
-            rules: [
-                {
-                    kind: "totals:inv",
-                    table_id: "inv",
-                    chosen: "sec-new",
-                    options: [
-                        option("sec-old", "Quick sale", "total = SUM(amount)"),
-                        option("sec-new", "Sales", "total = SUM(price)"),
-                    ],
-                },
-            ],
             lines: 3,
             placed: 2,
             no_parent: [{ id: "l3", name: "Lost line" }],
@@ -93,10 +75,61 @@ describe("TableRulesDialog", () => {
         expect(text).toContain("Now: 5 lines, 2 without a parent.");
         expect(text).toContain("Lost line");
         expect(text).toContain("INV-1: total 5 → 7");
-        expect(text).toMatch(/total = SUM\(price\)\s*From app Sales, section Invoice\s*· used/);
-        expect(text).toMatch(
-            /total = SUM\(amount\)\s*From app Quick sale, section Invoice\s*· not used/,
+    });
+
+    it("lists the app rules the move to the table left out, and why", async () => {
+        const conflict = (kind, app, summary, reason) => ({
+            kind,
+            app,
+            section: "Invoice",
+            summary,
+            reason,
+        });
+        const w = await mountDialog({
+            rules: {
+                table_id: "inv",
+                rules: {
+                    from_apps: {
+                        moved_at: 1764720000,
+                        conflicts: [
+                            conflict("totals", "Sales", "Total ← SUM(Price)", "differ"),
+                            conflict("auto_number", "Quick sale", "Number: Q-0001", "table_kept"),
+                        ],
+                    },
+                },
+            },
+            lines_tables: [],
+            link_fields: [],
+        });
+        const list = w.find("[data-test='from-apps']").text();
+
+        expect(list).toMatch(
+            /Total: Total ← SUM\(Price\)\s*·\s*From app Sales, section Invoice\s*·\s*apps differ/,
         );
+        expect(list).toMatch(/Numbering: Number: Q-0001 .*the table's own rule is kept/);
+    });
+
+    it("saves a name taken from a field of a table without lines", async () => {
+        appService.getTableFieldsForApp.mockResolvedValue({
+            data: [{ name: "number", display_name: "Number", field_type: "text" }],
+        });
+        appService.saveTableRules.mockResolvedValue({
+            data: { rules: { table_id: "items", rules: {} }, lines_tables: [], link_fields: [] },
+        });
+        const w = await mountDialog({
+            rules: { table_id: "items", rules: {} },
+            lines_tables: [],
+            link_fields: convertedView.link_fields,
+        });
+        const select = w
+            .findAllComponents({ name: "BaseSelect" })
+            .find((s) => s.props("label") === "Name from field");
+
+        expect(select.props("options").map((o) => o.value)).toEqual(["", "number", "invoice"]);
+        select.vm.$emit("update:modelValue", "number");
+        await w.find("[data-test='confirm']").trigger("click");
+
+        expect(appService.saveTableRules.mock.calls[0][2].name_from).toEqual({ field: "number" });
     });
 
     it("shows no report for a table never converted", async () => {
@@ -109,7 +142,7 @@ describe("TableRulesDialog", () => {
         ).text();
 
         expect(text).not.toContain("Last conversion");
-        expect(text).toContain("Rules can be set once this table is marked as lines");
+        expect(text).not.toContain("App rules that were not moved");
     });
 
     it("names a parent table's lines", async () => {
@@ -171,6 +204,7 @@ describe("TableRulesDialog", () => {
             auto_number: null,
             fetch_from: [],
             totals: [],
+            name_from: null,
             set_fields: [
                 {
                     field: "due_date",

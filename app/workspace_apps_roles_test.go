@@ -565,14 +565,15 @@ func linkedInvoiceApp() *model.WorkspaceApp {
 	return &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
-			{
-				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-				AggregationRules: []model.AggregationRule{{TargetField: "total", SourceSectionID: "sec-rep", SourceField: "amount", Op: "SUM"}},
-			},
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 			{
 				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
 				Fields: []model.WorkspaceAppSectionField{{HeaderName: "order", Visible: true, LinkedID: "l1", ParentTableID: "t-order"}},
 			},
+		},
+		TableRules: []model.WorkspaceTableRules{
+			{TableID: "t-order", Rules: model.TableRules{Totals: []model.TableTotalRule{{TargetField: "total", LinesTableID: "t-items", SourceField: "amount", Op: "SUM"}}}},
+			{TableID: "t-items", LinesOfTableID: "t-order", LinesLinkField: "order"},
 		},
 	}
 }

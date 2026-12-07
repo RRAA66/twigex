@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +46,6 @@ type fakeAppSubmitStore struct {
 	outsideWorkspaces map[string]bool
 	linkedRowsAccess  []model.SQLFilter
 	linkTables        []model.FormLinkTable
-	autoNumber        int64
 	headerMeta        *model.TableHeaderMeta
 	options           []string
 	optionNames       map[string]string
@@ -81,14 +79,6 @@ func (f *fakeAppSubmitStore) CreateAppSession(_ context.Context, write model.App
 	}
 
 	for _, row := range write.Rows {
-		if row.AutoNumber != nil {
-			f.autoNumber++
-			row.Values[row.AutoNumber.Field] = row.AutoNumber.Format(f.autoNumber)
-			if row.AutoNumber.Name {
-				row.Values["name"] = row.AutoNumber.Format(f.autoNumber)
-			}
-		}
-
 		stored := map[string]interface{}{"_table": row.TableName, "_id": row.ID}
 		for k, v := range row.Values {
 			stored[k] = v
@@ -366,19 +356,26 @@ func TestSubmitPublicApp_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 	}
 }
 
-func TestSubmitPublicApp_NumbersTheRowWhenAutoNumberIsSet(t *testing.T) {
+// numberedOrders numbers the orders by their table's rule.
+func numberedOrders(field string) []model.WorkspaceTableRules {
+	return []model.WorkspaceTableRules{{TableID: "t-order", Rules: model.TableRules{
+		AutoNumber: &model.TableAutoNumber{Field: field, Prefix: "INV-", Padding: 4},
+	}}}
+}
+
+func TestSubmitPublicApp_LeavesTheNumberToTheTablesRule(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{{
 			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-			AutoNumberEnabled: true, AutoNumberField: "number", AutoNumberPrefix: "INV-", AutoNumberPadding: 4,
 			Fields: []model.WorkspaceAppSectionField{
 				{HeaderName: "number", Visible: true},
 				{HeaderName: "amount", Visible: true},
 			},
 		}},
+		TableRules: numberedOrders("number"),
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}, autoNumber: 6}
+	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{
@@ -389,8 +386,12 @@ func TestSubmitPublicApp_NumbersTheRowWhenAutoNumberIsSet(t *testing.T) {
 		t.Fatalf("SubmitPublicApp: %v", appErr)
 	}
 
-	if len(ws.rows) != 1 || ws.rows[0]["number"] != "INV-0007" || ws.rows[0]["name"] != "INV-0007" {
-		t.Errorf("want the row numbered INV-0007 and named after it, got %v", ws.rows)
+	if _, typed := ws.rows[0]["number"]; len(ws.rows) != 1 || typed {
+		t.Errorf("rows %v, want the typed number left for the table's rule", ws.rows)
+	}
+
+	if locks := ws.locks[ws.rows[0]["_id"].(string)]; !slices.Contains(locks, "number") {
+		t.Errorf("locks %v, want the number locked as the app recorded it", locks)
 	}
 }
 
@@ -1045,102 +1046,6 @@ func TestSubmitPublicApp_DoesNotWriteLinkForStatusField(t *testing.T) {
 	}
 }
 
-// Otherwise a direct API call could submit any total it wants.
-func TestSubmitPublicApp_ServerRecomputesAggregationSum(t *testing.T) {
-	app := &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1",
-		Sections: []model.WorkspaceAppSection{
-			{
-				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-				AggregationRules: []model.AggregationRule{
-					{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"},
-				},
-			},
-			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
-		},
-	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
-	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
-
-	req := model.AppSubmitRequest{
-		Sections: []model.AppSectionSubmit{
-			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"grand_total": "999"}},
-			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "10"}},
-			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "5.5"}},
-		},
-	}
-	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
-		t.Fatalf("unexpected error: %+v", appErr)
-	}
-
-	var orderRow map[string]interface{}
-	for _, row := range ws.rows {
-		if row["_table"] == "t-order" {
-			orderRow = row
-		}
-	}
-	if orderRow == nil {
-		t.Fatal("order row was never inserted")
-	}
-	if orderRow["grand_total"] != "15.5" {
-		t.Errorf("grand_total = %v, want the server-computed 15.5 (not the client-submitted 999)", orderRow["grand_total"])
-	}
-}
-
-func TestSubmitPublicApp_ServerRecomputesAggregationOps(t *testing.T) {
-	cases := []struct {
-		op   string
-		want string
-	}{
-		{op: "AVERAGE", want: "7.5"},
-		{op: "MIN", want: "5"},
-		{op: "MAX", want: "10"},
-		{op: "", want: "15"}, // unknown/empty op falls back to SUM
-	}
-	for _, c := range cases {
-		t.Run(c.op, func(t *testing.T) {
-			app := &model.WorkspaceApp{
-				ID: "app1", WorkspaceID: "ws1",
-				Sections: []model.WorkspaceAppSection{
-					{
-						ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-						AggregationRules: []model.AggregationRule{
-							{TargetField: "result", SourceSectionID: "sec-rep", SourceField: "line_total", Op: c.op},
-						},
-					},
-					{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
-				},
-			}
-			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
-			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
-
-			req := model.AppSubmitRequest{
-				Sections: []model.AppSectionSubmit{
-					{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{}},
-					{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "10"}},
-					{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"line_total": "5"}},
-				},
-			}
-			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
-				t.Fatalf("unexpected error: %+v", appErr)
-			}
-
-			var orderRow map[string]interface{}
-			for _, row := range ws.rows {
-				if row["_table"] == "t-order" {
-					orderRow = row
-				}
-			}
-			if orderRow == nil {
-				t.Fatal("order row was never inserted")
-			}
-			if orderRow["result"] != c.want {
-				t.Errorf("op %q: result = %v, want %v", c.op, orderRow["result"], c.want)
-			}
-		})
-	}
-}
-
 // The submission locks what it recorded but not the status, as a status move
 // that locks a row leaves it, so the row keeps moving through the workflow.
 func TestSubmitPublicApp_LeavesTheStatusOutOfTheLocks(t *testing.T) {
@@ -1454,40 +1359,6 @@ func TestSubmitPublicApp_StartDateKeptAsDateString(t *testing.T) {
 	}
 }
 
-func TestSubmitPublicApp_NameFillFromLinkedFieldUsesDisplayName(t *testing.T) {
-	app := &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1",
-		Sections: []model.WorkspaceAppSection{
-			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
-			{
-				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
-				NameFillSectionID: "sec-form", NameFillField: "company",
-			},
-		},
-	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
-	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-
-	req := model.AppSubmitRequest{
-		Sections: []model.AppSectionSubmit{
-			{
-				SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1",
-				Fields: map[string]interface{}{"company": map[string]interface{}{"id": "c1", "name": "Acme"}},
-			},
-			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{}},
-		},
-	}
-	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
-		t.Fatalf("unexpected error: %+v", appErr)
-	}
-	if len(fake.rows) != 2 {
-		t.Fatalf("expected two rows to be inserted, got %d", len(fake.rows))
-	}
-	if got := fake.rows[1]["name"]; got != "Acme" {
-		t.Errorf("got name %#v, want \"Acme\" (a linked field's picked object must not be stringified as-is)", got)
-	}
-}
-
 func TestLoadPublicApp_StoreFailureIsA500NotA404(t *testing.T) {
 	ws := &fakeAppSubmitStore{appByTokenErr: errors.New("connection lost")}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
@@ -1726,21 +1597,28 @@ func TestSubmitPublicApp_WorksOutCalculationsTheRoleRestricts(t *testing.T) {
 	}
 }
 
-func TestSubmitPublicApp_TotalsIntoAFieldTheRoleRestricts(t *testing.T) {
+// orderLines makes the items the lines of the orders, whose target is the sum
+// of their source.
+func orderLines(target, source string) []model.WorkspaceTableRules {
+	return []model.WorkspaceTableRules{
+		{TableID: "t-order", Rules: model.TableRules{Totals: []model.TableTotalRule{{TargetField: target, LinesTableID: "t-items", SourceField: source, Op: "SUM"}}}},
+		{TableID: "t-items", LinesOfTableID: "t-order", LinesLinkField: "order"},
+	}
+}
+
+func TestSubmitPublicApp_LeavesTotalsToTheTablesRule(t *testing.T) {
 	for _, access := range []string{model.FieldAccessReadOnly, model.FieldAccessHidden} {
 		t.Run(access, func(t *testing.T) {
 			app := &model.WorkspaceApp{
 				ID: "app1", WorkspaceID: "ws1",
 				Sections: []model.WorkspaceAppSection{
-					{
-						ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-						AggregationRules: []model.AggregationRule{{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "qty", Op: "SUM"}},
-					},
+					{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 					{
 						ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
 						Fields: []model.WorkspaceAppSectionField{{HeaderName: "qty", Visible: true}},
 					},
 				},
+				TableRules: orderLines("grand_total", "qty"),
 			}
 			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
 			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
@@ -1757,8 +1635,8 @@ func TestSubmitPublicApp_TotalsIntoAFieldTheRoleRestricts(t *testing.T) {
 				t.Fatalf("unexpected error: %+v", appErr)
 			}
 
-			if got := ws.rows[0]["grand_total"]; got != "5" {
-				t.Errorf("grand_total = %v, want the server's 5", got)
+			if got, ok := ws.rows[0]["grand_total"]; ok {
+				t.Errorf("grand_total = %v, want it left for the table's rule over the lines", got)
 			}
 		})
 	}
@@ -1767,8 +1645,11 @@ func TestSubmitPublicApp_TotalsIntoAFieldTheRoleRestricts(t *testing.T) {
 func fetchFromApp(restricted map[string]string) (*App, *fakeAppSubmitStore) {
 	a, ws := ruleApp(
 		model.WorkspaceAppSectionField{HeaderName: "client", Visible: true, FieldType: "link", LinkedID: "link-tbl-client", ParentTableID: "t-clients"},
-		model.WorkspaceAppSectionField{HeaderName: "city", Visible: true, FetchFromField: "client", FetchFromCol: "town"},
+		model.WorkspaceAppSectionField{HeaderName: "city", Visible: true},
 	)
+	ws.app.TableRules = []model.WorkspaceTableRules{{TableID: "t-order", Rules: model.TableRules{
+		FetchFrom: []model.TableFetchRule{{Field: "city", LinkField: "client", Col: "town"}},
+	}}}
 	ws.records = map[string]map[string]interface{}{
 		"c1": {"id": "c1", "town": "Riga"},
 		"c2": {"id": "c2", "town": "Cesis"},
@@ -1818,14 +1699,11 @@ func TestSubmitPublicApp_KeepsTheTypedValueOfAnOpenFetchField(t *testing.T) {
 	}
 }
 
-func TestSubmitPublicApp_TotalsServerWorkedCalculations(t *testing.T) {
+func TestSubmitPublicApp_WorksOutTheLinesCalculations(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
-			{
-				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-				AggregationRules: []model.AggregationRule{{TargetField: "grand_total", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"}},
-			},
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 			{
 				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
 				Fields: []model.WorkspaceAppSectionField{
@@ -1850,19 +1728,16 @@ func TestSubmitPublicApp_TotalsServerWorkedCalculations(t *testing.T) {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 
-	if got := ws.rows[0]["grand_total"]; got != "13" {
-		t.Errorf("grand_total = %v, want 13 from the lines' own qty and price", got)
+	if got := ws.rows[1]["line_total"]; got != "10" {
+		t.Errorf("line_total = %v, want 10 from the line's own qty and price", got)
 	}
 }
 
-func TestSubmitPublicApp_TotalsAdvancedFormulaCalculations(t *testing.T) {
+func TestSubmitPublicApp_WorksOutTheLinesAdvancedFormulas(t *testing.T) {
 	app := &model.WorkspaceApp{
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
-			{
-				ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-				AggregationRules: []model.AggregationRule{{TargetField: "amount", SourceSectionID: "sec-rep", SourceField: "line_total", Op: "SUM"}},
-			},
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 			{
 				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
 				Fields: []model.WorkspaceAppSectionField{
@@ -1887,9 +1762,6 @@ func TestSubmitPublicApp_TotalsAdvancedFormulaCalculations(t *testing.T) {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 
-	if got := ws.rows[0]["amount"]; got != "24.5" {
-		t.Errorf("amount = %v, want 24.5 from the lines' advanced formula", got)
-	}
 	if got := ws.rows[1]["line_total"]; got != "14.5" {
 		t.Errorf("line_total = %v, want 14.5", got)
 	}
@@ -2405,16 +2277,16 @@ func autoNumberApp(field string) (*App, *fakeAppSubmitStore) {
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{{
 			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-			AutoNumberEnabled: true, AutoNumberField: field, AutoNumberPrefix: "INV-", AutoNumberPadding: 4,
 			Fields: []model.WorkspaceAppSectionField{{HeaderName: "amount", Visible: true}},
 		}},
+		TableRules: numberedOrders(field),
 	}
 	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
 
 	return newSubmitAppTestApp(ws, &fakeAuthCounter{}), ws
 }
 
-func TestSubmitPublicApp_NumbersAFieldTheRoleRestricts(t *testing.T) {
+func TestSubmitPublicApp_LeavesTheNumberOfAFieldTheRoleRestrictsToTheTable(t *testing.T) {
 	a, ws := autoNumberApp("number")
 	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"number": model.FieldAccessReadOnly}}}
 
@@ -2422,8 +2294,8 @@ func TestSubmitPublicApp_NumbersAFieldTheRoleRestricts(t *testing.T) {
 		t.Fatalf("SubmitPublicApp: %v", appErr)
 	}
 
-	if v := ws.rows[0]["number"]; v != "INV-0001" {
-		t.Errorf("number = %v, want the server's INV-0001", v)
+	if v, ok := ws.rows[0]["number"]; ok {
+		t.Errorf("number = %v, want it left for the table's rule", v)
 	}
 }
 
@@ -2570,189 +2442,6 @@ func TestSubmitPublicApp_EmptySubmissionIsRefused(t *testing.T) {
 	}
 }
 
-// A repeating row named from its own link field takes the name of the record
-// it picked itself, not the first row's record or its id.
-func TestSubmitPublicApp_NameFillFromTheSameRowsLinkUsesThatRecordsName(t *testing.T) {
-	app := &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1",
-		Sections: []model.WorkspaceAppSection{
-			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
-			{
-				ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
-				NameFillSectionID: "sec-rep", NameFillField: "product",
-				Fields: []model.WorkspaceAppSectionField{
-					{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"},
-				},
-			},
-		},
-	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
-	fake.records = map[string]map[string]interface{}{
-		"p1": {"id": "p1", "name": "Pine board"},
-		"p2": {"id": "p2", "name": "Steel beam"},
-		"p3": {"id": "p3", "name": "Consulting hour"},
-	}
-	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-
-	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
-		{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "INV-1"}},
-	}}
-	for _, id := range []string{"p1", "p2", "p3"} {
-		req.Sections = append(req.Sections, model.AppSectionSubmit{
-			SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"product": id},
-		})
-	}
-
-	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
-		t.Fatalf("unexpected error: %+v", appErr)
-	}
-
-	var names []string
-	for _, row := range fake.rows[1:] {
-		name, _ := row["name"].(string)
-		names = append(names, name)
-	}
-	if want := "Pine board,Steel beam,Consulting hour"; strings.Join(names, ",") != want {
-		t.Errorf("line names = %v, want %s", names, want)
-	}
-}
-
-// Any field may name a row: a link by its record's name, anything else by
-// its answer, from the main section or from the row itself.
-func TestSubmitPublicApp_NameFillFromAnyField(t *testing.T) {
-	product := model.WorkspaceAppSectionField{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"}
-	customer := model.WorkspaceAppSectionField{HeaderName: "customer", Visible: true, FieldType: "link", LinkedID: "link-tbl-customer", ParentTableID: "t-customers"}
-
-	for _, tc := range []struct {
-		name        string
-		fillSection string
-		fillField   string
-		form        map[string]interface{}
-		lines       []map[string]interface{}
-		want        string
-	}{
-		{"a link of the main section", "sec-form", "customer",
-			map[string]interface{}{"customer": "c1"}, []map[string]interface{}{{"product": "p1"}, {"product": "p2"}}, "Acme,Acme"},
-		{"a text of the main section", "sec-form", "ref",
-			map[string]interface{}{"ref": "INV-7"}, []map[string]interface{}{{"product": "p1"}, {"product": "p2"}}, "INV-7,INV-7"},
-		{"a text of the row itself", "sec-rep", "note",
-			map[string]interface{}{}, []map[string]interface{}{{"note": "first"}, {"note": "second"}}, "first,second"},
-		{"a link of the row itself", "sec-rep", "product",
-			map[string]interface{}{}, []map[string]interface{}{{"product": "p2"}, {"product": "p1"}}, "Steel beam,Pine board"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			app := &model.WorkspaceApp{
-				ID: "app1", WorkspaceID: "ws1",
-				Sections: []model.WorkspaceAppSection{
-					{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-						Fields: []model.WorkspaceAppSectionField{customer, {HeaderName: "ref", Visible: true}}},
-					{
-						ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
-						NameFillSectionID: tc.fillSection, NameFillField: tc.fillField,
-						Fields: []model.WorkspaceAppSectionField{product, {HeaderName: "note", Visible: true}},
-					},
-				},
-			}
-			fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
-			fake.records = map[string]map[string]interface{}{
-				"p1": {"id": "p1", "name": "Pine board"},
-				"p2": {"id": "p2", "name": "Steel beam"},
-				"c1": {"id": "c1", "name": "Acme"},
-			}
-			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-
-			req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
-				{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: tc.form},
-			}}
-			for _, line := range tc.lines {
-				req.Sections = append(req.Sections, model.AppSectionSubmit{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: line})
-			}
-
-			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
-				t.Fatalf("unexpected error: %+v", appErr)
-			}
-
-			var names []string
-			for _, row := range fake.rows[1:] {
-				name, _ := row["name"].(string)
-				names = append(names, name)
-			}
-			if strings.Join(names, ",") != tc.want {
-				t.Errorf("line names = %v, want %s", names, tc.want)
-			}
-		})
-	}
-}
-
-// The main section's own row may be named from one of its fields too.
-func TestSubmitPublicApp_NameFillOfTheMainSection(t *testing.T) {
-	customer := model.WorkspaceAppSectionField{HeaderName: "customer", Visible: true, FieldType: "link", LinkedID: "link-tbl-customer", ParentTableID: "t-customers"}
-
-	for _, tc := range []struct {
-		field string
-		form  map[string]interface{}
-		want  string
-	}{
-		{"customer", map[string]interface{}{"customer": "c1"}, "Acme"},
-		{"ref", map[string]interface{}{"ref": "INV-7"}, "INV-7"},
-	} {
-		t.Run(tc.field, func(t *testing.T) {
-			app := &model.WorkspaceApp{
-				ID: "app1", WorkspaceID: "ws1",
-				Sections: []model.WorkspaceAppSection{{
-					ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-					NameFillSectionID: "sec-form", NameFillField: tc.field,
-					Fields: []model.WorkspaceAppSectionField{customer, {HeaderName: "ref", Visible: true}},
-				}},
-			}
-			fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
-			fake.records = map[string]map[string]interface{}{"c1": {"id": "c1", "name": "Acme"}}
-			a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-
-			req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
-				{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: tc.form},
-			}}
-			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
-				t.Fatalf("unexpected error: %+v", appErr)
-			}
-
-			if got := fake.rows[0]["name"]; got != tc.want {
-				t.Errorf("name = %v, want %s", got, tc.want)
-			}
-		})
-	}
-}
-
-// A Name filled from another section's Name that is itself filled from a
-// field still gets that name.
-func TestSubmitPublicApp_NameFillFromANameThatIsFilledToo(t *testing.T) {
-	product := model.WorkspaceAppSectionField{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"}
-	app := &model.WorkspaceApp{
-		ID: "app1", WorkspaceID: "ws1",
-		Sections: []model.WorkspaceAppSection{
-			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
-				NameFillSectionID: "sec-rep", NameFillField: "name"},
-			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true,
-				NameFillSectionID: "sec-rep", NameFillField: "product", Fields: []model.WorkspaceAppSectionField{product}},
-		},
-	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
-	fake.records = map[string]map[string]interface{}{"p1": {"id": "p1", "name": "Pine board"}}
-	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-
-	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
-		{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{}},
-		{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"product": "p1"}},
-	}}
-	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
-		t.Fatalf("unexpected error: %+v", appErr)
-	}
-
-	if got := fake.rows[0]["name"]; got != "Pine board" {
-		t.Errorf("main record's name = %v, want the line's filled name Pine board", got)
-	}
-}
-
 // A field the fill page hides but fetches from a picked record is still
 // saved, so a calculation reading it, such as a hidden VAT rate, has it.
 func TestSubmitPublicApp_SavesAHiddenFieldFetchedFromAPickedRecord(t *testing.T) {
@@ -2760,8 +2449,11 @@ func TestSubmitPublicApp_SavesAHiddenFieldFetchedFromAPickedRecord(t *testing.T)
 		model.WorkspaceAppSectionField{HeaderName: "product", Visible: true, FieldType: "link", LinkedID: "link-tbl-product", ParentTableID: "t-products"},
 		model.WorkspaceAppSectionField{HeaderName: "qty", Visible: true, FieldType: "number"},
 		model.WorkspaceAppSectionField{HeaderName: "price", Visible: true, FieldType: "decimal"},
-		model.WorkspaceAppSectionField{HeaderName: "vat", Visible: false, FieldType: "decimal", FetchFromField: "product", FetchFromCol: "vat_rate"},
+		model.WorkspaceAppSectionField{HeaderName: "vat", Visible: false, FieldType: "decimal"},
 	)
+	ws.app.TableRules = []model.WorkspaceTableRules{{TableID: "t-order", Rules: model.TableRules{
+		FetchFrom: []model.TableFetchRule{{Field: "vat", LinkField: "product", Col: "vat_rate"}},
+	}}}
 	ws.records = map[string]map[string]interface{}{"p1": {"id": "p1", "vat_rate": "21"}}
 
 	if appErr := submitForm(a, map[string]interface{}{"product": "p1", "qty": "2", "price": "3.50", "vat": "5"}); appErr != nil {

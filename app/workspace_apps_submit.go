@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"math/big"
 	"net/http"
 	"slices"
@@ -763,8 +762,9 @@ func (a *App) appRecordLimits(user model.User, workspaceID string) (map[string][
 	return a.resolveAccess(in).RecordLimits(), nil
 }
 
-// appSessionWrite works out the rows a checked submission adds: their
-// totals, numbers, names and links to the row they belong to.
+// appSessionWrite works out the rows a checked submission adds and their
+// links to the row they belong to; the document save gives them the totals,
+// numbers and names their tables' rules work out.
 func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.WorkspaceApp, rows []*appSubmitRow) (model.AppSessionWrite, *model.AppError) {
 	now := time.Now().Unix()
 	write := model.AppSessionWrite{
@@ -777,8 +777,6 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 		write.Session.SubmitterInfo = info
 	}
 
-	aggregateAppTotals(rows)
-
 	var forms []*appSubmitRow
 	seenForm := map[string]bool{}
 	for _, row := range rows {
@@ -790,33 +788,10 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 		forms = append(forms, row)
 	}
 
-	// A Name may come from another section's Name that is itself filled,
-	// so the rows are named twice: the second pass sees the first's names.
-	for range 2 {
-		for _, row := range rows {
-			if row.section.SectionType == "list" {
-				continue
-			}
-
-			if appErr := a.fillAppRowName(ctx, user, row, rows); appErr != nil {
-				return write, appErr
-			}
-		}
-	}
-
 	for _, row := range forms {
-		number := appRowNumber(row)
-
 		rowWrite, appErr := a.appRowWrite(user, row, now)
 		if appErr != nil {
 			return write, appErr
-		}
-
-		if number != nil {
-			// The grid shows name as the record title.
-			_, named := rowWrite.Values["name"]
-			number.Name = !named && row.section.allowed["name"]
-			rowWrite.AutoNumber = number
 		}
 
 		write.Rows = append(write.Rows, rowWrite)
@@ -965,82 +940,6 @@ func onlyLinkTo(meta *model.TableHeaderMeta, tableID string) string {
 	return found
 }
 
-// The client's total is only a preview; it is worked out again here.
-func aggregateAppTotals(rows []*appSubmitRow) {
-	for _, row := range rows {
-		for _, rule := range row.section.AggregationRules {
-			var values []float64
-			for _, src := range rows {
-				if src.section.ID == rule.SourceSectionID {
-					values = append(values, toFloatValue(src.fields[rule.SourceField]))
-				}
-			}
-
-			total := math.Round(reduceAggregateValues(rule.Op, values)*100) / 100
-			row.fields[rule.TargetField] = strconv.FormatFloat(total, 'f', -1, 64)
-		}
-	}
-}
-
-// appRowNumber is how the store numbers the row, which it does inside the
-// submission's transaction.
-func appRowNumber(row *appSubmitRow) *model.AppAutoNumber {
-	section := row.section
-	if !section.AutoNumberEnabled || section.AutoNumberField == "" || model.IsServerKeptColumn(section.AutoNumberField) {
-		return nil
-	}
-
-	padding := section.AutoNumberPadding
-	if padding <= 0 {
-		padding = 4
-	}
-
-	section.allowed[section.AutoNumberField] = true
-
-	return &model.AppAutoNumber{Field: section.AutoNumberField, Prefix: section.AutoNumberPrefix, Padding: padding}
-}
-
-// fillAppRowName names a row from the field the builder chose: the row's own
-// field when it names the row's own section, else the field of that section's
-// row. A picked record gives its name, as the grid shows the link.
-func (a *App) fillAppRowName(ctx context.Context, user model.User, row *appSubmitRow, rows []*appSubmitRow) *model.AppError {
-	section := row.section
-	if section.NameFillSectionID == "" || section.NameFillField == "" {
-		return nil
-	}
-
-	if name, _ := row.fields["name"].(string); name != "" {
-		return nil
-	}
-
-	src := row
-	if section.NameFillSectionID != section.ID {
-		i := slices.IndexFunc(rows, func(r *appSubmitRow) bool { return r.section.ID == section.NameFillSectionID })
-		if i < 0 {
-			return nil
-		}
-
-		src = rows[i]
-	}
-
-	value := src.fields[section.NameFillField]
-	name := nameFillDisplayValue(value)
-	if linkedTableID, isLink := src.section.linkFields[section.NameFillField]; isLink {
-		if ids := linkIDs(value); len(ids) > 0 {
-			var appErr *model.AppError
-			if name, appErr = a.appFetchedValue(ctx, user, src.section.WorkspaceID, linkedTableID, ids[len(ids)-1], "name"); appErr != nil {
-				return appErr
-			}
-		}
-	}
-
-	if name != "" {
-		row.fields["name"] = name
-	}
-
-	return nil
-}
-
 func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.AppRowWrite, *model.AppError) {
 	section := row.section
 	tableName, err := a.Store.Workspace.GetTableName(section.TableID)
@@ -1060,8 +959,18 @@ func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.
 		Links:       map[string][]string{},
 	}
 
+	// The table's rules work these out as the row is saved.
+	worked := map[string]bool{}
+	if section.AutoNumberEnabled && section.AutoNumberField != "" {
+		worked[section.AutoNumberField] = true
+	}
+
+	for _, r := range section.AggregationRules {
+		worked[r.TargetField] = true
+	}
+
 	for col, val := range row.fields {
-		if !section.allowed[col] || section.fileFieldIDs[col] != "" || col == "parent_task_id" || col == "created_by" {
+		if !section.allowed[col] || worked[col] || section.fileFieldIDs[col] != "" || col == "parent_task_id" || col == "created_by" {
 			continue
 		}
 
@@ -1099,6 +1008,10 @@ func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.
 		}
 
 		write.LockFields = append(write.LockFields, col)
+	}
+
+	if n := section.AutoNumberField; worked[n] && section.SectionType == "form" && !section.allowed[n] && !model.IsServerKeptColumn(n) {
+		write.LockFields = append(write.LockFields, section.AutoNumberField)
 	}
 
 	slices.Sort(write.LockFields)

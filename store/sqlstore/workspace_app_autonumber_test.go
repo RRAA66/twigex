@@ -15,24 +15,40 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
+// setupNumberedTable numbers the rows of t-n in number and those of t-c in
+// code, both kept in zz_numbered, by their tables' rules.
 func setupNumberedTable(t *testing.T) *workspaceRepository {
 	t.Helper()
 	requireDB(t)
-	cleanTables(t, append(slices.Clone(appSubmitTables), "workspace_field_sequences")...)
+	cleanTables(t, append(slices.Clone(appSubmitTables), "workspace_field_sequences", "workspace_tables", "workspace_table_rules")...)
 
 	createDynamicTable(t, "zz_numbered", createTaskTable)
 	mustExec(t, "ALTER TABLE zz_numbered ADD COLUMN number VARCHAR(50) NULL, ADD COLUMN code VARCHAR(50) NULL")
+	mustExec(t, `INSERT INTO workspace_tables
+		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES ('t-n', 'ws', 'zz_numbered', '', 0, 0, '', 0, '', '', 0), ('t-c', 'ws', 'zz_numbered', '', 0, 0, '', 0, '', '', 0)`)
 
-	return &workspaceRepository{Db: testDB}
+	w := &workspaceRepository{Db: testDB}
+	for table, field := range map[string]string{"t-n": "number", "t-c": "code"} {
+		err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: table, WorkspaceID: "ws", Rules: model.TableRules{
+			AutoNumber: &model.TableAutoNumber{Field: field, Prefix: "INV-", Padding: 4},
+			NameFrom:   &model.TableNameFrom{Field: field},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return w
 }
 
 // numberedWrite is one app's submission of one row numbered in field.
 func numberedWrite(appID, field string) model.AppSessionWrite {
+	table := map[string]string{"number": "t-n", "code": "t-c"}[field]
 	session := model.WorkspaceAppSession{ID: model.NewID(), AppID: appID, SubmittedBy: "u1", SubmittedAt: 100}
 	row := model.AppRowWrite{
-		ID: model.NewID(), WorkspaceID: "ws", TableID: "t-n", TableName: "zz_numbered", CreatedAt: 100,
-		Values:     map[string]any{"created_by": "u1"},
-		AutoNumber: &model.AppAutoNumber{Field: field, Prefix: "INV-", Padding: 4, Name: true},
+		ID: model.NewID(), WorkspaceID: "ws", TableID: table, TableName: "zz_numbered", CreatedAt: 100,
+		Values: map[string]any{"created_by": "u1"},
 	}
 
 	return model.AppSessionWrite{
@@ -179,12 +195,11 @@ func TestCreateAppSessionRefusesWhenEveryNumberItMaySkipToIsTaken(t *testing.T) 
 	}
 }
 
-func TestCreateAppSessionNamesTheRowOnlyWhenAsked(t *testing.T) {
+func TestCreateAppSessionNamesTheRowAfterItsNumberUnlessNamed(t *testing.T) {
 	w := setupNumberedTable(t)
 
 	named := numberedWrite("app-1", "number")
 	kept := numberedWrite("app-1", "number")
-	kept.Rows[0].AutoNumber.Name = false
 	kept.Rows[0].Values["name"] = "Typed name"
 	for _, write := range []model.AppSessionWrite{named, kept} {
 		if err := w.CreateAppSession(context.Background(), write); err != nil {
@@ -192,8 +207,8 @@ func TestCreateAppSessionNamesTheRowOnlyWhenAsked(t *testing.T) {
 		}
 	}
 
-	if got := storedValue(t, named.Rows[0].ID, "name"); got != "INV-0001" {
-		t.Errorf("name %q, want INV-0001", got)
+	if got := storedValue(t, named.Rows[0].ID, "name"); got != "INV-0001" || named.Rows[0].Values["name"] != "INV-0001" {
+		t.Errorf("name %q, given back %v, want INV-0001", got, named.Rows[0].Values["name"])
 	}
 
 	if got := storedValue(t, kept.Rows[0].ID, "name"); got != "Typed name" {
@@ -205,7 +220,6 @@ func TestCreateAppSessionNamesTheRowOnlyWhenAsked(t *testing.T) {
 // so together they leave no gap and no double.
 func TestAppSubmitAndDocumentSaveShareOneNumberingPath(t *testing.T) {
 	w := setupNumberedTable(t)
-	mustExec(t, "INSERT INTO workspace_field_sequences (table_id, field_name) VALUES ('t-n', 'number')")
 
 	const each = 10
 	writes := make([]model.AppSessionWrite, each)

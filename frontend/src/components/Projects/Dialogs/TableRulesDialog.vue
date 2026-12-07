@@ -58,7 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <BaseButton
                         v-if="preview"
                         size="small"
-                        :is-disabled="!preview.ready || busy"
+                        :is-disabled="busy"
                         :is-loading="converting"
                         @click="convert"
                     >
@@ -78,58 +78,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <p v-if="converted" class="text-green-700" role="status">{{ converted }}</p>
 
                 <div v-if="report" class="space-y-3 rounded-md bg-gray-50 p-3">
-                    <h5 class="font-medium text-gray-900">
-                        {{
-                            preview
-                                ? t("projects.table_rules.preview_rules")
-                                : t("projects.table_rules.last_conversion")
-                        }}
+                    <h5 v-if="!preview" class="font-medium text-gray-900">
+                        {{ t("projects.table_rules.last_conversion") }}
                     </h5>
-                    <p v-if="!report.rules.length" class="text-gray-500">
-                        {{ t("projects.table_rules.preview_no_rules") }}
-                    </p>
-                    <div v-for="choice in report.rules" :key="choice.kind">
-                        <p class="font-medium">{{ kindLabel(choice) }}</p>
-                        <p v-if="preview && choice.options.length > 1" class="text-amber-700">
-                            {{ t("projects.table_rules.choose_winner") }}
-                        </p>
-                        <label
-                            v-for="option in choice.options"
-                            :key="option.section_id"
-                            class="mt-1 flex items-start gap-x-2"
-                        >
-                            <input
-                                v-if="preview && choice.options.length > 1"
-                                type="radio"
-                                class="mt-1"
-                                :name="choice.kind"
-                                :checked="winners[choice.kind] === option.section_id"
-                                @change="choose(choice.kind, option.section_id)"
-                            />
-                            <span>
-                                <span v-for="line in option.summary" :key="line" class="block">{{
-                                    line
-                                }}</span>
-                                <span class="block text-xs text-gray-500">
-                                    {{
-                                        t("projects.table_rules.from_app", {
-                                            app: option.app_name,
-                                            section: option.section_name,
-                                        })
-                                    }}
-                                    <template v-if="!preview && choice.options.length > 1">
-                                        ·
-                                        {{
-                                            option.section_id === choice.chosen
-                                                ? t("projects.table_rules.used")
-                                                : t("projects.table_rules.not_used")
-                                        }}
-                                    </template>
-                                </span>
-                            </span>
-                        </label>
-                    </div>
-
                     <p>
                         {{
                             t(
@@ -212,7 +163,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </button>
             </section>
 
-            <section v-if="ruled" class="space-y-4">
+            <section class="space-y-4">
                 <h4 class="font-semibold text-gray-900">
                     {{ t("projects.table_rules.rules_heading") }}
                 </h4>
@@ -250,6 +201,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                         :options="paddingOptions"
                     />
                 </div>
+
+                <BaseSelect
+                    v-model="rules.name_from"
+                    :label="t('projects.table_rules.name_from')"
+                    :options="nameFromOptions"
+                />
 
                 <div class="space-y-2">
                     <p class="font-medium text-gray-900">
@@ -358,7 +315,20 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </button>
                 </div>
             </section>
-            <p v-else class="text-xs text-gray-500">{{ t("projects.table_rules.not_ruled") }}</p>
+
+            <section v-if="moved?.conflicts?.length" class="space-y-2" data-test="from-apps">
+                <h4 class="font-semibold text-gray-900">
+                    {{ t("projects.table_rules.from_apps_heading") }}
+                </h4>
+                <p class="text-xs text-gray-500">{{ t("projects.table_rules.from_apps_hint") }}</p>
+                <ul class="ml-4 list-disc text-xs">
+                    <li v-for="(c, i) in moved.conflicts" :key="i">
+                        {{ t(`projects.table_rules.moved_kind.${c.kind}`) }}: {{ c.summary }} ·
+                        {{ t("projects.table_rules.from_app", { app: c.app, section: c.section }) }}
+                        · {{ t(`projects.table_rules.moved_reason.${c.reason}`) }}
+                    </li>
+                </ul>
+            </section>
         </div>
         <BaseSpinner v-else />
     </FormDialog>
@@ -378,8 +348,8 @@ import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { expressionWithIds, expressionWithLabels } from "@/utils/projects/formulas";
 
-// A table's lines mark and the totals, numbering, fetched values and set
-// dates its rows keep whatever saves them.
+// A table's lines mark and the totals, numbering, fetched values, names and
+// set dates its rows keep whatever saves them.
 const props = defineProps({
     open: { type: Boolean, default: false },
     workspaceId: { type: String, required: true },
@@ -397,7 +367,6 @@ const tables = ref([]);
 const fields = reactive({});
 const linkField = ref("");
 const preview = ref(null);
-const winners = reactive({});
 const converted = ref("");
 const checking = ref(false);
 const converting = ref(false);
@@ -408,6 +377,7 @@ const rules = reactive({
     fetch_from: [],
     totals: [],
     set_fields: [],
+    name_from: "",
 });
 
 const report = computed(() => preview.value || view.value?.rules.conversion || null);
@@ -432,7 +402,7 @@ const unplaced = computed(() =>
 );
 const busy = computed(() => checking.value || converting.value || saving.value);
 const marked = computed(() => !!view.value?.rules.lines_of_table_id);
-const ruled = computed(() => marked.value || view.value?.lines_tables.length > 0);
+const moved = computed(() => view.value?.rules.rules?.from_apps || null);
 const chosenLink = computed(() =>
     marked.value ? view.value.rules.lines_link_field : linkField.value,
 );
@@ -461,6 +431,17 @@ const linkOptions = computed(() =>
 const linkFieldOptions = computed(() =>
     (view.value?.link_fields || []).map((f) => ({ value: f.name, label: f.display_name })),
 );
+
+// A link is offered once, with its own name, whether or not the table's
+// fields list it too.
+const nameFromOptions = computed(() => {
+    const links = linkFieldOptions.value;
+    const plain = fieldOptions(props.tableId).filter(
+        (o) => o.value !== "name" && !links.some((l) => l.value === o.value),
+    );
+
+    return [{ value: "", label: t.value("projects.app_builder.none_option") }, ...plain, ...links];
+});
 
 function tableLabel(tableId) {
     const table = tables.value.find((tb) => tb.id === tableId);
@@ -495,14 +476,6 @@ async function loadFields(tableId) {
     }
 }
 
-function kindLabel(choice) {
-    const kind = choice.kind.split(":")[0];
-
-    return t.value(`projects.table_rules.rule_kind.${kind}`, {
-        table: tableLabel(choice.table_id),
-    });
-}
-
 function addTotal() {
     rules.totals.push({
         target_field: "",
@@ -512,11 +485,6 @@ function addTotal() {
     });
 }
 
-function choose(kind, sectionId) {
-    winners[kind] = sectionId;
-    check();
-}
-
 function showRules(saved) {
     const r = saved.rules.rules || {};
 
@@ -524,6 +492,7 @@ function showRules(saved) {
     rules.auto_number = { field: "", prefix: "", padding: 4, ...(r.auto_number || {}) };
     rules.fetch_from = (r.fetch_from || []).map((x) => ({ ...x }));
     rules.totals = (r.totals || []).map((x) => ({ ...x }));
+    rules.name_from = r.name_from?.field || "";
     rules.set_fields = (r.set_fields || []).map((x) => ({
         field: x.field,
         source: expressionWithLabels(x.formula?.source || "", fields[props.tableId]),
@@ -555,7 +524,6 @@ function request() {
     return {
         lines_of_table_id: parentTableId.value,
         link_field: chosenLink.value,
-        winners: { ...winners },
     };
 }
 
@@ -609,6 +577,7 @@ async function saveRules() {
             auto_number: numbered.value ? rules.auto_number : null,
             fetch_from: rules.fetch_from.filter((r) => r.field && r.link_field && r.col),
             totals: rules.totals.filter((r) => r.target_field && r.source_field),
+            name_from: rules.name_from ? { field: rules.name_from } : null,
             set_fields: rules.set_fields
                 .filter((r) => r.field && r.source.trim())
                 .map((r) => ({

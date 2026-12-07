@@ -6,7 +6,6 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -52,29 +51,28 @@ func seedFieldDeleteApp(t *testing.T) {
 	t.Helper()
 	watch := `{"conditions":[{"trigger_field":"note","operator":"is_not_empty"},{"trigger_field":"name","operator":"is_not_empty"}],"combinator":"and"}`
 	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES ('app-1', 'w1')")
-	mustExec(t, `INSERT INTO workspace_app_sections (id, app_id, table_id, workspace_id, section_type, auto_number_enabled, auto_number_field, name_fill_section_id, name_fill_field, aggregation_rules)
-		VALUES ('s-inv', 'app-1', 'inv', 'w1', 'form', 1, 'note', '', '', '[{"target_field":"amount","source_section_id":"s-line","source_field":"qty","op":"SUM"}]'),
-		       ('s-line', 'app-1', 'line', 'w1', 'repeating', 0, '', 's-inv', 'note', NULL),
-		       ('s-other', 'app-1', 'other', 'w1', 'form', 1, 'note', '', '', NULL)`)
-	mustExec(t, `INSERT INTO workspace_app_section_fields (id, section_id, header_name, sort_order, fetch_from_field, fetch_from_col, visibility_rule)
-		VALUES ('sf-name', 's-inv', 'name', 0, '', '', NULL),
-		       ('sf-note', 's-inv', 'note', 1, '', '', NULL),
-		       ('sf-amount', 's-inv', 'amount', 2, '', '', ?),
-		       ('sf-cmail', 's-inv', 'cmail', 3, 'customer', 'email', NULL),
-		       ('sf-customer', 's-inv', 'customer', 4, '', '', '{"trigger_field":"amount","operator":"is_not_empty"}'),
-		       ('sf-qty', 's-line', 'qty', 0, '', '', NULL),
-		       ('sf-other-note', 's-other', 'note', 0, '', '', NULL),
-		       ('sf-other-email', 's-other', 'email', 1, 'x', 'email', '{"trigger_field":"note","operator":"is_not_empty"}')`, watch)
+	mustExec(t, `INSERT INTO workspace_app_sections (id, app_id, table_id, workspace_id, section_type)
+		VALUES ('s-inv', 'app-1', 'inv', 'w1', 'form'),
+		       ('s-line', 'app-1', 'line', 'w1', 'repeating'),
+		       ('s-other', 'app-1', 'other', 'w1', 'form')`)
+	mustExec(t, `INSERT INTO workspace_app_section_fields (id, section_id, header_name, sort_order, visibility_rule)
+		VALUES ('sf-name', 's-inv', 'name', 0, NULL),
+		       ('sf-note', 's-inv', 'note', 1, NULL),
+		       ('sf-amount', 's-inv', 'amount', 2, ?),
+		       ('sf-cmail', 's-inv', 'cmail', 3, NULL),
+		       ('sf-customer', 's-inv', 'customer', 4, '{"trigger_field":"amount","operator":"is_not_empty"}'),
+		       ('sf-qty', 's-line', 'qty', 0, NULL),
+		       ('sf-other-note', 's-other', 'note', 0, NULL),
+		       ('sf-other-email', 's-other', 'email', 1, '{"trigger_field":"note","operator":"is_not_empty"}')`, watch)
 }
 
 type sectionFieldRow struct {
-	fetchField, fetchCol string
-	visibility           sql.NullString
+	visibility sql.NullString
 }
 
 func sectionFieldRows(t *testing.T) map[string]sectionFieldRow {
 	t.Helper()
-	rows, err := testDB.Query("SELECT id, fetch_from_field, fetch_from_col, visibility_rule FROM workspace_app_section_fields")
+	rows, err := testDB.Query("SELECT id, visibility_rule FROM workspace_app_section_fields")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +82,7 @@ func sectionFieldRows(t *testing.T) map[string]sectionFieldRow {
 	for rows.Next() {
 		var id string
 		var r sectionFieldRow
-		if err := rows.Scan(&id, &r.fetchField, &r.fetchCol, &r.visibility); err != nil {
+		if err := rows.Scan(&id, &r.visibility); err != nil {
 			t.Fatal(err)
 		}
 		got[id] = r
@@ -114,51 +112,6 @@ func TestDeleteTableFieldTakesTheColumnOutOfApps(t *testing.T) {
 	if !fields["sf-customer"].visibility.Valid || !fields["sf-other-email"].visibility.Valid {
 		t.Error("a rule watching another column was dropped")
 	}
-
-	var enabled bool
-	var autoField string
-	if err := testDB.QueryRow("SELECT auto_number_enabled, auto_number_field FROM workspace_app_sections WHERE id = 's-inv'").Scan(&enabled, &autoField); err != nil {
-		t.Fatal(err)
-	}
-	if enabled || autoField != "" {
-		t.Errorf("numbering of the deleted column kept: %v %q", enabled, autoField)
-	}
-	if err := testDB.QueryRow("SELECT auto_number_enabled, auto_number_field FROM workspace_app_sections WHERE id = 's-other'").Scan(&enabled, &autoField); err != nil {
-		t.Fatal(err)
-	}
-	if !enabled || autoField != "note" {
-		t.Errorf("another table's numbering changed: %v %q", enabled, autoField)
-	}
-	var nameFill string
-	if err := testDB.QueryRow("SELECT name_fill_field FROM workspace_app_sections WHERE id = 's-line'").Scan(&nameFill); err != nil {
-		t.Fatal(err)
-	}
-	if nameFill != "" {
-		t.Errorf("name fill from the deleted column kept: %q", nameFill)
-	}
-
-	if err := w.DeleteTableField("w1", "cust", "f-email", ""); err != nil {
-		t.Fatalf("DeleteTableField email: %v", err)
-	}
-	fields = sectionFieldRows(t)
-	if f := fields["sf-cmail"]; f.fetchField != "" || f.fetchCol != "" {
-		t.Errorf("a fetch from the deleted column stayed: %+v", f)
-	}
-	if f := fields["sf-other-email"]; f.fetchCol != "email" {
-		t.Errorf("a fetch through another link was cleared: %+v", f)
-	}
-
-	if err := w.DeleteTableField("w1", "line", "f-qty", ""); err != nil {
-		t.Fatalf("DeleteTableField qty: %v", err)
-	}
-	var agg string
-	if err := testDB.QueryRow("SELECT aggregation_rules FROM workspace_app_sections WHERE id = 's-inv'").Scan(&agg); err != nil {
-		t.Fatal(err)
-	}
-	var rules []model.AggregationRule
-	if err := json.Unmarshal([]byte(agg), &rules); err != nil || len(rules) != 0 {
-		t.Errorf("a total over the deleted column stayed: %s", agg)
-	}
 }
 
 func TestDeleteTableFieldRefusesAColumnATableRuleUses(t *testing.T) {
@@ -175,10 +128,13 @@ func TestDeleteTableFieldRefusesAColumnATableRuleUses(t *testing.T) {
 	if err := w.SaveTableRules(ctx, model.WorkspaceTableRules{TableID: "line", WorkspaceID: "w1", LinesOfTableID: "inv", LinesLinkField: "inv"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := w.SaveTableRules(ctx, model.WorkspaceTableRules{TableID: "other", WorkspaceID: "w1", Rules: model.TableRules{NameFrom: &model.TableNameFrom{Field: "note"}}}); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, f := range []struct{ table, id string }{
 		{"inv", "f-amount"}, {"line", "f-qty"}, {"inv", "f-num"}, {"inv", "f-cmail"}, {"inv", "f-customer"},
-		{"cust", "f-email"}, {"inv", "f-days"}, {"line", "f-inv"},
+		{"cust", "f-email"}, {"inv", "f-days"}, {"line", "f-inv"}, {"other", "f-other-note"},
 	} {
 		if err := w.DeleteTableField("w1", f.table, f.id, ""); !errors.Is(err, model.ErrFieldUsedByRules) {
 			t.Errorf("%s: err %v, want ErrFieldUsedByRules", f.id, err)
