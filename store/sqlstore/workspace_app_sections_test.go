@@ -182,7 +182,6 @@ func TestUpdateAppRoundTripsSectionsAndFields(t *testing.T) {
 	if err := w.CreateApp(ctx, app); err != nil {
 		t.Fatalf("CreateApp: %v", err)
 	}
-	mustExec(t, "INSERT INTO workspace_app_sequences (section_id, current_val) VALUES ('sec-gone', 3)")
 
 	first := app.Sections[0]
 	first.Fields[0].Required = true
@@ -227,9 +226,6 @@ func TestUpdateAppRoundTripsSectionsAndFields(t *testing.T) {
 
 	if f := got.Sections[1].Fields[0]; f.HeaderName != "due_date" || f.ID == "" {
 		t.Errorf("second section's first field = %+v", f)
-	}
-	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_sequences WHERE section_id = 'sec-gone'"); n != 0 {
-		t.Error("a removed section kept its auto-number sequence")
 	}
 	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_section_fields"); n != 3 {
 		t.Errorf("section field rows = %d, want 3 after the re-save", n)

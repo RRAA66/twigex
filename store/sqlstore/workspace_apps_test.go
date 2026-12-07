@@ -10,7 +10,6 @@ import (
 
 func resetWorkspaceAppTables(t *testing.T) {
 	cleanTables(t,
-		"workspace_app_sequences",
 		"workspace_app_section_fields",
 		"workspace_app_sections",
 		"workspace_apps",
@@ -23,7 +22,6 @@ func seedWorkspaceApp(t *testing.T, appID, workspaceID string) {
 	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES (?, ?)", appID, workspaceID)
 	mustExec(t, "INSERT INTO workspace_app_sections (id, app_id, table_id, workspace_id) VALUES (?, ?, 't1', ?)", sectionID, appID, workspaceID)
 	mustExec(t, "INSERT INTO workspace_app_section_fields (id, section_id) VALUES (?, ?)", "fld-"+appID, sectionID)
-	mustExec(t, "INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, 5)", sectionID)
 }
 
 func TestDeleteAppLeavesAnotherWorkspacesAppIntact(t *testing.T) {
@@ -41,14 +39,14 @@ func TestDeleteAppLeavesAnotherWorkspacesAppIntact(t *testing.T) {
 		t.Error("reported another workspace's app deleted")
 	}
 
-	for _, table := range []string{"workspace_apps", "workspace_app_sections", "workspace_app_section_fields", "workspace_app_sequences"} {
+	for _, table := range []string{"workspace_apps", "workspace_app_sections", "workspace_app_section_fields"} {
 		if n := countRows(t, db, "SELECT COUNT(*) FROM "+table); n != 1 {
 			t.Errorf("%s: want 1 row left, got %d", table, n)
 		}
 	}
 }
 
-func TestDeleteAppRemovesItsSectionsFieldsAndSequences(t *testing.T) {
+func TestDeleteAppRemovesItsSectionsAndFields(t *testing.T) {
 	db := requireDB(t)
 	resetWorkspaceAppTables(t)
 	seedWorkspaceApp(t, "app-a", "ws-a")
@@ -64,7 +62,7 @@ func TestDeleteAppRemovesItsSectionsFieldsAndSequences(t *testing.T) {
 		t.Error("did not report the app deleted")
 	}
 
-	for _, table := range []string{"workspace_apps", "workspace_app_sections", "workspace_app_section_fields", "workspace_app_sequences"} {
+	for _, table := range []string{"workspace_apps", "workspace_app_sections", "workspace_app_section_fields"} {
 		if n := countRows(t, db, "SELECT COUNT(*) FROM "+table); n != 1 {
 			t.Errorf("%s: want only app-b's row left, got %d", table, n)
 		}

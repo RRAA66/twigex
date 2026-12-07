@@ -8834,53 +8834,6 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 
 // Runs in the caller's transaction, so a failure rolls back the app row too.
 func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID, workspaceID string, sections []model.WorkspaceAppSection) error {
-	kept := make(map[string]bool, len(sections))
-	for i := range sections {
-		if sections[i].ID != "" {
-			kept[sections[i].ID] = true
-		}
-	}
-
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM workspace_app_sections WHERE app_id = ?`, appID)
-	if err != nil {
-		return err
-	}
-
-	var removedIDs []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-
-		if !kept[id] {
-			removedIDs = append(removedIDs, id)
-		}
-	}
-
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-
-	rows.Close()
-	// A section no longer in the saved list is gone for good; its auto-number
-	// sequence would otherwise sit here forever, orphaned.
-	if len(removedIDs) > 0 {
-		placeholders := make([]string, len(removedIDs))
-		args := make([]interface{}, len(removedIDs))
-		for i, id := range removedIDs {
-			placeholders[i] = "?"
-			args[i] = id
-		}
-
-		query := fmt.Sprintf(`DELETE FROM workspace_app_sequences WHERE section_id IN (%s)`, strings.Join(placeholders, ","))
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return err
-		}
-	}
-
 	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID); err != nil {
 		return err
 	}
@@ -9795,7 +9748,6 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 		`DELETE FROM workspace_app_submissions WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_sessions WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_members WHERE app_id IN (` + app + `)`,
-		`DELETE FROM workspace_app_sequences WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_section_fields WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_sections WHERE app_id IN (SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?)`,
 	} {
