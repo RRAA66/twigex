@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"github.com/twigex/twigex/model"
 )
@@ -54,12 +54,50 @@ func appCalculationOf(spec appFormula, fields []model.WorkspaceAppSectionField, 
 		return appExpression(spec.Source, fields, answers)
 	}
 
+	result, ok := appFormulaValue(spec, answers, time.Local, time.Now(), false)
+	if !ok {
+		return "", false
+	}
+
+	if dateFunctions[strings.ToUpper(spec.Name)] {
+		return exprResultText(result), true
+	}
+
+	return formulaText(result), true
+}
+
+// appFormulaValue works a Simple calculation out as a value: a number, a
+// date, a truth, a text or "" for none, with the JavaScript rules of
+// formulas.js. Dates are read and made in loc at now. js has the texts written
+// and counted as JavaScript does (the submissions export's rules): 1e-7 as it
+// is, and a character beyond the basic plane as two. ok is false where the
+// server does not work the function out.
+func appFormulaValue(spec appFormula, answers map[string]interface{}, loc *time.Location, now time.Time, js bool) (interface{}, bool) {
 	if spec.Name == "" {
 		return "", false
 	}
 
-	args := make([]interface{}, len(spec.Args))
-	readsFields := false
+	args, readsFields := formulaArgs(spec, answers)
+	name := strings.ToUpper(spec.Name)
+	switch name {
+	case "SUM", "AVERAGE", "MIN", "MAX", "PRODUCT":
+		// An aggregate over no fields holds a value typed into the grid.
+		if !readsFields {
+			return "", false
+		}
+
+		return aggregateFormula(name, args), true
+	}
+
+	if dateFunctions[name] {
+		return dateCalc{loc: loc, now: now}.value(name, args), true
+	}
+
+	return scalarFormula(name, args, js)
+}
+
+func formulaArgs(spec appFormula, answers map[string]interface{}) (args []interface{}, readsFields bool) {
+	args = make([]interface{}, len(spec.Args))
 	for i, arg := range spec.Args {
 		switch arg.Type {
 		case "field":
@@ -71,27 +109,7 @@ func appCalculationOf(spec appFormula, fields []model.WorkspaceAppSectionField, 
 		}
 	}
 
-	name := strings.ToUpper(spec.Name)
-	switch name {
-	case "SUM", "AVERAGE", "MIN", "MAX", "PRODUCT":
-		// An aggregate over no fields holds a value typed into the grid.
-		if !readsFields {
-			return "", false
-		}
-
-		return aggregateFormula(name, args)
-	}
-
-	if dateFunctions[name] {
-		return exprResultText(dateFormulaValue(spec, answers)), true
-	}
-
-	result, ok := scalarFormula(name, args)
-	if !ok {
-		return "", false
-	}
-
-	return formulaText(result), true
+	return args, readsFields
 }
 
 // dateFunctions are the Simple calculations that read or make dates.
@@ -100,13 +118,13 @@ var dateFunctions = map[string]bool{
 	"MONTH": true, "DAY": true, "DATEDIF": true, "WEEKDAY": true,
 }
 
-// dateFormulaValue works a date function out with the rules of the
-// submissions export, in the server's timezone as an Advanced calculation is.
-// It is a number or a date, or "" where an argument is not a date.
+// dateFormulaValue works a date function out in the server's timezone, as an
+// Advanced calculation is. It is a number or a date, or "" where an argument
+// is not a date.
 func dateFormulaValue(spec appFormula, answers map[string]interface{}) interface{} {
-	calc := formulaCalc{row: answers, loc: time.Local, now: time.Now()}
+	args, _ := formulaArgs(spec, answers)
 
-	return calc.evaluate(&model.FormulaSpec{Type: spec.Type, Name: spec.Name, Source: spec.Source, Args: spec.Args})
+	return dateCalc{loc: time.Local, now: time.Now()}.value(strings.ToUpper(spec.Name), args)
 }
 
 func appExpression(source string, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (string, bool) {
@@ -156,7 +174,7 @@ func formExpression(source string, row map[string]any) string {
 
 	switch v := result.(type) {
 	case float64, time.Time:
-		return formulaCalc{}.format(v)
+		return formatCalcValue(v)
 	}
 
 	return exprResultText(result)
@@ -178,7 +196,7 @@ func exprResultText(v interface{}) string {
 	return text
 }
 
-func aggregateFormula(name string, args []interface{}) (string, bool) {
+func aggregateFormula(name string, args []interface{}) interface{} {
 	var nums []float64
 	for _, a := range args {
 		if n, ok := formulaNumber(a); ok {
@@ -189,9 +207,9 @@ func aggregateFormula(name string, args []interface{}) (string, bool) {
 	if len(nums) == 0 {
 		switch name {
 		case "SUM", "AVERAGE":
-			return "0", true
+			return float64(0)
 		default:
-			return "", true
+			return ""
 		}
 	}
 
@@ -213,10 +231,15 @@ func aggregateFormula(name string, args []interface{}) (string, bool) {
 		result /= float64(len(nums))
 	}
 
-	return formulaText(result), true
+	return result
 }
 
-func scalarFormula(name string, args []interface{}) (interface{}, bool) {
+func scalarFormula(name string, args []interface{}, js bool) (interface{}, bool) {
+	text := formulaText
+	if js {
+		text = exportText
+	}
+
 	arg := func(i int) interface{} {
 		if i < len(args) {
 			return args[i]
@@ -329,34 +352,41 @@ func scalarFormula(name string, args []interface{}) (interface{}, bool) {
 	case "CONCATENATE":
 		var b strings.Builder
 		for _, a := range args {
-			b.WriteString(formulaText(a))
+			b.WriteString(text(a))
 		}
 
 		return b.String(), true
 	}
 
-	return textFormula(name, formulaText(arg(0)), arg)
+	return textFormula(name, text(arg(0)), arg, js)
 }
 
-func textFormula(name, s string, arg func(int) interface{}) (interface{}, bool) {
+func textFormula(name, s string, arg func(int) interface{}, js bool) (interface{}, bool) {
+	// A text is counted and cut in runes, or in UTF-16 units as JavaScript.
 	runes := []rune(s)
+	size, cut := len(runes), func(from, to int) string { return string(runes[from:to]) }
+	if js {
+		units := utf16.Encode(runes)
+		size, cut = len(units), func(from, to int) string { return string(utf16.Decode(units[from:to])) }
+	}
+
 	switch name {
 	case "LEFT":
 		n := max(0, formulaInt(arg(1), 1))
-		return string(runes[:min(n, len(runes))]), true
+		return cut(0, min(n, size)), true
 	case "RIGHT":
 		n := max(0, formulaInt(arg(1), 1))
-		if n == 0 || n >= len(runes) {
+		if n == 0 || n >= size {
 			return s, true
 		}
 
-		return string(runes[len(runes)-n:]), true
+		return cut(size-n, size), true
 	case "MID":
-		start := min(max(0, formulaInt(arg(1), 1)-1), len(runes))
-		end := min(start+max(0, formulaInt(arg(2), 1)), len(runes))
-		return string(runes[start:end]), true
+		start := min(max(0, formulaInt(arg(1), 1)-1), size)
+		end := min(start+max(0, formulaInt(arg(2), 1)), size)
+		return cut(start, end), true
 	case "LEN":
-		return float64(utf8.RuneCountInString(s)), true
+		return float64(size), true
 	case "TRIM":
 		return strings.Join(strings.Fields(s), " "), true
 	case "UPPER":

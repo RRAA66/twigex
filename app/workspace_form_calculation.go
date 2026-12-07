@@ -11,16 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/twigex/twigex/model"
 )
 
 // A calculation is never stored: the browser works it out from the row with
 // evaluateFormulaForRow in frontend/src/utils/projects/formulas.js. The
-// submissions export works it out here the same way, with JavaScript's number,
-// text and date rules, so the file shows what the submissions page shows.
-// A change to either side belongs in both.
+// submissions export works it out with the app's engine (appFormulaValue), so
+// the file shows what the submissions page shows.
 
 // formCalculation works formula out from a row read by calculationRow, in the
 // user's timezone at now, and shows the result as the page does.
@@ -33,18 +31,27 @@ func formCalculation(formula *model.FormulaSpec, row map[string]any, loc *time.L
 		return ""
 	}
 
-	calc := formulaCalc{row: row, loc: loc, now: now}
-
-	result := calc.evaluate(formula)
-	if result == nil || result == "" {
+	result, ok := appFormulaValue(appFormula{Type: formula.Type, Source: formula.Source, Name: formula.Name, Args: formula.Args}, row, loc, now, true)
+	if !ok || result == nil || result == "" {
 		return ""
 	}
 
-	return jsTrim(calc.format(result))
+	return jsTrim(formatCalcValue(result))
 }
 
-type formulaCalc struct {
-	row map[string]any
+// exportText writes an answer into a text as the page's String() does, which
+// the export has always shown: 1e+21 and 1e-7 where the grid values write
+// every digit.
+func exportText(v any) string {
+	if v == nil {
+		return ""
+	}
+
+	return jsString(v)
+}
+
+// dateCalc works the date functions out in a timezone at a time.
+type dateCalc struct {
 	loc *time.Location
 	now time.Time
 }
@@ -75,33 +82,9 @@ func calculationRow(row map[string]any) map[string]any {
 	return decoded
 }
 
-func readsFields(spec *model.FormulaSpec) bool {
-	for _, a := range spec.Args {
-		if a.Type == "field" && jsTrim(stripFormulaQuotes(a.Value)) != "" {
-			return true
-		}
-	}
-
-	return false
-}
-
-func (c formulaCalc) resolve(arg model.FormulaArg) any {
-	switch arg.Type {
-	case "field":
-		return c.row[stripFormulaQuotes(arg.Value)]
-	case "const":
-		return stripFormulaQuotes(arg.Value)
-	}
-
-	return nil
-}
-
-func (c formulaCalc) evaluate(spec *model.FormulaSpec) any {
-	args := make([]any, len(spec.Args))
-	for i, a := range spec.Args {
-		args[i] = c.resolve(a)
-	}
-
+// value works a date function out from its arguments, as formulas.js does:
+// a date or a number, or "" where an argument is not a date.
+func (c dateCalc) value(fn string, args []any) any {
 	arg := func(i int) any {
 		if i < len(args) {
 			return args[i]
@@ -110,191 +93,7 @@ func (c formulaCalc) evaluate(spec *model.FormulaSpec) any {
 		return nil
 	}
 
-	// parseInt(arg ?? fallback, 10) || fallback, as the page reads a count.
-	intArg := func(i int, fallback float64) float64 {
-		v := arg(i)
-		if v == nil {
-			v = fallback
-		}
-
-		if n := jsParseInt(v); !math.IsNaN(n) && n != 0 {
-			return n
-		}
-
-		return fallback
-	}
-
-	text := func(i int) string {
-		if arg(i) == nil {
-			return ""
-		}
-
-		return jsString(arg(i))
-	}
-
-	fn := strings.ToUpper(spec.Name)
-
 	switch fn {
-	case "SUM", "AVERAGE", "MIN", "MAX", "PRODUCT":
-		// An aggregate over no fields shows the cell's stored value, which the
-		// page reads under no name.
-		if !readsFields(spec) {
-			return ""
-		}
-
-		var nums []float64
-		for _, a := range args {
-			if n := jsToNumber(a); !math.IsNaN(n) && !math.IsInf(n, 0) {
-				nums = append(nums, n)
-			}
-		}
-
-		return aggregate(fn, nums)
-	case "SUBTRACT":
-		// Like SUM, an answer with no number is skipped, so the first number
-		// left is the one the rest come off.
-		var nums []float64
-		for _, a := range args {
-			if n := jsToNumber(a); !math.IsNaN(n) && !math.IsInf(n, 0) {
-				nums = append(nums, n)
-			}
-		}
-
-		if len(nums) == 0 {
-			return ""
-		}
-
-		out := nums[0]
-		for _, n := range nums[1:] {
-			out -= n
-		}
-
-		return out
-	case "DIVIDE":
-		// An empty answer is not skipped, as it would change what is divided
-		// by: it makes the result empty, as a zero does.
-		if len(args) == 0 {
-			return ""
-		}
-
-		out := jsToNumber(args[0])
-		if math.IsNaN(out) || math.IsInf(out, 0) {
-			return ""
-		}
-
-		for _, a := range args[1:] {
-			n := jsToNumber(a)
-			if math.IsNaN(n) || math.IsInf(n, 0) || n == 0 {
-				return ""
-			}
-
-			out /= n
-		}
-
-		return out
-	case "ROUND", "ROUNDUP", "ROUNDDOWN":
-		n := jsToNumber(arg(0))
-		if math.IsNaN(n) || math.IsInf(n, 0) {
-			return ""
-		}
-
-		places := math.Max(0, intArg(1, 0))
-		switch fn {
-		case "ROUNDUP":
-			return roundDecimals(n, places, math.Ceil)
-		case "ROUNDDOWN":
-			return roundDecimals(n, places, math.Floor)
-		}
-
-		return roundDecimals(n, places, math.Round)
-	case "ABS":
-		n := jsToNumber(arg(0))
-		if math.IsNaN(n) || math.IsInf(n, 0) {
-			return ""
-		}
-
-		return math.Abs(n)
-	case "POWER":
-		base, exp := jsToNumber(arg(0)), jsToNumber(arg(1))
-		if math.IsNaN(base) || math.IsInf(base, 0) || math.IsNaN(exp) || math.IsInf(exp, 0) {
-			return ""
-		}
-
-		return math.Pow(base, exp)
-	case "TAX_TOTAL", "TAX_AMOUNT":
-		qty, price, rate := jsToNumber(arg(0)), jsToNumber(arg(1)), jsToNumber(arg(2))
-		for _, n := range []float64{qty, price, rate} {
-			if math.IsNaN(n) || math.IsInf(n, 0) {
-				return ""
-			}
-		}
-
-		factor := rate / 100
-		if fn == "TAX_TOTAL" {
-			factor = 1 + rate/100
-		}
-
-		return roundDecimals(float64(qty*price*factor), 2, math.Round)
-	case "IF":
-		if jsTruthy(arg(0)) {
-			return arg(1)
-		}
-
-		return arg(2)
-	case "AND":
-		for _, a := range args {
-			if !jsTruthy(a) {
-				return false
-			}
-		}
-
-		return true
-	case "OR":
-		for _, a := range args {
-			if jsTruthy(a) {
-				return true
-			}
-		}
-
-		return false
-	case "NOT":
-		return !jsTruthy(arg(0))
-	case "CONCATENATE":
-		var b strings.Builder
-		for i := range args {
-			b.WriteString(text(i))
-		}
-
-		return b.String()
-	case "LEFT":
-		s := utf16.Encode([]rune(text(0)))
-		n := int(math.Min(math.Max(0, intArg(1, 1)), float64(len(s))))
-
-		return string(utf16.Decode(s[:n]))
-	case "RIGHT":
-		s := utf16.Encode([]rune(text(0)))
-		n := int(math.Min(math.Max(0, intArg(1, 1)), float64(len(s))))
-		if n == 0 {
-			// slice(-0) is the whole text.
-			n = len(s)
-		}
-
-		return string(utf16.Decode(s[len(s)-n:]))
-	case "MID":
-		s := utf16.Encode([]rune(text(0)))
-		start := math.Max(0, intArg(1, 1)-1)
-		end := start + math.Max(0, intArg(2, 1))
-		size := float64(len(s))
-
-		return string(utf16.Decode(s[int(math.Min(start, size)):int(math.Min(end, size))]))
-	case "LEN":
-		return float64(len(utf16.Encode([]rune(text(0)))))
-	case "TRIM":
-		return strings.Join(strings.Fields(text(0)), " ")
-	case "UPPER":
-		return strings.ToUpper(text(0))
-	case "LOWER":
-		return strings.ToLower(text(0))
 	case "TODAY":
 		y, m, d := c.now.In(c.loc).Date()
 
@@ -351,7 +150,7 @@ func (c formulaCalc) evaluate(spec *model.FormulaSpec) any {
 		}
 
 		day := float64(t.Weekday())
-		if kind := intArg(1, 1); kind == 2 || kind == 3 {
+		if kind := jsParseIntOr(arg(1), 1); kind == 2 || kind == 3 {
 			if day == 0 {
 				return float64(7)
 			}
@@ -364,38 +163,7 @@ func (c formulaCalc) evaluate(spec *model.FormulaSpec) any {
 
 	return ""
 }
-
-func aggregate(fn string, nums []float64) any {
-	if len(nums) == 0 {
-		if fn == "SUM" || fn == "AVERAGE" {
-			return float64(0)
-		}
-
-		return ""
-	}
-
-	out := nums[0]
-	for _, n := range nums[1:] {
-		switch fn {
-		case "SUM", "AVERAGE":
-			out += n
-		case "PRODUCT":
-			out *= n
-		case "MIN":
-			out = math.Min(out, n)
-		case "MAX":
-			out = math.Max(out, n)
-		}
-	}
-
-	if fn == "AVERAGE" {
-		return out / float64(len(nums))
-	}
-
-	return out
-}
-
-func (c formulaCalc) datedif(start, end any, unit string) (float64, bool) {
+func (c dateCalc) datedif(start, end any, unit string) (float64, bool) {
 	s, ok := c.date(start)
 	if !ok {
 		return 0, false
@@ -442,7 +210,7 @@ var (
 
 // date reads a value as the page's coerceDate does: a number as seconds, or
 // milliseconds from 1e12, and a day as that day at midnight where the user is.
-func (c formulaCalc) date(v any) (time.Time, bool) {
+func (c dateCalc) date(v any) (time.Time, bool) {
 	if s, ok := v.(string); ok {
 		v = stripFormulaQuotes(jsTrim(s))
 	}
@@ -492,7 +260,7 @@ func (c formulaCalc) date(v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func (c formulaCalc) fromNumber(n float64) (time.Time, bool) {
+func (c dateCalc) fromNumber(n float64) (time.Time, bool) {
 	if math.IsNaN(n) || math.IsInf(n, 0) {
 		return time.Time{}, false
 	}
@@ -509,8 +277,8 @@ func (c formulaCalc) fromNumber(n float64) (time.Time, bool) {
 	return time.UnixMilli(int64(ms)).In(c.loc), true
 }
 
-// format shows a result as the page's formatCellValue does without a field.
-func (c formulaCalc) format(v any) string {
+// formatCalcValue shows a result as the page's formatCellValue does without a field.
+func formatCalcValue(v any) string {
 	switch t := v.(type) {
 	case time.Time:
 		day := t.Format("02.01.2006")
@@ -551,21 +319,6 @@ func roundDecimals(n, places float64, round func(float64) float64) float64 {
 	}
 
 	return out
-}
-
-func jsTruthy(v any) bool {
-	switch t := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return t
-	case float64:
-		return t != 0 && !math.IsNaN(t)
-	case string:
-		return t != ""
-	}
-
-	return true
 }
 
 // jsString writes a value as JavaScript's String does.
@@ -610,36 +363,6 @@ func jsNumber(n float64) string {
 	}
 
 	return exp[:at] + "e" + sign + strconv.Itoa(power)
-}
-
-var calcNumberStart = regexp.MustCompile(`^-?(\d+\.?\d*|\.\d+)`)
-
-// jsToNumber reads a value as the page's toNumber does: the first comma as
-// a decimal point, then the leading number of its digits, points and minus
-// signs.
-func jsToNumber(v any) float64 {
-	switch t := v.(type) {
-	case float64:
-		if math.IsInf(t, 0) {
-			return math.NaN()
-		}
-
-		return t
-	case string:
-		cleaned := strings.Map(func(r rune) rune {
-			if r >= '0' && r <= '9' || r == '.' || r == '-' {
-				return r
-			}
-
-			return -1
-		}, strings.Replace(t, ",", ".", 1))
-
-		if n, err := strconv.ParseFloat(calcNumberStart.FindString(cleaned), 64); err == nil {
-			return n
-		}
-	}
-
-	return math.NaN()
 }
 
 var calcIntStart = regexp.MustCompile(`^[+-]?\d+`)

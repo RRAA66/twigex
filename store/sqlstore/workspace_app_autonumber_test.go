@@ -215,3 +215,53 @@ func TestCreateAppSessionNamesTheRowAfterItsNumberUnlessNamed(t *testing.T) {
 		t.Errorf("name %q, want the typed name kept", got)
 	}
 }
+
+// An app submission and the document save take numbers through one function,
+// so together they leave no gap and no double.
+func TestAppSubmitAndDocumentSaveShareOneNumberingPath(t *testing.T) {
+	w := setupNumberedTable(t)
+	mustExec(t, "INSERT INTO workspace_field_sequences (table_id, field_name) VALUES ('t-n', 'number')")
+
+	const each = 10
+	writes := make([]model.AppSessionWrite, each)
+	taken := make([]string, each)
+	errs := make([]error, 2*each)
+	var wg sync.WaitGroup
+	for i := range each {
+		writes[i] = numberedWrite("app-1", "number")
+		wg.Go(func() { errs[i] = w.CreateAppSession(context.Background(), writes[i]) })
+		wg.Go(func() {
+			tx, err := testDB.BeginTx(context.Background(), nil)
+			if err != nil {
+				errs[each+i] = err
+				return
+			}
+
+			defer tx.Rollback()
+			taken[i], errs[each+i] = takeNumberTx(context.Background(), tx, &docTable{id: "t-n", name: "zz_numbered"},
+				model.TableAutoNumber{Field: "number", Prefix: "INV-", Padding: 4})
+			if errs[each+i] == nil {
+				errs[each+i] = tx.Commit()
+			}
+		})
+	}
+
+	wg.Wait()
+
+	got := slices.Clone(taken)
+	for i, write := range writes {
+		got = append(got, storedValue(t, write.Rows[0].ID, "number"))
+		for _, err := range []error{errs[i], errs[each+i]} {
+			if err != nil {
+				t.Fatalf("write %d: %v", i, err)
+			}
+		}
+	}
+
+	slices.Sort(got)
+	for i, v := range got {
+		if want := fmt.Sprintf("INV-%04d", i+1); v != want {
+			t.Fatalf("numbers %v, want INV-0001 to INV-%04d once each", got, 2*each)
+		}
+	}
+}

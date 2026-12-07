@@ -55,11 +55,6 @@ CREATE TABLE IF NOT EXISTS workspace_app_section_fields (
     KEY idx_section_fields_section (section_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS workspace_app_sequences (
-    section_id  VARCHAR(36) NOT NULL PRIMARY KEY,
-    current_val BIGINT      NOT NULL DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE IF NOT EXISTS workspace_app_members (
     id                    VARCHAR(36)  NOT NULL,
     app_id                VARCHAR(36)  NOT NULL,

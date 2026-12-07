@@ -1851,7 +1851,7 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}, dateLayout st
 				return strconv.FormatFloat(roundDecimals(n, 2, math.Round), 'f', 2, 64)
 			}
 
-			return formulaCalc{}.format(n)
+			return formatCalcValue(n)
 		}
 	case "date", "default_date":
 		if d, err := time.Parse("2006-01-02", text); err == nil {
