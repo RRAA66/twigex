@@ -101,11 +101,9 @@
                     :section="section"
                     :sections="sections"
                     :workspace-id="workspaceId"
-                    :agg-options="aggOptions"
                     :expand="expandField === field.name"
                     :name-fill-error="nameFillError"
                     @update="emit('updateField', section.id, field.name, $event)"
-                    @update-section="emit('updateSection', section.id, $event)"
                 />
             </template>
         </draggable>
@@ -159,11 +157,6 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
-    // The calculation fields of each repeating section's table, by table id.
-    calcFieldsByTable: {
-        type: Object,
-        default: () => ({}),
-    },
 });
 
 const emit = defineEmits([
@@ -197,21 +190,4 @@ const sectionTypeOptions = computed(() =>
         label: t.value(`projects.app_builder.section_type.${type}`),
     })),
 );
-
-const aggOptions = computed(() => {
-    const options = [{ value: "", label: t.value("projects.app_builder.none_option") }];
-
-    for (const sec of props.sections) {
-        if (sec.sectionType !== "repeating") continue;
-
-        for (const f of props.calcFieldsByTable[sec.tableId] || []) {
-            options.push({
-                value: `${sec.id}::${f.name}`,
-                label: `${sec.tableName || sec.name} → ${f.display_name || f.name}`,
-            });
-        }
-    }
-
-    return options;
-});
 </script>

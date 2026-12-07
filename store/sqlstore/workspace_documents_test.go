@@ -201,6 +201,62 @@ func TestAFetchRuleFillsFromTheLinkedRecordOnALinkChange(t *testing.T) {
 	}
 }
 
+func TestARowOfATableOutsideDocumentsIsNumberedAndNamedInTheGrid(t *testing.T) {
+	w, _ := setupDocuments(t, false)
+	err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: "t-inv", WorkspaceID: "ws", Rules: model.TableRules{
+		AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "INV-", Padding: 4},
+		NameFrom:   &model.TableNameFrom{Field: "number"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for id, name := range map[string]string{"p3": "", "p4": "Typed"} {
+		if _, err := w.CreateTask("ws", "t-inv", name, "u1", "", id, 1, nil); err != nil {
+			t.Fatalf("create %s: %v", id, err)
+		}
+	}
+
+	if got := cell(t, "zz_inv", "p3", "name"); got != cell(t, "zz_inv", "p3", "number") || !strings.HasPrefix(got, "INV-") {
+		t.Errorf("p3 name %q, want its number %q", got, cell(t, "zz_inv", "p3", "number"))
+	}
+
+	if got := cell(t, "zz_inv", "p4", "name"); got != "Typed" || cell(t, "zz_inv", "p4", "number") == "" {
+		t.Errorf("p4 name %q number %q, want the typed name kept and a number", got, cell(t, "zz_inv", "p4", "number"))
+	}
+}
+
+func TestAFetchAndANameFromALinkFillARowOfATableOutsideDocuments(t *testing.T) {
+	w, _ := setupDocuments(t, false)
+	err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: "t-items", WorkspaceID: "ws", Rules: model.TableRules{
+		FetchFrom: []model.TableFetchRule{{Field: "number", LinkField: "invoice", Col: "name"}},
+		NameFrom:  &model.TableNameFrom{Field: "invoice"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.CreateTask("ws", "t-items", "", "u1", "", "l5", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := linkLine(w, "l5", []string{"p2"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cell(t, "zz_items", "l5", "number"); got != "Invoice p2" {
+		t.Errorf("l5 number %q, want the name of the invoice it picks", got)
+	}
+
+	if got := cell(t, "zz_items", "l5", "name"); got != "Invoice p2" {
+		t.Errorf("l5 name %q, want the name of the invoice it links", got)
+	}
+
+	if got := cell(t, "zz_items", "l1", "name"); got != "Item 1" {
+		t.Errorf("l1 name %q, want a named row left as it is", got)
+	}
+}
+
 func TestATableOutsideDocumentsIsSavedAsBefore(t *testing.T) {
 	w, calculated := setupDocuments(t, false)
 

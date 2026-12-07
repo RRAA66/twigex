@@ -816,7 +816,12 @@ type WorkspaceStore interface {
 	RefreshStoredValues(ctx context.Context, tableID string, fields []string, after string, limit int) (last string, err error)
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
-	GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error)
+	// GetSectionRulesPage reads the rules app sections kept themselves, of up
+	// to limit sections after the section id after; none once an update has
+	// dropped their columns.
+	GetSectionRulesPage(ctx context.Context, after string, limit int) ([]model.AppSectionRules, error)
+	// GetLinesMarks gives each table marked as lines its parent table.
+	GetLinesMarks(ctx context.Context) (map[string]string, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
 	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
 	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error

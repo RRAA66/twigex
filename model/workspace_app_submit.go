@@ -26,9 +26,6 @@ type AppRowWrite struct {
 	Links       map[string][]string
 	LockFields  []string
 	Attachments []WorkspaceAttachment
-	// AutoNumber, when set, has the store number the row as it writes it
-	// and put the number in Values.
-	AutoNumber *AppAutoNumber
 }
 
 // AppAutoNumber numbers a column from one counter per table and column, so
@@ -37,8 +34,6 @@ type AppAutoNumber struct {
 	Field   string
 	Prefix  string
 	Padding int
-	// Name names the row after its number too.
-	Name bool
 }
 
 func (n AppAutoNumber) Format(v int64) string {

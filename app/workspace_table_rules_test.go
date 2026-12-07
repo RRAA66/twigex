@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -13,25 +14,22 @@ import (
 	"github.com/twigex/twigex/store"
 )
 
-// salesApp is an invoice form with a repeating section of its lines, each
-// section with rules of its own.
+// salesApp is an invoice form with a repeating section of its lines.
 func salesApp() *model.WorkspaceApp {
 	return &model.WorkspaceApp{
 		Name: "Sales",
 		Sections: []model.WorkspaceAppSection{
 			{
 				ID: "sec-inv", Name: "Invoice", TableID: "t-inv", SectionType: "form",
-				AutoNumberEnabled: true, AutoNumberField: "number", AutoNumberPrefix: "APP-", AutoNumberPadding: 3,
-				AggregationRules: []model.AggregationRule{{TargetField: "net", SourceSectionID: "sec-items", SourceField: "amount", Op: "SUM"}},
-				Fields:           []model.WorkspaceAppSectionField{{HeaderName: "number"}, {HeaderName: "net"}},
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "number"}, {HeaderName: "net"}},
 			},
 			{
 				ID: "sec-items", Name: "Items", TableID: "t-items", SectionType: "repeating",
 				Fields: []model.WorkspaceAppSectionField{
 					{HeaderName: "invoice", FieldType: "link", ParentTableID: "t-inv"},
 					{HeaderName: "product", FieldType: "link", ParentTableID: "t-prod"},
-					{HeaderName: "rate", FetchFromField: "product", FetchFromCol: "price"},
-					{HeaderName: "qty", FetchFromField: "product", FetchFromCol: "pack"},
+					{HeaderName: "rate"},
+					{HeaderName: "qty"},
 				},
 			},
 		},
@@ -49,6 +47,7 @@ func markedRules() []model.WorkspaceTableRules {
 			Rules: model.TableRules{
 				AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "INV-", Padding: 4},
 				Totals:     []model.TableTotalRule{{TargetField: "grand", LinesTableID: "t-items", SourceField: "amount", Op: "MAX"}},
+				NameFrom:   &model.TableNameFrom{Field: "number"},
 			},
 		},
 	}
@@ -61,8 +60,12 @@ func TestAMarkedTableGivesTheAppItsRules(t *testing.T) {
 	applyTableRules(app)
 
 	inv, items := app.Sections[0], app.Sections[1]
-	if !inv.RulesFromTable || !items.RulesFromTable || items.LinesOfTableID != "t-inv" || items.LinesLinkField != "invoice" {
-		t.Fatalf("sections not marked as ruled by their tables: %+v / %+v", inv, items)
+	if items.LinesOfTableID != "t-inv" || items.LinesLinkField != "invoice" {
+		t.Fatalf("items %+v, want the lines of invoices", items)
+	}
+
+	if inv.NameFillSectionID != "sec-inv" || inv.NameFillField != "number" || items.NameFillField != "" {
+		t.Errorf("names from %s.%s and %q, want the invoice named after its number", inv.NameFillSectionID, inv.NameFillField, items.NameFillField)
 	}
 
 	if !inv.AutoNumberEnabled || inv.AutoNumberPrefix != "INV-" || inv.AutoNumberPadding != 4 {
@@ -83,33 +86,25 @@ func TestAMarkedTableGivesTheAppItsRules(t *testing.T) {
 	}
 }
 
-func TestAnUnmarkedTableKeepsTheAppsRules(t *testing.T) {
+func TestATableWithoutLinesGivesItsSectionsItsRulesButNoTotals(t *testing.T) {
 	app := salesApp()
-	app.TableRules = []model.WorkspaceTableRules{{TableID: "t-inv", Rules: model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "X-"}}}}
+	app.TableRules = []model.WorkspaceTableRules{
+		{TableID: "t-inv", Rules: model.TableRules{
+			AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "X-", Padding: 3},
+			Totals:     []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-items", SourceField: "amount", Op: "SUM"}},
+		}},
+		{TableID: "t-items", Rules: model.TableRules{FetchFrom: []model.TableFetchRule{{Field: "qty", LinkField: "product", Col: "pack"}}}},
+	}
 
 	applyTableRules(app)
 
-	if app.Sections[0].RulesFromTable || app.Sections[0].AutoNumberPrefix != "APP-" || len(app.Sections[0].AggregationRules) != 1 {
-		t.Errorf("an app on tables with no lines lost its own rules: %+v", app.Sections[0])
-	}
-}
-
-func TestSavingAnAppKeepsTheRulesItStoredForAMarkedTable(t *testing.T) {
-	current := salesApp()
-	current.TableRules = markedRules()
-
-	sent := salesApp()
-	sent.TableRules = markedRules()
-	applyTableRules(sent)
-
-	keepSectionRules(sent.Sections, current)
-
-	if sent.Sections[0].AutoNumberPrefix != "APP-" || sent.Sections[0].AggregationRules[0].TargetField != "net" {
-		t.Errorf("invoice section saved %+v, want its own stored rules", sent.Sections[0])
+	inv, items := app.Sections[0], app.Sections[1]
+	if !inv.AutoNumberEnabled || inv.AutoNumberPrefix != "X-" || len(inv.AggregationRules) != 0 {
+		t.Errorf("invoice %+v, want the table's numbering and no totals over rows that are not its lines", inv)
 	}
 
-	if f := sent.Sections[1].Fields[3]; f.FetchFromField != "product" || f.FetchFromCol != "pack" {
-		t.Errorf("qty saved fetching %s.%s, want product.pack", f.FetchFromField, f.FetchFromCol)
+	if f := items.Fields[3]; f.FetchFromField != "product" || f.FetchFromCol != "pack" || items.LinesOfTableID != "" {
+		t.Errorf("items %+v, want qty fetched by the table's rule", items)
 	}
 }
 
@@ -130,39 +125,6 @@ func TestLinesGetTheirParentsRowWithTwoFormSections(t *testing.T) {
 
 	if !sections["sec-items"].fillsParentLink("invoice", parentTables) || sections["sec-items"].fillsParentLink("product", parentTables) {
 		t.Errorf("the lines' invoice link is not filled in, or another link is")
-	}
-}
-
-func TestAConversionAsksWhichRuleWinsWhenAppsDiffer(t *testing.T) {
-	first := *salesApp()
-	second := *salesApp()
-	second.Name, second.Sections = "Quick sale", slices.Clone(second.Sections)
-	second.Sections[0].ID, second.Sections[0].AutoNumberPrefix = "sec-inv-2", "Q-"
-	second.Sections[1].ID = "sec-items-2"
-	second.Sections[0].AggregationRules = []model.AggregationRule{{TargetField: "net", SourceSectionID: "sec-items-2", SourceField: "amount", Op: "SUM"}}
-
-	name := func(_, field string) string { return field }
-	choices := linesRuleChoices([]model.WorkspaceApp{first, second}, "t-items", "t-inv", nil, name, false)
-
-	byKind := map[string]model.LinesRuleChoice{}
-	for _, c := range choices {
-		byKind[c.Kind] = c
-	}
-
-	numbering := byKind["auto_number:t-inv"]
-	if len(numbering.Options) != 2 || numbering.Chosen != "" {
-		t.Errorf("numbering %+v, want two options and none chosen", numbering)
-	}
-
-	if totals := byKind["totals:t-inv"]; len(totals.Options) != 1 || totals.Chosen != "sec-inv-2" || totals.Options[0].Summary[0] != "net = SUM(amount)" {
-		t.Errorf("totals %+v, want the one rule both apps share, chosen", totals)
-	}
-
-	choices = linesRuleChoices([]model.WorkspaceApp{first, second}, "t-items", "t-inv", map[string]string{"auto_number:t-inv": "sec-inv-2"}, name, false)
-	for _, c := range choices {
-		if c.Kind == "auto_number:t-inv" && c.Chosen != "sec-inv-2" {
-			t.Errorf("the winner picked is not chosen: %+v", c)
-		}
 	}
 }
 
@@ -207,12 +169,42 @@ func TestAConversionPlacesWhatItCanAndListsWhatItCannot(t *testing.T) {
 	}
 }
 
-// fakeLinesStore holds an invoice table and its items for a conversion.
+// fakeLinesStore holds an invoice table and its items for a conversion, and
+// the rules app sections kept before their tables did.
 type fakeLinesStore struct {
 	*fakeAppExportStore
-	apps    []model.WorkspaceApp
-	rules   map[string]model.WorkspaceTableRules
-	applied []model.LinesConversionWrite
+	sections []model.AppSectionRules
+	pages    int
+	rules    map[string]model.WorkspaceTableRules
+	applied  []model.LinesConversionWrite
+}
+
+func (f *fakeLinesStore) GetSectionRulesPage(_ context.Context, after string, limit int) ([]model.AppSectionRules, error) {
+	f.pages++
+	var page []model.AppSectionRules
+	for _, s := range f.sections {
+		if s.SectionID > after && len(page) < limit {
+			page = append(page, s)
+		}
+	}
+
+	return page, nil
+}
+
+func (f *fakeLinesStore) GetLinesMarks(context.Context) (map[string]string, error) {
+	marks := map[string]string{}
+	for _, r := range f.rules {
+		if r.LinesOfTableID != "" {
+			marks[r.TableID] = r.LinesOfTableID
+		}
+	}
+
+	return marks, nil
+}
+
+func (f *fakeLinesStore) SaveTableRules(_ context.Context, r model.WorkspaceTableRules) error {
+	f.rules[r.TableID] = r
+	return nil
 }
 
 func (f *fakeLinesStore) GetAppLinePairs(context.Context, string) ([]model.AppLinePair, error) {
@@ -248,10 +240,6 @@ func (f *fakeLinesStore) GetTableHeaderMeta(tableID string) (*model.TableHeaderM
 
 func (f *fakeLinesStore) GetTableName(tableID string) (string, error) { return "zz_" + tableID, nil }
 
-func (f *fakeLinesStore) GetAppsUsingTables(context.Context, []string) ([]model.WorkspaceApp, error) {
-	return f.apps, nil
-}
-
 func (f *fakeLinesStore) GetTableFieldsForApp(context.Context, string, string) ([]model.TableFieldInfo, error) {
 	return nil, nil
 }
@@ -275,14 +263,8 @@ func (f *fakeLinesStore) ApplyLinesConversion(_ context.Context, c model.LinesCo
 
 func (f *fakeLinesStore) EnsureAutoNumberIndex(context.Context, string, string) error { return nil }
 
-func TestTheFirstStartConvertsEachAppsLinesOnceAndTheLatestAppWins(t *testing.T) {
-	older := *salesApp()
-	older.UpdatedAt = 100
-	newer := *salesApp()
-	newer.Name, newer.UpdatedAt, newer.Sections = "Quick sale", 200, slices.Clone(newer.Sections)
-	newer.Sections[0].ID, newer.Sections[0].AutoNumberPrefix = "sec-inv-2", "Q-"
-
-	ws := &fakeLinesStore{fakeAppExportStore: &fakeAppExportStore{}, apps: []model.WorkspaceApp{older, newer}, rules: map[string]model.WorkspaceTableRules{}}
+func TestASavedAppsLinesAreConvertedOnceAndNotAgainOnceUnmarked(t *testing.T) {
+	ws := &fakeLinesStore{fakeAppExportStore: &fakeAppExportStore{}, rules: map[string]model.WorkspaceTableRules{}}
 	a := exportAppTestApp(ws.fakeAppExportStore)
 	a.Store.Workspace = ws
 
@@ -296,23 +278,109 @@ func TestTheFirstStartConvertsEachAppsLinesOnceAndTheLatestAppWins(t *testing.T)
 		t.Fatalf("converted %d times, want once and not the orders an app fills as a form", len(ws.applied))
 	}
 
-	items, inv := ws.rules["t-items"], ws.rules["t-inv"]
+	items := ws.rules["t-items"]
 	if items.LinesOfTableID != "t-inv" || items.LinesLinkField != "invoice" || items.ConvertedAt == 0 || items.Conversion == nil {
 		t.Errorf("items %+v, want marked lines of invoices with the conversion recorded", items)
-	}
-
-	if n := inv.Rules.AutoNumber; n == nil || n.Prefix != "Q-" {
-		t.Errorf("numbering %+v, want the app saved last, Quick sale's Q-", n)
-	}
-
-	if want := "7"; ws.applied[0].Totals["p1"]["net"] != want {
-		t.Errorf("totals %v, want p1's net set to %s", ws.applied[0].Totals, want)
 	}
 
 	items.LinesOfTableID, items.LinesLinkField = "", ""
 	ws.rules["t-items"] = items
 	if err := a.convertAppLines(context.Background(), ""); err != nil || len(ws.applied) != 1 {
 		t.Errorf("a table an admin unmarked was converted again (%d, %v)", len(ws.applied), err)
+	}
+}
+
+// sectionRules is a form section of an app on the table, numbered with
+// prefix and named after its number.
+func sectionRules(id, app, tableID, prefix string) model.AppSectionRules {
+	return model.AppSectionRules{
+		SectionID: id, SectionName: "Form", SectionType: "form", AppName: app, WorkspaceID: "ws", TableID: tableID,
+		AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: prefix, Padding: 4},
+	}
+}
+
+func TestMovingSectionRulesGivesEachTableTheRulesItsAppsUsed(t *testing.T) {
+	invoice := sectionRules("s1", "Sales", "t-inv", "INV-")
+	invoice.Totals = []model.AppSectionTotal{{TargetField: "net", SourceTableID: "t-items", SourceType: "repeating", SourceField: "amount", Op: "SUM"}}
+	items := model.AppSectionRules{
+		SectionID: "s2", SectionName: "Items", SectionType: "repeating", AppName: "Sales", WorkspaceID: "ws", TableID: "t-items",
+		NameFillSectionID: "s2", NameFillField: "product", FetchFrom: []model.TableFetchRule{{Field: "rate", LinkField: "product", Col: "price"}},
+	}
+	quick := sectionRules("s3", "Quick sale", "t-inv", "INV-")
+	quick.FetchFrom = []model.TableFetchRule{{Field: "due", LinkField: "client", Col: "terms"}}
+	other := sectionRules("s4", "Old sale", "t-inv", "INV-")
+	other.FetchFrom = []model.TableFetchRule{{Field: "due", LinkField: "client", Col: "days"}}
+	orders := sectionRules("s5", "Orders", "t-customers", "C-")
+	orders.Totals = []model.AppSectionTotal{{TargetField: "spent", SourceTableID: "t-orders", SourceType: "repeating", SourceField: "amount", Op: "SUM"}}
+	orders.NameFillSectionID, orders.NameFillTableID, orders.NameFillField = "s9", "t-x", "title"
+	ruled := sectionRules("s6", "Shop", "t-sale", "X-")
+
+	ws := &fakeLinesStore{
+		fakeAppExportStore: &fakeAppExportStore{},
+		sections:           []model.AppSectionRules{invoice, items, quick, other, orders, ruled},
+		rules: map[string]model.WorkspaceTableRules{
+			"t-sale":  {TableID: "t-sale", Rules: model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "code", Prefix: "S-", Padding: 3}}},
+			"t-sales": {TableID: "t-sales", LinesOfTableID: "t-sale", LinesLinkField: "sale"},
+		},
+	}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	if err := a.moveSectionRules(context.Background(), 2); err != nil {
+		t.Fatalf("moveSectionRules: %v", err)
+	}
+
+	if ws.pages != 4 {
+		t.Errorf("read %d pages of sections, want 4 of 2", ws.pages)
+	}
+
+	inv := ws.rules["t-inv"].Rules
+	want := model.TableRules{
+		Totals:     []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-items", SourceField: "amount", Op: "SUM"}},
+		AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "INV-", Padding: 4},
+		NameFrom:   &model.TableNameFrom{Field: "number"},
+	}
+	if inv.FromApps == nil || len(inv.FromApps.Conflicts) != 2 || inv.FromApps.Conflicts[0].Reason != model.AppRulesDiffer {
+		t.Fatalf("invoices left out %+v, want the two apps that fetch the due date differently", inv.FromApps)
+	}
+
+	inv.FromApps = nil
+	if !reflect.DeepEqual(inv, want) {
+		t.Errorf("invoices keep %+v, want %+v", inv, want)
+	}
+
+	if lines := ws.rules["t-items"]; lines.LinesOfTableID != "t-inv" || len(lines.Rules.FetchFrom) != 1 || lines.Rules.NameFrom.Field != "product" {
+		t.Errorf("items %+v, want lines of invoices that fetch their rate and are named after their product", lines)
+	}
+
+	if len(ws.applied) != 1 || ws.applied[0].Totals["p1"]["net"] != "7" {
+		t.Errorf("conversions %+v, want the items made lines and p1's net worked out over them", ws.applied)
+	}
+
+	customers := ws.rules["t-customers"].Rules
+	reasons := []string{}
+	for _, c := range customers.FromApps.Conflicts {
+		reasons = append(reasons, c.Kind+":"+c.Reason)
+	}
+
+	if len(customers.Totals) != 0 || !slices.Equal(reasons, []string{"name_from:other_section", "totals:not_lines"}) {
+		t.Errorf("customers keep %+v, left out %v; want no total over orders that are no lines, and both listed", customers, reasons)
+	}
+
+	sale := ws.rules["t-sale"].Rules
+	if sale.AutoNumber.Prefix != "S-" || sale.NameFrom == nil || sale.NameFrom.Field != "code" || len(sale.FromApps.Conflicts) != 0 {
+		t.Errorf("sales %+v, want their own numbering kept, as the app used it, and the name from it", sale)
+	}
+
+	before := maps.Clone(ws.rules)
+	if err := a.moveSectionRules(context.Background(), 2); err != nil {
+		t.Fatalf("moveSectionRules again: %v", err)
+	}
+
+	for id, r := range before {
+		if got := ws.rules[id]; !reflect.DeepEqual(got.Rules.Totals, r.Rules.Totals) || !reflect.DeepEqual(got.Rules.AutoNumber, r.Rules.AutoNumber) || !reflect.DeepEqual(got.Rules.NameFrom, r.Rules.NameFrom) {
+			t.Errorf("a second run changed %s: %+v, was %+v", id, got.Rules, r.Rules)
+		}
 	}
 }
 
@@ -399,6 +467,8 @@ func (f *setFieldsStore) SaveTableRules(_ context.Context, r model.WorkspaceTabl
 	return nil
 }
 
+func (f *setFieldsStore) EnsureAutoNumberIndex(context.Context, string, string) error { return nil }
+
 func (f *setFieldsStore) RefreshStoredValues(_ context.Context, _ string, fields []string, _ string, _ int) (string, error) {
 	f.refreshed = append(f.refreshed, fields)
 	return "", nil
@@ -426,9 +496,30 @@ func TestAnyTableMaySetADateByARuleAndItsRowsTakeIt(t *testing.T) {
 		}
 	}
 
-	numbered := model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "number", Padding: 4}, SetFields: []model.TableSetField{dueRule("[net]")}}
-	if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", numbered, workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_not_lines" {
-		t.Errorf("numbering a table without lines: %v, want workspace.table_rules_not_lines", appErr)
+	totals := model.TableRules{Totals: []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-x", SourceField: "amount", Op: "SUM"}}}
+	if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", totals, workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_not_lines" {
+		t.Errorf("totals of a table without lines: %v, want workspace.table_rules_not_lines", appErr)
+	}
+
+	for _, bad := range []model.TableRules{{NameFrom: &model.TableNameFrom{Field: "name"}}, {NameFrom: &model.TableNameFrom{Field: "gone"}}} {
+		if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", bad, workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_invalid" {
+			t.Errorf("name from %q: %v, want workspace.table_rules_invalid", bad.NameFrom.Field, appErr)
+		}
+	}
+
+	moved := &model.AppRulesMove{MovedAt: 5}
+	ws.rules["t-plain"] = model.WorkspaceTableRules{TableID: "t-plain", Rules: model.TableRules{FromApps: moved}}
+	numbered := model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "number", Padding: 4}, NameFrom: &model.TableNameFrom{Field: "number"}}
+	if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", numbered, workspaceAdmin); appErr != nil {
+		t.Fatalf("numbering a table without lines: %v", appErr)
+	}
+
+	if got := ws.rules["t-plain"].Rules; got.AutoNumber == nil || got.NameFrom == nil || got.FromApps != moved {
+		t.Errorf("saved %+v, want the numbering and name, with what the move from apps found kept", got)
+	}
+
+	if restricted := a.withKeptFields(context.Background(), "t-plain", nil); restricted["number"] != model.FieldAccessReadOnly {
+		t.Errorf("restricted %v, want the number read-only in the grid", restricted)
 	}
 
 	rules := model.TableRules{SetFields: []model.TableSetField{dueRule(`IF([net] = "", "", [net] + 14)`)}}
@@ -462,7 +553,7 @@ func TestAnAppShowsTheDateATableRuleSetsReadOnly(t *testing.T) {
 		t.Errorf("due date %+v, want it read-only with the rule's formula to preview", due)
 	}
 
-	if app.Sections[0].Fields[1].ReadOnly || app.Sections[0].RulesFromTable || app.Sections[0].AutoNumberPrefix != "APP-" {
+	if app.Sections[0].Fields[1].ReadOnly || app.Sections[0].AutoNumberEnabled || len(app.Sections[0].AggregationRules) > 0 {
 		t.Errorf("a table that only sets a date changed the rest of the app: %+v", app.Sections[0])
 	}
 

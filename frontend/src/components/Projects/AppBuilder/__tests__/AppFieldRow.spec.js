@@ -2,17 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import AppFieldRow from "@/components/Projects/AppBuilder/AppFieldRow.vue";
-import AppFieldAggregation from "@/components/Projects/AppBuilder/AppFieldAggregation.vue";
-import AppFieldFetchFrom from "@/components/Projects/AppBuilder/AppFieldFetchFrom.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
-import appService from "@/services/appService";
 
-vi.mock("@/services/appService", () => ({
-    default: { getTableFieldsForApp: vi.fn() },
-}));
 vi.mock("@/services/workspaceService", () => ({
     default: {
         getTableStatusTypes: vi.fn().mockResolvedValue({ data: { options: [] } }),
@@ -71,12 +65,7 @@ async function expand(w) {
 }
 
 describe("AppFieldRow", () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        appService.getTableFieldsForApp.mockResolvedValue({
-            data: [{ name: "city", display_name: "Town" }],
-        });
-    });
+    beforeEach(() => vi.clearAllMocks());
 
     it("opens its settings from the name button", async () => {
         const w = mountRow(city);
@@ -119,116 +108,73 @@ describe("AppFieldRow", () => {
         expect(w.find("button[aria-expanded]").attributes("aria-expanded")).toBe("true");
     });
 
-    it("asks a hidden name to be filled from another field", async () => {
+    it("asks a hidden name for a rule to fill it", () => {
         const w = mountRow(name, { props: { expand: true, nameFillError: true } });
 
-        expect(w.find("[role='alert']").exists()).toBe(true);
-
-        w.findAllComponents(BaseSelect)
-            .find((s) => s.props("label") === "Auto-fill from")
-            .vm.$emit("update:modelValue", "s1::city");
-
-        expect(w.emitted("updateSection")).toEqual([
-            [{ nameFillSectionId: "s1", nameFillField: "city" }],
-        ]);
+        expect(w.find("[role='alert']").text()).toContain("Name from field");
+        expect(
+            w.findAllComponents(BaseSelect).some((s) => s.props("label") === "Auto-fill from"),
+        ).toBe(false);
     });
 
-    it("replaces only this field's totalling rule", async () => {
-        const other = { target_field: "total", source_section_id: "s2", source_field: "x" };
-        const w = mountRow(
-            { ...city, fieldType: "decimal" },
-            { sec: section({ aggregationRules: [other] }) },
-        );
+    it("shows the table's name rule instead of asking", () => {
+        const sec = section({ nameFillSectionId: "s1", nameFillField: "city" });
+        const w = mountRow(name, { sec, props: { expand: true, nameFillError: true } });
 
-        await expand(w);
-        w.findComponent(AppFieldAggregation)
-            .findComponent(BaseSelect)
-            .vm.$emit("update:modelValue", "s2::amount");
+        expect(w.find("[role='alert']").exists()).toBe(false);
+        expect(w.text()).toContain("Filled from City.");
+        expect(w.text()).toContain("Lines and rules");
+    });
 
-        expect(w.emitted("updateSection")).toEqual([
+    it("shows the table's total, fetch and numbering without a way to change them", async () => {
+        const lines = {
+            id: "s2",
+            sectionType: "repeating",
+            fields: [{ name: "amount", label: "Amount" }],
+        };
+        const total = { target_field: "city", source_section_id: "s2", source_field: "amount" };
+
+        for (const [sec, field, want] of [
             [
-                {
-                    aggregationRules: [
-                        other,
-                        {
-                            target_field: "city",
-                            source_section_id: "s2",
-                            source_field: "amount",
-                            op: "SUM",
-                        },
-                    ],
-                },
+                section({ aggregationRules: [{ ...total, op: "SUM" }] }),
+                { ...city, fieldType: "decimal" },
+                "Total: Sum of Amount from the lines.",
             ],
-        ]);
-    });
-
-    it("offers totalling only on a number field", async () => {
-        for (const [fieldType, offered] of [
-            ["url", false],
-            ["text", false],
-            ["number", true],
-            ["decimal", true],
+            [
+                section(),
+                { ...city, fetchFromField: "client", fetchFromCol: "town" },
+                "Fetched from Client › town.",
+            ],
+            [
+                section({
+                    autoNumberField: "city",
+                    autoNumberPrefix: "INV-",
+                    autoNumberPadding: 4,
+                }),
+                city,
+                "Numbered, e.g. INV-0001.",
+            ],
         ]) {
-            const w = mountRow({ ...city, fieldType });
+            setActivePinia(createPinia());
+            const w = mount(AppFieldRow, {
+                props: { field, section: sec, sections: [sec, lines], workspaceId: "ws" },
+            });
 
             await expand(w);
 
-            expect(w.findComponent(AppFieldAggregation).exists(), fieldType).toBe(offered);
+            expect(w.text(), want).toContain(want);
+            expect(w.findAllComponents(BaseSelect).map((x) => x.props("label"))).toEqual([
+                "Column",
+            ]);
             w.unmount();
         }
     });
 
-    it("lists the picked link's columns to copy from", async () => {
-        const w = mountRow({ ...city, fetchFromField: "client" });
-
-        await expand(w);
-        await flushPromises();
-
-        const fetch = w.findComponent(AppFieldFetchFrom);
-        const [picker, column] = fetch.findAllComponents(BaseSelect);
-
-        expect(appService.getTableFieldsForApp).toHaveBeenCalledWith("ws", "t-clients");
-        expect(column.props("options").map((o) => o.label)).toContain("Town");
-
-        picker.vm.$emit("update:modelValue", "");
-        column.vm.$emit("update:modelValue", "city");
-
-        expect(w.emitted("update")).toEqual([
-            [{ fetchFromField: "", fetchFromCol: "" }],
-            [{ fetchFromField: "client", fetchFromCol: "city" }],
-        ]);
-    });
-
-    it("shows a marked table's totalling and copying rules without letting them change", async () => {
-        for (const rulesFromTable of [false, true]) {
-            const sec = section({ rules_from_table: rulesFromTable });
-            const w = mountRow({ ...city, fieldType: "number" }, { sec });
-
-            await expand(w);
-
-            const sets = [AppFieldAggregation, AppFieldFetchFrom].map(
-                (c) => w.findComponent(c).element.closest("fieldset").disabled,
-            );
-
-            expect(sets, String(rulesFromTable)).toEqual([rulesFromTable, rulesFromTable]);
-            w.unmount();
-        }
-    });
-
-    it("offers no copying on a link field itself", async () => {
-        const w = mountRow(client);
-
-        await expand(w);
-
-        expect(w.findComponent(AppFieldFetchFrom).exists()).toBe(false);
-    });
-
-    it("offers a calculation field neither an answer nor copying", async () => {
+    it("offers a calculation field no answer", async () => {
         const w = mountRow({ ...city, name: "total", fieldType: "calculations" });
 
         await expand(w);
 
         expect(w.text()).not.toContain("Required");
-        expect(w.findComponent(AppFieldFetchFrom).exists()).toBe(false);
     });
 });

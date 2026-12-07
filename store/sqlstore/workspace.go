@@ -8897,19 +8897,11 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 
 		s.AppID = appID
 		s.CreatedAt = time.Now().Unix()
-		aggJSON, _ := json.Marshal(s.AggregationRules)
-		padding := s.AutoNumberPadding
-		if padding == 0 {
-			padding = 4
-		}
-
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, perm_level, created_at, name_fill_section_id, name_fill_field, aggregation_rules, auto_number_enabled, auto_number_field, auto_number_prefix, auto_number_padding, display_mode)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, perm_level, created_at, display_mode)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			s.ID, s.AppID, s.WorkspaceID, s.TableID, s.Name, s.SectionType, s.SortOrder,
-			s.AllowCreate, s.AllowEdit, s.AllowDelete, s.Columns, s.PermLevel, s.CreatedAt,
-			s.NameFillSectionID, s.NameFillField, string(aggJSON),
-			s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, padding, s.DisplayMode,
+			s.AllowCreate, s.AllowEdit, s.AllowDelete, s.Columns, s.PermLevel, s.CreatedAt, s.DisplayMode,
 		); err != nil {
 			return err
 		}
@@ -8942,11 +8934,11 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 			}
 
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO workspace_app_section_fields (id, section_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, fetch_from_field, fetch_from_col, table_column, column_width, visibility_rule, default_value)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO workspace_app_section_fields (id, section_id, header_name, label, placeholder, description, required, visible, sort_order, column_position, table_column, column_width, visibility_rule, default_value)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				f.ID, f.SectionID, f.HeaderName, f.Label, f.Placeholder, f.Description,
 				f.Required, f.Visible, f.SortOrder, f.ColumnPosition,
-				f.FetchFromField, f.FetchFromCol, f.TableColumn, columnWidth, string(visRuleJSON), f.DefaultValue,
+				f.TableColumn, columnWidth, string(visRuleJSON), f.DefaultValue,
 			); err != nil {
 				return err
 			}
@@ -9039,9 +9031,6 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 		`SELECT s.id, s.app_id, COALESCE(s.workspace_id,''), s.table_id,
 		        COALESCE(wt.display_name,''),
 		        s.name, s.section_type, s.sort_order, s.allow_create, s.allow_edit, s.allow_delete, s.columns, COALESCE(s.perm_level,0), s.created_at,
-		        COALESCE(s.name_fill_section_id,''), COALESCE(s.name_fill_field,''),
-		        COALESCE(s.aggregation_rules,'[]'),
-		        COALESCE(s.auto_number_enabled,0), COALESCE(s.auto_number_field,''), COALESCE(s.auto_number_prefix,''), COALESCE(s.auto_number_padding,4),
 		        COALESCE(s.display_mode,'vertical'),
 		        EXISTS(
 		            SELECT 1 FROM workspace_app_submissions sub WHERE sub.section_id = s.id
@@ -9059,17 +9048,10 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 	sections := make([]model.WorkspaceAppSection, 0)
 	for rows.Next() {
 		var s model.WorkspaceAppSection
-		var aggJSON string
 		if err := rows.Scan(&s.ID, &s.AppID, &s.WorkspaceID, &s.TableID, &s.TableDisplayName, &s.Name, &s.SectionType, &s.SortOrder,
-			&s.AllowCreate, &s.AllowEdit, &s.AllowDelete, &s.Columns, &s.PermLevel, &s.CreatedAt,
-			&s.NameFillSectionID, &s.NameFillField, &aggJSON,
-			&s.AutoNumberEnabled, &s.AutoNumberField, &s.AutoNumberPrefix, &s.AutoNumberPadding, &s.DisplayMode,
+			&s.AllowCreate, &s.AllowEdit, &s.AllowDelete, &s.Columns, &s.PermLevel, &s.CreatedAt, &s.DisplayMode,
 			&s.HasSubmissions); err != nil {
 			return nil, err
-		}
-
-		if aggJSON != "" && aggJSON != "[]" {
-			_ = json.Unmarshal([]byte(aggJSON), &s.AggregationRules)
 		}
 
 		sections = append(sections, s)
@@ -9131,8 +9113,6 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID strin
 		       (COALESCE(wt_l.single_select, 0) OR COALESCE(wr.single_link, 0)) AS single_select,
 		       COALESCE(wf.id, '') AS workspace_field_id,
 		       COALESCE(wf.formula, '') AS formula,
-		       COALESCE(f.fetch_from_field, '') AS fetch_from_field,
-		       COALESCE(f.fetch_from_col, '') AS fetch_from_col,
 		       COALESCE(f.table_column, 1) AS table_column,
 		       COALESCE(f.column_width, 0) AS column_width,
 		       COALESCE(f.visibility_rule, '') AS visibility_rule,
@@ -9159,7 +9139,7 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID strin
 		if err := rows.Scan(&f.ID, &f.SectionID, &f.HeaderName, &f.Label, &f.Placeholder,
 			&f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition,
 			&f.FieldType, &f.LinkedID, &f.ParentTableID, &f.SingleSelect, &f.WorkspaceFieldID,
-			&rawFormula, &f.FetchFromField, &f.FetchFromCol, &f.TableColumn, &f.ColumnWidth, &rawVisRule, &f.DefaultValue); err != nil {
+			&rawFormula, &f.TableColumn, &f.ColumnWidth, &rawVisRule, &f.DefaultValue); err != nil {
 			return nil, err
 		}
 

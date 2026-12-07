@@ -32,7 +32,7 @@ type querier interface {
 }
 
 // docTable is a table that takes part in documents: it holds the lines of
-// another table, or another table holds its lines, or its rules set a field.
+// another table, or another table holds its lines, or it has rules.
 type docTable struct {
 	id, name    string
 	linesOf     string
@@ -55,13 +55,21 @@ func (t *docTable) kept(field string) bool {
 		return true
 	}
 
-	return slices.ContainsFunc(t.rules.Totals, func(r model.TableTotalRule) bool { return r.TargetField == field })
+	return slices.ContainsFunc(t.rules.Totals, func(r model.TableTotalRule) bool {
+		return r.TargetField == field && slices.Contains(t.linesTables, r.LinesTableID)
+	})
 }
 
 // isDocument answers whether the table holds lines or is lines, rather than
-// only keeping fields.
+// only having rules.
 func (t *docTable) isDocument() bool {
 	return t.linesOf != "" || t.isParent()
+}
+
+// hasRules answers whether the table has a rule that works without lines.
+func (t *docTable) hasRules() bool {
+	r := t.rules
+	return r.AutoNumber != nil || r.NameFrom != nil || len(r.FetchFrom) > 0 || len(r.SetFields) > 0
 }
 
 type rowRef struct {
@@ -156,7 +164,7 @@ func (d *docSave) table(ctx context.Context, q querier, tableID string) (*docTab
 		return nil, err
 	}
 
-	if !t.isDocument() && len(t.rules.SetFields) == 0 {
+	if !t.isDocument() && !t.hasRules() {
 		d.tables[tableID] = nil
 		return nil, nil
 	}
@@ -468,6 +476,10 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 
 	if rules := d.w.documentRules; rules != nil {
 		for _, r := range t.rules.Totals {
+			if !slices.Contains(t.linesTables, r.LinesTableID) {
+				continue
+			}
+
 			values, err := d.lineValuesTx(ctx, tx, r.LinesTableID, id, r.SourceField)
 			if err != nil {
 				return err
@@ -493,6 +505,17 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 
 	current := maps.Clone(*row)
 	maps.Copy(current, set)
+	name, err := d.nameTx(ctx, tx, t, id, current, fields, set)
+	if err != nil {
+		return err
+	}
+
+	if name != "" {
+		set["name"] = name
+		current["name"] = name
+		d.names[id] = name
+	}
+
 	if rules := d.w.documentRules; rules != nil {
 		if calculated := rules.Calculate(ctx, t.id, []map[string]any{current}); len(calculated) == 1 {
 			for field, v := range calculated[0] {
@@ -794,8 +817,41 @@ func fetchValueTx(ctx context.Context, tx *sql.Tx, tableID, id string, f model.T
 	return v.String, true, nil
 }
 
-// takeNumberTx takes the next free number from the table's counter, as an
-// app submission does.
+// nameTx is the name the table's rule gives a row that has none, when the
+// row is added or the field it is named from changes: the field's value, or
+// the name of the record the field picks; "" for none.
+func (d *docSave) nameTx(ctx context.Context, tx *sql.Tx, t *docTable, id string, row map[string]any, fields map[string]bool, set map[string]any) (string, error) {
+	r := t.rules.NameFrom
+	if r == nil || r.Field == "" || !blank(row["name"]) {
+		return "", nil
+	}
+
+	if _, worked := set[r.Field]; !d.added[t.id+"/"+id] && !fields[r.Field] && !worked {
+		return "", nil
+	}
+
+	picked, ok, err := fetchValueTx(ctx, tx, t.id, id, model.TableFetchRule{LinkField: r.Field, Col: "name"})
+	if err != nil {
+		return "", err
+	}
+
+	if !ok {
+		picked = row[r.Field]
+	}
+
+	switch v := picked.(type) {
+	case nil:
+		return "", nil
+	case []byte:
+		return strings.TrimSpace(string(v)), nil
+	case time.Time:
+		return v.Format(time.DateOnly), nil
+	default:
+		return strings.TrimSpace(fmt.Sprint(v)), nil
+	}
+}
+
+// takeNumberTx takes the next free number from the table's counter.
 func takeNumberTx(ctx context.Context, tx *sql.Tx, t *docTable, n model.TableAutoNumber) (string, error) {
 	if model.IsServerKeptColumn(n.Field) {
 		return "", nil
@@ -808,19 +864,26 @@ func takeNumberTx(ctx context.Context, tx *sql.Tx, t *docTable, n model.TableAut
 
 	number := model.AppAutoNumber{Field: n.Field, Prefix: n.Prefix, Padding: padding}
 
-	_, err := tx.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, t.id, n.Field)
-	if err != nil {
-		return "", err
+	lock := func(last *int64) error {
+		return tx.QueryRowContext(ctx, `SELECT current_val FROM workspace_field_sequences WHERE table_id = ? AND field_name = ? FOR UPDATE`,
+			t.id, n.Field).Scan(last)
 	}
 
+	// The rule's save makes the counter; adding it here only when it is
+	// missing keeps saves that number at once from deadlocking on it.
 	var last int64
-	err = tx.QueryRowContext(ctx, `SELECT current_val FROM workspace_field_sequences WHERE table_id = ? AND field_name = ? FOR UPDATE`,
-		t.id, n.Field).Scan(&last)
+	err := lock(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err = tx.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, t.id, n.Field); err == nil {
+			err = lock(&last)
+		}
+	}
+
 	if err != nil {
 		return "", err
 	}
 
-	next, err := nextFreeAutoNumberTx(ctx, tx, model.AppRowWrite{TableName: t.name, AutoNumber: &number}, last)
+	next, err := nextFreeAutoNumberTx(ctx, tx, t.name, number, last)
 	if err != nil {
 		return "", err
 	}

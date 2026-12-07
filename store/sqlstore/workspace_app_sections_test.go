@@ -188,7 +188,6 @@ func TestUpdateAppRoundTripsSectionsAndFields(t *testing.T) {
 	first.Fields[0].Required = true
 	first.Fields[0].ColumnWidth = 120
 	first.Fields[1].VisibilityRule = &model.AppVisibilityRule{TriggerField: "name", Operator: "equals", Value: "x"}
-	first.AggregationRules = []model.AggregationRule{{TargetField: "name", SourceSectionID: "sec-lines", SourceField: "name", Op: "SUM"}}
 	lines := model.WorkspaceAppSection{ID: "sec-lines", WorkspaceID: "w1", TableID: "t-lines", Name: "Lines", SectionType: "repeating", SortOrder: 2,
 		Fields: []model.WorkspaceAppSectionField{{HeaderName: "due_date", Label: "Due", Visible: true}}}
 	app.Sections = []model.WorkspaceAppSection{first, lines}
@@ -205,9 +204,6 @@ func TestUpdateAppRoundTripsSectionsAndFields(t *testing.T) {
 	}
 
 	saved := got.Sections[0]
-	if len(saved.AggregationRules) != 1 || saved.AggregationRules[0].Op != "SUM" {
-		t.Errorf("aggregation rules = %+v", saved.AggregationRules)
-	}
 	if f := saved.Fields[0]; f.HeaderName != "name" || f.ID != first.Fields[0].ID || !f.Required || f.ColumnWidth != 120 {
 		t.Errorf("first field = %+v", f)
 	}

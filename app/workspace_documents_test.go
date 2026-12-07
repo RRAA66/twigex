@@ -183,8 +183,9 @@ func TestTheGridShowsTheFieldsADocumentsRulesKeepReadOnly(t *testing.T) {
 	}
 
 	ws.rules = []model.WorkspaceTableRules{{TableID: "t-inv", Rules: markedRules()[1].Rules}}
-	if got := a.withKeptFields(context.Background(), "t-inv", nil); len(got) != 0 {
-		t.Errorf("a table holding no lines keeps %v, want nothing: its rules do not apply", got)
+	want = map[string]string{"number": model.FieldAccessReadOnly}
+	if got := a.withKeptFields(context.Background(), "t-inv", nil); !maps.Equal(got, want) {
+		t.Errorf("a table holding no lines keeps %v, want %v: its numbering, not totals over no lines", got, want)
 	}
 }
 

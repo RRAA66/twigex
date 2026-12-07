@@ -43,64 +43,27 @@
             </button>
         </div>
 
-        <p v-if="section.rules_from_table" class="text-xs text-gray-500">
-            {{ t("projects.app_builder.table_rules_note") }}
-        </p>
-        <fieldset
-            v-if="section.sectionType === 'form'"
-            class="min-w-0 space-y-3"
-            :disabled="section.rules_from_table"
+        <p
+            v-if="section.sectionType === 'form' && section.autoNumberEnabled"
+            class="text-xs text-gray-500"
         >
-            <BaseCheckbox
-                :model-value="section.autoNumberEnabled"
-                :label="t('projects.app_builder.auto_number.enabled')"
-                @update:model-value="emit('update', { autoNumberEnabled: $event })"
-            />
-            <div v-if="section.autoNumberEnabled" class="grid grid-cols-3 items-end gap-3">
-                <BaseSelect
-                    :model-value="section.autoNumberField || ''"
-                    :label="t('projects.app_builder.auto_number.field_label')"
-                    :options="fieldOptions"
-                    @update:model-value="emit('update', { autoNumberField: $event })"
-                />
-                <div>
-                    <label :for="`${id}-prefix`" :class="labelClass">
-                        {{ t("projects.app_builder.auto_number.prefix_label") }}
-                    </label>
-                    <input
-                        :id="`${id}-prefix`"
-                        :value="section.autoNumberPrefix || ''"
-                        type="text"
-                        :class="inputClass"
-                        :placeholder="t('projects.app_builder.auto_number.prefix_placeholder')"
-                        @input="emit('update', { autoNumberPrefix: $event.target.value })"
-                    />
-                </div>
-                <BaseSelect
-                    :model-value="section.autoNumberPadding || 4"
-                    :label="t('projects.app_builder.auto_number.padding_label')"
-                    :options="paddingOptions"
-                    @update:model-value="emit('update', { autoNumberPadding: Number($event) })"
-                />
-                <p v-if="section.autoNumberField" class="col-span-3 text-xs text-gray-500">
-                    {{
-                        t("projects.app_builder.auto_number.preview", {
-                            value: formatAutoNumberPreview(
-                                section.autoNumberPrefix,
-                                section.autoNumberPadding,
-                            ),
-                        })
-                    }}
-                </p>
-            </div>
-        </fieldset>
+            {{
+                t("projects.app_builder.auto_number.read_only", {
+                    field: fieldLabel,
+                    value: formatAutoNumberPreview(
+                        section.autoNumberPrefix,
+                        section.autoNumberPadding,
+                    ),
+                })
+            }}
+            {{ t("projects.app_builder.field.set_by_table") }}
+        </p>
     </div>
 </template>
 
 <script setup>
 import { computed, useId } from "vue";
 import { t } from "@/i18n/index.js";
-import BaseCheckbox from "@/components/BaseCheckbox.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import { formatAutoNumberPreview } from "@/utils/projects/appSectionSync";
 
@@ -115,14 +78,6 @@ const emit = defineEmits(["update", "applyView"]);
 
 const id = useId();
 
-const labelClass = "block text-sm font-medium leading-6 text-gray-900";
-const inputClass =
-    "mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 disabled:bg-gray-50 disabled:text-gray-500 sm:text-sm sm:leading-6";
-
-// Built-in columns have their own meaning, so only a plain text column can
-// carry the number.
-const reservedFields = ["name", "status", "assignee", "start_date", "due_date", "description"];
-
 const displayMode = computed(() => props.section.displayMode || "vertical");
 
 const viewOptions = computed(() => [
@@ -130,19 +85,11 @@ const viewOptions = computed(() => [
     ...props.section.views.map((v) => ({ value: v.id, label: v.name })),
 ]);
 
-const fieldOptions = computed(() => [
-    { value: "", label: t.value("projects.app_builder.auto_number.field_placeholder") },
-    ...props.section.fields
-        .filter((f) => !reservedFields.includes(f.name) && (!f.fieldType || f.fieldType === "text"))
-        .map((f) => ({ value: f.name, label: f.label || f.name })),
-]);
+const fieldLabel = computed(() => {
+    const f = props.section.fields.find((x) => x.name === props.section.autoNumberField);
 
-const paddingOptions = computed(() =>
-    [3, 4, 5, 6].map((n) => ({
-        value: n,
-        label: t.value("projects.app_builder.auto_number.digits", { n }),
-    })),
-);
+    return f?.label || f?.name || props.section.autoNumberField;
+});
 
 function applyView(viewId) {
     const view = props.section.views.find((v) => v.id === viewId);

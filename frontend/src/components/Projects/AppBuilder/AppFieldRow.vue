@@ -48,8 +48,15 @@
             :id="`${id}-settings`"
             class="grid grid-cols-2 gap-3 border-t border-gray-200 bg-gray-50 p-4"
         >
-            <p v-if="field.setFormula" class="col-span-2 text-xs text-gray-500">
-                {{ t("projects.app_builder.field.set_by_table") }}
+            <p v-if="field.setFormula || ruleText" class="col-span-2 text-xs text-gray-500">
+                {{ ruleText }} {{ t("projects.app_builder.field.set_by_table") }}
+            </p>
+            <p
+                v-if="isNameField && !field.visible && nameFillError && !ruleText"
+                class="col-span-2 text-xs text-red-600"
+                role="alert"
+            >
+                {{ t("projects.app_builder.field.name_fill_error") }}
             </p>
             <div class="col-span-2">
                 <label :for="`${id}-label`" :class="labelClass">
@@ -104,45 +111,6 @@
                     @update:model-value="emit('update', { tableColumn: $event })"
                 />
             </div>
-            <div v-if="isNameField && !field.visible" class="col-span-2">
-                <BaseSelect
-                    :model-value="nameFill"
-                    :label="t('projects.app_builder.field.name_fill_label')"
-                    :options="nameFillOptions"
-                    :error="nameFillError && !nameFill"
-                    @update:model-value="chooseNameFill"
-                />
-                <p class="mt-1 text-xs text-gray-500">
-                    {{ t("projects.app_builder.field.name_fill_hint") }}
-                </p>
-                <p v-if="nameFillError && !nameFill" class="mt-1 text-xs text-red-600" role="alert">
-                    {{ t("projects.app_builder.field.name_fill_error") }}
-                </p>
-            </div>
-            <fieldset
-                v-if="section.sectionType === 'form' && isNumber"
-                class="col-span-2 min-w-0"
-                :disabled="section.rules_from_table"
-            >
-                <AppFieldAggregation
-                    :field="field"
-                    :rules="section.aggregationRules || []"
-                    :options="aggOptions"
-                    @update="emit('updateSection', { aggregationRules: $event })"
-                />
-            </fieldset>
-            <fieldset
-                v-if="!isNameField && !isCalculated && !isPicker(field)"
-                class="col-span-2 min-w-0"
-                :disabled="section.rules_from_table"
-            >
-                <AppFieldFetchFrom
-                    :field="field"
-                    :pickers="section.fields.filter(isPicker)"
-                    :workspace-id="workspaceId"
-                    @update="emit('update', $event)"
-                />
-            </fieldset>
             <AppFieldConditions
                 v-if="!isNameField"
                 class="col-span-2"
@@ -163,9 +131,8 @@ import { t } from "@/i18n/index.js";
 import BaseCheckbox from "@/components/BaseCheckbox.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import ToggleSwitch from "@/components/ToggleSwitch.vue";
-import AppFieldAggregation from "@/components/Projects/AppBuilder/AppFieldAggregation.vue";
 import AppFieldConditions from "@/components/Projects/AppBuilder/AppFieldConditions.vue";
-import AppFieldFetchFrom from "@/components/Projects/AppBuilder/AppFieldFetchFrom.vue";
+import { formatAutoNumberPreview } from "@/utils/projects/appSectionSync";
 
 const props = defineProps({
     field: {
@@ -184,10 +151,6 @@ const props = defineProps({
         type: String,
         required: true,
     },
-    aggOptions: {
-        type: Array,
-        default: () => [],
-    },
     expand: {
         type: Boolean,
         default: false,
@@ -198,7 +161,7 @@ const props = defineProps({
     },
 });
 
-const emit = defineEmits(["update", "updateSection"]);
+const emit = defineEmits(["update"]);
 
 const id = useId();
 
@@ -209,11 +172,6 @@ const inputClass =
 const expanded = ref(false);
 
 const isNameField = computed(() => props.field.name === "name");
-
-// A total is a number, so only a number field can hold one.
-const isNumber = computed(() =>
-    ["number", "decimal"].includes((props.field.fieldType || "").toLowerCase()),
-);
 
 const isCalculated = computed(() => props.field.fieldType === "calculations");
 
@@ -237,38 +195,48 @@ const defaultOptions = computed(() => [
     { value: "today", label: t.value("projects.app_builder.field.default_today") },
 ]);
 
-const nameFillOptions = computed(() => {
-    const options = [{ value: "", label: t.value("projects.app_builder.none_option") }];
+function labelOf(fields, name) {
+    const f = (fields || []).find((x) => x.name === name);
 
-    for (const sec of props.sections) {
-        for (const f of sec.fields || []) {
-            if (sec.id === props.section.id && f.name === "name") continue;
+    return f?.label || f?.name || name;
+}
 
-            options.push({
-                value: `${sec.id}::${f.name}`,
-                label: `${sec.tableName || sec.name} → ${f.label || f.name}`,
-            });
-        }
+// The table's rule for this field, as the app shows it.
+const ruleText = computed(() => {
+    const { field, section } = props;
+
+    if (field.name === section.autoNumberField) {
+        return t.value("projects.app_builder.field.rule_number", {
+            value: formatAutoNumberPreview(section.autoNumberPrefix, section.autoNumberPadding),
+        });
     }
 
-    return options;
+    const total = (section.aggregationRules || []).find((r) => r.target_field === field.name);
+
+    if (total) {
+        const lines = props.sections.find((s) => s.id === total.source_section_id);
+
+        return t.value("projects.app_builder.field.rule_total", {
+            op: t.value(`projects.app_builder.field.agg_op_${total.op.toLowerCase()}`),
+            field: labelOf(lines?.fields, total.source_field),
+        });
+    }
+
+    if (field.fetchFromField) {
+        return t.value("projects.app_builder.field.rule_fetch", {
+            link: labelOf(section.fields, field.fetchFromField),
+            col: field.fetchFromCol,
+        });
+    }
+
+    if (isNameField.value && section.nameFillField) {
+        return t.value("projects.app_builder.field.rule_name", {
+            field: labelOf(section.fields, section.nameFillField),
+        });
+    }
+
+    return "";
 });
-
-const nameFill = computed(() => {
-    const { nameFillSectionId, nameFillField } = props.section;
-
-    return nameFillSectionId && nameFillField ? `${nameFillSectionId}::${nameFillField}` : "";
-});
-
-function isPicker(field) {
-    return field.fieldType === "linked" || Boolean(field.linkedId);
-}
-
-function chooseNameFill(value) {
-    const [nameFillSectionId = "", nameFillField = ""] = value ? value.split("::") : [];
-
-    emit("updateSection", { nameFillSectionId, nameFillField });
-}
 
 watch(
     () => props.expand,

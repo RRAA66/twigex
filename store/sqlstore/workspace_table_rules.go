@@ -68,8 +68,8 @@ type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// saveTableRulesTx writes a table's rules. A record of a conversion is only
-// ever replaced by a later one.
+// saveTableRulesTx writes a table's rules, with the counter of its
+// numbering. A record of a conversion is only ever replaced by a later one.
 func saveTableRulesTx(ctx context.Context, db execer, r model.WorkspaceTableRules) error {
 	raw, err := json.Marshal(r.Rules)
 	if err != nil {
@@ -94,6 +94,11 @@ func saveTableRulesTx(ctx context.Context, db execer, r model.WorkspaceTableRule
 			conversion = IF(VALUES(converted_at) > converted_at, VALUES(conversion), conversion),
 			converted_at = GREATEST(converted_at, VALUES(converted_at))`,
 		r.TableID, r.WorkspaceID, r.LinesOfTableID, r.LinesLinkField, string(raw), r.ConvertedAt, conversion, time.Now().Unix())
+	if err != nil || r.Rules.AutoNumber == nil || r.Rules.AutoNumber.Field == "" {
+		return err
+	}
+
+	_, err = db.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, r.TableID, r.Rules.AutoNumber.Field)
 
 	return err
 }
@@ -935,52 +940,6 @@ func (w *workspaceRepository) EnsureAutoNumberIndex(ctx context.Context, tableNa
 	return err
 }
 
-// GetAppsUsingTables reads every app with a section on one of the tables.
-func (w *workspaceRepository) GetAppsUsingTables(ctx context.Context, tableIDs []string) ([]model.WorkspaceApp, error) {
-	if len(tableIDs) == 0 {
-		return nil, nil
-	}
-
-	rows, err := w.Db.QueryContext(ctx, `SELECT DISTINCT a.id, a.workspace_id FROM workspace_app_sections s
-		JOIN workspace_apps a ON a.id = s.app_id
-		WHERE s.table_id IN (`+sqlPlaceholders(len(tableIDs))+`) ORDER BY a.id`, toInterfaceSlice(tableIDs)...)
-	if err != nil {
-		return nil, err
-	}
-
-	type ref struct{ id, workspaceID string }
-
-	var refs []ref
-	for rows.Next() {
-		var r ref
-		if err := rows.Scan(&r.id, &r.workspaceID); err != nil {
-			rows.Close()
-			return nil, err
-		}
-
-		refs = append(refs, r)
-	}
-
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	apps := make([]model.WorkspaceApp, 0, len(refs))
-	for _, r := range refs {
-		app, err := w.GetApp(ctx, r.id, r.workspaceID)
-		if err != nil {
-			return nil, err
-		}
-
-		if app != nil {
-			apps = append(apps, *app)
-		}
-	}
-
-	return apps, nil
-}
-
 // GetAppLinePairs lists, for one app or every app when appID is empty, each
 // table a repeating section adds rows to with the table of a form section
 // of the same app and workspace.
@@ -1017,4 +976,173 @@ func (w *workspaceRepository) GetAppLinePairs(ctx context.Context, appID string)
 	}
 
 	return pairs, rows.Err()
+}
+
+// GetLinesMarks gives each table marked as lines its parent table.
+func (w *workspaceRepository) GetLinesMarks(ctx context.Context) (map[string]string, error) {
+	rows, err := w.Db.QueryContext(ctx, `SELECT table_id, lines_of_table_id FROM workspace_table_rules WHERE lines_of_table_id <> ''`)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	marks := map[string]string{}
+	for rows.Next() {
+		var table, parent string
+		if err := rows.Scan(&table, &parent); err != nil {
+			return nil, err
+		}
+
+		marks[table] = parent
+	}
+
+	return marks, rows.Err()
+}
+
+// GetSectionRulesPage reads the rules app sections kept themselves, before
+// their tables kept them, from the columns that held them.
+func (w *workspaceRepository) GetSectionRulesPage(ctx context.Context, after string, limit int) ([]model.AppSectionRules, error) {
+	var n int
+	err := w.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+		AND TABLE_NAME = 'workspace_app_sections' AND COLUMN_NAME IN ('name_fill_section_id', 'aggregation_rules', 'auto_number_enabled')`).Scan(&n)
+	if err != nil || n < 3 {
+		return nil, err
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `SELECT s.id, s.name, s.section_type, a.name, COALESCE(NULLIF(s.workspace_id, ''), a.workspace_id), s.table_id,
+			COALESCE(s.name_fill_section_id, ''), COALESCE(nf.table_id, ''), COALESCE(s.name_fill_field, ''), COALESCE(s.aggregation_rules, ''),
+			COALESCE(s.auto_number_enabled, 0), COALESCE(s.auto_number_field, ''), COALESCE(s.auto_number_prefix, ''), COALESCE(s.auto_number_padding, 4)
+		FROM workspace_app_sections s
+		JOIN workspace_apps a ON a.id = s.app_id
+		LEFT JOIN workspace_app_sections nf ON nf.id = s.name_fill_section_id
+		WHERE s.id > ? ORDER BY s.id LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	var page []model.AppSectionRules
+	totals := map[string][]model.AggregationRule{}
+	for rows.Next() {
+		var r model.AppSectionRules
+		var raw, numberField, prefix string
+		var numbered bool
+		var padding int
+		if err := rows.Scan(&r.SectionID, &r.SectionName, &r.SectionType, &r.AppName, &r.WorkspaceID, &r.TableID,
+			&r.NameFillSectionID, &r.NameFillTableID, &r.NameFillField, &raw, &numbered, &numberField, &prefix, &padding); err != nil {
+			rows.Close()
+			return nil, err
+		}
+
+		if numbered && numberField != "" {
+			r.AutoNumber = &model.TableAutoNumber{Field: numberField, Prefix: prefix, Padding: cmp.Or(padding, 4)}
+		}
+
+		var rules []model.AggregationRule
+		if raw != "" && json.Unmarshal([]byte(raw), &rules) == nil && len(rules) > 0 {
+			totals[r.SectionID] = rules
+		}
+
+		page = append(page, r)
+	}
+
+	rows.Close()
+	if err := rows.Err(); err != nil || len(page) == 0 {
+		return page, err
+	}
+
+	if err := w.sectionTotalsSources(ctx, page, totals); err != nil {
+		return nil, err
+	}
+
+	return page, w.sectionFetches(ctx, page)
+}
+
+// sectionTotalsSources gives each section's totals the table and kind of the
+// section they add up.
+func (w *workspaceRepository) sectionTotalsSources(ctx context.Context, page []model.AppSectionRules, totals map[string][]model.AggregationRule) error {
+	var sources []string
+	for _, rules := range totals {
+		for _, r := range rules {
+			sources = append(sources, r.SourceSectionID)
+		}
+	}
+
+	type source struct{ tableID, kind string }
+
+	found := map[string]source{}
+	sources = slices.Compact(slices.Sorted(slices.Values(sources)))
+	for chunk := range slices.Chunk(sources, lineBatch) {
+		rows, err := w.Db.QueryContext(ctx, `SELECT id, table_id, section_type FROM workspace_app_sections WHERE id IN (`+sqlPlaceholders(len(chunk))+`)`,
+			toInterfaceSlice(chunk)...)
+		if err != nil {
+			return err
+		}
+
+		for rows.Next() {
+			var id string
+			var s source
+			if err := rows.Scan(&id, &s.tableID, &s.kind); err != nil {
+				rows.Close()
+				return err
+			}
+
+			found[id] = s
+		}
+
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+
+	for i := range page {
+		for _, r := range totals[page[i].SectionID] {
+			s := found[r.SourceSectionID]
+			page[i].Totals = append(page[i].Totals, model.AppSectionTotal{
+				TargetField: r.TargetField, SourceTableID: s.tableID, SourceType: s.kind, SourceField: r.SourceField, Op: r.Op,
+			})
+		}
+	}
+
+	return nil
+}
+
+// sectionFetches reads the fields of the sections that each fetch a value
+// from the record a link picks.
+func (w *workspaceRepository) sectionFetches(ctx context.Context, page []model.AppSectionRules) error {
+	var n int
+	err := w.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+		AND TABLE_NAME = 'workspace_app_section_fields' AND COLUMN_NAME IN ('fetch_from_field', 'fetch_from_col')`).Scan(&n)
+	if err != nil || n < 2 {
+		return err
+	}
+
+	at := map[string]int{}
+	ids := make([]string, 0, len(page))
+	for i, r := range page {
+		at[r.SectionID] = i
+		ids = append(ids, r.SectionID)
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `SELECT section_id, header_name, fetch_from_field, fetch_from_col FROM workspace_app_section_fields
+		WHERE section_id IN (`+sqlPlaceholders(len(ids))+`) AND fetch_from_field <> '' AND fetch_from_col <> ''
+		ORDER BY section_id, sort_order, header_name`, toInterfaceSlice(ids)...)
+	if err != nil {
+		return err
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var section string
+		var f model.TableFetchRule
+		if err := rows.Scan(&section, &f.Field, &f.LinkField, &f.Col); err != nil {
+			return err
+		}
+
+		page[at[section]].FetchFrom = append(page[at[section]].FetchFrom, f)
+	}
+
+	return rows.Err()
 }

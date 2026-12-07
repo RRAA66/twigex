@@ -902,14 +902,16 @@ func TestSubmissions_ShowWhatTheAppWorksOutEvenWhenHidden(t *testing.T) {
 	ws := &fakeAppExportStore{
 		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{{
 			ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form",
-			AggregationRules: []model.AggregationRule{{TargetField: "net", SourceSectionID: "sec-x", SourceField: "x", Op: "SUM"}},
 			Fields: []model.WorkspaceAppSectionField{
 				{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
 				{HeaderName: "price", Label: "Price", Visible: false, FieldType: "decimal"},
 				{HeaderName: "total", Label: "Total", Visible: false, FieldType: "calculations", Formula: product},
 				{HeaderName: "net", Label: "Net", Visible: false, FieldType: "decimal"},
 			},
-		}}},
+		}, {ID: "sec-x", Name: "Lines", TableID: "t-x", SectionType: "repeating"}}, TableRules: []model.WorkspaceTableRules{
+			{TableID: "t-order", Rules: model.TableRules{Totals: []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-x", SourceField: "x", Op: "SUM"}}}},
+			{TableID: "t-x", LinesOfTableID: "t-order", LinesLinkField: "order"},
+		}},
 		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
 		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
 		rows:        map[string]map[string]interface{}{"order-1": {"id": "order-1", "qty": int64(2), "price": "3.50", "net": "7.00"}},
@@ -953,10 +955,12 @@ func TestSubmissions_ShowAHiddenFetchedValue(t *testing.T) {
 			ID: "sec-form", Name: "Line", TableID: "t-line", SectionType: "form",
 			Fields: []model.WorkspaceAppSectionField{
 				{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
-				{HeaderName: "vat_rate", Label: "VAT %", Visible: false, FieldType: "decimal", FetchFromField: "item", FetchFromCol: "vat"},
+				{HeaderName: "vat_rate", Label: "VAT %", Visible: false, FieldType: "decimal"},
 				{HeaderName: "note", Label: "Note", Visible: false, FieldType: "text"},
 			},
-		}}},
+		}}, TableRules: []model.WorkspaceTableRules{
+			{TableID: "t-line", Rules: model.TableRules{FetchFrom: []model.TableFetchRule{{Field: "vat_rate", LinkField: "item", Col: "vat"}}}},
+		}},
 		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
 		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "line-1"}},
 		rows:        map[string]map[string]interface{}{"line-1": {"id": "line-1", "qty": int64(2), "vat_rate": "21.00", "note": "x"}},
