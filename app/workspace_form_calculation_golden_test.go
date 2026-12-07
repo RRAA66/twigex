@@ -5,6 +5,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -169,6 +170,30 @@ func TestFormCalculationExportGolden(t *testing.T) {
 	for i := range gotLines {
 		if gotLines[i] != wantLines[i] {
 			t.Errorf("got  %s\nwant %s", gotLines[i], wantLines[i])
+		}
+	}
+}
+
+// The grid, the API and the task export keep writing texts and numbers as
+// they did when the export had its own engine: every digit of a small
+// number, a negative zero as it is, and a text counted in characters.
+func TestAppCalculationKeepsItsOwnTextRules(t *testing.T) {
+	answers := map[string]interface{}{"small": float64(1e-7), "zero": math.Copysign(0, -1), "emoji": "a😀b"}
+	field := func(name string) model.FormulaArg { return model.FormulaArg{Type: "field", Value: name} }
+
+	cases := []struct {
+		name string
+		spec appFormula
+		want string
+	}{
+		{"a small number in a text", appFormula{Name: "CONCATENATE", Args: []model.FormulaArg{field("small")}}, "0.0000001"},
+		{"a negative zero summed", appFormula{Name: "SUM", Args: []model.FormulaArg{field("zero")}}, "-0"},
+		{"characters counted", appFormula{Name: "LEN", Args: []model.FormulaArg{field("emoji")}}, "3"},
+	}
+
+	for _, tc := range cases {
+		if got, _ := appCalculationOf(tc.spec, nil, answers); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

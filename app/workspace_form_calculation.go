@@ -31,12 +31,23 @@ func formCalculation(formula *model.FormulaSpec, row map[string]any, loc *time.L
 		return ""
 	}
 
-	result, ok := appFormulaValue(appFormula{Type: formula.Type, Source: formula.Source, Name: formula.Name, Args: formula.Args}, row, loc, now)
+	result, ok := appFormulaValue(appFormula{Type: formula.Type, Source: formula.Source, Name: formula.Name, Args: formula.Args}, row, loc, now, true)
 	if !ok || result == nil || result == "" {
 		return ""
 	}
 
 	return jsTrim(formatCalcValue(result))
+}
+
+// exportText writes an answer into a text as the page's String() does, which
+// the export has always shown: 1e+21 and 1e-7 where the grid values write
+// every digit.
+func exportText(v any) string {
+	if v == nil {
+		return ""
+	}
+
+	return jsString(v)
 }
 
 // dateCalc works the date functions out in a timezone at a time.

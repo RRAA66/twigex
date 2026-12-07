@@ -54,7 +54,7 @@ func appCalculationOf(spec appFormula, fields []model.WorkspaceAppSectionField, 
 		return appExpression(spec.Source, fields, answers)
 	}
 
-	result, ok := appFormulaValue(spec, answers, time.Local, time.Now())
+	result, ok := appFormulaValue(spec, answers, time.Local, time.Now(), false)
 	if !ok {
 		return "", false
 	}
@@ -68,9 +68,11 @@ func appCalculationOf(spec appFormula, fields []model.WorkspaceAppSectionField, 
 
 // appFormulaValue works a Simple calculation out as a value: a number, a
 // date, a truth, a text or "" for none, with the JavaScript rules of
-// formulas.js. Dates are read and made in loc at now. ok is false where the
+// formulas.js. Dates are read and made in loc at now. js has the texts written
+// and counted as JavaScript does (the submissions export's rules): 1e-7 as it
+// is, and a character beyond the basic plane as two. ok is false where the
 // server does not work the function out.
-func appFormulaValue(spec appFormula, answers map[string]interface{}, loc *time.Location, now time.Time) (interface{}, bool) {
+func appFormulaValue(spec appFormula, answers map[string]interface{}, loc *time.Location, now time.Time, js bool) (interface{}, bool) {
 	if spec.Name == "" {
 		return "", false
 	}
@@ -91,7 +93,7 @@ func appFormulaValue(spec appFormula, answers map[string]interface{}, loc *time.
 		return dateCalc{loc: loc, now: now}.value(name, args), true
 	}
 
-	return scalarFormula(name, args)
+	return scalarFormula(name, args, js)
 }
 
 func formulaArgs(spec appFormula, answers map[string]interface{}) (args []interface{}, readsFields bool) {
@@ -232,7 +234,12 @@ func aggregateFormula(name string, args []interface{}) interface{} {
 	return result
 }
 
-func scalarFormula(name string, args []interface{}) (interface{}, bool) {
+func scalarFormula(name string, args []interface{}, js bool) (interface{}, bool) {
+	text := formulaText
+	if js {
+		text = exportText
+	}
+
 	arg := func(i int) interface{} {
 		if i < len(args) {
 			return args[i]
@@ -345,36 +352,41 @@ func scalarFormula(name string, args []interface{}) (interface{}, bool) {
 	case "CONCATENATE":
 		var b strings.Builder
 		for _, a := range args {
-			b.WriteString(formulaText(a))
+			b.WriteString(text(a))
 		}
 
 		return b.String(), true
 	}
 
-	return textFormula(name, formulaText(arg(0)), arg)
+	return textFormula(name, text(arg(0)), arg, js)
 }
 
-// textFormula counts and cuts text in UTF-16 units, as JavaScript does.
-func textFormula(name, s string, arg func(int) interface{}) (interface{}, bool) {
-	units := utf16.Encode([]rune(s))
-	cut := func(from, to int) string { return string(utf16.Decode(units[from:to])) }
+func textFormula(name, s string, arg func(int) interface{}, js bool) (interface{}, bool) {
+	// A text is counted and cut in runes, or in UTF-16 units as JavaScript.
+	runes := []rune(s)
+	size, cut := len(runes), func(from, to int) string { return string(runes[from:to]) }
+	if js {
+		units := utf16.Encode(runes)
+		size, cut = len(units), func(from, to int) string { return string(utf16.Decode(units[from:to])) }
+	}
+
 	switch name {
 	case "LEFT":
 		n := max(0, formulaInt(arg(1), 1))
-		return cut(0, min(n, len(units))), true
+		return cut(0, min(n, size)), true
 	case "RIGHT":
 		n := max(0, formulaInt(arg(1), 1))
-		if n == 0 || n >= len(units) {
+		if n == 0 || n >= size {
 			return s, true
 		}
 
-		return cut(len(units)-n, len(units)), true
+		return cut(size-n, size), true
 	case "MID":
-		start := min(max(0, formulaInt(arg(1), 1)-1), len(units))
-		end := min(start+max(0, formulaInt(arg(2), 1)), len(units))
+		start := min(max(0, formulaInt(arg(1), 1)-1), size)
+		end := min(start+max(0, formulaInt(arg(2), 1)), size)
 		return cut(start, end), true
 	case "LEN":
-		return float64(len(units)), true
+		return float64(size), true
 	case "TRIM":
 		return strings.Join(strings.Fields(s), " "), true
 	case "UPPER":
@@ -460,7 +472,7 @@ func formulaText(v interface{}) string {
 			return ""
 		}
 
-		return jsNumber(val)
+		return strconv.FormatFloat(val, 'f', -1, 64)
 	}
 
 	return ""
