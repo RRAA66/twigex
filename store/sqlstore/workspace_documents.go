@@ -485,8 +485,10 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 				return err
 			}
 
+			// A blank total stays blank at 0 unless the row comes with its
+			// lines, as an app submission's does.
 			total := rules.Total(r.Op, values)
-			if total == "0" && blank((*row)[r.TargetField]) {
+			if total == "0" && blank((*row)[r.TargetField]) && (!d.added[t.id+"/"+id] || len(values) == 0) {
 				continue
 			}
 

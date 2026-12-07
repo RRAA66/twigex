@@ -389,6 +389,34 @@ func TestAnAppSubmissionStoresWhatTheSaveWorksOut(t *testing.T) {
 	}
 }
 
+func TestAnAppSubmissionTotalsBlankLinesToZero(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	write := model.AppSessionWrite{
+		Session: model.WorkspaceAppSession{ID: "s1", AppID: "app", SubmittedBy: "u1", SubmittedAt: 100},
+		Rows: []model.AppRowWrite{
+			{ID: "p9", WorkspaceID: "ws", TableID: "t-inv", TableName: "zz_inv", CreatedAt: 100, Values: map[string]any{"name": "New"}},
+			{ID: "n1", WorkspaceID: "ws", TableID: "t-items", TableName: "zz_items", CreatedAt: 100,
+				Values: map[string]any{"name": "n1"}, Links: map[string][]string{"invoice": {"p9"}}},
+		},
+	}
+
+	if err := w.CreateAppSession(context.Background(), write); err != nil {
+		t.Fatalf("CreateAppSession: %v", err)
+	}
+
+	if got := cell(t, "zz_inv", "p9", "net"); got != "0" {
+		t.Errorf("net %q, want 0 over a line without an amount, as apps stored it", got)
+	}
+
+	if _, err := w.CreateTask("ws", "t-inv", "Grid", "u1", "", "p8", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cell(t, "zz_inv", "p8", "net"); got != "" {
+		t.Errorf("net %q, want none for a row added without lines", got)
+	}
+}
+
 func TestAFormAddingALineSavesItsParent(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 	cleanTables(t, "workspace_form_submissions", "workspace_forms")
