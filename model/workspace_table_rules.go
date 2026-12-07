@@ -13,6 +13,21 @@ var ErrLineParentFixed = errors.New("a line stays with its parent")
 // or reads.
 var ErrFieldUsedByRules = errors.New("the field is used by a table rule")
 
+// TableUsedByRulesError is returned for a delete of a table a table rule
+// uses; it names the table whose rule it is and the field the rule sets.
+type TableUsedByRulesError struct {
+	Table string
+	Field string
+}
+
+func (e *TableUsedByRulesError) Error() string {
+	return "the table is used by a rule of table " + e.Table
+}
+
+// MaxDocumentDepth is how many rounds a document's save takes to work out
+// its rows, one level of lines a round.
+const MaxDocumentDepth = 5
+
 // WorkspaceTableRules are the rules a table keeps whatever saves its rows:
 // the table it holds the lines of, if any, and its totals, numbering,
 // fetched values and name.
@@ -181,6 +196,9 @@ type TableLinkField struct {
 	Name          string `json:"name"`
 	DisplayName   string `json:"display_name"`
 	TargetTableID string `json:"target_table_id"`
+	// Single is set for a link to one record, the only kind a fetch or a
+	// name may go through.
+	Single bool `json:"single"`
 }
 
 // RowsDelete is rows of another table that a delete takes with it.

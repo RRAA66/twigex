@@ -2995,6 +2995,12 @@ func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableI
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	if !singleLink {
+		if appErr := a.checkLinkNotInRules(ctx, tableID, field); appErr != nil {
+			return nil, appErr
+		}
+	}
+
 	if singleLink {
 		affected, err := a.Store.Workspace.CountMultiLinkedRows(ctx, workspaceID, tableID, field)
 		if err != nil {
@@ -5546,6 +5552,11 @@ func (a *App) DeleteTable(ctx context.Context, workspaceID string, tableID strin
 	}
 
 	table, err := a.Store.Workspace.DeleteTable(workspaceID, tableID, time.Now().Unix())
+	if used := (*model.TableUsedByRulesError)(nil); errors.As(err, &used) {
+		params := map[string]any{"table": used.Table, "field": used.Field}
+		return nil, model.NewAppErrorWithParams("workspace.table_used_by_rules", http.StatusConflict, params)
+	}
+
 	if err != nil {
 		tlog.Errorw("Failed to delete table",
 			"workspace_id", workspaceID,

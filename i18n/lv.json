@@ -2272,6 +2272,54 @@
     "translation": "Noteikumus var iestatīt tikai tabulai, kurā ir rindas, vai tabulai, kuras rindas glabā cita tabula."
   },
   {
+    "id": "workspace.table_rules_two_on_field",
+    "translation": "Lauku \"{{.field}}\" aizpilda divi noteikumi. Atstājiet vienu noteikumu katram laukam."
+  },
+  {
+    "id": "workspace.table_rules_number_field",
+    "translation": "Numurēšana \"{{.field}}\": numurējiet teksta lauku, kas nav aprēķins."
+  },
+  {
+    "id": "workspace.table_rules_fetch_link",
+    "translation": "Ielasītā vērtība \"{{.field}}\": ielasiet caur saiti, kas izvēlas vienu ierakstu, nevis nolaižamo sarakstu vai saiti uz vairākiem ierakstiem."
+  },
+  {
+    "id": "workspace.table_rules_fetch_col",
+    "translation": "Ielasītā vērtība \"{{.field}}\": ņemiet vērtību no saistītās tabulas teksta, skaitļa, datuma, izvēles rūtiņas vai URL lauka, nevis no saites, nolaižamā saraksta, faila vai aprēķina."
+  },
+  {
+    "id": "workspace.table_rules_fetch_field",
+    "translation": "Ielasītā vērtība \"{{.field}}\": aizpildiet teksta lauku vai tāda paša veida skaitļa, datuma, izvēles rūtiņas vai URL lauku kā ņemtā vērtība."
+  },
+  {
+    "id": "workspace.table_rules_date_reads_itself",
+    "translation": "Datums \"{{.field}}\": tā formula nevar lasīt datumu, ko tā iestata, ne arī datumu, kura formula lasa to."
+  },
+  {
+    "id": "workspace.table_rules_total_field",
+    "translation": "Kopsumma \"{{.field}}\": aizpildiet skaitļa lauku, kas nav aprēķins, no rindu skaitļa vai aprēķina lauka."
+  },
+  {
+    "id": "workspace.table_rules_name_field",
+    "translation": "Nosaukums no \"{{.field}}\": ņemiet nosaukumu no teksta, skaitļa, datuma vai nolaižamā saraksta lauka vai no saites, kas izvēlas vienu ierakstu."
+  },
+  {
+    "id": "workspace.lines_cycle",
+    "translation": "Šīs rindas caur citām tabulām atkal nonāktu līdz šai tabulai. Izvēlieties citu vecāktabulu."
+  },
+  {
+    "id": "workspace.lines_too_deep",
+    "translation": "Rindas var būt ieliktas ne dziļāk par 4 tabulām."
+  },
+  {
+    "id": "workspace.table_used_by_rules",
+    "translation": "Tabula \"{{.table}}\" izmanto šo tabulu savos noteikumos (lauks \"{{.field}}\"). Vispirms mainiet tos sadaļā \"Rindas un noteikumi\"."
+  },
+  {
+    "id": "workspace.link_used_by_rules",
+    "translation": "Caur šo saiti tiek ņemta ielasītā vērtība vai šīs tabulas nosaukums, tāpēc tai jāizvēlas viens ieraksts. Vispirms mainiet noteikumus sadaļā \"Rindas un noteikumi\"."
+  },
+  {
     "id": "workspace.lines_convert_choose",
     "translation": "Lietotnēm ir atšķirīgi noteikumi. Pirms pārveidošanas izvēlieties, kurš no tiem ir spēkā."
   },

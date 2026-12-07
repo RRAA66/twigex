@@ -462,7 +462,7 @@ func (f *setFieldsStore) GetTableRules(context.Context, []string) ([]model.Works
 }
 
 func (f *setFieldsStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
-	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"net": {}, "number": {}}}, nil
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"net": {FieldType: "number"}, "number": {FieldType: "text"}}}, nil
 }
 
 func (f *setFieldsStore) SaveTableRules(_ context.Context, r model.WorkspaceTableRules) error {
@@ -492,11 +492,15 @@ func TestAnyTableMaySetADateByARuleAndItsRowsTakeIt(t *testing.T) {
 		{SetFields: []model.TableSetField{{Field: "net", Formula: dueRule("[net]").Formula}}},
 		{SetFields: []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Name: "TODAY"}}}},
 		{SetFields: []model.TableSetField{dueRule("[net] +")}},
-		{SetFields: []model.TableSetField{dueRule("[net]"), dueRule("[number]")}},
 	} {
 		if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", bad, workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_invalid" {
 			t.Errorf("rules %+v: %v, want workspace.table_rules_invalid", bad, appErr)
 		}
+	}
+
+	two := model.TableRules{SetFields: []model.TableSetField{dueRule("[net]"), dueRule("[number]")}}
+	if _, appErr := a.SaveTableRules(context.Background(), "ws", "t-plain", two, workspaceAdmin); appErr == nil || appErr.ID != "workspace.table_rules_two_on_field" {
+		t.Errorf("two rules on the due date: %v, want workspace.table_rules_two_on_field", appErr)
 	}
 
 	totals := model.TableRules{Totals: []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-x", SourceField: "amount", Op: "SUM"}}}
