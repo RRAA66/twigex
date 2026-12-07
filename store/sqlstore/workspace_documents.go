@@ -256,7 +256,7 @@ func (d *docSave) ownersTx(ctx context.Context, tx querier, tableID string, ids 
 		from[id] = []string{id}
 	}
 
-	for range maxDocumentDepth {
+	for range model.MaxDocumentDepth {
 		t, err := d.table(ctx, tx, tableID)
 		if err != nil || t == nil || len(from) == 0 {
 			return owners, err
@@ -366,8 +366,6 @@ func (d *docSave) add(ctx context.Context, q querier, tableID, rowID string, fie
 	return d.touch(ctx, q, tableID, rowID, fields...)
 }
 
-const maxDocumentDepth = 5
-
 // finishTx works out every document the save touched: its rows' fetched
 // values and calculations first, then each parent's totals over its lines,
 // number and calculations. A parent waits until no table holding its lines
@@ -376,7 +374,7 @@ func (d *docSave) finishTx(ctx context.Context, tx *sql.Tx) error {
 	work := d.rows
 	d.rows = map[string]map[string]map[string]bool{}
 
-	for range maxDocumentDepth {
+	for range model.MaxDocumentDepth {
 		if len(work) == 0 {
 			return d.writeHistoryTx(ctx, tx)
 		}
@@ -507,6 +505,35 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 
 	current := maps.Clone(*row)
 	maps.Copy(current, set)
+	rules := d.w.documentRules
+	calculate := func() {
+		if rules == nil {
+			return
+		}
+
+		if calculated := rules.Calculate(ctx, t.id, []map[string]any{current}); len(calculated) == 1 {
+			for field, v := range calculated[0] {
+				set[field] = v
+				current[field] = v
+			}
+		}
+	}
+
+	calculate()
+
+	var days map[string]any
+	if rules != nil {
+		days = setDays(ctx, rules, t, []map[string]any{current})[0]
+	}
+
+	for field, v := range days {
+		if !sameDay((*row)[field], v) {
+			set[field] = v
+		}
+
+		current[field] = v
+	}
+
 	name, err := d.nameTx(ctx, tx, t, id, current, fields, set)
 	if err != nil {
 		return err
@@ -518,19 +545,9 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 		d.names[id] = name
 	}
 
-	if rules := d.w.documentRules; rules != nil {
-		if calculated := rules.Calculate(ctx, t.id, []map[string]any{current}); len(calculated) == 1 {
-			for field, v := range calculated[0] {
-				set[field] = v
-				current[field] = v
-			}
-		}
-
-		for field, v := range setDays(ctx, rules, t, []map[string]any{current})[0] {
-			if !sameDay((*row)[field], v) {
-				set[field] = v
-			}
-		}
+	// Calculations may read the dates and the name worked out after them.
+	if len(days) > 0 || name != "" {
+		calculate()
 	}
 
 	changed := map[string]any{}
@@ -765,14 +782,17 @@ func (d *docSave) lineValuesTx(ctx context.Context, tx *sql.Tx, linesTableID, pa
 }
 
 // fetchValueTx reads the column of the record a row picks in the rule's
-// link field; ok is false when it picks none.
+// link field, or of the option it picks in a dropdown; ok is false when it
+// picks none.
 func fetchValueTx(ctx context.Context, tx *sql.Tx, tableID, id string, f model.TableFetchRule) (any, bool, error) {
-	var junction, junctionID, targetTable string
-	err := tx.QueryRowContext(ctx, `SELECT l.name, l.id, t.name FROM workspace_relationships r
+	var junction, junctionID, targetTable, own string
+	var dropdown bool
+	err := tx.QueryRowContext(ctx, `SELECT l.name, l.id, t.name, o.name, COALESCE(l.single_select, 0) FROM workspace_relationships r
 		JOIN workspace_tables l ON l.id = r.linked_table_id
 		JOIN workspace_tables t ON t.id = l.parent_table_id
+		JOIN workspace_tables o ON o.id = r.table_id
 		WHERE r.table_id = ? AND r.table_name = ? AND (r.deleted_at IS NULL OR r.deleted_at = 0)
-		ORDER BY r.created_at DESC LIMIT 1`, tableID, f.LinkField).Scan(&junction, &junctionID, &targetTable)
+		ORDER BY r.created_at DESC LIMIT 1`, tableID, f.LinkField).Scan(&junction, &junctionID, &targetTable, &own, &dropdown)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -781,7 +801,7 @@ func fetchValueTx(ctx context.Context, tx *sql.Tx, tableID, id string, f model.T
 		return nil, false, err
 	}
 
-	if err := checkIdents(junction, targetTable); err != nil {
+	if err := checkIdents(junction, targetTable, own); err != nil {
 		return nil, false, err
 	}
 
@@ -792,8 +812,19 @@ func fetchValueTx(ctx context.Context, tx *sql.Tx, tableID, id string, f model.T
 
 	// Read apart, as two per-workspace tables may not share a collation.
 	var picked string
-	err = tx.QueryRowContext(ctx, "SELECT parent_table_item_id FROM `"+junction+"` WHERE table_item_id = ? AND parent_table_id = ? ORDER BY id LIMIT 1",
-		id, junctionID).Scan(&picked)
+	if dropdown {
+		var field string
+		if field, err = quoteIdent(f.LinkField); err != nil {
+			return nil, false, err
+		}
+
+		targetTable = junction
+		err = tx.QueryRowContext(ctx, "SELECT COALESCE("+field+", '') FROM `"+own+"` WHERE id = ?", id).Scan(&picked)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT parent_table_item_id FROM `"+junction+"` WHERE table_item_id = ? AND parent_table_id = ? ORDER BY id LIMIT 1",
+			id, junctionID).Scan(&picked)
+	}
+
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -1176,6 +1207,13 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 	}
 
 	days := setDays(ctx, rules, d.tables[tableID], worked)
+	if t := d.tables[tableID]; t != nil && len(t.rules.SetFields) > 0 {
+		for i := range worked {
+			maps.Copy(worked[i], days[i])
+		}
+
+		calculated = rules.Calculate(ctx, tableID, worked)
+	}
 
 	changes := map[string]map[string]any{}
 	for i, row := range stored {

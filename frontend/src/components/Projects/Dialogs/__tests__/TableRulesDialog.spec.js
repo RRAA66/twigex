@@ -36,21 +36,26 @@ const convertedView = {
     },
     lines_now: { lines: 5, no_parent: 2 },
     lines_tables: [],
-    link_fields: [{ name: "invoice", display_name: "Invoice", target_table_id: "inv" }],
+    link_fields: [
+        { name: "invoice", display_name: "Invoice", target_table_id: "inv", single: true },
+    ],
 };
 
-async function mountDialog(view) {
+async function mountDialog(view, tableId = "items") {
     setActivePinia(createPinia());
     appService.getTableRules.mockResolvedValue({ data: view });
     appService.getAllTablesForUser.mockResolvedValue({
         data: [
             { id: "inv", name: "Invoices" },
             { id: "items", name: "Items" },
+            { id: "items2", name: "Credits" },
+            { id: "tb1", name: "tb1" },
+            { id: "tb2", name: "tb2" },
         ],
     });
 
     const w = mount(TableRulesDialog, {
-        props: { open: true, workspaceId: "ws", tableId: "items", tableName: "Items" },
+        props: { open: true, workspaceId: "ws", tableId, tableName: "Items" },
         global: {
             stubs: {
                 FormDialog: {
@@ -211,6 +216,190 @@ describe("TableRulesDialog", () => {
                     formula: { type: "expression", source: 'IF([f_date] = "", "", [f_date] + 1)' },
                 },
             ],
+        });
+    });
+
+    describe("offers only what the server accepts", () => {
+        const tableFields = {
+            tb1: [
+                { name: "nr", display_name: "InvoiceNR", field_type: "text" },
+                { name: "note", display_name: "Note", field_type: "text" },
+                { name: "amount", display_name: "Amount", field_type: "number" },
+                { name: "net", display_name: "Net", field_type: "decimal" },
+                { name: "calc", display_name: "Calc", field_type: "calculations" },
+                { name: "tb2", display_name: "tb2", field_type: "link" },
+                { name: "many", display_name: "Many", field_type: "link" },
+                { name: "kind", display_name: "Kind", field_type: "single select" },
+            ],
+            tb2: [
+                { name: "tb1", display_name: "tb1", field_type: "link" },
+                { name: "title", display_name: "Title", field_type: "text" },
+                { name: "price", display_name: "Price", field_type: "decimal" },
+                { name: "doc", display_name: "Doc", field_type: "file" },
+            ],
+            inv: [
+                { name: "net", display_name: "Net", field_type: "decimal" },
+                { name: "number", display_name: "Number", field_type: "text" },
+                { name: "calc", display_name: "Calc", field_type: "calculations" },
+                { name: "paid", display_name: "Paid", field_type: "number" },
+            ],
+        };
+        const select = (w, label) =>
+            w.findAllComponents({ name: "BaseSelect" }).find((s) => s.props("label") === label);
+        const values = (w, label) =>
+            select(w, label)
+                .props("options")
+                .map((o) => o.value);
+
+        async function mountTb1() {
+            appService.getTableFieldsForApp.mockImplementation((_, tableId) =>
+                Promise.resolve({ data: tableFields[tableId] || [] }),
+            );
+
+            return mountDialog(
+                {
+                    rules: {
+                        table_id: "tb1",
+                        rules: {
+                            auto_number: { field: "nr", prefix: "INV-", padding: 4 },
+                            fetch_from: [{ field: "", link_field: "tb2", col: "" }],
+                        },
+                    },
+                    lines_tables: [],
+                    link_fields: [
+                        { name: "many", display_name: "Many", target_table_id: "tb2" },
+                        {
+                            name: "self",
+                            display_name: "Parent",
+                            target_table_id: "tb1",
+                            single: true,
+                        },
+                        { name: "tb2", display_name: "tb2", target_table_id: "tb2", single: true },
+                    ],
+                },
+                "tb1",
+            );
+        }
+
+        it("fetches a value through a link to one record into a field no other rule fills", async () => {
+            const w = await mountTb1();
+            const field = select(w, "Fill field");
+
+            expect(field.props("options").map((o) => o.value)).toEqual(["note", "amount", "net"]);
+            expect(field.props("options")[0].label).toBe("Note (Text)");
+            expect(select(w, "Through link").props("options")).toEqual([
+                { value: "self", label: "Parent (link to table tb1)" },
+                { value: "tb2", label: "tb2 (link to table tb2)" },
+            ]);
+            expect(values(w, "Take value from")).toEqual(["name", "title", "price"]);
+
+            for (const [into, want] of [
+                ["note", ["name", "title", "price"]],
+                ["net", ["price"]],
+                ["amount", []],
+            ]) {
+                field.vm.$emit("update:modelValue", into);
+                await flushPromises();
+                expect(values(w, "Take value from")).toEqual(want);
+            }
+
+            expect(w.text()).toContain("Fill field");
+            expect(w.text()).toContain("Fetched values are copied when the link is picked.");
+            expect(w.text()).toContain("Rules apply to rows saved from now on.");
+        });
+
+        it("names a row only from a plain field, a dropdown or a link to one record", async () => {
+            const w = await mountTb1();
+
+            expect(values(w, "Name from field")).toEqual([
+                "",
+                "nr",
+                "note",
+                "amount",
+                "net",
+                "kind",
+                "self",
+                "tb2",
+            ]);
+        });
+
+        it("offers no link to the table itself as its parent", async () => {
+            const w = await mountTb1();
+
+            expect(values(w, "Lines of")).toEqual(["many", "tb2"]);
+        });
+
+        it("totals into a number from the lines table chosen", async () => {
+            appService.getTableFieldsForApp.mockImplementation((_, tableId) =>
+                Promise.resolve({ data: tableFields[tableId] || [] }),
+            );
+            appService.saveTableRules.mockResolvedValue({
+                data: { rules: { table_id: "inv", rules: {} }, lines_tables: [], link_fields: [] },
+            });
+            const w = await mountDialog(
+                {
+                    rules: {
+                        table_id: "inv",
+                        rules: {
+                            totals: [
+                                {
+                                    target_field: "net",
+                                    lines_table_id: "items",
+                                    source_field: "a",
+                                    op: "SUM",
+                                },
+                            ],
+                        },
+                    },
+                    lines_tables: [
+                        { table_id: "items", lines_of_table_id: "inv" },
+                        { table_id: "items2", lines_of_table_id: "inv" },
+                    ],
+                    link_fields: [],
+                },
+                "inv",
+            );
+
+            expect(values(w, "Total field")).toEqual(["net", "paid"]);
+            expect(select(w, "Lines table").props("options")).toEqual([
+                { value: "items", label: "Items" },
+                { value: "items2", label: "Credits" },
+            ]);
+
+            select(w, "Lines table").vm.$emit("update:modelValue", "items2");
+            await w.find("[data-test='confirm']").trigger("click");
+            expect(appService.saveTableRules.mock.lastCall[2].totals).toEqual([
+                { target_field: "net", lines_table_id: "items2", source_field: "a", op: "SUM" },
+            ]);
+        });
+
+        it("sends no totals over a table that is no longer its lines", async () => {
+            appService.saveTableRules.mockResolvedValue({
+                data: { rules: { table_id: "inv", rules: {} }, lines_tables: [], link_fields: [] },
+            });
+            const w = await mountDialog(
+                {
+                    rules: {
+                        table_id: "inv",
+                        rules: {
+                            totals: [
+                                {
+                                    target_field: "net",
+                                    lines_table_id: "items",
+                                    source_field: "a",
+                                    op: "SUM",
+                                },
+                            ],
+                        },
+                    },
+                    lines_tables: [],
+                    link_fields: [],
+                },
+                "inv",
+            );
+
+            await w.find("[data-test='confirm']").trigger("click");
+            expect(appService.saveTableRules.mock.lastCall[2].totals).toEqual([]);
         });
     });
 });

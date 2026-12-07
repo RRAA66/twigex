@@ -64,6 +64,49 @@ func (w *workspaceRepository) SaveTableRules(ctx context.Context, r model.Worksp
 	return saveTableRulesTx(ctx, w.Db, r)
 }
 
+func (w *workspaceRepository) UnmarkLines(ctx context.Context, r model.WorkspaceTableRules) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	var raw string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(rules, '{}') FROM workspace_table_rules WHERE table_id = ? FOR UPDATE`, r.LinesOfTableID).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	if err == nil {
+		var parent model.TableRules
+		if err := json.Unmarshal([]byte(raw), &parent); err != nil {
+			return err
+		}
+
+		kept := slices.DeleteFunc(slices.Clone(parent.Totals), func(t model.TableTotalRule) bool { return t.LinesTableID == r.TableID })
+		if len(kept) < len(parent.Totals) {
+			parent.Totals = kept
+			b, err := json.Marshal(parent)
+			if err != nil {
+				return err
+			}
+
+			if _, err := tx.ExecContext(ctx, `UPDATE workspace_table_rules SET rules = ?, updated_at = ? WHERE table_id = ?`,
+				string(b), time.Now().Unix(), r.LinesOfTableID); err != nil {
+				return err
+			}
+		}
+	}
+
+	r.LinesOfTableID, r.LinesLinkField = "", ""
+	if err := saveTableRulesTx(ctx, tx, r); err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
 type execer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }

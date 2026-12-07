@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -126,6 +127,89 @@ func columnInTableRulesTx(ctx context.Context, tx *sql.Tx, c tableColumn) (bool,
 	}
 
 	return false, nil
+}
+
+// tableInRulesTx returns a TableUsedByRulesError when a rule uses the table:
+// its own lines mark, a table marked as its lines, or another table's fetch
+// or name through a link to it.
+func tableInRulesTx(ctx context.Context, tx *sql.Tx, tableID string) error {
+	var table, field string
+	err := tx.QueryRowContext(ctx, `SELECT r.table_id, r.lines_link_field FROM workspace_table_rules r
+		JOIN workspace_tables t ON t.id = r.table_id AND t.deleted_at = 0
+		WHERE (r.table_id = ? AND r.lines_of_table_id <> '') OR r.lines_of_table_id = ?
+		ORDER BY r.table_id = ? DESC, r.table_id LIMIT 1`, tableID, tableID, tableID).Scan(&table, &field)
+	if err == nil {
+		return usedByRuleTx(ctx, tx, table, field)
+	}
+
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	incoming, err := incomingLinkFieldsTx(tx, tableID)
+	if err != nil {
+		return err
+	}
+
+	for _, link := range incoming {
+		columns, err := fieldColumnsTx(ctx, tx, link.id)
+		if err != nil {
+			return err
+		}
+
+		if len(columns) == 0 {
+			continue
+		}
+
+		var raw string
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE(rules, '{}') FROM workspace_table_rules WHERE table_id = ?`, link.tableID).Scan(&raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+
+		if err != nil {
+			return err
+		}
+
+		var rules model.TableRules
+		if err := json.Unmarshal([]byte(raw), &rules); err != nil {
+			return err
+		}
+
+		for _, f := range rules.FetchFrom {
+			if f.LinkField == columns[0].name {
+				return usedByRuleTx(ctx, tx, link.tableID, f.Field)
+			}
+		}
+
+		if rules.NameFrom != nil && rules.NameFrom.Field == columns[0].name {
+			return usedByRuleTx(ctx, tx, link.tableID, "name")
+		}
+	}
+
+	return nil
+}
+
+// usedByRuleTx is the TableUsedByRulesError for a rule of tableID on field,
+// by the names they are shown with.
+func usedByRuleTx(ctx context.Context, tx *sql.Tx, tableID, field string) error {
+	e := &model.TableUsedByRulesError{Table: tableID, Field: field}
+	if d := model.SystemFieldData(tableID, field); d != nil {
+		e.Field = d.DisplayName
+	}
+
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(display_name, ''), name) FROM workspace_tables WHERE id = ?`, tableID).Scan(&e.Table)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(field_display_name, ''), field_name) FROM workspace_fields
+		WHERE table_id = ? AND field_name = ? AND deleted_at = 0 LIMIT 1`, tableID, field).Scan(&e.Field)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	return e
 }
 
 // dropColumnFromAppsTx takes a deleted column out of the apps: the section

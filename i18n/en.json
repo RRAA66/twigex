@@ -2332,6 +2332,54 @@
     "translation": "Rules can be set only on a table that holds lines, or whose lines another table holds."
   },
   {
+    "id": "workspace.table_rules_two_on_field",
+    "translation": "Field \"{{.field}}\" is filled by two rules. Keep one rule per field."
+  },
+  {
+    "id": "workspace.table_rules_number_field",
+    "translation": "Numbering \"{{.field}}\": number a text field that is not a calculation."
+  },
+  {
+    "id": "workspace.table_rules_fetch_link",
+    "translation": "Fetched value \"{{.field}}\": fetch through a link that picks one record, not a dropdown or a link to many records."
+  },
+  {
+    "id": "workspace.table_rules_fetch_col",
+    "translation": "Fetched value \"{{.field}}\": take the value from a text, number, date, checkbox or URL field of the linked table, not from a link, dropdown, file or calculation."
+  },
+  {
+    "id": "workspace.table_rules_fetch_field",
+    "translation": "Fetched value \"{{.field}}\": fill a text field, or a number, date, checkbox or URL field of the same type as the value taken."
+  },
+  {
+    "id": "workspace.table_rules_date_reads_itself",
+    "translation": "Date \"{{.field}}\": its formula can't read the date it sets, nor a date whose formula reads it."
+  },
+  {
+    "id": "workspace.table_rules_total_field",
+    "translation": "Total \"{{.field}}\": fill a number field that is not a calculation, from a number or calculation field of the lines."
+  },
+  {
+    "id": "workspace.table_rules_name_field",
+    "translation": "Name from \"{{.field}}\": take the name from a text, number, date or dropdown field, or from a link that picks one record."
+  },
+  {
+    "id": "workspace.lines_cycle",
+    "translation": "These lines would come round to this table again through other tables. Choose another parent."
+  },
+  {
+    "id": "workspace.lines_too_deep",
+    "translation": "Lines can nest at most 4 tables deep."
+  },
+  {
+    "id": "workspace.table_used_by_rules",
+    "translation": "Table \"{{.table}}\" uses this table in its rules (field \"{{.field}}\"). Change them in \"Lines and rules\" first."
+  },
+  {
+    "id": "workspace.link_used_by_rules",
+    "translation": "A fetched value or the name of this table is taken through this link, which must pick one record. Change the rules in \"Lines and rules\" first."
+  },
+  {
     "id": "workspace.lines_convert_choose",
     "translation": "Apps disagree on a rule. Choose which one wins before converting."
   },

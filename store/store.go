@@ -794,6 +794,9 @@ type WorkspaceStore interface {
 	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
 	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
 	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
+	// UnmarkLines saves a table's rules without its lines mark, and drops
+	// the totals its parent kept over it.
+	UnmarkLines(ctx context.Context, rules model.WorkspaceTableRules) error
 	GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error)
 	ReadLinesSnapshot(ctx context.Context, q model.LinesQuery) (*model.LinesSnapshot, error)
 	ApplyLinesConversion(ctx context.Context, c model.LinesConversionWrite) error

@@ -4243,6 +4243,10 @@ func (w *workspaceRepository) DeleteTable(workspaceID string, tableID string, de
 
 	defer tx.Rollback()
 
+	if err := tableInRulesTx(context.Background(), tx, tableID); err != nil {
+		return nil, err
+	}
+
 	linkedFieldIDs, err := w.deleteTableTx(tx, tableID, deletedAt)
 	if err != nil {
 		return nil, err

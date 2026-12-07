@@ -168,6 +168,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     {{ t("projects.table_rules.rules_heading") }}
                 </h4>
                 <p class="text-xs text-gray-500">{{ t("projects.table_rules.rules_hint") }}</p>
+                <p class="text-xs text-gray-500">{{ t("projects.table_rules.rules_note") }}</p>
 
                 <BaseCheckbox
                     v-model="numbered"
@@ -178,7 +179,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                         v-model="rules.auto_number.field"
                         :label="t('projects.app_builder.auto_number.field_label')"
                         :placeholder="t('projects.app_builder.auto_number.field_placeholder')"
-                        :options="fieldOptions(tableId, ['text'])"
+                        :options="
+                            fieldOptions(
+                                tableId,
+                                (f) => f.field_type === 'text' && isFree(f, rules.auto_number),
+                            )
+                        "
                     />
                     <div>
                         <label
@@ -212,6 +218,23 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <p class="font-medium text-gray-900">
                         {{ t("projects.table_rules.fetch_heading") }}
                     </p>
+                    <p class="text-xs text-gray-500">{{ t("projects.table_rules.fetch_note") }}</p>
+                    <div
+                        v-if="rules.fetch_from.length"
+                        class="flex gap-x-2 text-xs font-medium text-gray-500"
+                        aria-hidden="true"
+                    >
+                        <span class="min-w-0 flex-1">{{
+                            t("projects.table_rules.fetch_field")
+                        }}</span>
+                        <span class="min-w-0 flex-1">{{
+                            t("projects.table_rules.fetch_link")
+                        }}</span>
+                        <span class="min-w-0 flex-1">{{
+                            t("projects.table_rules.fetch_col")
+                        }}</span>
+                        <span class="invisible">{{ t("projects.table_rules.remove") }}</span>
+                    </div>
                     <div
                         v-for="(row, i) in rules.fetch_from"
                         :key="i"
@@ -223,7 +246,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             hide-label
                             :label="t('projects.table_rules.fetch_field')"
                             :placeholder="t('projects.table_rules.fetch_field')"
-                            :options="fieldOptions(tableId)"
+                            :options="fieldOptions(tableId, (f) => valueKind(f) && isFree(f, row))"
                         />
                         <BaseSelect
                             class="min-w-0 flex-1"
@@ -231,7 +254,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             hide-label
                             :label="t('projects.table_rules.fetch_link')"
                             :placeholder="t('projects.table_rules.fetch_link')"
-                            :options="linkFieldOptions"
+                            :options="singleLinkOptions"
                         />
                         <BaseSelect
                             class="min-w-0 flex-1"
@@ -239,7 +262,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             hide-label
                             :label="t('projects.table_rules.fetch_col')"
                             :placeholder="t('projects.table_rules.fetch_col')"
-                            :options="fieldOptions(linkTarget(row.link_field))"
+                            :options="sourceOptions(row)"
                         />
                         <button
                             type="button"
@@ -263,6 +286,25 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ t("projects.table_rules.totals_heading") }}
                     </p>
                     <div
+                        v-if="rules.totals.length"
+                        class="flex gap-x-2 text-xs font-medium text-gray-500"
+                        aria-hidden="true"
+                    >
+                        <span class="min-w-0 flex-1">{{
+                            t("projects.table_rules.total_target")
+                        }}</span>
+                        <span class="min-w-0 flex-1">
+                            {{ t("projects.app_builder.field.agg_op_label") }}
+                        </span>
+                        <span v-if="view.lines_tables.length > 1" class="min-w-0 flex-1">
+                            {{ t("projects.table_rules.total_lines") }}
+                        </span>
+                        <span class="min-w-0 flex-1">{{
+                            t("projects.table_rules.total_source")
+                        }}</span>
+                        <span class="invisible">{{ t("projects.table_rules.remove") }}</span>
+                    </div>
+                    <div
                         v-for="(row, i) in rules.totals"
                         :key="i"
                         class="flex items-center gap-x-2"
@@ -274,7 +316,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :label="t('projects.table_rules.total_target')"
                             :placeholder="t('projects.table_rules.total_target')"
                             :options="
-                                fieldOptions(tableId, ['number', 'decimal', 'calculations', 'text'])
+                                fieldOptions(
+                                    tableId,
+                                    (f) => numberTypes.includes(f.field_type) && isFree(f, row),
+                                )
                             "
                         />
                         <BaseSelect
@@ -285,17 +330,23 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :options="opOptions"
                         />
                         <BaseSelect
+                            v-if="view.lines_tables.length > 1"
+                            class="min-w-0 flex-1"
+                            v-model="row.lines_table_id"
+                            hide-label
+                            :label="t('projects.table_rules.total_lines')"
+                            :options="linesTableOptions"
+                        />
+                        <BaseSelect
                             class="min-w-0 flex-1"
                             v-model="row.source_field"
                             hide-label
                             :label="t('projects.table_rules.total_source')"
                             :placeholder="t('projects.table_rules.total_source')"
                             :options="
-                                fieldOptions(row.lines_table_id, [
-                                    'number',
-                                    'decimal',
-                                    'calculations',
-                                ])
+                                fieldOptions(row.lines_table_id, (f) =>
+                                    [...numberTypes, 'calculations'].includes(f.field_type),
+                                )
                             "
                         />
                         <button
@@ -419,29 +470,64 @@ const opOptions = ["SUM", "AVERAGE", "MIN", "MAX"].map((op) => ({
     label: t.value(`projects.app_builder.field.agg_op_${op.toLowerCase()}`),
 }));
 
-const linkOptions = computed(() =>
-    (view.value?.link_fields || []).map((f) => ({
+// The field types the server accepts for each rule: a fetch copies a value
+// into a field of the same kind or into text.
+const valueKinds = {
+    text: "text",
+    number: "number",
+    decimal: "decimal",
+    date: "date",
+    bool: "bool",
+    checkbox: "bool",
+    url: "url",
+};
+const numberTypes = ["number", "decimal"];
+const nameTypes = ["text", "number", "decimal", "date", "single select"];
+const typeLabels = {
+    text: "types_text",
+    number: "types_number",
+    decimal: "types_decimal",
+    date: "types_date",
+    bool: "types_checkbox",
+    checkbox: "types_checkbox",
+    url: "types_website_url",
+    link: "types_link_to_records",
+    "single select": "types_single_select",
+    calculations: "types_calculations",
+    file: "types_file",
+    assignee: "types_person",
+};
+
+function linkOption(f) {
+    return {
         value: f.name,
         label: t.value("projects.table_rules.link_option", {
             table: tableLabel(f.target_table_id),
             field: f.display_name,
         }),
+    };
+}
+
+const linkOptions = computed(() =>
+    (view.value?.link_fields || [])
+        .filter((f) => f.target_table_id !== props.tableId)
+        .map(linkOption),
+);
+const singleLinkOptions = computed(() =>
+    (view.value?.link_fields || []).filter((f) => f.single).map(linkOption),
+);
+const linesTableOptions = computed(() =>
+    (view.value?.lines_tables || []).map((l) => ({
+        value: l.table_id,
+        label: tableLabel(l.table_id),
     })),
 );
-const linkFieldOptions = computed(() =>
-    (view.value?.link_fields || []).map((f) => ({ value: f.name, label: f.display_name })),
-);
 
-// A link is offered once, with its own name, whether or not the table's
-// fields list it too.
-const nameFromOptions = computed(() => {
-    const links = linkFieldOptions.value;
-    const plain = fieldOptions(props.tableId).filter(
-        (o) => o.value !== "name" && !links.some((l) => l.value === o.value),
-    );
-
-    return [{ value: "", label: t.value("projects.app_builder.none_option") }, ...plain, ...links];
-});
+const nameFromOptions = computed(() => [
+    { value: "", label: t.value("projects.app_builder.none_option") },
+    ...fieldOptions(props.tableId, (f) => nameTypes.includes(f.field_type)),
+    ...singleLinkOptions.value,
+]);
 
 function tableLabel(tableId) {
     const table = tables.value.find((tb) => tb.id === tableId);
@@ -457,12 +543,54 @@ function linkTarget(name) {
     return view.value?.link_fields.find((f) => f.name === name)?.target_table_id || "";
 }
 
-function fieldOptions(tableId, types) {
+function valueKind(field) {
+    return valueKinds[field?.field_type] || "";
+}
+
+function fieldOption(f) {
+    const label = f.display_name || f.name;
+    const type = typeLabels[f.field_type];
+
+    return {
+        value: f.name,
+        label: type ? `${label} (${t.value(`projects.grid_view.${type}`)})` : label,
+    };
+}
+
+function fieldOptions(tableId, keep = () => true) {
     if (tableId && !fields[tableId]) loadFields(tableId);
 
-    return (fields[tableId] || [])
-        .filter((f) => !types || types.includes(f.field_type))
-        .map((f) => ({ value: f.name, label: f.display_name || f.name }));
+    return (fields[tableId] || []).filter(keep).map(fieldOption);
+}
+
+// A field another rule fills is not offered again.
+function isFree(field, rule) {
+    const filled = [
+        numbered.value && rules.auto_number !== rule ? rules.auto_number.field : "",
+        ...rules.fetch_from.filter((r) => r !== rule).map((r) => r.field),
+        ...rules.totals.filter((r) => r !== rule).map((r) => r.target_field),
+    ];
+
+    return !filled.includes(field.name);
+}
+
+// The linked table's values that fit the field filled: the same kind, or
+// any into text. The record's name is offered too.
+function sourceOptions(row) {
+    const tableId = linkTarget(row.link_field);
+
+    if (!tableId) return [];
+    if (!fields[tableId]) loadFields(tableId);
+
+    const into = valueKind((fields[props.tableId] || []).find((f) => f.name === row.field));
+    const name = {
+        name: "name",
+        display_name: t.value("projects.grid_view.name"),
+        field_type: "text",
+    };
+    const fits = (f) => valueKind(f) && (!into || into === "text" || into === valueKind(f));
+
+    return [name, ...(fields[tableId] || [])].filter(fits).map(fieldOption);
 }
 
 async function loadFields(tableId) {
@@ -576,7 +704,12 @@ async function saveRules() {
         const res = await appService.saveTableRules(props.workspaceId, props.tableId, {
             auto_number: numbered.value ? rules.auto_number : null,
             fetch_from: rules.fetch_from.filter((r) => r.field && r.link_field && r.col),
-            totals: rules.totals.filter((r) => r.target_field && r.source_field),
+            totals: rules.totals.filter(
+                (r) =>
+                    r.target_field &&
+                    r.source_field &&
+                    view.value.lines_tables.some((l) => l.table_id === r.lines_table_id),
+            ),
             name_from: rules.name_from ? { field: rules.name_from } : null,
             set_fields: rules.set_fields
                 .filter((r) => r.field && r.source.trim())
