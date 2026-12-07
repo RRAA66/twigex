@@ -37,7 +37,9 @@ func TestFormCalculationExportGolden(t *testing.T) {
 	constant := func(value string) model.FormulaArg { return model.FormulaArg{Type: "const", Value: value} }
 
 	var specs []model.FormulaSpec
-	add := func(name string, args ...model.FormulaArg) { specs = append(specs, model.FormulaSpec{Name: name, Args: args}) }
+	add := func(name string, args ...model.FormulaArg) {
+		specs = append(specs, model.FormulaSpec{Name: name, Args: args})
+	}
 	for _, fn := range []string{"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "SUBTRACT", "DIVIDE"} {
 		add(fn, field("a"), field("b"))
 		add(fn, field("a"), field("b"), field("c"))
