@@ -220,7 +220,6 @@ func TestCreateAppSessionNamesTheRowAfterItsNumberUnlessNamed(t *testing.T) {
 // so together they leave no gap and no double.
 func TestAppSubmitAndDocumentSaveShareOneNumberingPath(t *testing.T) {
 	w := setupNumberedTable(t)
-	mustExec(t, "INSERT INTO workspace_field_sequences (table_id, field_name) VALUES ('t-n', 'number')")
 
 	const each = 10
 	writes := make([]model.AppSessionWrite, each)

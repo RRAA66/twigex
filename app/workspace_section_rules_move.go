@@ -352,9 +352,13 @@ func (a *App) dropTotalsOverNoLines(ctx context.Context, tableIDs []string, move
 				}
 
 				n := ruleNames{tableID: r.TableID, field: a.fieldNames(ctx, r.WorkspaceID)}
-				r.Rules.FromApps.Conflicts = append(r.Rules.FromApps.Conflicts, model.AppRulesConflict{
-					Kind: "totals", Summary: totalText(n, t), Reason: model.AppRulesNotLines,
-				})
+				for _, from := range moves[r.TableID].totals[t.TargetField] {
+					if from.rule == t {
+						r.Rules.FromApps.Conflicts = append(r.Rules.FromApps.Conflicts, model.AppRulesConflict{
+							Kind: "totals", App: from.app, Section: from.section, Summary: totalText(n, t), Reason: model.AppRulesNotLines,
+						})
+					}
+				}
 
 				return true
 			})

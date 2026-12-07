@@ -361,6 +361,9 @@ func TestMovingSectionRulesGivesEachTableTheRulesItsAppsUsed(t *testing.T) {
 	reasons := []string{}
 	for _, c := range customers.FromApps.Conflicts {
 		reasons = append(reasons, c.Kind+":"+c.Reason)
+		if c.App == "" || c.Section == "" {
+			t.Errorf("left out %+v, want the app and section it came from", c)
+		}
 	}
 
 	if len(customers.Totals) != 0 || !slices.Equal(reasons, []string{"name_from:other_section", "totals:not_lines"}) {
