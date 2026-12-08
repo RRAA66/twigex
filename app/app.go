@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twigex/twigex/app/jobs"
@@ -43,6 +45,9 @@ type App struct {
 	LiveKit            *liveKitRooms
 	directCalls        directCallRegistry
 	QueryEngine        QueryEngine
+	// rowFormulas holds each table's row formulas by table id.
+	rowFormulas           sync.Map
+	rowFormulasGeneration atomic.Int64
 }
 
 func (a *App) dbCtx(ctx context.Context) (context.Context, context.CancelFunc) {

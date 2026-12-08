@@ -94,8 +94,8 @@ func (a *App) PrepareTaskExport(ctx context.Context, workspaceIDs []string, user
 	export := a.newTaskExport(user, timezone, clock)
 	// One order runs on every table in the report, so only the columns every
 	// task table has can be sorted on.
-	export.orderSQL = buildSortSQL(filters.Sort, func(name string) bool { return taskReportSortable[name] })
-	if export.orderSQL == buildSortSQL(nil, nil) {
+	export.orderSQL = buildSortSQL(filters.Sort, func(name string) bool { return taskReportSortable[name] }, nil)
+	if export.orderSQL == buildSortSQL(nil, nil, nil) {
 		export.orderSQL = "ORDER BY main.due_date IS NULL, main.due_date, main.created_at, main.id"
 	}
 

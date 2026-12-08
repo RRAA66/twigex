@@ -33,6 +33,9 @@ type DocumentRules interface {
 	// SetFields gives each row the days its table's set-field rules work
 	// out, by field: a day as YYYY-MM-DD, or nil.
 	SetFields(ctx context.Context, tableID string, rules []TableSetField, rows []map[string]any) []map[string]any
+	// RowFormulas names the calculated fields of a table that read nothing
+	// but their own row, which a save stores on any table.
+	RowFormulas(ctx context.Context, tableID string) []string
 }
 
 // RowWriteGuard is what a cell edit checks again once its row is locked,

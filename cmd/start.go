@@ -61,6 +61,7 @@ func startServer(cmd *cobra.Command, args []string) {
 
 	go a.MoveSectionRulesOnce()
 	go a.BackfillLinePositionDates()
+	go a.StoreRowFormulasOnce()
 
 	a.RecordVersion()
 

@@ -19,6 +19,10 @@ func (f fakeOptionStore) IsTableSingleSelect(tableID string) (bool, error) {
 	return tableID == "t-priority" || tableID == "t-status" || tableID == "t-other-options", nil
 }
 
+func (f fakeOptionStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{}, nil
+}
+
 func (f fakeOptionStore) GetOptionTableField(_ context.Context, tableID string) (string, string, error) {
 	switch tableID {
 	case "t-priority":

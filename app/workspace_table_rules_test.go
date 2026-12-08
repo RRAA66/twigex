@@ -435,16 +435,16 @@ func TestATableOfLinesWithNoSortChosenKeepsItsParentsLinesTogether(t *testing.T)
 	known := func(string) bool { return true }
 	chosen := []model.SortParam{{Field: "created_at", Direction: "asc"}}
 
-	if got := a.gridOrder(context.Background(), "t-items", nil, known); got != "ORDER BY lines" {
+	if got := a.gridOrder(context.Background(), "t-items", nil, known, nil); got != "ORDER BY lines" {
 		t.Errorf("no sort chosen gave %q, want the lines order", got)
 	}
 
-	if got, want := a.gridOrder(context.Background(), "t-items", chosen, known), gridSortSQL(chosen, known); got != want {
+	if got, want := a.gridOrder(context.Background(), "t-items", chosen, known, nil), gridSortSQL(chosen, known, nil); got != want {
 		t.Errorf("a chosen sort gave %q, want %q", got, want)
 	}
 
 	a.Store.Workspace = &linesOrderStore{}
-	if got, want := a.gridOrder(context.Background(), "t-other", nil, known), gridSortSQL(nil, known); got != want {
+	if got, want := a.gridOrder(context.Background(), "t-other", nil, known, nil), gridSortSQL(nil, known, nil); got != want {
 		t.Errorf("a table that is not lines gave %q, want %q", got, want)
 	}
 }

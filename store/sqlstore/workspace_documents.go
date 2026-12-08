@@ -32,13 +32,16 @@ type querier interface {
 }
 
 // docTable is a table that takes part in documents: it holds the lines of
-// another table, or another table holds its lines, or it has rules.
+// another table, or another table holds its lines, or it has rules. A table
+// that does none of these but has row formulas is one too, whose saves only
+// store them.
 type docTable struct {
 	id, name    string
 	linesOf     string
 	linkField   string
 	rules       model.TableRules
 	linesTables []string
+	rowFormulas []string
 }
 
 func (t *docTable) isParent() bool {
@@ -70,6 +73,13 @@ func (t *docTable) isDocument() bool {
 func (t *docTable) hasRules() bool {
 	r := t.rules
 	return r.AutoNumber != nil || r.NameFrom != nil || len(r.FetchFrom) > 0 || len(r.SetFields) > 0
+}
+
+// onlyStores answers whether the table takes part only for its row formulas.
+// Its rows keep no history of their saves, as a table without rules never
+// has.
+func (t *docTable) onlyStores() bool {
+	return len(t.rowFormulas) > 0
 }
 
 type rowRef struct {
@@ -165,8 +175,14 @@ func (d *docSave) table(ctx context.Context, q querier, tableID string) (*docTab
 	}
 
 	if !t.isDocument() && !t.hasRules() {
-		d.tables[tableID] = nil
-		return nil, nil
+		if d.w.documentRules != nil {
+			t.rowFormulas = d.w.documentRules.RowFormulas(ctx, tableID)
+		}
+
+		if !t.onlyStores() {
+			d.tables[tableID] = nil
+			return nil, nil
+		}
 	}
 
 	slices.Sort(t.linesTables)
@@ -347,7 +363,7 @@ func (d *docSave) touch(ctx context.Context, q querier, tableID, rowID string, f
 // shows the old values; nothing when no history is kept.
 func (d *docSave) remember(ctx context.Context, tx *sql.Tx, tableID, rowID string) error {
 	t, err := d.table(ctx, tx, tableID)
-	if err != nil || t == nil || d.by == "" {
+	if err != nil || t == nil || t.onlyStores() || d.by == "" {
 		return err
 	}
 
@@ -513,6 +529,10 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 
 		if calculated := rules.Calculate(ctx, t.id, []map[string]any{current}); len(calculated) == 1 {
 			for field, v := range calculated[0] {
+				if t.onlyStores() && !slices.Contains(t.rowFormulas, field) {
+					continue
+				}
+
 				set[field] = v
 				current[field] = v
 			}
@@ -574,7 +594,7 @@ func (d *docSave) changesOf(tableID, id string) *model.RowChanges {
 // keepChanges notes, for the row's history, the fields the caller wrote
 // with their values from before, and the fields the rules worked out.
 func (d *docSave) keepChanges(tableID, id string, row map[string]any, written map[string]bool, worked map[string]any) {
-	if d.by == "" || d.added[tableID+"/"+id] {
+	if d.by == "" || d.added[tableID+"/"+id] || d.tables[tableID].onlyStores() {
 		return
 	}
 
@@ -1262,6 +1282,13 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 	}
 
 	return ids[len(ids)-1], nil
+}
+
+// GetCalculatedTableIDs lists the live tables that have a calculated field.
+func (w *workspaceRepository) GetCalculatedTableIDs(ctx context.Context) ([]string, error) {
+	return queryIDsTx(ctx, w.Db, `SELECT DISTINCT f.table_id FROM workspace_fields f
+		JOIN workspace_tables t ON t.id = f.table_id AND (t.deleted_at IS NULL OR t.deleted_at = 0)
+		WHERE f.field_type = 'calculations' AND f.deleted_at = 0 ORDER BY f.table_id`)
 }
 
 // setDays works out the days a table's set-field rules give its rows; a

@@ -2586,6 +2586,8 @@ func (a *App) UpdateWorkspaceSingleSelectName(ctx context.Context, workspaceID s
 		return nil, model.NewAppError("workspace.single_select_update_failed", http.StatusInternalServerError)
 	}
 
+	a.storeOptionReadersAgain(ctx, workspaceID, LinkedTableID)
+
 	result := map[string]interface{}{
 		"task_id":  taskID,
 		"old_name": oldName,
@@ -2803,6 +2805,10 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	case err != nil:
 		tlog.Errorw("Failed to update task", "workspace_id", workspaceID, "table_id", tableID, "task_id", taskID, "error", err)
 		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	if isOption && field == "name" {
+		a.storeOptionReadersAgain(ctx, workspaceID, tableID)
 	}
 
 	if locksRow {
@@ -3073,13 +3079,18 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 	}
 	// Build the filter using the same approach as GetFilteredTableData so positions match fetchPage.
 	var filter model.SQLFilter
+	var headers []model.WorkspaceHeaders
 	colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName)
-	if cErr == nil && (len(filters.FlatFilters) > 0 || len(filters.Groups) > 0) {
-		headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	filtered := len(filters.FlatFilters) > 0 || len(filters.Groups) > 0
+	if cErr == nil && (filtered || len(filters.Sort) > 0) {
+		headers = a.buildTableHeaders(tableID, colTypes, false, true)
+	}
+
+	if cErr == nil && filtered {
 		filter = a.filterSQLForHeaders(tableID, headers, filters, a.filterLocation(filters, user))
 	}
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes))
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers))
 	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
@@ -3754,7 +3765,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	offset := (page - 1) * limit
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers))
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers), calculatedSet(q.headers))
 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -3889,8 +3900,8 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 
 // gridOrder is gridSortSQL, except that a table of lines with no sort chosen
 // shows each parent's lines together, in their places.
-func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known func(string) bool) string {
-	if buildSortSQL(sort, known) == buildSortSQL(nil, nil) && known("created_at") {
+func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known, calculated func(string) bool) string {
+	if buildSortSQL(sort, known, nil) == buildSortSQL(nil, nil, nil) && known("created_at") {
 		if order, err := a.Store.Workspace.LinesOrderSQL(ctx, tableID); err == nil && order != "" {
 			return order
 		} else if err != nil {
@@ -3898,23 +3909,24 @@ func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortPa
 		}
 	}
 
-	return gridSortSQL(sort, known)
+	return gridSortSQL(sort, known, calculated)
 }
 
 // gridSortSQL orders a grid by the sort asked for or, without one, newest
 // first, so that a task just made is on the first page.
-func gridSortSQL(sort []model.SortParam, known func(string) bool) string {
-	sortSQL := buildSortSQL(sort, known)
-	if sortSQL == buildSortSQL(nil, nil) && known("created_at") {
-		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known)
+func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool) string {
+	sortSQL := buildSortSQL(sort, known, calculated)
+	if sortSQL == buildSortSQL(nil, nil, nil) && known("created_at") {
+		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known, nil)
 	}
 
 	return sortSQL
 }
 
 // buildSortSQL orders by the fields a request asks for that are among the
-// table's columns, as known tells; any other is left out.
-func buildSortSQL(sort []model.SortParam, known func(string) bool) string {
+// table's columns, as known tells; any other is left out. A calculated field
+// is stored as text, so one holding numbers is ordered by their value first.
+func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool) string {
 	validField := regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 	parts := make([]string, 0, len(sort))
 	dir := "ASC"
@@ -3926,6 +3938,10 @@ func buildSortSQL(sort []model.SortParam, known func(string) bool) string {
 		dir = "ASC"
 		if strings.EqualFold(s.Direction, "desc") {
 			dir = "DESC"
+		}
+
+		if calculated != nil && calculated(s.Field) {
+			parts = append(parts, fmt.Sprintf("CAST(NULLIF(main.`%s`, '') AS DECIMAL(30,6)) %s", s.Field, dir))
 		}
 
 		parts = append(parts, fmt.Sprintf("main.`%s` %s", s.Field, dir))
@@ -3944,6 +3960,17 @@ func columnSet(colTypes []*sql.ColumnType) func(string) bool {
 	names := make(map[string]bool, len(colTypes))
 	for _, ct := range colTypes {
 		names[ct.Name()] = true
+	}
+
+	return func(name string) bool { return names[name] }
+}
+
+func calculatedSet(headers []model.WorkspaceHeaders) func(string) bool {
+	names := map[string]bool{}
+	for _, h := range headers {
+		if h.HeaderUsage == "calculations" {
+			names[h.Name] = true
+		}
 	}
 
 	return func(name string) bool { return names[name] }
@@ -4726,6 +4753,7 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 		return model.NewAppError("workspace.field_formula_update_failed", http.StatusInternalServerError)
 	}
 
+	a.forgetRowFormulas(tableID)
 	a.publishProjectChange(ctx, projectChange{kind: "field_formula_updated", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_name": fieldName, "formula": formula}})
 
@@ -4949,6 +4977,7 @@ func (a *App) DeleteWorkspaceTableSingleField(ctx context.Context, workspaceID s
 		return false, model.NewAppError("workspace.single_field_delete_failed", http.StatusInternalServerError)
 	}
 
+	a.storeOptionReadersAgain(ctx, workspaceID, linkedTableID)
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_SINGLE_FIELD", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"delete_id": fieldID, "linked_table_id": linkedTableID}})
 
@@ -4989,6 +5018,7 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 		return nil, model.NewAppError("workspace.table_field_delete_failed", http.StatusInternalServerError)
 	}
 
+	a.forgetRowFormulas(tableID, parentTableID)
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_FIELD", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_id": fieldID, "linked_data": map[string]any{"parent_field_id": parentFieldID, "table_id": parentTableID}}})
 
@@ -6513,6 +6543,11 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 			"linkBothDirections":     linkBothDirections,
 			"formula":                formula,
 		}})
+
+	a.forgetRowFormulas(tableID, linkedTableID)
+	if fieldType == "calculations" && slices.Contains(a.rowFormulasOf(ctx, tableID), fieldName) {
+		a.refreshStoredValues(ctx, workspaceID, tableID, []string{fieldName})
+	}
 
 	return workspaceTableField, nil
 }
