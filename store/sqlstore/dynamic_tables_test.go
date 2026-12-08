@@ -127,26 +127,11 @@ func TestCreateIndexesReportsFailures(t *testing.T) {
 	}
 }
 
-func TestDynamicTablesTakeTheDatabaseCollation(t *testing.T) {
+func TestDynamicTablesTakeTheUsersTableCollation(t *testing.T) {
 	requireDB(t)
 	cleanTables(t, "workspace_tables")
 
-	var charset, collation, utf8mb4Default string
-	if err := testDB.QueryRow("SELECT @@character_set_database, @@collation_database").Scan(&charset, &collation); err != nil {
-		t.Fatalf("read database collation: %v", err)
-	}
-	if err := testDB.QueryRow("SELECT DEFAULT_COLLATE_NAME FROM information_schema.CHARACTER_SETS WHERE CHARACTER_SET_NAME = 'utf8mb4'").Scan(&utf8mb4Default); err != nil {
-		t.Fatalf("read utf8mb4 default: %v", err)
-	}
-
-	want := "utf8mb4_unicode_ci"
-	if want == utf8mb4Default {
-		want = "utf8mb4_bin"
-	}
-	mustExec(t, "ALTER DATABASE `"+testDBName+"` CHARACTER SET utf8mb4 COLLATE "+want)
-	t.Cleanup(func() {
-		_, _ = testDB.Exec("ALTER DATABASE `" + testDBName + "` CHARACTER SET " + charset + " COLLATE " + collation)
-	})
+	want, _ := otherCollation(t)
 
 	inTx := func(create func(*workspaceRepository, *sql.Tx, string) error) func(*workspaceRepository, string) error {
 		return func(w *workspaceRepository, name string) error {
@@ -178,7 +163,7 @@ func TestDynamicTablesTakeTheDatabaseCollation(t *testing.T) {
 			t.Fatalf("read collation of %s: %v", name, err)
 		}
 		if got != want {
-			t.Errorf("%s collation = %s, want the database's %s", name, got, want)
+			t.Errorf("%s collation = %s, want the users table's %s", name, got, want)
 		}
 	}
 }
