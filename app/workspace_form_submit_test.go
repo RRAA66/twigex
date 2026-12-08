@@ -38,6 +38,7 @@ type fakeFormSubmitStore struct {
 	linkedAccess      model.SQLFilter
 	privateView       bool
 	viewShares        []string
+	columns           []*sql.ColumnType
 }
 
 func (f *fakeFormSubmitStore) GetViewVisibility(context.Context, string) (bool, string, error) {
@@ -152,7 +153,7 @@ func (f *fakeFormSubmitStore) CountFormSubmissions(context.Context, string, mode
 }
 
 func (f *fakeFormSubmitStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
-	return nil, nil
+	return f.columns, nil
 }
 
 func (f *fakeFormSubmitStore) GetTasksByIDs(_ context.Context, _ string, ids []string, _ model.SQLFilter) ([]map[string]any, error) {
@@ -1187,5 +1188,87 @@ func TestSubmitFormKeepsASingleLinkFieldToOneRecord(t *testing.T) {
 
 	if _, appErr := submit(a, submitter, model.FormValue{Name: "customer", Value: "row-1"}); appErr != nil {
 		t.Errorf("one record: %v, want accepted", appErr)
+	}
+}
+
+// roleLimitedFormApp is submitApp with a name, a note the submitter's role
+// hides and a price it lets them only read, which has a default.
+func roleLimitedFormApp() (*App, *fakeFormSubmitStore) {
+	note := formTextField("note", false)
+	note.Label = "Note"
+	price := formTextField("price", false)
+	price.Label = "Price"
+	price.DefaultValue = "12"
+	a, ws, _ := submitApp(formTextField("name", false), note, price)
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"note": model.FieldAccessHidden, "price": model.FieldAccessReadOnly}}}
+
+	return a, ws
+}
+
+func TestPublicFormFollowsTheRolesFieldAccess(t *testing.T) {
+	a, _ := roleLimitedFormApp()
+
+	form, appErr := a.GetPublicForm(context.Background(), "token-1", submitter)
+	if appErr != nil {
+		t.Fatalf("GetPublicForm: %v", appErr)
+	}
+
+	got := map[string]bool{}
+	for _, f := range form.Fields {
+		got[f.HeaderName] = f.ReadOnly
+	}
+
+	if _, shown := got["note"]; shown || !got["price"] || got["name"] {
+		t.Errorf("fields by read-only %v, want no note, price read-only and name to fill in", got)
+	}
+}
+
+func TestSubmitFormRefusesAFieldTheRoleLimits(t *testing.T) {
+	for _, sent := range []model.FormValue{{Name: "note", Value: "LEAKNOTE"}, {Name: "price", Value: "77"}} {
+		t.Run(sent.Name, func(t *testing.T) {
+			a, ws := roleLimitedFormApp()
+
+			_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, sent)
+			if appErr == nil || appErr.ID != "workspace.field_not_editable" || appErr.Status != http.StatusForbidden {
+				t.Fatalf("got %v, want 403 workspace.field_not_editable", appErr)
+			}
+
+			if len(ws.created) != 0 {
+				t.Errorf("created %d rows, want none", len(ws.created))
+			}
+		})
+	}
+}
+
+func TestSubmitFormFillsAFieldTheRoleLimitsWithItsDefault(t *testing.T) {
+	a, ws := roleLimitedFormApp()
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "note", Value: ""})
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v", appErr)
+	}
+
+	values := ws.created[0].Values
+	if values["price"] != "12" || values["note"] != nil {
+		t.Errorf("stored %v, want the price's default and no note", values)
+	}
+}
+
+func TestFormSubmissionsLeaveOutTheFieldsTheRoleHides(t *testing.T) {
+	a, ws := roleLimitedFormApp()
+	ws.submissions = []model.WorkspaceFormSubmission{{ID: "s1", FormID: "form-1", TaskID: "task-1"}}
+	ws.rows = []map[string]any{{"id": "task-1", "name": "Order", "note": "LEAKNOTE", "price": "77"}}
+
+	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, submitter)
+	if appErr != nil {
+		t.Fatalf("GetFormSubmissions: %v", appErr)
+	}
+
+	if slices.ContainsFunc(page.Fields, func(f model.WorkspaceFormField) bool { return f.HeaderName == "note" }) {
+		t.Errorf("fields %+v, want no note", page.Fields)
+	}
+
+	if row := page.Items[0].Row; row["note"] != nil || row["price"] != "77" {
+		t.Errorf("row %v, want the price and no note", row)
 	}
 }

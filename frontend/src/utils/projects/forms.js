@@ -244,11 +244,15 @@ function answeredFields(fields) {
     return fields.filter((f) => formFieldType(f) !== "calculated");
 }
 
+// A read-only field is filled by the server, which refuses a value sent for
+// one the submitter's role does not let them edit.
 export function formSubmitFields(fields, values) {
-    return answeredFields(fields).map((f) => ({
-        name: f.header_name,
-        value: submitValue(values[f.header_name]),
-    }));
+    return answeredFields(fields)
+        .filter((f) => !f.read_only)
+        .map((f) => ({
+            name: f.header_name,
+            value: submitValue(values[f.header_name]),
+        }));
 }
 
 // A number as its column stores it: a decimal field is a DECIMAL(20,2), which
