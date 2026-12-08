@@ -55,7 +55,16 @@ describe("viewHeaders", () => {
         const order = [{ name: "headerOrder", value: ["c2", "name", "gone", "c1"] }];
         const { headers } = viewHeaders(table, { order: JSON.stringify(order) });
 
-        expect(headers.map((h) => h.name)).toEqual(["c2", "name", "c1"]);
+        expect(headers.map((h) => h.name)).toEqual(["name", "c2", "c1"]);
+    });
+
+    it("keeps id and then name first however the saved order has them", () => {
+        const withId = { headers: [{ name: "id" }, ...table.headers] };
+        const order = [{ name: "headerOrder", value: ["name", "c2", "id", "c1"] }];
+        const { headers, widths } = viewHeaders(withId, { order: JSON.stringify(order) });
+
+        expect(headers.map((h) => h.name)).toEqual(["id", "name", "c2", "c1"]);
+        expect(widths).toHaveLength(4);
     });
 
     it("keeps the headers as they are when the table sent none", () => {
