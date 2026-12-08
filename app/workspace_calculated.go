@@ -82,6 +82,7 @@ func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCal
 		return nil
 	}
 
+	calcs = inDependencyOrder(calcs)
 	options := a.appOptionNames(ctx)
 	var optionsMu sync.Mutex
 	c := &tableCalculations{meta: meta, calcs: calcs, rollups: rollups, read: map[string]bool{}}
@@ -105,6 +106,52 @@ func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCal
 	}
 
 	return c
+}
+
+// inDependencyOrder puts each calculation after the ones it reads, in name
+// order otherwise. Calculations that read each other in a circle keep their
+// name order at the end, as run's second pass has always treated them.
+func inDependencyOrder(calcs []tableCalculation) []tableCalculation {
+	ordered := make([]tableCalculation, 0, len(calcs))
+	placed := make([]bool, len(calcs))
+	for len(ordered) < len(calcs) {
+		next := -1
+		for i, f := range calcs {
+			if placed[i] {
+				continue
+			}
+
+			ready := true
+			for j, g := range calcs {
+				if i != j && !placed[j] && referencesField(f.spec, g.name) {
+					ready = false
+
+					break
+				}
+			}
+
+			if ready {
+				next = i
+
+				break
+			}
+		}
+
+		if next < 0 {
+			for i, f := range calcs {
+				if !placed[i] {
+					ordered = append(ordered, f)
+				}
+			}
+
+			break
+		}
+
+		placed[next] = true
+		ordered = append(ordered, calcs[next])
+	}
+
+	return ordered
 }
 
 func (c *tableCalculations) rollupOf(name string) *tableRollup {
