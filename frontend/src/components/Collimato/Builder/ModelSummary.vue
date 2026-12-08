@@ -25,11 +25,21 @@ SPDX-License-Identifier: AGPL-3.0-only
                     {{
                         isView
                             ? t("collimato.model_summary.view")
-                            : t("collimato.model_summary.cube")
+                            : t("collimato.model_summary.dataset")
                     }}
                 </span>
-                <span class="truncate text-sm font-medium text-gray-900">
-                    {{ model?.name || file.name }}
+                <span
+                    class="truncate text-sm font-medium text-gray-900"
+                    :title="model?.name || file.name"
+                >
+                    {{ model?.title || model?.name || file.name }}
+                </span>
+                <span
+                    v-if="folderPath"
+                    class="inline-flex shrink-0 items-center gap-x-1 text-xs text-gray-500"
+                >
+                    <FolderIcon class="h-3.5 w-3.5" aria-hidden="true" />
+                    {{ folderPath }}
                 </span>
             </div>
             <button
@@ -45,22 +55,61 @@ SPDX-License-Identifier: AGPL-3.0-only
 
         <!-- Body -->
         <div v-show="open" class="flex min-h-0 flex-1 flex-col">
-            <!-- Structured chips: fills the pane, or yields room when code is open -->
-            <div
-                class="space-y-4 p-3"
-                :class="
-                    showCode ? 'max-h-40 shrink-0 overflow-auto' : 'min-h-0 flex-1 overflow-auto'
-                "
-            >
+            <div class="min-h-0 flex-1 space-y-4 overflow-auto p-3">
+                <p
+                    v-if="modelError"
+                    class="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"
+                >
+                    {{ modelError.message }}
+                </p>
+
+                <div
+                    v-if="nameProblems.length > 0"
+                    class="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"
+                >
+                    <p class="font-medium">{{ t("collimato.model_summary.name_problems") }}</p>
+                    <ul class="mt-1 list-disc pl-5">
+                        <li v-for="problem in nameProblems" :key="problem.kind + problem.saved">
+                            {{
+                                problem.found
+                                    ? t("collimato.model_summary.name_in_other_case", {
+                                          saved: problem.saved,
+                                          found: problem.found,
+                                      })
+                                    : t("collimato.model_summary.name_missing", {
+                                          saved: problem.saved,
+                                      })
+                            }}
+                        </li>
+                    </ul>
+                    <button
+                        v-if="editable && nameProblems.some((problem) => problem.found)"
+                        type="button"
+                        class="mt-2 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-500"
+                        @click="$emit('fix-names')"
+                    >
+                        {{ t("collimato.model_summary.use_database_names") }}
+                    </button>
+                </div>
+
                 <p v-if="!model" class="text-sm text-gray-400">
                     {{ t("collimato.model_summary.unparsable") }}
                 </p>
 
-                <!-- Cube -->
+                <!-- Dataset -->
                 <template v-else-if="!isView">
                     <p class="text-xs text-gray-500">
+                        <template v-if="connectionName">
+                            {{ t("collimato.model_summary.connection") }} ·
+                            <span class="text-gray-700">{{ connectionName }}</span>
+                            <span class="mx-1.5 text-gray-300">|</span>
+                        </template>
                         {{ t("collimato.model_summary.table") }} ·
-                        <span class="font-mono text-gray-700">{{ model.sql_table }}</span>
+                        <span
+                            :class="tableTitle ? 'text-gray-700' : 'font-mono text-gray-700'"
+                            :title="model.sql_table"
+                            >{{ tableTitle || model.sql_table }}</span
+                        >
                     </p>
 
                     <section v-if="model.dimensions?.length">
@@ -70,7 +119,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </h4>
                         <div class="flex flex-wrap gap-1.5">
                             <span v-for="d in model.dimensions" :key="d.name" :class="chipClass">
-                                <span class="font-mono">{{ d.name }}</span>
+                                <span :class="d.title ? '' : 'font-mono'" :title="d.name">{{
+                                    d.title || d.name
+                                }}</span>
                                 <span v-if="d.primary_key" :class="tagClass">PK</span>
                                 <span v-if="d.primary_key && d.public" :class="tagClass">
                                     {{ t("collimato.builder.col_public") }}
@@ -87,7 +138,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </h4>
                         <div class="flex flex-wrap gap-1.5">
                             <span v-for="m in model.measures" :key="m.name" :class="chipClass">
-                                <span class="font-mono">{{ m.name }}</span>
+                                <span :class="m.title ? '' : 'font-mono'" :title="m.name">{{
+                                    m.title || m.name
+                                }}</span>
                                 <span :class="mutedTagClass">{{ m.type }}</span>
                             </span>
                         </div>
@@ -101,7 +154,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <div class="flex flex-wrap gap-1.5">
                             <span v-for="j in model.joins" :key="j.name" :class="chipClass">
                                 <span class="text-gray-400">→</span>
-                                <span class="font-mono">{{ j.name }}</span>
+                                <span :title="j.name">{{ datasetTitles[j.name] || j.name }}</span>
                                 <span :class="mutedTagClass">{{
                                     t("collimato.builder.rel_" + j.relationship)
                                 }}</span>
@@ -112,28 +165,28 @@ SPDX-License-Identifier: AGPL-3.0-only
 
                 <!-- View -->
                 <template v-else>
-                    <section v-if="model.cubes?.length">
+                    <section v-if="model.parts?.length">
                         <h4 :class="groupClass">
-                            {{ t("collimato.model_summary.cubes") }}
-                            <span class="text-gray-400">({{ model.cubes.length }})</span>
+                            {{ t("collimato.model_summary.datasets") }}
+                            <span class="text-gray-400">({{ model.parts.length }})</span>
                         </h4>
                         <div class="space-y-2">
                             <div
-                                v-for="(c, i) in model.cubes"
+                                v-for="(c, i) in model.parts"
                                 :key="i"
                                 class="flex flex-wrap items-center gap-1.5"
                             >
-                                <span class="font-mono text-xs text-gray-600">{{
-                                    c.join_path
+                                <span class="text-xs text-gray-600" :title="c.join_path">{{
+                                    pathTitle(c.join_path)
                                 }}</span>
                                 <span v-if="c.prefix" :class="tagClass">{{
                                     t("collimato.model_summary.prefix")
                                 }}</span>
                                 <span v-for="m in c.includes" :key="m" :class="chipClass">
-                                    <span class="font-mono">{{
+                                    <span :title="m">{{
                                         m === "*"
                                             ? t("collimato.model_summary.all_members_short")
-                                            : m
+                                            : partFieldTitle(c.join_path, m)
                                     }}</span>
                                 </span>
                             </div>
@@ -141,44 +194,61 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </section>
                 </template>
             </div>
-
-            <!-- Advanced: read-only generated YAML that expands to fill -->
-            <div class="flex flex-col border-t" :class="showCode ? 'min-h-0 flex-1' : 'shrink-0'">
-                <button
-                    type="button"
-                    class="flex shrink-0 items-center gap-1 px-3 py-2 text-xs font-medium text-gray-500 hover:text-gray-700"
-                    @click="showCode = !showCode"
-                >
-                    <ChevronRightIcon
-                        class="h-4 w-4 transition-transform duration-200"
-                        :class="showCode ? 'rotate-90' : ''"
-                        aria-hidden="true"
-                    />
-                    {{ t("collimato.model_summary.advanced") }}
-                </button>
-                <pre
-                    v-show="showCode"
-                    class="mx-3 mb-3 min-h-[10rem] flex-1 overflow-auto rounded bg-gray-900 p-3 font-mono text-xs text-gray-100"
-                    >{{ file.content }}</pre>
-            </div>
         </div>
     </div>
 </template>
 
 <script setup>
-import { ref, computed } from "vue";
-import { PencilSquareIcon, ChevronRightIcon } from "@heroicons/vue/20/solid";
+import { computed } from "vue";
+import { PencilSquareIcon, ChevronRightIcon, FolderIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 
 const props = defineProps({
     file: { type: Object, required: true },
+    folderPath: { type: String, default: "" },
+    // The table as its source names it, such as "Marketing › Tasks", when
+    // known.
+    tableTitle: { type: String, default: "" },
+    // The workspace's datasets by name, each with its title and saved model,
+    // to name joins and a view's parts.
+    datasets: { type: Object, default: () => ({}) },
+    connectionName: { type: String, default: "" },
     open: { type: Boolean, default: true },
     editable: { type: Boolean, default: true },
+    // Why the engine cannot use this model, if it cannot: { message }.
+    modelError: { type: Object, default: null },
+    // Names the database does not have as saved (see modelNames.js).
+    nameProblems: { type: Array, default: () => [] },
 });
 
-defineEmits(["edit", "update:open"]);
+const datasetTitles = computed(() => {
+    const titles = {};
 
-const showCode = ref(false);
+    for (const [name, dataset] of Object.entries(props.datasets)) {
+        titles[name] = dataset.title;
+    }
+
+    return titles;
+});
+
+function pathTitle(joinPath) {
+    return (joinPath || "")
+        .split(".")
+        .map((name) => datasetTitles.value[name] || name)
+        .join(" › ");
+}
+
+// partFieldTitle names a field of the last dataset on a view part's path.
+function partFieldTitle(joinPath, fieldName) {
+    const datasetName = (joinPath || "").split(".").at(-1);
+    const model = props.datasets[datasetName]?.model;
+    const fields = (model?.dimensions ?? []).concat(model?.measures ?? []);
+    const field = fields.find((candidate) => candidate.name === fieldName);
+
+    return field?.title || fieldName;
+}
+
+defineEmits(["edit", "update:open", "fix-names"]);
 
 const isView = computed(() => props.file.type === "view");
 const model = computed(() => {

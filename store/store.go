@@ -43,6 +43,7 @@ type Store struct {
 	OIDC           OIDCProviderStore
 	Groups         GroupStore
 	Graph          GraphStore
+	Agents         AgentStore
 }
 
 const (
@@ -193,6 +194,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 		}
 
 		graph := sqlstore.NewGraphRepository(db)
+		agents := sqlstore.NewAgentRepository(db)
 
 		return &Store{
 			DB:             db,
@@ -219,6 +221,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 			OIDC:           oidc,
 			Groups:         groups,
 			Graph:          graph,
+			Agents:         agents,
 		}, nil
 	}
 
@@ -298,6 +301,7 @@ type ActivityStore interface {
 }
 
 type CollimatoStore interface {
+	RenameCubesToDatasets() ([]string, error)
 	CreateConnection(connection model.NewConnection) (*model.Connection, error)
 	GetConnections(workspace string) ([]model.Connection, error)
 	GetConnectionByID(id string) (*model.Connection, error)
@@ -349,6 +353,12 @@ type CollimatoStore interface {
 	GetWorkspaceFile(workspaceID, name, fileType string) (*model.CollimatoWorkspaceFile, error)
 	UpdateWorkspaceFile(file model.CollimatoWorkspaceFile) (*model.CollimatoWorkspaceFile, error)
 	DeleteWorkspaceFile(workspaceID, name, fileType string) error
+	GetFolders(ctx context.Context, workspaceID string) ([]model.CollimatoFolder, error)
+	CreateFolder(ctx context.Context, folder model.CollimatoFolder) (*model.CollimatoFolder, error)
+	UpdateFolder(ctx context.Context, folder model.CollimatoFolder) error
+	DeleteFolder(ctx context.Context, workspaceID, folderID string) error
+	ChangeBuilderModels(ctx context.Context, workspaceID string, changes []model.BuilderModelChange) error
+	GetProjectCatalog(ctx context.Context) (*model.ProjectCatalog, error)
 }
 
 type GraphStore interface {
@@ -560,6 +570,7 @@ type PostStore interface {
 	CreateLinkMetadata(metadata model.LinkMetadata) error
 	GetLinkMetadataByHash(hash int64) (*model.LinkMetadata, error)
 	UpdateLinkMetadata(metadata model.LinkMetadata) error
+	SearchForUser(ctx context.Context, userID string, text string, limit int) ([]model.Post, error)
 }
 
 type MigrationStore interface {
@@ -569,6 +580,7 @@ type MigrationStore interface {
 
 type WorkspaceStore interface {
 	ConvertTaskDatesToDays() error
+	MatchProjectTablesCollation() ([]string, error)
 	RenameTaskAndKanbanSectionTx(workspaceID, tableID, taskID, field, newName, oldName, linkedTableName, linkedTableID string) error
 	CreateTask(workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
 	SyncTaskKanban(workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
@@ -797,4 +809,26 @@ type GroupStore interface {
 	GetSharesForFile(ctx context.Context, fileID string) ([]model.SharedGroup, error)
 	GetIDsForUser(ctx context.Context, userID string) ([]string, error)
 	GetRolesForUser(ctx context.Context, userID string) ([]string, error)
+}
+
+type AgentStore interface {
+	CreateAgent(ctx context.Context, agent model.Agent) error
+	UpdateAgent(ctx context.Context, agent model.Agent) error
+	DeleteAgent(ctx context.Context, id string, deletedAt int64) error
+	GetAgent(ctx context.Context, id string) (*model.Agent, error)
+	GetAgentsForUser(ctx context.Context, userID string) ([]model.Agent, error)
+	CreateThread(ctx context.Context, thread model.AgentThread) error
+	GetThread(ctx context.Context, id string) (*model.AgentThread, error)
+	GetThreadsForUser(ctx context.Context, userID string, archived bool, limit int) ([]model.AgentThread, error)
+	SetThreadReplyStatus(ctx context.Context, threadID string, status string, updatedAt int64) error
+	EndThreadReply(ctx context.Context, threadID string, status string, reason string, updatedAt int64) error
+	ChangeThreadReplyStatus(ctx context.Context, threadID string, fromStatus string, toStatus string, updatedAt int64) (bool, error)
+	MarkWritingRepliesInterrupted(ctx context.Context, updatedAt int64) error
+	DeleteThread(ctx context.Context, threadID string) error
+	RenameThread(ctx context.Context, threadID string, title string) error
+	SetThreadArchivedAt(ctx context.Context, threadID string, archivedAt int64) error
+	AddMessages(ctx context.Context, messages []model.AgentMessage) error
+	GetMessages(ctx context.Context, threadID string) ([]model.AgentMessage, error)
+	GetMessagePage(ctx context.Context, threadID string, beforePosition int, turns int) ([]model.AgentMessage, error)
+	GetMessagesAfter(ctx context.Context, threadID string, afterPosition int) ([]model.AgentMessage, error)
 }

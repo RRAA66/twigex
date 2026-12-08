@@ -101,10 +101,28 @@ SPDX-License-Identifier: AGPL-3.0-only
             />
             <span class="sr-only">{{ getChannelName(item) }}</span>
         </a>
+
+        <template v-if="settingsStore.canUseAgents">
+            <div class="my-1 h-px w-6 bg-gray-200" />
+            <router-link
+                :to="{ name: 'chat-agents' }"
+                :title="t('agents.navigation.title')"
+                :class="[
+                    agentsOpen ? 'bg-gray-100' : 'hover:bg-gray-50',
+                    'relative flex size-10 items-center justify-center rounded-md',
+                ]"
+            >
+                <span class="size-7">
+                    <AgentAvatar />
+                </span>
+                <span class="sr-only">{{ t("agents.navigation.title") }}</span>
+            </router-link>
+        </template>
     </nav>
 </template>
 
 <script setup>
+import { computed } from "vue";
 import { t } from "@/i18n/index.js";
 
 import UserAvatar from "@/components/UserAvatar.vue";
@@ -117,11 +135,14 @@ import {
 import LetterAvatar from "@/components/LetterAvatar.vue";
 import { useChannelsStore } from "@/store/channels";
 import { useMeetingsStore } from "@/store/meetings";
+import { useSettingsStore } from "@/store/settings";
+import AgentAvatar from "@/components/Agents/AgentAvatar.vue";
 import { usePermissions } from "@/composables/usePermissions";
 import { useChatNavigation } from "@/composables/chat/useChatNavigation";
 
 const channelsStore = useChannelsStore();
 const meetingsStore = useMeetingsStore();
+const settingsStore = useSettingsStore();
 const { can } = usePermissions();
 const {
     route,
@@ -134,4 +155,8 @@ const {
     getDirectChannelUser,
     getChannelName,
 } = useChatNavigation();
+
+const agentsOpen = computed(() => {
+    return route.name === "chat-agents" || route.name === "chat-agents-manage";
+});
 </script>

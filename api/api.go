@@ -43,8 +43,8 @@ type Routes struct {
 	Guest             *mux.Router // 'api/guest'
 	Groups            *mux.Router // 'api/groups'
 	Graph             *mux.Router // 'api/graph'
+	Agents            *mux.Router // 'api/agents'
 	LinkPreview       *mux.Router // 'api/link-preview'
-	CubeInternal      *mux.Router // 'api/internal/cube'
 }
 
 func InitAPI(a *app.App) {
@@ -78,8 +78,8 @@ func InitAPI(a *app.App) {
 	api.BaseRoutes.Guest = api.BaseRoutes.APIRoot.PathPrefix("/guest").Subrouter()
 	api.BaseRoutes.Groups = api.BaseRoutes.APIRoot.PathPrefix("/groups").Subrouter()
 	api.BaseRoutes.Graph = api.BaseRoutes.APIRoot.PathPrefix("/graph").Subrouter()
+	api.BaseRoutes.Agents = api.BaseRoutes.APIRoot.PathPrefix("/agents").Subrouter()
 	api.BaseRoutes.LinkPreview = api.BaseRoutes.APIRoot.PathPrefix("/link-preview").Subrouter()
-	api.BaseRoutes.CubeInternal = api.BaseRoutes.APIRoot.PathPrefix("/internal/cube").Subrouter()
 
 	api.initActivity()
 	api.initAuth()
@@ -94,7 +94,6 @@ func InitAPI(a *app.App) {
 	api.initLicense()
 	api.initCollimato()
 	api.initCollimatoAdmin()
-	api.initCubeInternal()
 	api.initChannels()
 	api.initGuest()
 	api.initConfig()
@@ -103,6 +102,7 @@ func InitAPI(a *app.App) {
 	api.initJobs()
 	api.initGroups()
 	api.initGraph()
+	api.initAgents()
 	api.initLinkPreview()
 
 	if !config.IsDev {

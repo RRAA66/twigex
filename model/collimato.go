@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -20,10 +21,8 @@ var (
 var CollimatoDataFolder = "data/collimato/data"
 
 var (
-	CollimatoFileTypeCube   = "cube"
-	CollimatoFileTypeView   = "view"
-	CollimatoFileTypeEnv    = "env"
-	CollimatoFileTypeCubejs = "cubejs"
+	CollimatoFileTypeDataset = "dataset"
+	CollimatoFileTypeView    = "view"
 )
 
 const CollimatoMaxQueryLimit = 50000
@@ -70,6 +69,9 @@ const (
 	SSLModeVerifyCA   = "verify-ca"
 	SSLModeVerifyFull = "verify-full"
 )
+
+// ConnectionCACertKey is where a connection's config keeps its CA certificate.
+const ConnectionCACertKey = "ca_cert"
 
 func SSLModeSupported(mode string) bool {
 	switch mode {
@@ -255,10 +257,35 @@ type DataQuery struct {
 	TimeDimensions []QueryTimeDimension `json:"timeDimensions"`
 	Order          [][]string           `json:"order"`
 	Limit          int                  `json:"limit"`
-	// Ungrouped asks Cube for one result row per source row, without the
-	// GROUP BY it adds otherwise. Only Twigex's own row reads set it; see
-	// QueryData.
+	// Ungrouped asks for one result row per source row, without adding rows
+	// up. Only Twigex's own row reads set it; see QueryData.
 	Ungrouped bool `json:"ungrouped,omitempty"`
+
+	// Reads is what the query reads, found before it is checked against the
+	// asking user's roles. Nil when the query cannot be answered anyway.
+	Reads *QueryReads `json:"-"`
+
+	// RoleFilters are the row rules of the asking user's roles, added by the
+	// role check. They may name a dataset a view is built on, which the
+	// query's own filters may not.
+	RoleFilters []QueryFilter `json:"-"`
+
+	// RolesChecked is set when the query was checked against enterprise roles.
+	// Such a query must then carry its Reads to run, so a model changed after
+	// the check cannot let it through unchecked.
+	RolesChecked bool `json:"-"`
+}
+
+// QueryReads is what a query reads: the view it asks for, if any; every
+// dataset whose rows it reads, also those it only joins through, or for a
+// view all the datasets the view is built on; and for each field it names,
+// the dataset fields its values come from.
+type QueryReads struct {
+	// View is the view the query asks for, or empty for a query on datasets.
+	View string
+
+	Datasets     []string
+	FieldSources map[string][]string
 }
 
 // CollimatoRowsRequest describes rows to read from a dataset. OrderBy must be
@@ -270,6 +297,10 @@ type CollimatoRowsRequest struct {
 	OrderBy string
 	After   string
 	Limit   int
+
+	// Grouped reads one row for each distinct set of field values, for a
+	// field that repeats across rows. It is slower on a large table.
+	Grouped bool
 }
 
 func (q *DataQuery) SetLimit() {
@@ -492,20 +523,37 @@ type DSN struct {
 }
 
 type DatabaseTable struct {
-	ID       string      `json:"id"`
-	Name     string      `json:"name"`
-	Database string      `json:"database"`
-	Tables   []TableName `json:"tables"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Database string `json:"database"`
+
+	// Type is the connection's database type, such as mysql or postgres.
+	Type   string      `json:"type"`
+	Tables []TableName `json:"tables"`
 }
 
 type TableName struct {
 	Name    string         `json:"name"`
 	Columns []ColumnDetail `json:"columns"`
+
+	// Title and Group name a table readably, where its source knows how:
+	// "Tasks" in the group "Marketing" for a project's table.
+	Title string `json:"title,omitempty"`
+	Group string `json:"group,omitempty"`
 }
 
 type ColumnDetail struct {
-	Name string `json:"name"`
-	Type string `json:"type"`
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+	Type  string `json:"type"`
+
+	// PointsTo is the table whose id the column holds, where the source
+	// knows: a task's status points to its table of statuses.
+	PointsTo string `json:"points_to,omitempty"`
+
+	// SuggestedType is the builder's type for the column, or empty when it
+	// cannot be a field.
+	SuggestedType string `json:"suggested_type,omitempty"`
 }
 
 type GenerateModelsResult struct {
@@ -514,24 +562,27 @@ type GenerateModelsResult struct {
 	SkippedColumns map[string][]string `json:"skipped_columns"`
 }
 
-type CubeFile struct {
+// DataModelFile is a saved data model: one made in the builder, with its
+// BuilderModel, or an old one written by hand, with only its Content.
+type DataModelFile struct {
 	Name         string  `json:"name"`
-	Content      string  `json:"content"`
-	Path         string  `json:"path"`
+	Content      string  `json:"content,omitempty"`
 	Type         string  `json:"type"`
 	BuilderModel *string `json:"builder_model,omitempty"`
 }
 
 type Dataset struct {
-	Name         string          `json:"name"`
-	SqlTable     string          `json:"sql_table"`
-	ConnectionID string          `json:"connection_id"`
-	Dimensions   []CubeDimension `json:"dimensions"`
-	Measures     []CubeMeasure   `json:"measures"`
-	Joins        []CubeJoin      `json:"joins,omitempty"`
+	Name         string             `json:"name"`
+	Title        string             `json:"title,omitempty"`
+	FolderID     string             `json:"folder_id,omitempty"`
+	SqlTable     string             `json:"sql_table"`
+	ConnectionID string             `json:"connection_id"`
+	Dimensions   []DatasetDimension `json:"dimensions"`
+	Measures     []DatasetMeasure   `json:"measures"`
+	Joins        []DatasetJoin      `json:"joins,omitempty"`
 }
 
-type CubeDimension struct {
+type DatasetDimension struct {
 	Name       string `json:"name"`
 	SQL        string `json:"sql"`
 	Type       string `json:"type"`
@@ -542,7 +593,7 @@ type CubeDimension struct {
 	Custom bool `json:"custom,omitempty"`
 }
 
-type CubeMeasure struct {
+type DatasetMeasure struct {
 	Name   string `json:"name"`
 	Type   string `json:"type"`
 	SQL    string `json:"sql,omitempty"`
@@ -552,7 +603,7 @@ type CubeMeasure struct {
 	Custom bool `json:"custom,omitempty"`
 }
 
-type CubeJoin struct {
+type DatasetJoin struct {
 	Name         string `json:"name"`
 	Relationship string `json:"relationship"`
 	// ThisColumn/OtherColumn are the structured condition the builder uses; the
@@ -564,36 +615,61 @@ type CubeJoin struct {
 }
 
 type View struct {
-	Name  string        `json:"name"`
-	Cubes []ViewCubeRef `json:"cubes"`
+	Name     string     `json:"name"`
+	Title    string     `json:"title,omitempty"`
+	FolderID string     `json:"folder_id,omitempty"`
+	Parts    []ViewPart `json:"parts"`
 }
 
-type ViewCubeRef struct {
-	// JoinPath is the base cube name, or a dotted path following joins
-	// ("files.channels"). Includes lists member names, or a single "*" for all.
+// CollimatoFolder groups datasets and views in a workspace's lists. Folders
+// nest: ParentID is empty for a folder at the top. They group only; they never
+// grant or limit access.
+type CollimatoFolder struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspace_id"`
+	ParentID    string `json:"parent_id"`
+	Name        string `json:"name"`
+	CreatedBy   string `json:"created_by"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
+// ErrCollimatoFolderNameTaken is a folder name its parent already has, as the
+// database compares names.
+var ErrCollimatoFolderNameTaken = errors.New("another folder in this folder has this name")
+
+var ErrCollimatoFolderLoop = errors.New("a folder cannot be moved into itself")
+
+var ErrCollimatoFolderNotEmpty = errors.New("the folder is not empty")
+
+var ErrDataModelChanged = errors.New("the data model changed since it was read")
+
+// BuilderModelChange replaces a saved model's builder model, but only while it
+// is still Old.
+type BuilderModelChange struct {
+	FileID string
+	Old    string
+	New    string
+}
+
+// CollimatoFolderPatch changes a folder's name, its parent, or both. A nil
+// field is left as it is; an empty ParentID moves the folder to the top.
+type CollimatoFolderPatch struct {
+	Name     *string `json:"name"`
+	ParentID *string `json:"parent_id"`
+}
+
+type DataModelRef struct {
+	Name     string `json:"name"`
+	FileType string `json:"filetype"`
+}
+
+type ViewPart struct {
+	// JoinPath is the base dataset's name, or a dotted path following joins
+	// ("files.channels"). Includes lists field names, or a single "*" for all.
 	JoinPath string   `json:"join_path"`
 	Includes []string `json:"includes"`
 	Prefix   bool     `json:"prefix,omitempty"`
-}
-
-type CubeSchemaFile struct {
-	FileName string `json:"fileName"`
-	Content  string `json:"content"`
-}
-
-// CubeConnection is the database connection Cube.js resolves at query time via
-// its driverFactory for a given workspace and dataSource.
-type CubeConnection struct {
-	Type     string `json:"type"`
-	Host     string `json:"host"`
-	Port     string `json:"port"`
-	Database string `json:"database"`
-	User     string `json:"user"`
-	Password string `json:"password"`
-	// SSLMode and SSLCA are passed through rather than translated here: the
-	// shape a driver wants for TLS belongs with the engine that talks to it.
-	SSLMode string `json:"ssl_mode"`
-	SSLCA   string `json:"ssl_ca,omitempty"`
 }
 
 func (c *Connection) UsesCACertificate() bool {

@@ -18,6 +18,30 @@ var appMigrations = []appMigration{
 	{name: "task_dates_as_days", run: func(a *App) error {
 		return a.Store.Workspace.ConvertTaskDatesToDays()
 	}},
+	{name: "datasets_instead_of_cubes", run: func(a *App) error {
+		keptOldName, err := a.Store.Collimato.RenameCubesToDatasets()
+		if err != nil {
+			return err
+		}
+
+		if len(keptOldName) > 0 {
+			tlog.Infow("Data models that kept their old name, because a file of the plain name exists",
+				"files", keptOldName,
+			)
+		}
+
+		return nil
+	}},
+	{name: "project_tables_collation", run: func(a *App) error {
+		converted, err := a.Store.Workspace.MatchProjectTablesCollation()
+		if len(converted) > 0 {
+			tlog.Infow("Converted project tables to the collation of Twigex's own tables",
+				"tables", len(converted),
+			)
+		}
+
+		return err
+	}},
 }
 
 func (a *App) DoAppMigrations() {

@@ -100,6 +100,106 @@
     "translation": "Sinhronizāciju nevarēja sākt."
   },
   {
+    "id": "agents.disabled",
+    "translation": "Aģenti nav ieslēgti."
+  },
+  {
+    "id": "agents.forbidden",
+    "translation": "Jums nav atļaujas mainīt šo aģentu."
+  },
+  {
+    "id": "agents.get_failed",
+    "translation": "Aģentus nevarēja ielādēt."
+  },
+  {
+    "id": "agents.save_failed",
+    "translation": "Izmaiņas nevarēja saglabāt."
+  },
+  {
+    "id": "agents.delete_failed",
+    "translation": "Sarunu nevarēja izdzēst."
+  },
+  {
+    "id": "agents.not_found",
+    "translation": "Aģents nav atrasts."
+  },
+  {
+    "id": "agents.thread_not_found",
+    "translation": "Saruna nav atrasta."
+  },
+  {
+    "id": "agents.invalid_name",
+    "translation": "Ievadiet nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "agents.invalid_thread_title",
+    "translation": "Ievadiet nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "agents.thread_archived",
+    "translation": "Šī saruna ir arhivēta. Atarhivējiet to, lai turpinātu."
+  },
+  {
+    "id": "agents.instructions_too_long",
+    "translation": "Norādījumi var būt līdz 20 000 rakstzīmēm."
+  },
+  {
+    "id": "agents.model_not_allowed",
+    "translation": "Izvēlieties modeli, ko atļāvis administrators."
+  },
+  {
+    "id": "agents.unknown_tool",
+    "translation": "Viens no izvēlētajiem rīkiem neeksistē."
+  },
+  {
+    "id": "agents.invalid_message",
+    "translation": "Ievadiet ziņu līdz 20 000 rakstzīmēm."
+  },
+  {
+    "id": "agents.reply_in_progress",
+    "translation": "Aģents vēl atbild. Pagaidiet vai apturiet atbildi."
+  },
+  {
+    "id": "agents.nothing_to_summarize",
+    "translation": "Vēl nav ko apkopot. Kopsavilkums aptver sarunu pirms pēdējā jautājuma."
+  },
+  {
+    "id": "agents.no_approval_waiting",
+    "translation": "Šī darbība jau ir apstiprināta vai noraidīta."
+  },
+  {
+    "id": "agents.approval_not_found",
+    "translation": "Šī darbība vairs negaida apstiprinājumu."
+  },
+  {
+    "id": "agents.agent_unavailable",
+    "translation": "Šis aģents vairs nav pieejams."
+  },
+  {
+    "id": "agents.api_key_needed",
+    "translation": "Ievadiet API atslēgu vēlreiz: tā tiek saglabāta tikai tad, ja pakalpojuma veids un adrese nemainās."
+  },
+  {
+    "id": "agents.invalid_provider",
+    "translation": "Pārbaudiet pakalpojuma sniedzēju: tam vajadzīgs nosaukums, zināms veids, derīga tīmekļa adrese, kur tā nepieciešama, un vismaz viens modelis."
+  },
+  {
+    "id": "agents.invalid_access",
+    "translation": "Izvēlieties, kas var lietot un veidot aģentus, no piedāvātajām iespējām."
+  },
+  {
+    "id": "agents.models_failed",
+    "translation": "Neizdevās ielādēt modeļus. Pārbaudiet adresi un API atslēgu."
+  },
+  {
+    "id": "agents.invalid_limits",
+    "translation": "Pārbaudiet ierobežojumus: soļi 1–50, tokeni 1000–10 000 000, laiks 10–3600 sekundes."
+  },
+  {
+    "id": "agents.invalid_agent_limits",
+    "translation": "Aģenta paša ierobežojumi var būt tikai zemāki par visu aģentu ierobežojumiem: ne vairāk kā {{.Steps}} soļi, {{.Tokens}} tokeni un {{.Seconds}} sekundes. Atstājiet lauku tukšu, lai izmantotu visu aģentu ierobežojumu."
+  },
+  {
     "id": "graph.disabled",
     "translation": "Zināšanu grafs nav ieslēgts."
   },
@@ -508,10 +608,6 @@
     "translation": "Jums nav atļaujas pārvaldīt savienojumus."
   },
   {
-    "id": "connection.not_found",
-    "translation": "Pieprasīto savienojumu neizdevās atrast."
-  },
-  {
     "id": "connection.ssl_mode_unsupported",
     "translation": "Šis šifrēšanas režīms nav atpazīts. Izvēlieties kādu no norādītajiem pārbaudes līmeņiem."
   },
@@ -660,6 +756,38 @@
     "translation": "Lomu pārvaldībai nepieciešams maksas plāns."
   },
   {
+    "id": "datamodel.changed",
+    "translation": "Kāds cits vienlaikus mainīja šos datu modeļus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "datamodel.not_found",
+    "translation": "Datu modelis neeksistē."
+  },
+  {
+    "id": "datamodel.table_not_found",
+    "translation": "Datu modeļa tabulas vairs nav tā savienojumā."
+  },
+  {
+    "id": "datamodel.column_not_found",
+    "translation": "Tabulā nav kolonnas ar šādu nosaukumu, no kuras var izveidot lauku: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.join_other_connection",
+    "translation": "Savienot var tikai datu kopas, kas ir vienā savienojumā."
+  },
+  {
+    "id": "datamodel.join_not_found",
+    "translation": "Datu kopai nav savienojuma ar šo datu kopu."
+  },
+  {
+    "id": "datamodel.join_used_by_view",
+    "translation": "Šim savienojumam seko skats, tāpēc to nevar noņemt: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.model_has_errors",
+    "translation": "Datu modelis nedarbotos: {{.Detail}}"
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Diviem šī datu modeļa laukiem ir vienāds nosaukums. Piešķiriet katram laukam savu nosaukumu."
   },
@@ -677,11 +805,7 @@
   },
   {
     "id": "datamodel.delete_has_dependents",
-    "translation": "Šo kubu nevar dzēst, jo citi kubi vai skati joprojām no tā ir atkarīgi."
-  },
-  {
-    "id": "datamodel.file_create_failed",
-    "translation": "Neizdevās izveidot datu modeļa failu. Lūdzu, mēģiniet vēlreiz."
+    "translation": "Šo datu kopu nevar dzēst, jo citas datu kopas vai skati joprojām no tās ir atkarīgi."
   },
   {
     "id": "datamodel.file_read_failed",
@@ -1068,6 +1192,10 @@
     "translation": "Neizdevās iegūt darba vides lietotāju. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "collimato.permission_check_failed",
+    "translation": "Neizdevās pārbaudīt piekļuvi šiem datiem. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
     "id": "collimato.roles_failed",
     "translation": "Neizdevās iegūt darba vides lomas. Lūdzu, mēģiniet vēlreiz."
   },
@@ -1098,6 +1226,42 @@
   {
     "id": "collimato.forbidden",
     "translation": "Jums nav atļaujas piekļūt šai darba videi."
+  },
+  {
+    "id": "collimato.twigex_data_failed",
+    "translation": "Neizdevās nolasīt Twigex datus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "collimato.twigex_data.disabled",
+    "translation": "Šajā serverī Twigex dati ir izslēgti."
+  },
+  {
+    "id": "collimato.twigex_data.not_allowed",
+    "translation": "Twigex dati atļauj tikai savas kolonnas bez paša rakstīta SQL: {{.Detail}}"
+  },
+  {
+    "id": "collimato.folder.invalid_name",
+    "translation": "Mapes nosaukumam jābūt no 1 līdz 100 rakstzīmēm garam."
+  },
+  {
+    "id": "collimato.folder.not_found",
+    "translation": "Mape vairs nepastāv. Atsvaidziniet lapu un mēģiniet vēlreiz."
+  },
+  {
+    "id": "collimato.folder.name_taken",
+    "translation": "Mape ar šādu nosaukumu tur jau ir."
+  },
+  {
+    "id": "collimato.folder.not_empty",
+    "translation": "Dzēst var tikai tukšu mapi. Vispirms pārvietojiet no tās mapes, datu kopas un skatus."
+  },
+  {
+    "id": "collimato.folder.invalid_parent",
+    "translation": "Mapi nevar pārvietot pašu sevī vai mapē, kas ir tās iekšpusē."
+  },
+  {
+    "id": "collimato.folder.failed",
+    "translation": "Neizdevās saglabāt mapes. Lūdzu, mēģiniet vēlreiz."
   },
   {
     "id": "collimato.create_failed",
@@ -2110,5 +2274,57 @@
   {
     "id": "channel.role_invalid",
     "translation": "Šī nav derīga kanāla loma."
+  },
+  {
+    "id": "collimato.query.unknown_field",
+    "translation": "Šis grafiks izmanto lauku {{.Detail}}, kura datu modelī vairs nav."
+  },
+  {
+    "id": "collimato.query.unsupported_model",
+    "translation": "Šis grafiks izmanto lauku {{.Detail}} no datu modeļa, kas rakstīts iepriekšējam analītikas dzinējam un vairs netiek atbalstīts. Izveidojiet datu modeli no jauna datu modeļu veidotājā."
+  },
+  {
+    "id": "collimato.query.model_error",
+    "translation": "Datu modelī {{.Detail}} ir kļūda. Atveriet to datu modeļu veidotājā, lai to izlabotu."
+  },
+  {
+    "id": "collimato.query.needs_primary_key",
+    "translation": "Šim grafikam datu modelim {{.Detail}} nepieciešama primārā atslēga. Datu modeļu veidotājā atzīmējiet kādu no tā laukiem kā primāro atslēgu."
+  },
+  {
+    "id": "collimato.query.no_join_path",
+    "translation": "Šī grafika lauki ir no datu modeļiem, kas nav savienoti. Pievienojiet savienojumu datu modeļu veidotājā."
+  },
+  {
+    "id": "collimato.query.different_connections",
+    "translation": "Šī grafika lauki ir no dažādiem datubāzes savienojumiem, kurus nevar apvienot vienā grafikā."
+  },
+  {
+    "id": "collimato.query.view_mixed",
+    "translation": "Skata laukus nevar apvienot ar citu datu modeļu laukiem vienā grafikā."
+  },
+  {
+    "id": "collimato.query.connection_missing",
+    "translation": "Datubāzes savienojums, no kura nāk šī grafika dati, vairs nepastāv, vai arī tā datubāzes veids netiek atbalstīts."
+  },
+  {
+    "id": "collimato.query.time_limit",
+    "translation": "Vaicājums ilga vairāk nekā 10 minūtes un tika apturēts."
+  },
+  {
+    "id": "collimato.query.invalid_request",
+    "translation": "Šī grafika iestatījumus nevarēja pārvērst vaicājumā ({{.Detail}})."
+  },
+  {
+    "id": "collimato.model.written_by_hand",
+    "translation": "{{.Name}} tika rakstīts ar roku iepriekšējam analītikas dzinējam un vairs netiek atbalstīts. Izveidojiet to no jauna datu modeļu veidotājā."
+  },
+  {
+    "id": "collimato.model.cannot_read",
+    "translation": "{{.Name}} nevarēja nolasīt: {{.Detail}}"
+  },
+  {
+    "id": "collimato.model.has_errors",
+    "translation": "{{.Name}} ir kļūdas, un to nevar izmantot, kamēr tās nav izlabotas: {{.Detail}}"
   }
 ]
