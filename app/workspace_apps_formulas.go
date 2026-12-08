@@ -63,6 +63,10 @@ func appCalculationOf(spec appFormula, fields []model.WorkspaceAppSectionField, 
 		return exprResultText(result), true
 	}
 
+	if n, isNumber := result.(float64); isNumber {
+		result = exprPrecision15(n)
+	}
+
 	return formulaText(result), true
 }
 

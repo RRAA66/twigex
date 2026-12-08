@@ -70,6 +70,9 @@ func TestAStoredCalculationKeepsFifteenDigitsAsTheBrowserShowsIt(t *testing.T) {
 			"qty":   {FieldType: "decimal"},
 			"rate":  {FieldType: "decimal"},
 			"total": {FieldType: "calculations", Formula: expression("[qty] * [rate]")},
+			"product": {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "PRODUCT", Args: []model.FormulaArg{
+				{Type: "field", Value: "qty"}, {Type: "field", Value: "rate"},
+			}}},
 		},
 	}}
 	a := &App{}
@@ -77,8 +80,8 @@ func TestAStoredCalculationKeepsFifteenDigitsAsTheBrowserShowsIt(t *testing.T) {
 
 	for _, c := range []struct{ qty, rate, want string }{{"3.5", "1.21", "4.235"}, {"0.1", "3", "0.3"}} {
 		got := documentRules{a}.Calculate(context.Background(), "t-items", []map[string]any{{"id": "l1", "qty": c.qty, "rate": c.rate}})
-		if got[0]["total"] != c.want {
-			t.Errorf("%s * %s stored as %q, want %q", c.qty, c.rate, got[0]["total"], c.want)
+		if got[0]["total"] != c.want || got[0]["product"] != c.want {
+			t.Errorf("%s * %s stored as %q and %q, want %q", c.qty, c.rate, got[0]["total"], got[0]["product"], c.want)
 		}
 	}
 }
