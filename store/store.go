@@ -806,6 +806,9 @@ type WorkspaceStore interface {
 	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
 	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
 	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
+	// SaveTableRuleSet saves a table's rules only: its lines mark belongs to
+	// a conversion or an unmark, which a save read before them must not undo.
+	SaveTableRuleSet(ctx context.Context, rules model.WorkspaceTableRules) error
 	// UnmarkLines saves a table's rules without its lines mark, and drops
 	// the totals its parent kept over it.
 	UnmarkLines(ctx context.Context, rules model.WorkspaceTableRules) error

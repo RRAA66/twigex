@@ -14,6 +14,7 @@ vi.mock("@/services/appService", () => ({
         getTableFieldsForApp: vi.fn(() => Promise.resolve({ data: [] })),
         saveTableRules: vi.fn(),
         previewSetField: vi.fn(),
+        unmarkLines: vi.fn(),
     },
 }));
 
@@ -41,7 +42,7 @@ const convertedView = {
     ],
 };
 
-async function mountDialog(view, tableId = "items") {
+async function mountDialog(view, tableId = "items", dialog = null) {
     setActivePinia(createPinia());
     appService.getTableRules.mockResolvedValue({ data: view });
     appService.getAllTablesForUser.mockResolvedValue({
@@ -58,11 +59,12 @@ async function mountDialog(view, tableId = "items") {
         props: { open: true, workspaceId: "ws", tableId, tableName: "Items" },
         global: {
             stubs: {
-                FormDialog: {
+                FormDialog: dialog || {
                     template: `<div><slot /><button data-test="confirm" @click="$emit('confirm')" /></div>`,
                 },
             },
         },
+        attachTo: dialog ? document.body : undefined,
     });
 
     await flushPromises();
@@ -135,6 +137,25 @@ describe("TableRulesDialog", () => {
         await w.find("[data-test='confirm']").trigger("click");
 
         expect(appService.saveTableRules.mock.calls[0][2].name_from).toEqual({ field: "number" });
+    });
+
+    it("unmarks lines without also saving the rules the dialog read before", async () => {
+        appService.saveTableRules.mockClear();
+        appService.unmarkLines.mockResolvedValue({
+            data: { ...convertedView, rules: { ...convertedView.rules, lines_of_table_id: "" } },
+        });
+        const w = await mountDialog(convertedView, "items", {
+            template: `<form @submit.prevent="$emit('confirm')"><slot /></form>`,
+        });
+
+        const unmark = w.findAll("button").find((b) => b.text() === "Unmark");
+
+        await unmark.trigger("click");
+        await flushPromises();
+
+        expect(appService.unmarkLines).toHaveBeenCalledWith("ws", "items");
+        expect(appService.saveTableRules).not.toHaveBeenCalled();
+        w.unmount();
     });
 
     it("shows no report for a table never converted", async () => {

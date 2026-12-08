@@ -207,6 +207,14 @@ func (f *fakeLinesStore) SaveTableRules(_ context.Context, r model.WorkspaceTabl
 	return nil
 }
 
+func (f *fakeLinesStore) SaveTableRuleSet(_ context.Context, r model.WorkspaceTableRules) error {
+	saved := f.rules[r.TableID]
+	saved.TableID, saved.WorkspaceID, saved.Rules = r.TableID, r.WorkspaceID, r.Rules
+	f.rules[r.TableID] = saved
+
+	return nil
+}
+
 func (f *fakeLinesStore) GetAppLinePairs(context.Context, string) ([]model.AppLinePair, error) {
 	return []model.AppLinePair{
 		{AppID: "a1", WorkspaceID: "ws", TableID: "t-items", ParentTableID: "t-inv"},
@@ -467,6 +475,14 @@ func (f *setFieldsStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, err
 
 func (f *setFieldsStore) SaveTableRules(_ context.Context, r model.WorkspaceTableRules) error {
 	f.rules[r.TableID] = r
+	return nil
+}
+
+func (f *setFieldsStore) SaveTableRuleSet(_ context.Context, r model.WorkspaceTableRules) error {
+	saved := f.rules[r.TableID]
+	saved.TableID, saved.WorkspaceID, saved.Rules = r.TableID, r.WorkspaceID, r.Rules
+	f.rules[r.TableID] = saved
+
 	return nil
 }
 

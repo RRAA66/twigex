@@ -3136,6 +3136,13 @@ function addFieldColumn(newFieldData) {
         setFullViewHeaders.value = [...setFullViewHeaders.value, newFieldData];
     }
 
+    // A page read again keeps only the fields of the table as loaded.
+    const table = workspaces.value.find((t) => t.id === route.params.tid);
+
+    if (table && !table.headers?.some((h) => h.name === newFieldData.name)) {
+        table.headers = [...(table.headers || []), newFieldData];
+    }
+
     const column = newFieldColumn(newFieldData.header_type);
 
     newFieldData.header_type = column.headerType;

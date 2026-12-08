@@ -47,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
                 <div class="flex gap-x-2">
                     <BaseButton
+                        type="button"
                         variant="secondary"
                         size="small"
                         :is-disabled="!chosenLink || busy"
@@ -57,6 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </BaseButton>
                     <BaseButton
                         v-if="preview"
+                        type="button"
                         size="small"
                         :is-disabled="busy"
                         :is-loading="converting"
@@ -66,6 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </BaseButton>
                     <BaseButton
                         v-if="marked"
+                        type="button"
                         variant="secondary"
                         size="small"
                         :is-disabled="busy"
