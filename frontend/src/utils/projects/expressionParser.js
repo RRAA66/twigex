@@ -345,6 +345,55 @@ function datePart(part) {
     };
 }
 
+// EDATE: the day is kept, or the last day of the month where it has fewer.
+function addMonths(date, months) {
+    if (Math.abs(months) > 120000) return NUM;
+    const total = date.getFullYear() * 12 + date.getMonth() + months;
+    const year = Math.floor(total / 12);
+    const month = total - year * 12;
+
+    if (year < 1900 || year > 9999) return NUM;
+    const last = new Date(year, month + 1, 0).getDate();
+
+    return new Date(
+        year,
+        month,
+        Math.min(date.getDate(), last),
+        date.getHours(),
+        date.getMinutes(),
+        date.getSeconds(),
+        date.getMilliseconds(),
+    );
+}
+
+// A date's day on the wall clock, counted from 1970-01-01.
+const dayNumber = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY_MS;
+
+// 1970-01-01 was a Thursday.
+const isWorkday = (day) => {
+    const weekday = ((day % 7) + 7 + 4) % 7;
+
+    return weekday !== 0 && weekday !== 6;
+};
+
+// FLOOR or CEILING to a multiple of the significance, 1 when left out. A
+// positive number with a negative significance is #NUM!; a zero significance
+// gives 0 for CEILING and #DIV/0! for FLOOR.
+function multipleFn(ceiling) {
+    return (args) => {
+        const n = toNum(args[0]);
+        const sig = args.length > 1 ? toNum(args[1]) : 1;
+        const err = firstError([n, sig]);
+
+        if (err) return err;
+        if (sig === 0) return ceiling ? 0 : DIV0;
+        if (n > 0 && sig < 0) return NUM;
+        const steps = Number((n / sig).toPrecision(15));
+
+        return Number(((ceiling ? Math.ceil(steps) : Math.floor(steps)) * sig).toPrecision(15));
+    };
+}
+
 // WEEKDAY's types: the day of the week, Sunday being 0, that counts as 1.
 const WEEK_STARTS = { 1: 0, 2: 1, 11: 1, 12: 2, 13: 3, 14: 4, 15: 5, 16: 6, 17: 0 };
 
@@ -496,6 +545,136 @@ const BUILTIN_FUNCTIONS = {
         const start = WEEK_STARTS[type];
 
         return start === undefined ? NUM : ((d.getDay() - start + 7) % 7) + 1;
+    },
+    IFERROR: (args) => (isFormulaError(args[0]) ? (args[1] ?? null) : args[0]),
+    ISBLANK: (args) => isBlank(args[0]),
+    SWITCH: (args) => {
+        if (args.length < 3) return VALUE;
+        if (isFormulaError(args[0])) return args[0];
+        let rest = args.slice(1);
+
+        while (rest.length >= 2) {
+            if (!isFormulaError(rest[0]) && compare(args[0], rest[0]) === 0) return rest[1];
+            rest = rest.slice(2);
+        }
+
+        return rest.length === 1 ? rest[0] : VALUE;
+    },
+    MOD: (args) => binary("%", args[0] ?? null, args[1] ?? null),
+    INT: (args) => {
+        const n = toNum(args[0]);
+
+        return isFormulaError(n) ? n : Math.floor(Number(n.toPrecision(15)));
+    },
+    FLOOR: multipleFn(false),
+    CEILING: multipleFn(true),
+    VALUE: (args) => (typeof args[0] === "boolean" ? VALUE : toNum(args[0])),
+    DATEADD: (args) => {
+        const d = toDate(args[0]);
+        const n = toNum(args[1]);
+        const unit = isBlank(args[2]) ? "days" : toText(args[2]);
+        const err = firstError([d, n, unit]);
+
+        if (err) return err;
+
+        switch (unit.trim().toLowerCase()) {
+            case "days":
+            case "day":
+                return addDays(d, n);
+            case "months":
+            case "month":
+                return addMonths(d, Math.trunc(n));
+            case "years":
+            case "year":
+                return addMonths(d, Math.trunc(n) * 12);
+            default:
+                return NUM;
+        }
+    },
+    // From a weekend day the move starts from the working day it leads away
+    // from, so Saturday plus one is Monday and Saturday minus one is Friday.
+    WORKDAY: (args) => {
+        const d = toDate(args[0]);
+        const days = wholeArg(args, 1, 0);
+        const err = firstError([d, days]);
+
+        if (err) return err;
+        if (days === 0) return d;
+        if (Math.abs(days) > 3700000) return NUM;
+        const step = days < 0 ? -1 : 1;
+        const origin = dayNumber(d);
+        let day = origin;
+
+        while (!isWorkday(day)) day -= step;
+        const remaining = Math.abs(days);
+
+        day += Math.floor(remaining / 5) * 7 * step;
+        for (let i = 0; i < remaining % 5; i++) {
+            day += step;
+            while (!isWorkday(day)) day += step;
+        }
+
+        return addDays(d, day - origin);
+    },
+    NETWORKDAYS: (args) => {
+        const start = toDate(args[0]);
+        const end = toDate(args[1]);
+        const err = firstError([start, end]);
+
+        if (err) return err;
+        let from = dayNumber(start);
+        let to = dayNumber(end);
+        const sign = to < from ? -1 : 1;
+
+        if (to < from) [from, to] = [to, from];
+        const size = to - from + 1;
+        const weeks = Math.floor(size / 7);
+        let count = weeks * 5;
+
+        for (let i = 0; i < size % 7; i++) {
+            if (isWorkday(from + weeks * 7 + i)) count++;
+        }
+
+        return sign * count;
+    },
+    // A case-sensitive search. Not found, and a start past the end, are
+    // #VALUE!.
+    FIND: (args) => {
+        const needle = toText(args[0]);
+        const text = toText(args[1]);
+        const start = wholeArg(args, 2, 1);
+        const err = firstError([needle, text, start]);
+
+        if (err) return err;
+        if (start < 1 || start > text.length) return VALUE;
+        const at = text.indexOf(needle, start - 1);
+
+        return at < 0 ? VALUE : at + 1;
+    },
+    // Replaces every match of old, or only the nth when it is given. An empty
+    // old leaves the text as it is.
+    SUBSTITUTE: (args) => {
+        const text = toText(args[0]);
+        const old = toText(args[1]);
+        const repl = toText(args[2]);
+        const nth = wholeArg(args, 3, 0);
+        const err = firstError([text, old, repl, nth]);
+
+        if (err) return err;
+        if (args.length > 3 && nth < 1) return VALUE;
+        if (old === "") return text;
+        if (args.length <= 3) return text.split(old).join(repl);
+        let from = 0;
+
+        for (let i = 1; i <= nth; i++) {
+            const at = text.indexOf(old, from);
+
+            if (at < 0) return text;
+            if (i === nth) return text.slice(0, at) + repl + text.slice(at + old.length);
+            from = at + old.length;
+        }
+
+        return text;
     },
 };
 

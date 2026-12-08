@@ -80,6 +80,9 @@ func TestRollupValuesAreWorkedOutFromTheLinkedLiveRows(t *testing.T) {
 		{"min", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "MIN"}, map[string]string{"c1": "4"}, true},
 		{"max of a date", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "issued", Op: "MAX"}, map[string]string{"c1": "2026-05-01", "c2": "2026-02-01"}, false},
 		{"count", model.RollupSpec{TableID: "t-i", LinkField: "customer", Op: "COUNT"}, map[string]string{"c1": "2", "c2": "1"}, true},
+		{"count of filled counts only the totals that are there", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "COUNTA"}, map[string]string{"c1": "2", "c2": "0"}, true},
+		{"count of different values", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "issued", Op: "COUNT_DISTINCT"}, map[string]string{"c1": "2", "c2": "1"}, true},
+		{"join lists the values in order", model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "name", Op: "JOIN"}, map[string]string{"c1": "invoice i1, invoice i2", "c2": "invoice i4"}, false},
 	}
 
 	for _, tc := range cases {
@@ -241,5 +244,44 @@ func TestRollupParentsAreTheRowsWhoseRollupsReadTheChangedRows(t *testing.T) {
 	mustExec(t, "DELETE FROM zz_roll_ic WHERE table_item_id = 'i1'")
 	if got := parents("t-i", "i1"); len(got) != 0 {
 		t.Errorf("parents of a row taken out of its link = %v, so they must be asked for before the change", got)
+	}
+}
+
+func TestAJoinRollupListsOnlyTheLinkedRowsTheScopeKeeps(t *testing.T) {
+	w := setupRollups(t)
+	rollups := []model.RollupSpec{
+		{TableID: "t-i", LinkField: "customer", SourceField: "name", Op: "JOIN"},
+		{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "COUNTA"},
+	}
+
+	got, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+		TableID: "t-c", Rollups: rollups, RowIDs: []string{"c1"}, Scope: map[string]model.SQLFilter{"t-i": {SQL: "main.id IN (?)", Args: []any{"i2"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got[0].Values["c1"] != "invoice i2" || got[1].Values["c1"] != "1" {
+		t.Errorf("join = %q, filled = %q; want only invoice i2 and 1", got[0].Values["c1"], got[1].Values["c1"])
+	}
+}
+
+func TestAJoinRollupStopsAtItsLongestText(t *testing.T) {
+	w := setupRollups(t)
+	for i := range 200 {
+		id := "long" + strconv.Itoa(i)
+		mustExec(t, "INSERT INTO zz_roll_i (id, name, deleted_at) VALUES (?, ?, 0)", id, "a long invoice name "+id)
+		mustExec(t, "INSERT INTO zz_roll_ic (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES (UUID(), 't-i', ?, 'l-ic', 'c3')", id)
+	}
+
+	got, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+		TableID: "t-c", Rollups: []model.RollupSpec{{TableID: "t-i", LinkField: "customer", SourceField: "name", Op: "JOIN"}}, RowIDs: []string{"c3"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n := len([]rune(got[0].Values["c3"])); n == 0 || n > rollupJoinLength {
+		t.Errorf("joined text is %d characters, want 1 to %d", n, rollupJoinLength)
 	}
 }

@@ -6,6 +6,7 @@ package app
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -1744,4 +1745,6 @@ func init() {
 			return float64((day-start+7)%7 + 1)
 		},
 	}
+
+	maps.Copy(exprFunctions, exprExtraFunctions())
 }

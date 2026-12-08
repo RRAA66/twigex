@@ -72,7 +72,7 @@ const sourceOptions = computed(() =>
     })),
 );
 const opOptions = computed(() =>
-    ["SUM", "AVERAGE", "MIN", "MAX", "COUNT"].map((op) => ({
+    ["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "COUNT_DISTINCT", "JOIN"].map((op) => ({
         value: op,
         label: t.value(`projects.grid_view.rollup_op_${op.toLowerCase()}`),
     })),

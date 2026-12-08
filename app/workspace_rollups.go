@@ -199,10 +199,10 @@ func (a *App) publishRollupParents(ctx context.Context, workspaceID string, pare
 }
 
 // rollupText shows a rollup's value: a number to two decimals at most, a SUM
-// or COUNT of no rows as 0, and nothing for the rest.
+// or count of no rows as 0, and nothing for the rest.
 func rollupText(op, value string, numeric bool) string {
 	if value == "" {
-		if op == "SUM" || op == "COUNT" {
+		if op == "SUM" || op == "COUNT" || op == "COUNTA" || op == "COUNT_DISTINCT" {
 			return "0"
 		}
 

@@ -10,9 +10,10 @@ import "slices"
 const FormulaRollup = "rollup"
 
 // RollupOps are what a rollup does with the linked rows: SUM, AVERAGE, MIN
-// and MAX of a field, COUNT of the rows, or LOOKUP of a field of the row this
-// row links to.
-var RollupOps = []string{"SUM", "AVERAGE", "MIN", "MAX", "COUNT", "LOOKUP"}
+// and MAX of a field, COUNT of the rows, COUNTA of the rows where a field is
+// not empty, COUNT_DISTINCT of its different values, JOIN of them into one
+// text, or LOOKUP of a field of the row this row links to.
+var RollupOps = []string{"SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "COUNT_DISTINCT", "JOIN", "LOOKUP"}
 
 // RollupSpec is a rollup read from a formula. For LOOKUP, LinkField is a
 // field of this table that links to TableID; otherwise it is a field of

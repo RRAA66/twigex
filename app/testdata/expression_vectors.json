@@ -1373,5 +1373,1529 @@
         "name": "unclosed string",
         "source": "\"abc",
         "ok": false
+    },
+    {
+        "name": "iferror passes a good value",
+        "source": "IFERROR(5, 0)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "iferror replaces an error",
+        "source": "IFERROR(1 / 0, \"n/a\")",
+        "ok": true,
+        "want": "n/a"
+    },
+    {
+        "name": "iferror replaces an error from a field",
+        "source": "IFERROR([a] / [b], 0)",
+        "fields": {
+            "a": "4",
+            "b": "0"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "iferror of a bad number",
+        "source": "IFERROR(VALUE(\"abc\"), \"bad\")",
+        "ok": true,
+        "want": "bad"
+    },
+    {
+        "name": "iferror fallback error passes",
+        "source": "IFERROR(1 / 0, 2 / 0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "iferror without fallback is blank",
+        "source": "IFERROR(1 / 0)",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "iferror keeps blank",
+        "source": "IFERROR([a], 7)",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "isblank of an unanswered field",
+        "source": "ISBLANK([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "isblank of an empty field",
+        "source": "ISBLANK([a])",
+        "fields": {
+            "a": ""
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "isblank of a filled field",
+        "source": "ISBLANK([a])",
+        "fields": {
+            "a": "x"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "isblank of zero",
+        "source": "ISBLANK(0)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "isblank of empty text is not blank",
+        "source": "ISBLANK(\"\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "isblank of an error",
+        "source": "ISBLANK(1 / 0)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "switch picks the match",
+        "source": "SWITCH([s], \"a\", 1, \"b\", 2, 0)",
+        "fields": {
+            "s": "b"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "switch default",
+        "source": "SWITCH([s], \"a\", 1, \"b\", 2, 0)",
+        "fields": {
+            "s": "z"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "switch without default and no match",
+        "source": "SWITCH([s], \"a\", 1)",
+        "fields": {
+            "s": "z"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "switch ignores text case",
+        "source": "SWITCH(\"A\", \"a\", \"yes\")",
+        "ok": true,
+        "want": "yes"
+    },
+    {
+        "name": "switch numeric text equals a number",
+        "source": "SWITCH([n], 1, \"one\", 2, \"two\")",
+        "fields": {
+            "n": "2"
+        },
+        "ok": true,
+        "want": "two"
+    },
+    {
+        "name": "switch first match wins",
+        "source": "SWITCH(1, 1, \"x\", 1, \"y\")",
+        "ok": true,
+        "want": "x"
+    },
+    {
+        "name": "switch result may be an error",
+        "source": "SWITCH(1, 1, 1 / 0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "switch of an error",
+        "source": "SWITCH(1 / 0, 1, 2)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "switch with too few arguments",
+        "source": "SWITCH(1, 2)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "mod 10 3",
+        "source": "MOD(10, 3)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "mod -10 3",
+        "source": "MOD(-10, 3)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "mod 10 -3",
+        "source": "MOD(10, -3)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "mod -10 -3",
+        "source": "MOD(-10, -3)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "mod 5.5 2",
+        "source": "MOD(5.5, 2)",
+        "ok": true,
+        "want": 1.5
+    },
+    {
+        "name": "mod 6 3",
+        "source": "MOD(6, 3)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "mod by zero",
+        "source": "MOD(5, 0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "mod of text",
+        "source": "MOD(\"x\", 2)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "int rounds down",
+        "source": "INT(2.7)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "int of a negative rounds down",
+        "source": "INT(-2.1)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "int of a whole number",
+        "source": "INT(5)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "int of text",
+        "source": "INT(\"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "floor defaults to whole",
+        "source": "FLOOR(2.7)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "floor to a multiple",
+        "source": "FLOOR(7, 5)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "floor of a negative to a multiple",
+        "source": "FLOOR(-2.5, 2)",
+        "ok": true,
+        "want": -4
+    },
+    {
+        "name": "floor of a fraction multiple",
+        "source": "FLOOR(0.3, 0.1)",
+        "ok": true,
+        "want": 0.3
+    },
+    {
+        "name": "floor with zero multiple",
+        "source": "FLOOR(5, 0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "floor positive with negative multiple",
+        "source": "FLOOR(5, -2)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "floor negative with negative multiple",
+        "source": "FLOOR(-5, -2)",
+        "ok": true,
+        "want": -4
+    },
+    {
+        "name": "ceiling defaults to whole",
+        "source": "CEILING(2.1)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ceiling to a multiple",
+        "source": "CEILING(7, 5)",
+        "ok": true,
+        "want": 10
+    },
+    {
+        "name": "ceiling of a negative to a multiple",
+        "source": "CEILING(-2.5, 2)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "ceiling with zero multiple",
+        "source": "CEILING(5, 0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "ceiling positive with negative multiple",
+        "source": "CEILING(5, -2)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "ceiling negative with negative multiple",
+        "source": "CEILING(-5, -2)",
+        "ok": true,
+        "want": -6
+    },
+    {
+        "name": "ceiling of a price to cents",
+        "source": "CEILING(1.001, 0.01)",
+        "ok": true,
+        "want": 1.01
+    },
+    {
+        "name": "value of decimal comma text",
+        "source": "VALUE(\"12,5\")",
+        "ok": true,
+        "want": 12.5
+    },
+    {
+        "name": "value with currency and spaces",
+        "source": "VALUE(\" €1 200,50 \")",
+        "ok": true,
+        "want": 1200.5
+    },
+    {
+        "name": "value of text that is not a number",
+        "source": "VALUE(\"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "value of empty text",
+        "source": "VALUE(\"\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "value of a yes/no",
+        "source": "VALUE(TRUE)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "value of a blank field",
+        "source": "VALUE([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "value of a number field",
+        "source": "VALUE([a]) + 1",
+        "fields": {
+            "a": "7"
+        },
+        "ok": true,
+        "want": 8
+    },
+    {
+        "name": "dateadd DATEADD([d], 1, \"months\") from 2026-01-31",
+        "source": "DATEADD([d], 1, \"months\")",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 1, \"months\") from 2024-01-31",
+        "source": "DATEADD([d], 1, \"months\")",
+        "fields": {
+            "d": "2024-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2024-02-29"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], -2, \"months\") from 2026-01-15",
+        "source": "DATEADD([d], -2, \"months\")",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-11-15"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 13, \"months\") from 2026-01-31",
+        "source": "DATEADD([d], 13, \"months\")",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-02-28"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 1.9, \"months\") from 2026-03-15",
+        "source": "DATEADD([d], 1.9, \"months\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 1, \"MONTHS\") from 2026-03-31",
+        "source": "DATEADD([d], 1, \"MONTHS\")",
+        "fields": {
+            "d": "2026-03-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-30"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 1, \"years\") from 2024-02-29",
+        "source": "DATEADD([d], 1, \"years\")",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-02-28"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 4, \"years\") from 2024-02-29",
+        "source": "DATEADD([d], 4, \"years\")",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": {
+            "date": "2028-02-29"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], -1, \"years\") from 2026-03-15",
+        "source": "DATEADD([d], -1, \"years\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-03-15"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 10, \"days\") from 2026-03-15",
+        "source": "DATEADD([d], 10, \"days\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-25"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], -15, \"days\") from 2026-03-15",
+        "source": "DATEADD([d], -15, \"days\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 2) from 2026-03-15",
+        "source": "DATEADD([d], 2)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-17"
+        }
+    },
+    {
+        "name": "dateadd DATEADD([d], 1, \"months\") from 2026-12-31",
+        "source": "DATEADD([d], 1, \"months\")",
+        "fields": {
+            "d": "2026-12-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-01-31"
+        }
+    },
+    {
+        "name": "dateadd with a date in text",
+        "source": "DATEADD(\"2026-03-15\", 1, \"months\")",
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "dateadd unknown unit",
+        "source": "DATEADD([d], 1, \"weeks\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "dateadd of no date",
+        "source": "DATEADD(\"abc\", 1, \"days\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "dateadd of a blank",
+        "source": "DATEADD([d], 1, \"days\")",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "dateadd of a text count",
+        "source": "DATEADD([d], \"x\", \"days\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon +1",
+        "source": "WORKDAY([d], 1)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-10"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon +5",
+        "source": "WORKDAY([d], 5)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-16"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon -1",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-06"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon -5",
+        "source": "WORKDAY([d], -5)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-02"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon +0",
+        "source": "WORKDAY([d], 0)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-09"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon +12",
+        "source": "WORKDAY([d], 12)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-25"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon -12",
+        "source": "WORKDAY([d], -12)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-19"
+        }
+    },
+    {
+        "name": "workday 2026-03-09 Mon +23",
+        "source": "WORKDAY([d], 23)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-09"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue +1",
+        "source": "WORKDAY([d], 1)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-11"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue +5",
+        "source": "WORKDAY([d], 5)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-17"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue -1",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-09"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue -5",
+        "source": "WORKDAY([d], -5)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-03"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue +0",
+        "source": "WORKDAY([d], 0)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-10"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue +12",
+        "source": "WORKDAY([d], 12)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-26"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue -12",
+        "source": "WORKDAY([d], -12)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-20"
+        }
+    },
+    {
+        "name": "workday 2026-03-10 Tue +23",
+        "source": "WORKDAY([d], 23)",
+        "fields": {
+            "d": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-10"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed +1",
+        "source": "WORKDAY([d], 1)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-12"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed +5",
+        "source": "WORKDAY([d], 5)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-18"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed -1",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-10"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed -5",
+        "source": "WORKDAY([d], -5)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-04"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed +0",
+        "source": "WORKDAY([d], 0)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-11"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed +12",
+        "source": "WORKDAY([d], 12)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-27"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed -12",
+        "source": "WORKDAY([d], -12)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-23"
+        }
+    },
+    {
+        "name": "workday 2026-03-11 Wed +23",
+        "source": "WORKDAY([d], 23)",
+        "fields": {
+            "d": "2026-03-11"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-13"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu +1",
+        "source": "WORKDAY([d], 1)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-13"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu +5",
+        "source": "WORKDAY([d], 5)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-19"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu -1",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-11"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu -5",
+        "source": "WORKDAY([d], -5)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-05"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu +0",
+        "source": "WORKDAY([d], 0)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-12"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu +12",
+        "source": "WORKDAY([d], 12)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-30"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu -12",
+        "source": "WORKDAY([d], -12)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-24"
+        }
+    },
+    {
+        "name": "workday 2026-03-12 Thu +23",
+        "source": "WORKDAY([d], 23)",
+        "fields": {
+            "d": "2026-03-12"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-14"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri +1",
+        "source": "WORKDAY([d], 1)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-16"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri +5",
+        "source": "WORKDAY([d], 5)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-20"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri -1",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-12"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri -5",
+        "source": "WORKDAY([d], -5)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-06"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri +0",
+        "source": "WORKDAY([d], 0)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-13"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri +12",
+        "source": "WORKDAY([d], 12)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-31"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri -12",
+        "source": "WORKDAY([d], -12)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-25"
+        }
+    },
+    {
+        "name": "workday 2026-03-13 Fri +23",
+        "source": "WORKDAY([d], 23)",
+        "fields": {
+            "d": "2026-03-13"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat +1",
+        "source": "WORKDAY([d], 1)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-16"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat +5",
+        "source": "WORKDAY([d], 5)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-20"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat -1",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-13"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat -5",
+        "source": "WORKDAY([d], -5)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-09"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat +0",
+        "source": "WORKDAY([d], 0)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-14"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat +12",
+        "source": "WORKDAY([d], 12)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-31"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat -12",
+        "source": "WORKDAY([d], -12)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-26"
+        }
+    },
+    {
+        "name": "workday 2026-03-14 Sat +23",
+        "source": "WORKDAY([d], 23)",
+        "fields": {
+            "d": "2026-03-14"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun +1",
+        "source": "WORKDAY([d], 1)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-16"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun +5",
+        "source": "WORKDAY([d], 5)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-20"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun -1",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-13"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun -5",
+        "source": "WORKDAY([d], -5)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-09"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun +0",
+        "source": "WORKDAY([d], 0)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-15"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun +12",
+        "source": "WORKDAY([d], 12)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-31"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun -12",
+        "source": "WORKDAY([d], -12)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-26"
+        }
+    },
+    {
+        "name": "workday 2026-03-15 Sun +23",
+        "source": "WORKDAY([d], 23)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "workday over a year",
+        "source": "WORKDAY([d], 261)",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-03-09"
+        }
+    },
+    {
+        "name": "workday of no date",
+        "source": "WORKDAY(\"abc\", 1)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "workday with a text count",
+        "source": "WORKDAY([d], \"x\")",
+        "fields": {
+            "d": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "networkdays 2026-03-09 to 2026-03-13",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-09",
+            "b": "2026-03-13"
+        },
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "networkdays 2026-03-14 to 2026-03-15",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-14",
+            "b": "2026-03-15"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "networkdays 2026-03-09 to 2026-03-09",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-09",
+            "b": "2026-03-09"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "networkdays 2026-03-14 to 2026-03-14",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-14",
+            "b": "2026-03-14"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "networkdays 2026-03-13 to 2026-03-09",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-13",
+            "b": "2026-03-09"
+        },
+        "ok": true,
+        "want": -5
+    },
+    {
+        "name": "networkdays 2026-03-02 to 2026-03-27",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-02",
+            "b": "2026-03-27"
+        },
+        "ok": true,
+        "want": 20
+    },
+    {
+        "name": "networkdays 2026-03-01 to 2026-03-31",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-01",
+            "b": "2026-03-31"
+        },
+        "ok": true,
+        "want": 22
+    },
+    {
+        "name": "networkdays 2026-03-31 to 2026-03-01",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-03-31",
+            "b": "2026-03-01"
+        },
+        "ok": true,
+        "want": -22
+    },
+    {
+        "name": "networkdays 2026-02-28 to 2026-03-02",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-02-28",
+            "b": "2026-03-02"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "networkdays 2026-01-01 to 2026-12-31",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-01-01",
+            "b": "2026-12-31"
+        },
+        "ok": true,
+        "want": 261
+    },
+    {
+        "name": "networkdays of no date",
+        "source": "NETWORKDAYS(\"abc\", [b])",
+        "fields": {
+            "b": "2026-03-09"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "find the first match",
+        "source": "FIND(\"b\", \"abcb\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "find is case sensitive",
+        "source": "FIND(\"B\", \"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "find from a start",
+        "source": "FIND(\"a\", \"banana\", 3)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "find from the middle",
+        "source": "FIND(\"na\", \"banana\", 4)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "find start past the end",
+        "source": "FIND(\"a\", \"banana\", 7)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "find start of zero",
+        "source": "FIND(\"a\", \"banana\", 0)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "find not found",
+        "source": "FIND(\"x\", \"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "find empty text is at the start",
+        "source": "FIND(\"\", \"abc\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "find empty text at a start",
+        "source": "FIND(\"\", \"abc\", 2)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "find in a field",
+        "source": "FIND(\"-\", [code])",
+        "fields": {
+            "code": "ABC-12"
+        },
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "find counts letters with accents",
+        "source": "FIND(\"b\", \"āb\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "find counts an emoji as two",
+        "source": "FIND(\"b\", \"😀b\")",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "find in a blank field",
+        "source": "FIND(\"a\", [t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "substitute all",
+        "source": "SUBSTITUTE(\"a-b-c\", \"-\", \"+\")",
+        "ok": true,
+        "want": "a+b+c"
+    },
+    {
+        "name": "substitute the second",
+        "source": "SUBSTITUTE(\"a-b-c\", \"-\", \"+\", 2)",
+        "ok": true,
+        "want": "a-b+c"
+    },
+    {
+        "name": "substitute the first",
+        "source": "SUBSTITUTE(\"a-b-c\", \"-\", \"+\", 1)",
+        "ok": true,
+        "want": "a+b-c"
+    },
+    {
+        "name": "substitute nth past the last",
+        "source": "SUBSTITUTE(\"a-b-c\", \"-\", \"+\", 5)",
+        "ok": true,
+        "want": "a-b-c"
+    },
+    {
+        "name": "substitute nth of zero",
+        "source": "SUBSTITUTE(\"a-b-c\", \"-\", \"+\", 0)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "substitute empty old",
+        "source": "SUBSTITUTE(\"abc\", \"\", \"x\")",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "substitute is case sensitive",
+        "source": "SUBSTITUTE(\"abc\", \"B\", \"x\")",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "substitute does not overlap",
+        "source": "SUBSTITUTE(\"aaa\", \"aa\", \"b\")",
+        "ok": true,
+        "want": "ba"
+    },
+    {
+        "name": "substitute removes with empty new",
+        "source": "SUBSTITUTE(\"a b c\", \" \", \"\")",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "substitute keeps dollar signs",
+        "source": "SUBSTITUTE(\"abc\", \"b\", \"$&\")",
+        "ok": true,
+        "want": "a$&c"
+    },
+    {
+        "name": "substitute in a blank field",
+        "source": "SUBSTITUTE([t], \"a\", \"b\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "substitute of an error",
+        "source": "SUBSTITUTE(1 / 0, \"a\", \"b\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "substitute a number",
+        "source": "SUBSTITUTE(1234, 3, \"x\")",
+        "ok": true,
+        "want": "12x4"
     }
 ]

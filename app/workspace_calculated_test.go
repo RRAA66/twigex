@@ -101,3 +101,29 @@ func TestManyRowsAreWorkedOutAtOnceWithTheSameValues(t *testing.T) {
 		}
 	}
 }
+
+func TestACalculationChainIsWorkedOutWhateverOrderItsColumnsAreNamed(t *testing.T) {
+	a := &App{}
+	a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"qty": {FieldType: "decimal"},
+			"a":   {FieldType: "calculations", Formula: expression("[b] + 1")},
+			"b":   {FieldType: "calculations", Formula: expression("[c] * 2")},
+			"c":   {FieldType: "calculations", Formula: expression("[qty] + 3")},
+		},
+	}}
+
+	headers := []model.WorkspaceHeaders{
+		{Name: "qty", HeaderUsage: "decimal"},
+		{Name: "a", HeaderUsage: "calculations"},
+		{Name: "b", HeaderUsage: "calculations"},
+		{Name: "c", HeaderUsage: "calculations"},
+	}
+
+	rows := []map[string]interface{}{{"id": "r1", "qty": "1", "a": nil, "b": nil, "c": nil}}
+	a.withCalculatedValues(context.Background(), "t1", headers, rows)
+
+	if rows[0]["c"] != "4" || rows[0]["b"] != "8" || rows[0]["a"] != "9" {
+		t.Errorf("c, b, a = %v, %v, %v, want 4, 8, 9", rows[0]["c"], rows[0]["b"], rows[0]["a"])
+	}
+}

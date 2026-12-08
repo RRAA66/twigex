@@ -10,12 +10,16 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/twigex/twigex/model"
 )
 
 const rollupBatch = 1000
+
+// rollupJoinLength is the most characters a JOIN rollup shows.
+const rollupJoinLength = 1000
 
 // rollupLink is the junction of a link field and the table its rows are read
 // from.
@@ -34,8 +38,8 @@ func (w *workspaceRepository) rollupLinkOf(ctx context.Context, ownerTableID, fi
 }
 
 // GetRollupValues gives each rollup's value for the rows that have one, in the
-// order asked: the linked rows' SUM, AVERAGE, MIN, MAX or COUNT, or the field
-// of the row picked. Rollups over the same link are read together.
+// order asked: the linked rows' SUM, AVERAGE, MIN, MAX, COUNT, COUNTA,
+// COUNT_DISTINCT or JOIN, or the field of the row picked. Rollups over the same link are read together.
 func (w *workspaceRepository) GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
 	out := make([]model.RollupValues, len(q.Rollups))
 	for i := range out {
@@ -177,6 +181,16 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 	}
 
 	value := "s." + column
+	filled := "NULLIF(CAST(s." + column + " AS CHAR), '')"
+	switch r.Op {
+	case "COUNTA":
+		return "COUNT(" + filled + ")", true, nil
+	case "COUNT_DISTINCT":
+		return "COUNT(DISTINCT " + filled + ")", true, nil
+	case "JOIN":
+		return "LEFT(GROUP_CONCAT(" + filled + " ORDER BY " + filled + ", s.id SEPARATOR ', '), " + strconv.Itoa(rollupJoinLength) + ")", false, nil
+	}
+
 	numeric := r.Op != "LOOKUP" && slices.Contains([]string{"number", "decimal", "calculations"}, fieldType)
 	if numeric && fieldType == "calculations" {
 		value = "CAST(NULLIF(CAST(s." + column + " AS CHAR), '') AS DECIMAL(30,6))"
