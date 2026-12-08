@@ -149,6 +149,7 @@ describe("TableRulesDialog", () => {
         });
 
         const unmark = w.findAll("button").find((b) => b.text() === "Unmark");
+
         await unmark.trigger("click");
         await flushPromises();
 
