@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import FieldEditorPopover from "@/components/Projects/Grid/FieldEditorPopover.vue";
 import { useUserStore } from "@/store/user";
+import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 
 const headers = [
@@ -26,7 +27,10 @@ vi.mock("@/services/workspaceService", () => {
             if (req.count_only) return Promise.resolve({ data: { total: 1, root_total: 1 } });
 
             return Promise.resolve({
-                data: { data_base: [{ id: "r1", name: "A", total: "12.50" }], headers },
+                data: {
+                    data_base: [{ id: "r1", name: "A", total: "12.50", orders: "3", lines: "4" }],
+                    headers,
+                },
             });
         }),
     };
@@ -91,6 +95,24 @@ it("reads the rows again once a Linked-rows column is made, so it shows its valu
     await flushPromises();
 
     await vi.waitFor(() => expect(pageReads()).toBe(before + 1), { timeout: 5000 });
+    w.unmount();
+}, 30000);
+
+it("fills a second new Linked-rows column too, not only the first", async () => {
+    const w = await mountGrid();
+    const editor = w.findComponent(FieldEditorPopover);
+    const rollup = (name) => ({
+        name,
+        header_type: "DECIMAL",
+        header_usage: "calculations",
+        formula: { type: "rollup", name: "ROLLUP" },
+    });
+
+    editor.vm.$emit("created", rollup("orders"));
+    await vi.waitFor(() => expect(useWorkspaceStore().getTableData[0]?.orders).toBe("3"));
+
+    editor.vm.$emit("created", rollup("lines"));
+    await vi.waitFor(() => expect(useWorkspaceStore().getTableData[0]?.lines).toBe("4"));
     w.unmount();
 }, 30000);
 
