@@ -184,7 +184,7 @@ func formExpression(source string, row map[string]any) string {
 func exprResultText(v interface{}) string {
 	switch val := v.(type) {
 	case float64:
-		return jsNumberString(val)
+		return jsNumberString(exprPrecision15(val))
 	case time.Time:
 		return exprDateText(val)
 	case exprError:

@@ -64,6 +64,25 @@ func TestADocumentRowsCalculationsAreWorkedOutFromTheSavedRow(t *testing.T) {
 	}
 }
 
+func TestAStoredCalculationKeepsFifteenDigitsAsTheBrowserShowsIt(t *testing.T) {
+	ws := &fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"qty":   {FieldType: "decimal"},
+			"rate":  {FieldType: "decimal"},
+			"total": {FieldType: "calculations", Formula: expression("[qty] * [rate]")},
+		},
+	}}
+	a := &App{}
+	a.Store.Workspace = ws
+
+	for _, c := range []struct{ qty, rate, want string }{{"3.5", "1.21", "4.235"}, {"0.1", "3", "0.3"}} {
+		got := documentRules{a}.Calculate(context.Background(), "t-items", []map[string]any{{"id": "l1", "qty": c.qty, "rate": c.rate}})
+		if got[0]["total"] != c.want {
+			t.Errorf("%s * %s stored as %q, want %q", c.qty, c.rate, got[0]["total"], c.want)
+		}
+	}
+}
+
 func TestADocumentRowsDateFunctionsAreStoredWithTheSave(t *testing.T) {
 	ws := &fakeDocumentStore{meta: &model.TableHeaderMeta{
 		Fields: map[string]model.WorkspaceFieldData{
