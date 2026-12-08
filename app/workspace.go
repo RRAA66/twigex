@@ -3942,6 +3942,26 @@ func (a *App) UpdateColumnWidth(ctx context.Context, workspaceID, tableID, viewI
 	return nil, nil
 }
 
+// idNameFirst puts the id and name columns first, in that order, keeping the
+// rest as given. The grid's sticky columns and row controls assume this layout.
+func idNameFirst(headers []model.WorkspaceHeaders) []model.WorkspaceHeaders {
+	out := make([]model.WorkspaceHeaders, 0, len(headers))
+	for _, n := range []string{"id", "name"} {
+		for _, h := range headers {
+			if h.Name == n {
+				out = append(out, h)
+			}
+		}
+	}
+	for _, h := range headers {
+		if h.Name != "id" && h.Name != "name" {
+			out = append(out, h)
+		}
+	}
+
+	return out
+}
+
 func (a *App) UpdateGridHeaders(ctx context.Context, workspaceID string, tableID string, headers []model.WorkspaceHeaders, user model.User, viewID string) ([]model.WorkspaceHeaders, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspaceView) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
@@ -3990,6 +4010,8 @@ func (a *App) UpdateGridHeaders(ctx context.Context, workspaceID string, tableID
 			headerMap[name] = h
 		}
 	}
+
+	headers = idNameFirst(headers)
 
 	var newHeaderObjects []map[string]interface{}
 	var newHeaderOrderNames []string

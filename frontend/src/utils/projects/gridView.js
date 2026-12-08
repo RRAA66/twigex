@@ -47,6 +47,11 @@ export function viewHeaders(table, view) {
         const byName = Object.fromEntries(headers.map((h) => [h.name, h]));
 
         headers = headerOrder.map((name) => byName[name]).filter(Boolean);
+        // The grid's sticky columns and row controls assume id, then name, come first.
+        headers = [
+            ...["id", "name"].map((n) => headers.find((h) => h.name === n)).filter(Boolean),
+            ...headers.filter((h) => h.name !== "id" && h.name !== "name"),
+        ];
     }
 
     const widths = headers.map((h) => {
