@@ -130,7 +130,7 @@ func readFile(t *testing.T, path string) string {
 }
 
 func TestUploadFormFilesRefusesANonMember(t *testing.T) {
-	a, _, _ := submitApp(textField("name", false), fileField("docs", false))
+	a, _, _ := submitApp(formTextField("name", false), fileField("docs", false))
 	root := useLocalProjectFiles(t, a)
 
 	files := uploadedFiles(t, "files", map[string]string{"report.pdf": "%PDF-1.4"})
@@ -182,7 +182,7 @@ func TestUploadFormFilesRefusesATypeNotAllowed(t *testing.T) {
 }
 
 func TestUploadFormFilesNeedsAFileFieldOnTheForm(t *testing.T) {
-	a, _, _ := submitApp(textField("name", false))
+	a, _, _ := submitApp(formTextField("name", false))
 	useLocalProjectFiles(t, a)
 
 	files := uploadedFiles(t, "files", map[string]string{"report.pdf": "%PDF-1.4"})
@@ -205,7 +205,7 @@ func TestSubmitFormAttachesUploadedFilesToTheRow(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			a, ws, _ := submitApp(textField("name", false), fileField("docs", true))
+			a, ws, _ := submitApp(formTextField("name", false), fileField("docs", true))
 			root := tc.storage(t, a)
 
 			uploaded := uploadToForm(t, a, submitter, "Report.PDF", "%PDF-1.4 report")
@@ -246,7 +246,7 @@ func TestSubmitFormAttachesUploadedFilesToTheRow(t *testing.T) {
 }
 
 func TestSubmitFormRequiresARequiredFileField(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", false), fileField("docs", true))
+	a, ws, _ := submitApp(formTextField("name", false), fileField("docs", true))
 	useLocalProjectFiles(t, a)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "docs", Value: ""})
@@ -261,7 +261,7 @@ func TestSubmitFormRequiresARequiredFileField(t *testing.T) {
 func TestSubmitFormSkipsARequiredFileFieldItsConditionHides(t *testing.T) {
 	docs := fileField("docs", true)
 	docs.VisibilityRule = &model.VisibilityRule{TriggerField: "kind", Operator: "equals", Value: "claim"}
-	a, ws, _ := submitApp(textField("name", false), textField("kind", false), docs)
+	a, ws, _ := submitApp(formTextField("name", false), formTextField("kind", false), docs)
 	useLocalProjectFiles(t, a)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "kind", Value: "question"})

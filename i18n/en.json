@@ -100,6 +100,106 @@
     "translation": "The synchronisation could not be started."
   },
   {
+    "id": "agents.disabled",
+    "translation": "Agents are not turned on."
+  },
+  {
+    "id": "agents.forbidden",
+    "translation": "You don't have permission to change this agent."
+  },
+  {
+    "id": "agents.get_failed",
+    "translation": "Agents could not be loaded."
+  },
+  {
+    "id": "agents.save_failed",
+    "translation": "The change could not be saved."
+  },
+  {
+    "id": "agents.delete_failed",
+    "translation": "The conversation could not be deleted."
+  },
+  {
+    "id": "agents.not_found",
+    "translation": "Agent not found."
+  },
+  {
+    "id": "agents.thread_not_found",
+    "translation": "Conversation not found."
+  },
+  {
+    "id": "agents.invalid_name",
+    "translation": "Enter a name of up to 255 characters."
+  },
+  {
+    "id": "agents.invalid_thread_title",
+    "translation": "Enter a title of up to 255 characters."
+  },
+  {
+    "id": "agents.thread_archived",
+    "translation": "This conversation is archived. Unarchive it to continue."
+  },
+  {
+    "id": "agents.instructions_too_long",
+    "translation": "Instructions can be up to 20,000 characters."
+  },
+  {
+    "id": "agents.model_not_allowed",
+    "translation": "Choose a model that an administrator has allowed."
+  },
+  {
+    "id": "agents.unknown_tool",
+    "translation": "One of the selected tools does not exist."
+  },
+  {
+    "id": "agents.invalid_message",
+    "translation": "Enter a message of up to 20,000 characters."
+  },
+  {
+    "id": "agents.reply_in_progress",
+    "translation": "The agent is still replying. Wait, or stop the reply."
+  },
+  {
+    "id": "agents.nothing_to_summarize",
+    "translation": "There is nothing to summarize yet. A summary covers the conversation before the last question."
+  },
+  {
+    "id": "agents.no_approval_waiting",
+    "translation": "This action was already approved or declined."
+  },
+  {
+    "id": "agents.approval_not_found",
+    "translation": "This action is no longer waiting for approval."
+  },
+  {
+    "id": "agents.agent_unavailable",
+    "translation": "This agent is no longer available."
+  },
+  {
+    "id": "agents.api_key_needed",
+    "translation": "Enter the API key again: it is kept only while the provider kind and address stay the same."
+  },
+  {
+    "id": "agents.invalid_provider",
+    "translation": "Check the provider: it needs a name, a known kind, a valid web address where one is needed, and at least one model."
+  },
+  {
+    "id": "agents.invalid_access",
+    "translation": "Choose who can use and create agents from the options given."
+  },
+  {
+    "id": "agents.models_failed",
+    "translation": "Could not load the models. Check the address and the API key."
+  },
+  {
+    "id": "agents.invalid_limits",
+    "translation": "Check the limits: steps 1–50, tokens 1,000–10,000,000, time 10–3,600 seconds."
+  },
+  {
+    "id": "agents.invalid_agent_limits",
+    "translation": "An agent's own limits can only be lower than the limits for all agents: at most {{.Steps}} steps, {{.Tokens}} tokens and {{.Seconds}} seconds. Leave a limit empty to use the one for all agents."
+  },
+  {
     "id": "graph.disabled",
     "translation": "The knowledge graph is not turned on."
   },
@@ -508,10 +608,6 @@
     "translation": "You do not have permission to manage connections."
   },
   {
-    "id": "connection.not_found",
-    "translation": "The requested connection could not be found."
-  },
-  {
     "id": "connection.ssl_mode_unsupported",
     "translation": "That encryption mode is not recognised. Choose one of the listed verification levels."
   },
@@ -664,6 +760,38 @@
     "translation": "Managing roles requires a paid plan."
   },
   {
+    "id": "datamodel.changed",
+    "translation": "Someone else changed these data models at the same time. Please try again."
+  },
+  {
+    "id": "datamodel.not_found",
+    "translation": "The data model does not exist."
+  },
+  {
+    "id": "datamodel.table_not_found",
+    "translation": "The data model's table is no longer in its connection."
+  },
+  {
+    "id": "datamodel.column_not_found",
+    "translation": "The table has no column a field can be made from with this name: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.join_other_connection",
+    "translation": "Only datasets on the same connection can be joined."
+  },
+  {
+    "id": "datamodel.join_not_found",
+    "translation": "The dataset has no join to that dataset."
+  },
+  {
+    "id": "datamodel.join_used_by_view",
+    "translation": "A view follows this join, so it cannot be removed: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.model_has_errors",
+    "translation": "The data model would not work: {{.Detail}}"
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Two fields in this data model have the same name. Give each field its own name."
   },
@@ -681,11 +809,7 @@
   },
   {
     "id": "datamodel.delete_has_dependents",
-    "translation": "This cube cannot be deleted because other cubes or views still depend on it."
-  },
-  {
-    "id": "datamodel.file_create_failed",
-    "translation": "Failed to create data model file. Please try again."
+    "translation": "This dataset cannot be deleted because other datasets or views still depend on it."
   },
   {
     "id": "datamodel.file_read_failed",
@@ -1072,6 +1196,10 @@
     "translation": "Failed to retrieve workspace user. Please try again."
   },
   {
+    "id": "collimato.permission_check_failed",
+    "translation": "Failed to check access to this data. Please try again."
+  },
+  {
     "id": "collimato.roles_failed",
     "translation": "Failed to retrieve workspace roles. Please try again."
   },
@@ -1102,6 +1230,42 @@
   {
     "id": "collimato.forbidden",
     "translation": "You do not have permission to access this workspace."
+  },
+  {
+    "id": "collimato.twigex_data_failed",
+    "translation": "Failed to read Twigex data. Please try again."
+  },
+  {
+    "id": "collimato.twigex_data.disabled",
+    "translation": "Twigex data is turned off on this server."
+  },
+  {
+    "id": "collimato.twigex_data.not_allowed",
+    "translation": "Twigex data allows only its own columns, without SQL of your own: {{.Detail}}"
+  },
+  {
+    "id": "collimato.folder.invalid_name",
+    "translation": "A folder name must be 1 to 100 characters long."
+  },
+  {
+    "id": "collimato.folder.not_found",
+    "translation": "The folder no longer exists. Refresh the page and try again."
+  },
+  {
+    "id": "collimato.folder.name_taken",
+    "translation": "A folder with this name is already there."
+  },
+  {
+    "id": "collimato.folder.not_empty",
+    "translation": "Only an empty folder can be deleted. Move its folders, datasets and views out first."
+  },
+  {
+    "id": "collimato.folder.invalid_parent",
+    "translation": "A folder cannot be moved into itself or into a folder inside it."
+  },
+  {
+    "id": "collimato.folder.failed",
+    "translation": "Failed to save the folders. Please try again."
   },
   {
     "id": "collimato.create_failed",
@@ -2526,5 +2690,57 @@
   {
     "id": "workspace.app_tables_retrieval_failed",
     "translation": "Failed to load tables"
+  },
+  {
+    "id": "collimato.query.unknown_field",
+    "translation": "This chart uses {{.Detail}}, which the data model no longer has."
+  },
+  {
+    "id": "collimato.query.unsupported_model",
+    "translation": "This chart uses {{.Detail}}, from a data model written for the previous analytics engine, which is no longer supported. Recreate the data model in the data model builder."
+  },
+  {
+    "id": "collimato.query.model_error",
+    "translation": "The data model {{.Detail}} has an error. Open it in the data model builder to fix it."
+  },
+  {
+    "id": "collimato.query.needs_primary_key",
+    "translation": "The data model {{.Detail}} needs a primary key for this chart. Mark one of its fields as the primary key in the data model builder."
+  },
+  {
+    "id": "collimato.query.no_join_path",
+    "translation": "The fields in this chart come from data models that are not joined. Add a join in the data model builder."
+  },
+  {
+    "id": "collimato.query.different_connections",
+    "translation": "The fields in this chart come from different database connections, which cannot be combined in one chart."
+  },
+  {
+    "id": "collimato.query.view_mixed",
+    "translation": "Fields from a view cannot be combined with fields from other data models in one chart."
+  },
+  {
+    "id": "collimato.query.connection_missing",
+    "translation": "The database connection this chart's data comes from no longer exists, or its database type is not supported."
+  },
+  {
+    "id": "collimato.query.time_limit",
+    "translation": "The query took longer than 10 minutes and was stopped."
+  },
+  {
+    "id": "collimato.query.invalid_request",
+    "translation": "This chart's settings could not be turned into a query ({{.Detail}})."
+  },
+  {
+    "id": "collimato.model.written_by_hand",
+    "translation": "{{.Name}} was written by hand for the previous analytics engine and is no longer supported. Recreate it in the data model builder."
+  },
+  {
+    "id": "collimato.model.cannot_read",
+    "translation": "{{.Name}} could not be read: {{.Detail}}"
+  },
+  {
+    "id": "collimato.model.has_errors",
+    "translation": "{{.Name}} has errors and cannot be used until they are fixed: {{.Detail}}"
   }
 ]

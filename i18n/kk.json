@@ -100,6 +100,106 @@
     "translation": "Синхрондауды бастау мүмкін болмады."
   },
   {
+    "id": "agents.disabled",
+    "translation": "Агенттер қосылмаған."
+  },
+  {
+    "id": "agents.forbidden",
+    "translation": "Бұл агентті өзгертуге рұқсатыңыз жоқ."
+  },
+  {
+    "id": "agents.get_failed",
+    "translation": "Агенттерді жүктеу мүмкін болмады."
+  },
+  {
+    "id": "agents.save_failed",
+    "translation": "Өзгерісті сақтау мүмкін болмады."
+  },
+  {
+    "id": "agents.delete_failed",
+    "translation": "Әңгімені жою мүмкін болмады."
+  },
+  {
+    "id": "agents.not_found",
+    "translation": "Агент табылмады."
+  },
+  {
+    "id": "agents.thread_not_found",
+    "translation": "Әңгіме табылмады."
+  },
+  {
+    "id": "agents.invalid_name",
+    "translation": "255 таңбаға дейінгі атау енгізіңіз."
+  },
+  {
+    "id": "agents.invalid_thread_title",
+    "translation": "255 таңбаға дейінгі тақырып енгізіңіз."
+  },
+  {
+    "id": "agents.thread_archived",
+    "translation": "Бұл әңгіме мұрағатталған. Жалғастыру үшін оны мұрағаттан шығарыңыз."
+  },
+  {
+    "id": "agents.instructions_too_long",
+    "translation": "Нұсқаулар 20 000 таңбаға дейін болуы мүмкін."
+  },
+  {
+    "id": "agents.model_not_allowed",
+    "translation": "Әкімші рұқсат еткен модельді таңдаңыз."
+  },
+  {
+    "id": "agents.unknown_tool",
+    "translation": "Таңдалған құралдардың бірі жоқ."
+  },
+  {
+    "id": "agents.invalid_message",
+    "translation": "20 000 таңбаға дейінгі хабарлама енгізіңіз."
+  },
+  {
+    "id": "agents.reply_in_progress",
+    "translation": "Агент әлі жауап беріп жатыр. Күтіңіз немесе жауапты тоқтатыңыз."
+  },
+  {
+    "id": "agents.nothing_to_summarize",
+    "translation": "Әзірге қорытындылайтын ештеңе жоқ. Қорытынды соңғы сұраққа дейінгі әңгімені қамтиды."
+  },
+  {
+    "id": "agents.no_approval_waiting",
+    "translation": "Бұл әрекет бұрыннан мақұлданған немесе қабылданбаған."
+  },
+  {
+    "id": "agents.approval_not_found",
+    "translation": "Бұл әрекет енді мақұлдауды күтпейді."
+  },
+  {
+    "id": "agents.agent_unavailable",
+    "translation": "Бұл агент енді қолжетімді емес."
+  },
+  {
+    "id": "agents.api_key_needed",
+    "translation": "API кілтін қайта енгізіңіз: ол провайдер түрі мен мекенжайы өзгермегенде ғана сақталады."
+  },
+  {
+    "id": "agents.invalid_provider",
+    "translation": "Провайдерді тексеріңіз: оған атау, белгілі түр, қажет болса жарамды веб-мекенжай және кемінде бір модель керек."
+  },
+  {
+    "id": "agents.invalid_access",
+    "translation": "Агенттерді кім қолдана және жасай алатынын берілген нұсқалардан таңдаңыз."
+  },
+  {
+    "id": "agents.models_failed",
+    "translation": "Модельдерді жүктеу мүмкін болмады. Мекенжай мен API кілтін тексеріңіз."
+  },
+  {
+    "id": "agents.invalid_limits",
+    "translation": "Шектеулерді тексеріңіз: қадамдар 1–50, токендер 1000–10 000 000, уақыт 10–3600 секунд."
+  },
+  {
+    "id": "agents.invalid_agent_limits",
+    "translation": "Агенттің өз шектеулері барлық агенттердің шектеулерінен тек төмен бола алады: ең көбі {{.Steps}} қадам, {{.Tokens}} токен және {{.Seconds}} секунд. Барлық агенттердің шектеуін қолдану үшін өрісті бос қалдырыңыз."
+  },
+  {
     "id": "graph.disabled",
     "translation": "Білім графы қосылмаған."
   },
@@ -508,10 +608,6 @@
     "translation": "Қосылымдарды басқаруға рұқсатыңыз жоқ."
   },
   {
-    "id": "connection.not_found",
-    "translation": "Сұралған қосылым табылмады."
-  },
-  {
     "id": "connection.ssl_mode_unsupported",
     "translation": "Бұл шифрлау режимі танылмады. Көрсетілген тексеру деңгейлерінің бірін таңдаңыз."
   },
@@ -660,6 +756,38 @@
     "translation": "Рөлдерді басқару ақылы жоспарды қажет етеді."
   },
   {
+    "id": "datamodel.changed",
+    "translation": "Басқа біреу осы деректер модельдерін бір мезгілде өзгертті. Қайталап көріңіз."
+  },
+  {
+    "id": "datamodel.not_found",
+    "translation": "Деректер моделі жоқ."
+  },
+  {
+    "id": "datamodel.table_not_found",
+    "translation": "Деректер моделінің кестесі қосылымында енді жоқ."
+  },
+  {
+    "id": "datamodel.column_not_found",
+    "translation": "Кестеде өріс жасауға болатын осындай атаулы баған жоқ: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.join_other_connection",
+    "translation": "Тек бір қосылымдағы деректер жиынтықтарын байланыстыруға болады."
+  },
+  {
+    "id": "datamodel.join_not_found",
+    "translation": "Деректер жиынтығында осы жиынтықпен байланыс жоқ."
+  },
+  {
+    "id": "datamodel.join_used_by_view",
+    "translation": "Бұл байланысты көрініс пайдаланады, сондықтан оны алып тастауға болмайды: {{.Detail}}"
+  },
+  {
+    "id": "datamodel.model_has_errors",
+    "translation": "Деректер моделі жұмыс істемес еді: {{.Detail}}"
+  },
+  {
     "id": "datamodel.duplicate_name",
     "translation": "Осы деректер моделіндегі екі өрістің атауы бірдей. Әр өріске жеке атау беріңіз."
   },
@@ -677,11 +805,7 @@
   },
   {
     "id": "datamodel.delete_has_dependents",
-    "translation": "Бұл кубты жою мүмкін емес, өйткені басқа кубтар немесе көріністер әлі де оған тәуелді."
-  },
-  {
-    "id": "datamodel.file_create_failed",
-    "translation": "Деректер моделі файлын жасау сәтсіз аяқталды. Қайталап көріңіз."
+    "translation": "Бұл деректер жиынтығын жою мүмкін емес, өйткені басқа деректер жиынтықтары немесе көріністер әлі де оған тәуелді."
   },
   {
     "id": "datamodel.file_read_failed",
@@ -1068,6 +1192,10 @@
     "translation": "Жұмыс кеңістігінің пайдаланушысын алу сәтсіз аяқталды. Қайталап көріңіз."
   },
   {
+    "id": "collimato.permission_check_failed",
+    "translation": "Бұл деректерге кіру құқығын тексеру сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
     "id": "collimato.roles_failed",
     "translation": "Жұмыс кеңістігінің рөлдерін алу сәтсіз аяқталды. Қайталап көріңіз."
   },
@@ -1098,6 +1226,42 @@
   {
     "id": "collimato.forbidden",
     "translation": "Бұл жұмыс кеңістігіне кіруге рұқсатыңыз жоқ."
+  },
+  {
+    "id": "collimato.twigex_data_failed",
+    "translation": "Twigex деректерін оқу мүмкін болмады. Қайталап көріңіз."
+  },
+  {
+    "id": "collimato.twigex_data.disabled",
+    "translation": "Бұл серверде Twigex деректері өшірілген."
+  },
+  {
+    "id": "collimato.twigex_data.not_allowed",
+    "translation": "Twigex деректері өз бағандарына ғана, өз SQL-сіз рұқсат береді: {{.Detail}}"
+  },
+  {
+    "id": "collimato.folder.invalid_name",
+    "translation": "Қалта атауы 1-ден 100 таңбаға дейін болуы керек."
+  },
+  {
+    "id": "collimato.folder.not_found",
+    "translation": "Қалта енді жоқ. Бетті жаңартып, қайталап көріңіз."
+  },
+  {
+    "id": "collimato.folder.name_taken",
+    "translation": "Мұндай атаулы қалта онда бар."
+  },
+  {
+    "id": "collimato.folder.not_empty",
+    "translation": "Тек бос қалтаны жоюға болады. Алдымен ондағы қалталарды, деректер жиынтықтарын және көріністерді жылжытыңыз."
+  },
+  {
+    "id": "collimato.folder.invalid_parent",
+    "translation": "Қалтаны өзіне немесе ішіндегі қалтаға жылжытуға болмайды."
+  },
+  {
+    "id": "collimato.folder.failed",
+    "translation": "Қалталарды сақтау мүмкін болмады. Қайталап көріңіз."
   },
   {
     "id": "collimato.create_failed",
@@ -2466,5 +2630,57 @@
   {
     "id": "workspace.app_tables_retrieval_failed",
     "translation": "Кестелерді жүктеу сәтсіз аяқталды"
+  },
+  {
+    "id": "collimato.query.unknown_field",
+    "translation": "Бұл диаграмма деректер моделінде енді жоқ {{.Detail}} өрісін пайдаланады."
+  },
+  {
+    "id": "collimato.query.unsupported_model",
+    "translation": "Бұл диаграмма алдыңғы аналитика қозғалтқышы үшін жазылған, енді қолдау көрсетілмейтін деректер моделіндегі {{.Detail}} өрісін пайдаланады. Деректер моделін деректер моделінің құрастырғышында қайта жасаңыз."
+  },
+  {
+    "id": "collimato.query.model_error",
+    "translation": "{{.Detail}} деректер моделінде қате бар. Оны түзету үшін деректер моделінің құрастырғышында ашыңыз."
+  },
+  {
+    "id": "collimato.query.needs_primary_key",
+    "translation": "Бұл диаграмма үшін {{.Detail}} деректер моделіне бастапқы кілт қажет. Деректер моделінің құрастырғышында оның бір өрісін бастапқы кілт ретінде белгілеңіз."
+  },
+  {
+    "id": "collimato.query.no_join_path",
+    "translation": "Бұл диаграмманың өрістері біріктірілмеген деректер модельдерінен алынған. Деректер моделінің құрастырғышында біріктіру қосыңыз."
+  },
+  {
+    "id": "collimato.query.different_connections",
+    "translation": "Бұл диаграмманың өрістері әртүрлі дерекқор қосылымдарынан алынған, оларды бір диаграммада біріктіру мүмкін емес."
+  },
+  {
+    "id": "collimato.query.view_mixed",
+    "translation": "Көріністегі өрістерді бір диаграммада басқа деректер модельдерінің өрістерімен біріктіру мүмкін емес."
+  },
+  {
+    "id": "collimato.query.connection_missing",
+    "translation": "Бұл диаграмманың деректері алынатын дерекқор қосылымы енді жоқ немесе оның дерекқор түріне қолдау көрсетілмейді."
+  },
+  {
+    "id": "collimato.query.time_limit",
+    "translation": "Сұрау 10 минуттан ұзақ орындалып, тоқтатылды."
+  },
+  {
+    "id": "collimato.query.invalid_request",
+    "translation": "Бұл диаграмманың баптауларын сұрауға айналдыру мүмкін болмады ({{.Detail}})."
+  },
+  {
+    "id": "collimato.model.written_by_hand",
+    "translation": "{{.Name}} алдыңғы аналитика қозғалтқышы үшін қолмен жазылған және енді қолдау көрсетілмейді. Оны деректер моделінің құрастырғышында қайта жасаңыз."
+  },
+  {
+    "id": "collimato.model.cannot_read",
+    "translation": "{{.Name}} оқу мүмкін болмады: {{.Detail}}"
+  },
+  {
+    "id": "collimato.model.has_errors",
+    "translation": "{{.Name}} ішінде қателер бар және олар түзетілмейінше пайдалану мүмкін емес: {{.Detail}}"
   }
 ]

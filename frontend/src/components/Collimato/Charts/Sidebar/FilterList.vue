@@ -35,12 +35,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <div class="flex flex-col truncate">
                     <div class="font-medium text-gray-900">
                         <BaseTooltip position="top">
-                            {{ filter.member.split(".")[1] }}
+                            {{ labelOf(filter.member).title }}
                         </BaseTooltip>
                     </div>
                     <div class="text-xs text-gray-600 truncate">
                         <BaseTooltip position="top">
-                            {{ filter.member.split(".")[0] }}
+                            {{ labelOf(filter.member).datasetTitle }}
                         </BaseTooltip>
                     </div>
                     <div>{{ filter.operator }} {{ filter.value }}</div>
@@ -73,7 +73,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
         <FilterDialog
             :filterDialog="filterDialog"
-            :options="cubes"
+            :options="dataModels"
             :edit-filter="editFilter"
             @close="((filterDialog = false), (editFilter = null))"
             @add-filter="$emit('add-filter', $event)"
@@ -83,18 +83,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { t } from "@/i18n/index.js";
 import FilterDialog from "@/components/Collimato/Dialogs/FilterDialog.vue";
 import BaseTooltip from "@/components/BaseTooltip.vue";
 import { PencilIcon, XCircleIcon } from "@heroicons/vue/24/outline";
+import { fieldTitleOf, fieldTitles } from "@/utils/collimato/dataModels.js";
 
-defineProps({
+const props = defineProps({
     filters: {
         type: Array,
         default: () => [],
     },
-    cubes: {
+    dataModels: {
         type: Array,
         default: () => [],
     },
@@ -103,6 +104,12 @@ defineProps({
         default: "",
     },
 });
+
+const titles = computed(() => fieldTitles(props.dataModels));
+
+function labelOf(key) {
+    return fieldTitleOf(titles.value, key);
+}
 
 defineEmits(["add-filter", "update-filter", "remove-filter"]);
 

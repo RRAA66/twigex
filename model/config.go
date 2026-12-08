@@ -27,13 +27,13 @@ type ServerConfig struct {
 	RedisSettings  RedisSettings
 	FileSettings   FileSettings
 
-	OfficeSettings    OfficeSettings
-	ChannelSettings   ChannelSettings
-	EmailSettings     EmailSettings
-	AuthSettings      AuthSettings
-	LDAPSettings      LDAPSettings
-	PasswordSettings  PasswordSettings
-	CollimatoSettings CollimatoSettings
+	OfficeSettings   OfficeSettings
+	ChannelSettings  ChannelSettings
+	EmailSettings    EmailSettings
+	AuthSettings     AuthSettings
+	LDAPSettings     LDAPSettings
+	PasswordSettings PasswordSettings
+	AgentSettings    AgentSettings
 
 	FeatureFlags FeatureFlags
 }
@@ -491,40 +491,69 @@ func (s *PasswordSettings) SetDefaults() {
 	}
 }
 
-// CollimatoSettings configures the shared Cube.js analytics backend used by
-// Collimato. A single Cube.js deployment serves every workspace and resolves
-// each workspace's schema and database connections at request time, so no
-// per-workspace provisioning is required.
-type CollimatoSettings struct {
-	// CubeAPIURL is the base URL of the shared Cube.js API, e.g.
-	// "http://cube:4000". Twigex proxies workspace queries to it.
-	CubeAPIURL *string
-	// CubeAPISecret is the shared secret used to sign the JWT that Twigex
-	// sends to Cube.js. It must match Cube.js CUBEJS_API_SECRET.
-	CubeAPISecret *string
-	// CubeCallbackSecret authenticates Cube.js when it calls back into
-	// Twigex's internal endpoints to fetch schema files and connections.
-	CubeCallbackSecret *string
+type AgentSettings struct {
+	Providers           []AIProvider
+	MaxStepsPerReply    *int
+	MaxTokensPerReply   *int
+	ReplyTimeoutSeconds *int
+	UseAccess           *string
+	AllowedUserIDs      []string
+	CreateAccess        *string
 }
 
-func (s *CollimatoSettings) SetDefaults() {
-	if s.CubeAPIURL == nil {
-		s.CubeAPIURL = NewString("")
+func (s *AgentSettings) SetDefaults() {
+	if s.Providers == nil {
+		s.Providers = []AIProvider{}
 	}
 
-	if s.CubeAPISecret == nil {
-		s.CubeAPISecret = NewString("")
+	if s.MaxStepsPerReply == nil {
+		s.MaxStepsPerReply = NewInt(25)
 	}
 
-	if s.CubeCallbackSecret == nil {
-		s.CubeCallbackSecret = NewString("")
+	if s.MaxTokensPerReply == nil {
+		s.MaxTokensPerReply = NewInt(500000)
 	}
+
+	if s.ReplyTimeoutSeconds == nil {
+		s.ReplyTimeoutSeconds = NewInt(600)
+	}
+
+	if s.UseAccess == nil {
+		s.UseAccess = NewString(AgentAccessAdmins)
+	}
+
+	if s.AllowedUserIDs == nil {
+		s.AllowedUserIDs = []string{}
+	}
+
+	if s.CreateAccess == nil {
+		s.CreateAccess = NewString(AgentAccessAdmins)
+	}
+}
+
+type AIProvider struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Kind    string   `json:"kind"`
+	BaseURL string   `json:"base_url"`
+	APIKey  string   `json:"-"`
+	Models  []string `json:"models"`
+
+	// ModelContextTokens is how many tokens a model can read at once, by
+	// model name, for the models whose reported size the admin corrected.
+	// A model not in it uses the size it reports.
+	ModelContextTokens map[string]int `json:"model_context_tokens"`
 }
 
 type FeatureFlags struct {
 	KnowledgeGraph *bool
 	Forms          *bool
 	AppBuilder     *bool
+	Agents         *bool
+
+	// TwigexData lets BI workspaces model Twigex's own data, such as
+	// projects. On unless an organisation does not want app data in BI.
+	TwigexData *bool
 }
 
 func (f *FeatureFlags) SetDefaults() {
@@ -539,6 +568,14 @@ func (f *FeatureFlags) SetDefaults() {
 	if f.AppBuilder == nil {
 		f.AppBuilder = NewBool(false)
 	}
+
+	if f.Agents == nil {
+		f.Agents = NewBool(false)
+	}
+
+	if f.TwigexData == nil {
+		f.TwigexData = NewBool(true)
+	}
 }
 
 func (f *FeatureFlags) ByName() map[string]bool {
@@ -546,6 +583,7 @@ func (f *FeatureFlags) ByName() map[string]bool {
 		"KnowledgeGraph": *f.KnowledgeGraph,
 		"Forms":          *f.Forms,
 		"AppBuilder":     *f.AppBuilder,
+		"Agents":         *f.Agents,
 	}
 
 	return flags
@@ -577,7 +615,7 @@ func (c *ServerConfig) SetDefaults() {
 	c.AuthSettings.SetDefaults()
 	c.LDAPSettings.SetDefaults()
 	c.PasswordSettings.SetDefaults()
-	c.CollimatoSettings.SetDefaults()
+	c.AgentSettings.SetDefaults()
 
 	c.FeatureFlags.SetDefaults()
 }

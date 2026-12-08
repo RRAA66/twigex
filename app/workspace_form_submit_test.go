@@ -291,12 +291,12 @@ func submit(a *App, user *model.User, values ...model.FormValue) (string, *model
 	return a.SubmitForm(context.Background(), "token-1", model.FormSubmitRequest{Fields: values}, user)
 }
 
-func textField(name string, required bool) model.WorkspaceFormField {
+func formTextField(name string, required bool) model.WorkspaceFormField {
 	return model.WorkspaceFormField{HeaderName: name, FieldType: "text", Visible: true, Required: required}
 }
 
 func TestSubmitFormNeedsALoggedInUser(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", false))
+	a, ws, _ := submitApp(formTextField("name", false))
 
 	_, appErr := submit(a, nil, model.FormValue{Name: "name", Value: "Order"})
 	if appErr == nil || appErr.Status != http.StatusUnauthorized {
@@ -308,7 +308,7 @@ func TestSubmitFormNeedsALoggedInUser(t *testing.T) {
 }
 
 func TestSubmitFormRequiredFieldMissing(t *testing.T) {
-	a, ws, _ := submitApp(textField("amount", true))
+	a, ws, _ := submitApp(formTextField("amount", true))
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "amount", Value: ""})
 	if appErr == nil || appErr.Status != http.StatusBadRequest {
@@ -320,7 +320,7 @@ func TestSubmitFormRequiredFieldMissing(t *testing.T) {
 }
 
 func TestSubmitFormRefusesOnlySpacesForARequiredField(t *testing.T) {
-	a, ws, _ := submitApp(textField("amount", true))
+	a, ws, _ := submitApp(formTextField("amount", true))
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "amount", Value: "   "})
 	if appErr == nil || appErr.Status != http.StatusBadRequest {
@@ -332,7 +332,7 @@ func TestSubmitFormRefusesOnlySpacesForARequiredField(t *testing.T) {
 }
 
 func TestSubmitFormStoresTheRowWithItsSubmitter(t *testing.T) {
-	a, ws, _ := submitApp(textField("amount", true))
+	a, ws, _ := submitApp(formTextField("amount", true))
 
 	taskID, appErr := submit(a, submitter, model.FormValue{Name: "amount", Value: "42"})
 	if appErr != nil {
@@ -355,9 +355,9 @@ func TestSubmitFormStoresTheRowWithItsSubmitter(t *testing.T) {
 }
 
 func TestSubmitFormHiddenRequiredFieldNotEnforced(t *testing.T) {
-	hidden := textField("internal_notes", true)
+	hidden := formTextField("internal_notes", true)
 	hidden.Visible = false
-	a, ws, _ := submitApp(textField("name", false), hidden)
+	a, ws, _ := submitApp(formTextField("name", false), hidden)
 
 	if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
 		t.Fatalf("SubmitForm: %v", appErr)
@@ -368,9 +368,9 @@ func TestSubmitFormHiddenRequiredFieldNotEnforced(t *testing.T) {
 }
 
 func TestSubmitFormKeepsOnlyTheFormsVisibleFields(t *testing.T) {
-	hidden := textField("internal_notes", false)
+	hidden := formTextField("internal_notes", false)
 	hidden.Visible = false
-	a, ws, _ := submitApp(textField("name", false), hidden, textField("created_by", false))
+	a, ws, _ := submitApp(formTextField("name", false), hidden, formTextField("created_by", false))
 
 	_, appErr := submit(a, submitter,
 		model.FormValue{Name: "name", Value: "Order"},
@@ -389,7 +389,7 @@ func TestSubmitFormKeepsOnlyTheFormsVisibleFields(t *testing.T) {
 }
 
 func TestSubmitFormHoneypotIsSilentlyDropped(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", false))
+	a, ws, _ := submitApp(formTextField("name", false))
 
 	request := model.FormSubmitRequest{Fields: []model.FormValue{{Name: "name", Value: "Spam"}}, Honeypot: "http://spam.example"}
 	taskID, appErr := a.SubmitForm(context.Background(), "token-1", request, submitter)
@@ -402,7 +402,7 @@ func TestSubmitFormHoneypotIsSilentlyDropped(t *testing.T) {
 }
 
 func TestSubmitFormIsRateLimited(t *testing.T) {
-	a, _, _ := submitApp(textField("name", false))
+	a, _, _ := submitApp(formTextField("name", false))
 
 	var appErr *model.AppError
 	for range 21 {
@@ -415,7 +415,7 @@ func TestSubmitFormIsRateLimited(t *testing.T) {
 }
 
 func TestSubmitFormRateLimitIsPerUser(t *testing.T) {
-	a, _, _ := submitApp(textField("name", false))
+	a, _, _ := submitApp(formTextField("name", false))
 
 	for range 20 {
 		if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
@@ -431,7 +431,7 @@ func TestSubmitFormRateLimitIsPerUser(t *testing.T) {
 
 func TestSubmitFormRecordsAndAnnouncesTheRowAsTheGridDoes(t *testing.T) {
 	assignee := model.WorkspaceFormField{HeaderName: "assignee", FieldType: "default_assignee", Visible: true}
-	a, _, _ := submitApp(textField("name", false), assignee)
+	a, _, _ := submitApp(formTextField("name", false), assignee)
 
 	_, appErr := submit(a, submitter,
 		model.FormValue{Name: "name", Value: "Order"},
@@ -532,7 +532,7 @@ func TestSubmitFormRefusesUnknownChoices(t *testing.T) {
 		{"an option not on the field", model.WorkspaceFormField{HeaderName: "status", FieldType: "status", LinkedID: "status-options", SingleSelect: true, Visible: true}, "gone"},
 		{"an assignee outside the workspace", model.WorkspaceFormField{HeaderName: "assignee", FieldType: "default_assignee", Visible: true}, "stranger"},
 		{"a link id that is not one", model.WorkspaceFormField{HeaderName: "customers", FieldType: "link", LinkedID: "link-table", Visible: true}, "row-1,' OR 1=1"},
-		{"a value that is not plain", textField("name", false), map[string]any{"id": "x"}},
+		{"a value that is not plain", formTextField("name", false), map[string]any{"id": "x"}},
 	}
 
 	for _, c := range cases {
@@ -565,7 +565,7 @@ func TestSubmitFormStoreOutcomes(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			a, ws, _ := submitApp(textField("name", false))
+			a, ws, _ := submitApp(formTextField("name", false))
 			ws.createErr = c.createErr
 			ws.tableGone = c.tableGone
 
@@ -578,7 +578,7 @@ func TestSubmitFormStoreOutcomes(t *testing.T) {
 }
 
 func TestPublicFormNeedsALoggedInUser(t *testing.T) {
-	a, _, _ := submitApp(textField("name", false))
+	a, _, _ := submitApp(formTextField("name", false))
 
 	_, appErr := a.GetPublicForm(context.Background(), "token-1", nil)
 	if appErr == nil || appErr.Status != http.StatusUnauthorized {
@@ -587,7 +587,7 @@ func TestPublicFormNeedsALoggedInUser(t *testing.T) {
 }
 
 func TestPublicFormUnknownOrInactiveIsNotFound(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", false))
+	a, ws, _ := submitApp(formTextField("name", false))
 	ws.forms["form-1"].Active = false
 
 	for _, token := range []string{"token-1", "missing"} {
@@ -836,7 +836,7 @@ func TestFormSubmissionsOfAnotherTableIsNotFound(t *testing.T) {
 }
 
 func TestPublicFormIsOnlyForWorkspaceMembers(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", false))
+	a, ws, _ := submitApp(formTextField("name", false))
 
 	if _, appErr := a.GetPublicForm(context.Background(), "token-1", outsider); appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Errorf("open: want 403, got %v", appErr)
@@ -863,7 +863,7 @@ func TestPublicFormFollowsTheViewsVisibility(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			a, ws, _ := submitApp(textField("name", false))
+			a, ws, _ := submitApp(formTextField("name", false))
 			ws.privateView = true
 			ws.viewShares = c.shares
 
@@ -883,7 +883,7 @@ func TestPublicFormFollowsTheViewsVisibility(t *testing.T) {
 }
 
 func TestPublicFormOnATableTheUserCannotReadIsForbidden(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", false))
+	a, ws, _ := submitApp(formTextField("name", false))
 	a.WorkspaceRoles = formRoles{hiddenTable: tbl1}
 
 	if _, appErr := a.GetPublicForm(context.Background(), "token-1", submitter); appErr == nil || appErr.Status != http.StatusForbidden {
@@ -900,7 +900,7 @@ func TestPublicFormOnATableTheUserCannotReadIsForbidden(t *testing.T) {
 }
 
 func TestPublicFormSaysWhetherTheUserMaySubmit(t *testing.T) {
-	a, _, _ := submitApp(textField("name", false))
+	a, _, _ := submitApp(formTextField("name", false))
 
 	form, appErr := a.GetPublicForm(context.Background(), "token-1", submitter)
 	if appErr != nil || !form.CanSubmit {
@@ -916,7 +916,7 @@ func TestPublicFormSaysWhetherTheUserMaySubmit(t *testing.T) {
 }
 
 func TestSubmitFormNeedsTheRightToCreateRows(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", false))
+	a, ws, _ := submitApp(formTextField("name", false))
 	a.WorkspaceRoles = noCreateRoles{}
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"})
@@ -1100,7 +1100,7 @@ func (f *fakeFormSubmitStore) GetMainViewByTableID(workspaceID, tableID string) 
 }
 
 func TestPublicFormNamesTheGridItOpens(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", true))
+	a, ws, _ := submitApp(formTextField("name", true))
 	ws.forms["form-1"].AfterSubmit = model.FormAfterSubmitGrid
 
 	form, appErr := a.GetPublicForm(context.Background(), "token-1", submitter)

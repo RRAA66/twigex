@@ -10,10 +10,10 @@ import ArcLayer from "@/components/Collimato/Charts/Map/LayerTypes/ArcLayer.vue"
 import { createDeckLayer } from "@/utils/collimato/mapDeckLayers.js";
 import { defaultLayerConfig } from "@/utils/collimato/mapLayerTypes.js";
 
-const cubes = [
+const dataModels = [
     {
         table: "taxi_trips",
-        join: 1,
+        reaches: [],
         dimensions: [{ name: "taxi_trips.fare_amount", title: "Fare" }],
         measures: [],
     },
@@ -25,7 +25,7 @@ const TOOLTIP_PLACEHOLDER = "Select tooltip fields";
 
 function mountWith(component, config) {
     return mount(component, {
-        props: { cubes, selectedCube: "taxi_trips", config, layer: {} },
+        props: { dataModels, selectedDataModel: "taxi_trips", config, layer: {} },
     });
 }
 
@@ -98,7 +98,7 @@ describe("tooltip fields", () => {
             popover: { fields: [COUNT] },
         });
 
-        expect(pickerLabels(w)).toContain(COUNT);
+        expect(pickerLabels(w)).toContain(COUNT_LABEL);
     });
 
     it("still resolves ordinary dimensions", () => {
@@ -107,7 +107,7 @@ describe("tooltip fields", () => {
             popover: { fields: ["taxi_trips.fare_amount"] },
         });
 
-        expect(pickerLabels(w)).toContain("taxi_trips.fare_amount");
+        expect(pickerLabels(w)).toContain("Fare");
     });
 
     it("drops a field that no longer exists", () => {
@@ -124,8 +124,8 @@ describe("arc colours are independent", () => {
     function arc(overrides = {}) {
         return mount(ArcLayer, {
             props: {
-                cubes,
-                selectedCube: "taxi_trips",
+                dataModels,
+                selectedDataModel: "taxi_trips",
                 config: { ...defaultLayerConfig("arc"), ...overrides },
                 layer: {},
             },

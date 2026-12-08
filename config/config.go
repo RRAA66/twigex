@@ -6,9 +6,11 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
 )
 
 var IsDev bool = false
@@ -18,13 +20,17 @@ const (
 )
 
 type EnvLockedSettings struct {
-	SMTP        bool
-	Office      bool
-	Video       bool
-	GIF         bool
-	LinkPreview bool
-	LDAP        bool
-	License     bool
+	SMTP           bool
+	Office         bool
+	Video          bool
+	GIF            bool
+	LinkPreview    bool
+	LDAP           bool
+	License        bool
+	AgentSwitch    bool
+	AgentProviders bool
+	AgentLimits    bool
+	AgentAccess    bool
 }
 
 type ConfigStore struct {
@@ -75,7 +81,7 @@ func (c *ConfigStore) loadEnvVariables() {
 	c.loadOfficeSettings()
 	c.loadChannelSettings()
 	c.loadLDAPSettings()
-	c.loadCollimatoSettings()
+	c.loadAgentSettings()
 	c.loadFeatureFlags()
 	c.computeEnvLocked()
 }
@@ -160,16 +166,74 @@ func (c *ConfigStore) loadChannelSettings() {
 	setStr(&c.Config.ChannelSettings.KlipyGIF.APIKey, "TWIGEX_CHANNEL_GIF_API_KEY")
 }
 
-func (c *ConfigStore) loadCollimatoSettings() {
-	setStr(&c.Config.CollimatoSettings.CubeAPIURL, "TWIGEX_COLLIMATO_CUBE_API_URL")
-	setStr(&c.Config.CollimatoSettings.CubeAPISecret, "TWIGEX_COLLIMATO_CUBE_API_SECRET")
-	setStr(&c.Config.CollimatoSettings.CubeCallbackSecret, "TWIGEX_COLLIMATO_CUBE_CALLBACK_SECRET")
+func (c *ConfigStore) loadAgentSettings() {
+	setInt(&c.Config.AgentSettings.MaxStepsPerReply, "TWIGEX_AGENTS_MAX_STEPS_PER_REPLY")
+	setInt(&c.Config.AgentSettings.MaxTokensPerReply, "TWIGEX_AGENTS_MAX_TOKENS_PER_REPLY")
+	setInt(&c.Config.AgentSettings.ReplyTimeoutSeconds, "TWIGEX_AGENTS_REPLY_TIMEOUT_SECONDS")
+	setStr(&c.Config.AgentSettings.UseAccess, "TWIGEX_AGENTS_USE_ACCESS")
+	setStrSlice(&c.Config.AgentSettings.AllowedUserIDs, "TWIGEX_AGENTS_ALLOWED_USERS")
+	setStr(&c.Config.AgentSettings.CreateAccess, "TWIGEX_AGENTS_CREATE_ACCESS")
+
+	kind := os.Getenv("TWIGEX_AGENTS_PROVIDER_KIND")
+	if kind == "" {
+		return
+	}
+
+	provider := model.AIProvider{
+		ID:      "env",
+		Name:    os.Getenv("TWIGEX_AGENTS_PROVIDER_NAME"),
+		Kind:    kind,
+		BaseURL: os.Getenv("TWIGEX_AGENTS_PROVIDER_BASE_URL"),
+		APIKey:  os.Getenv("TWIGEX_AGENTS_PROVIDER_API_KEY"),
+	}
+
+	if provider.Name == "" {
+		provider.Name = kind
+	}
+
+	setStrSlice(&provider.Models, "TWIGEX_AGENTS_PROVIDER_MODELS")
+
+	provider.ModelContextTokens = modelContextTokens(os.Getenv("TWIGEX_AGENTS_PROVIDER_CONTEXT_TOKENS"))
+
+	c.Config.AgentSettings.Providers = []model.AIProvider{provider}
+}
+
+// modelContextTokens reads model sizes written as "llama3.3=32768,qwen3:8b=16384".
+// Model names do not hold = or a comma, so both can separate them.
+func modelContextTokens(value string) map[string]int {
+	sizes := map[string]int{}
+
+	if strings.TrimSpace(value) == "" {
+		return sizes
+	}
+
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+
+		modelName, tokensText, hasSize := strings.Cut(part, "=")
+		modelName = strings.TrimSpace(modelName)
+
+		tokens, err := strconv.Atoi(strings.TrimSpace(tokensText))
+		if !hasSize || err != nil || modelName == "" || tokens <= 0 {
+			tlog.Errorw("Invalid model context size, it is left out", "value", part)
+			continue
+		}
+
+		sizes[modelName] = tokens
+	}
+
+	return sizes
 }
 
 func (c *ConfigStore) loadFeatureFlags() {
 	setBool(&c.Config.FeatureFlags.KnowledgeGraph, "TWIGEX_FEATURE_KNOWLEDGE_GRAPH")
 	setBool(&c.Config.FeatureFlags.Forms, "TWIGEX_FEATURE_FORMS")
 	setBool(&c.Config.FeatureFlags.AppBuilder, "TWIGEX_FEATURE_APP_BUILDER")
+	setBool(&c.Config.FeatureFlags.Agents, "TWIGEX_FEATURE_AGENTS")
+	setBool(&c.Config.FeatureFlags.TwigexData, "TWIGEX_FEATURE_TWIGEX_DATA")
 }
 
 func (c *ConfigStore) loadLDAPSettings() {

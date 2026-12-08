@@ -10,8 +10,9 @@ type AppError struct {
 	Message string
 	Status  int
 	Raw     bool
-	// Params fill the translation's {{.name}} parts.
-	Params map[string]any
+
+	// Values fill the translation's {{.Name}} places, when it has any.
+	Values map[string]any
 }
 
 func NewAppError(id string, status int) *AppError {
@@ -25,7 +26,7 @@ func NewAppError(id string, status int) *AppError {
 
 func NewAppErrorWithParams(id string, status int, params map[string]any) *AppError {
 	e := NewAppError(id, status)
-	e.Params = params
+	e.Values = params
 
 	return e
 }
@@ -44,8 +45,8 @@ func (a *AppError) Translate(locale string) string {
 		return a.Message
 	}
 
-	if a.Params != nil {
-		return i18n.Tf(locale, a.ID, a.Params)
+	if a.Values != nil {
+		return i18n.Tf(locale, a.ID, a.Values)
 	}
 
 	msg := i18n.T(locale, a.ID)
