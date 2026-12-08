@@ -370,7 +370,7 @@ func (n navTablesStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
 	return n.columns, nil
 }
 
-func (n navTablesStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (n navTablesStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"priority": {Name: "priority"}, "cost": {Name: "cost"}}}, nil
 }
 

@@ -31,6 +31,28 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
+type txKey struct{}
+
+// withTx gives ctx the save's transaction for the document rules, so that
+// what they read goes through it. Taking a second connection while the save
+// holds one waits forever once saves hold every connection of the pool.
+func withTx(ctx context.Context, q querier) context.Context {
+	if tx, ok := q.(*sql.Tx); ok {
+		return context.WithValue(ctx, txKey{}, tx)
+	}
+
+	return ctx
+}
+
+// reader is the transaction ctx carries, or the pool.
+func (w *workspaceRepository) reader(ctx context.Context) querier {
+	if tx, ok := ctx.Value(txKey{}).(*sql.Tx); ok {
+		return tx
+	}
+
+	return w.Db
+}
+
 // docTable is a table that takes part in documents: it holds the lines of
 // another table, or another table holds its lines, or it has rules. A table
 // that does none of these but has row formulas is one too, whose saves only
@@ -176,7 +198,7 @@ func (d *docSave) table(ctx context.Context, q querier, tableID string) (*docTab
 
 	if !t.isDocument() && !t.hasRules() {
 		if d.w.documentRules != nil {
-			t.rowFormulas = d.w.documentRules.RowFormulas(ctx, tableID)
+			t.rowFormulas = d.w.documentRules.RowFormulas(withTx(ctx, q), tableID)
 		}
 
 		if !t.onlyStores() {
@@ -461,6 +483,7 @@ func (d *docSave) finishTx(ctx context.Context, tx *sql.Tx) error {
 // saveRowTx works out one row of a document and writes what changed. A
 // deleted row is left as it is; its parent is still worked out.
 func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id string, fields map[string]bool) error {
+	ctx = withTx(ctx, tx)
 	row, err := d.w.SelectTaskByIDTx(tx, t.name, id)
 	if err != nil || row == nil {
 		return err
@@ -1185,6 +1208,7 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 
 	defer tx.Rollback()
 
+	ctx = withTx(ctx, tx)
 	var name string
 	if err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
 		return "", err

@@ -284,7 +284,7 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 
 	var meta *model.TableHeaderMeta
 	if err == nil {
-		meta, err = a.Store.Workspace.GetTableHeaderMeta(tableID)
+		meta, err = a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	}
 
 	if err != nil {

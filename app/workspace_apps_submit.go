@@ -434,7 +434,7 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 // checkAppRowValues refuses an answer its table's field would not take,
 // checked as a form's answer is.
 func (a *App) checkAppRowValues(ctx context.Context, user model.User, section *appSubmitSection, fields map[string]interface{}) *model.AppError {
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(section.TableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, section.TableID)
 	if err != nil {
 		tlog.Errorw("Failed to load the fields of an app section's table", "section_id", section.ID, "table_id", section.TableID, "error", err)
 		return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
@@ -898,7 +898,7 @@ func (a *App) linkListPicks(write *model.AppSessionWrite, added []*appSubmitRow)
 		meta, ok := metas[row.section.TableID]
 		if !ok {
 			var err error
-			if meta, err = a.Store.Workspace.GetTableHeaderMeta(row.section.TableID); err != nil {
+			if meta, err = a.Store.Workspace.GetTableHeaderMeta(context.Background(), row.section.TableID); err != nil {
 				tlog.Errorw("Failed to load the links of an app section's table", "section_id", row.section.ID, "table_id", row.section.TableID, "error", err)
 				return model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
 			}

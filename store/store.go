@@ -679,7 +679,7 @@ type WorkspaceStore interface {
 	GetTasksAcrossTables(ctx context.Context, sources []model.TaskSource, limit int) ([]map[string]interface{}, error)
 	GetTableRowsPage(ctx context.Context, tableName string, filter model.SQLFilter, firstIDs []string, limit int) ([]map[string]interface{}, error)
 	TaskOrParentMatches(ctx context.Context, tableName, taskID string, filter model.SQLFilter) (bool, error)
-	GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error)
+	GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error)
 	AmendDocument(ctx context.Context, workspaceID, tableID, rowID, userID string, files model.AttachmentCopier) (*model.DocumentRef, error)
 	GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error)
 	GetRollupSources(ctx context.Context, tableID string) ([]model.RollupSource, error)

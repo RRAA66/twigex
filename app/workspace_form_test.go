@@ -45,7 +45,7 @@ func (f *fakeFormStore) GetColumnNames(_ context.Context, _ string) ([]string, e
 	return []string{"id", "name", "status", "budget", "notes", "created_at", "parent_task_id"}, nil
 }
 
-func (f *fakeFormStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *fakeFormStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
 		"status": {ID: "field-status"},
 		"budget": {ID: "field-budget"},
@@ -579,7 +579,7 @@ func (f formChangeStore) GetColumnNames(context.Context, string) ([]string, erro
 	return nil, nil
 }
 
-func (f formChangeStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f formChangeStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{}, nil
 }
 

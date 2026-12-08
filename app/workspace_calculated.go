@@ -46,7 +46,7 @@ type tableCalculation struct {
 // tableCalculationsOf reads a table's calculated fields; it is nil when the
 // table has none the server works out.
 func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCalculations {
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to read a table's fields to work out its calculations", "table_id", tableID, "error", err)
 		return nil
@@ -284,7 +284,7 @@ func (a *App) rowFormulasOf(ctx context.Context, tableID string) []string {
 	}
 
 	generation := a.rowFormulasGeneration.Load()
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to read a table's fields to find its row formulas", "table_id", tableID, "error", err)
 		return nil

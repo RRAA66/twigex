@@ -25,7 +25,7 @@ func (f *fakeLinkedSubmissionStore) GetTableColumnTypes(table string) ([]*sql.Co
 	return columnTypes(f.t, "id", "name", "client"), nil
 }
 
-func (f *fakeLinkedSubmissionStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *fakeLinkedSubmissionStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{
 		Fields:       map[string]model.WorkspaceFieldData{"client": {ID: "f-client", Name: "client", FieldType: "link"}},
 		Links:        map[string]string{"client": "j-client"},

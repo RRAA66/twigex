@@ -142,7 +142,7 @@ func (a *App) tableRulesView(ctx context.Context, workspaceID, tableID string) (
 		view.LinesNow = &now
 	}
 
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to read a table's fields", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
@@ -231,7 +231,7 @@ func (a *App) checkTableRules(tableID string, rules model.TableRules, view *mode
 		return model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
 	}
 
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(context.Background(), tableID)
 	if err != nil {
 		return failed(tableID, err)
 	}
@@ -290,7 +290,7 @@ func (a *App) checkTableRules(tableID string, rules model.TableRules, view *mode
 			return refused("workspace.table_rules_fetch_link", f.Field)
 		}
 
-		linked, err := a.Store.Workspace.GetTableHeaderMeta(target)
+		linked, err := a.Store.Workspace.GetTableHeaderMeta(context.Background(), target)
 		if err != nil {
 			return failed(target, err)
 		}
@@ -334,7 +334,7 @@ func (a *App) checkTableRules(tableID string, rules model.TableRules, view *mode
 			return invalid
 		}
 
-		lines, err := a.Store.Workspace.GetTableHeaderMeta(t.LinesTableID)
+		lines, err := a.Store.Workspace.GetTableHeaderMeta(context.Background(), t.LinesTableID)
 		if err != nil {
 			return failed(t.LinesTableID, err)
 		}
@@ -624,7 +624,7 @@ func (a *App) linesConversionFor(ctx context.Context, workspaceID, tableID strin
 		return nil, appErr
 	}
 
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		return nil, failed("fields", err)
 	}
@@ -977,7 +977,7 @@ func (a *App) convertLinesOnce(ctx context.Context, p model.AppLinePair) error {
 		}
 	}
 
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(p.TableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, p.TableID)
 	if err != nil {
 		return err
 	}

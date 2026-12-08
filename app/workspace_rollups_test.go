@@ -260,7 +260,7 @@ type fakeRollupRowStore struct {
 	meta *model.TableHeaderMeta
 }
 
-func (f fakeRollupRowStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f fakeRollupRowStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return f.meta, nil
 }
 

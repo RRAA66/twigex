@@ -388,7 +388,7 @@ func (fakeFormulaStore) UpdateFieldFormula(context.Context, string, string, stri
 	return nil
 }
 
-func (fakeFormulaStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (fakeFormulaStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{}}, nil
 }
 
@@ -400,7 +400,7 @@ type fakeRefreshStore struct {
 	after  []string
 }
 
-func (f *fakeRefreshStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *fakeRefreshStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
 		"qty": {FieldType: "number"},
 		"c1":  {FieldType: "calculations", Formula: expression("[qty] * 2")},

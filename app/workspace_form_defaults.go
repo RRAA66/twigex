@@ -23,7 +23,7 @@ func (a *App) checkFormDefaults(ctx context.Context, workspaceID, tableID string
 		return nil
 	}
 
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to load the form's table fields", "table_id", tableID, "error", err)
 		return model.NewAppError(failedID, http.StatusInternalServerError)
