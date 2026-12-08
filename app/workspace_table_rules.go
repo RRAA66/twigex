@@ -191,7 +191,7 @@ func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, r
 
 	rules.FromApps = view.Rules.Rules.FromApps
 	view.Rules.Rules = rules
-	if err := a.Store.Workspace.SaveTableRules(ctx, view.Rules); err != nil {
+	if err := a.Store.Workspace.SaveTableRuleSet(ctx, view.Rules); err != nil {
 		tlog.Errorw("Failed to save a table's rules", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
 	}

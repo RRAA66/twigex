@@ -429,6 +429,35 @@ func TestSavingRulesKeepsTheRecordOfTheLastConversion(t *testing.T) {
 	}
 }
 
+func TestASaveOfRulesReadBeforeAnUnmarkKeepsTheTableUnmarked(t *testing.T) {
+	w := setupInvoiceLines(t, false)
+	ctx := context.Background()
+
+	marked := model.WorkspaceTableRules{TableID: "t-items", WorkspaceID: "ws", LinesOfTableID: "t-inv", LinesLinkField: "invoice"}
+	if err := w.SaveTableRules(ctx, marked); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.UnmarkLines(ctx, marked); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := marked
+	stale.Rules = model.TableRules{NameFrom: &model.TableNameFrom{Field: "name"}}
+	if err := w.SaveTableRuleSet(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+
+	rules, err := w.GetTableRules(ctx, []string{"t-items"})
+	if err != nil || len(rules) != 1 {
+		t.Fatalf("rules %+v, %v", rules, err)
+	}
+
+	if r := rules[0]; r.LinesOfTableID != "" || r.LinesLinkField != "" || r.Rules.NameFrom == nil {
+		t.Errorf("after a stale save %+v, want the rules saved and the table still unmarked", r)
+	}
+}
+
 func TestAGridOfLinesShowsTheNewestParentsLinesFirstInTheirPlaces(t *testing.T) {
 	w := setupInvoiceLines(t, true)
 	ctx := context.Background()

@@ -64,6 +64,24 @@ func (w *workspaceRepository) SaveTableRules(ctx context.Context, r model.Worksp
 	return saveTableRulesTx(ctx, w.Db, r)
 }
 
+func (w *workspaceRepository) SaveTableRuleSet(ctx context.Context, r model.WorkspaceTableRules) error {
+	raw, err := json.Marshal(r.Rules)
+	if err != nil {
+		return err
+	}
+
+	_, err = w.Db.ExecContext(ctx, `INSERT INTO workspace_table_rules (table_id, workspace_id, rules, updated_at) VALUES (?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE rules = VALUES(rules), updated_at = VALUES(updated_at)`,
+		r.TableID, r.WorkspaceID, string(raw), time.Now().Unix())
+	if err != nil || r.Rules.AutoNumber == nil || r.Rules.AutoNumber.Field == "" {
+		return err
+	}
+
+	_, err = w.Db.ExecContext(ctx, `INSERT IGNORE INTO workspace_field_sequences (table_id, field_name) VALUES (?, ?)`, r.TableID, r.Rules.AutoNumber.Field)
+
+	return err
+}
+
 func (w *workspaceRepository) UnmarkLines(ctx context.Context, r model.WorkspaceTableRules) error {
 	tx, err := w.Db.BeginTx(ctx, nil)
 	if err != nil {
