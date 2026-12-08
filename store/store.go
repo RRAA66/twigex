@@ -817,6 +817,9 @@ type WorkspaceStore interface {
 	// the row id after again and stores what changed; last is "" when no
 	// row is left.
 	RefreshStoredValues(ctx context.Context, tableID string, fields []string, after string, limit int) (last string, err error)
+	// GetCalculatedTableIDs lists the live tables that have a calculated
+	// field.
+	GetCalculatedTableIDs(ctx context.Context) ([]string, error)
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
 	// GetSectionRulesPage reads the rules app sections kept themselves, of up

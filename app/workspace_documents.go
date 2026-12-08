@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -58,6 +59,10 @@ func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map
 	}
 
 	return out
+}
+
+func (r documentRules) RowFormulas(ctx context.Context, tableID string) []string {
+	return r.a.rowFormulasOf(ctx, tableID)
 }
 
 // SetFields works each row's set-field rules out with the engine its
@@ -278,6 +283,57 @@ func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID strin
 	}
 
 	a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, fields)
+}
+
+// StoreRowFormulasOnce stores, once after the update that has every save
+// store them, the row formulas of the rows of every table, which a table
+// without rules never stored before. It runs beside the server; a run cut
+// short runs again at the next start.
+func (a *App) StoreRowFormulasOnce() {
+	a.runMigration("app_row_formulas_stored", func() error {
+		return a.storeRowFormulas(context.Background())
+	})
+}
+
+func (a *App) storeRowFormulas(ctx context.Context) error {
+	started := time.Now()
+	tables, err := a.Store.Workspace.GetCalculatedTableIDs(ctx)
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+	stored, columns, batches := 0, 0, 0
+	for _, tableID := range tables {
+		fields := a.rowFormulasOf(ctx, tableID)
+		if len(fields) == 0 {
+			continue
+		}
+
+		after := ""
+		for {
+			if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, refreshBatch); err != nil {
+				failed = append(failed, fmt.Errorf("table %s: %w", tableID, err))
+
+				break
+			}
+
+			batches++
+			if after == "" {
+				break
+			}
+		}
+
+		if err == nil {
+			stored++
+			columns += len(fields)
+		}
+	}
+
+	tlog.Infow("Stored the row formulas of the tables' rows", "tables", stored, "columns", columns, "batches", batches,
+		"failed", len(failed), "took", time.Since(started).Round(time.Millisecond).String())
+
+	return errors.Join(failed...)
 }
 
 func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tableID string, fields []string) {

@@ -52,6 +52,11 @@ func (a *App) tableCalculationsOf(ctx context.Context, tableID string) *tableCal
 		return nil
 	}
 
+	return a.calculationsFrom(ctx, tableID, meta)
+}
+
+// calculationsFrom is tableCalculationsOf from fields already read.
+func (a *App) calculationsFrom(ctx context.Context, tableID string, meta *model.TableHeaderMeta) *tableCalculations {
 	var calcs []tableCalculation
 	var rollups []tableRollup
 	for _, name := range slices.Sorted(maps.Keys(meta.Fields)) {
@@ -196,6 +201,143 @@ func (c *tableCalculations) fromRollups() []string {
 	}
 
 	return names
+}
+
+// rowFormulas names the calculations that read nothing but their own row:
+// no rollup or lookup, no link but a single select, no TODAY() or NOW(), and
+// no calculation that does. A save may store them, as they change only with
+// the row.
+func (c *tableCalculations) rowFormulas() []string {
+	outside := map[string]bool{}
+	for _, r := range c.rollups {
+		outside[r.name] = true
+	}
+
+	for name, linkedID := range c.meta.Links {
+		if !c.meta.LinkedTables[linkedID].SingleSelect {
+			outside[name] = true
+		}
+	}
+
+	for _, f := range c.calcs {
+		if f.readsTheClock() {
+			outside[f.name] = true
+		}
+	}
+
+	for grew := true; grew; {
+		grew = false
+		for _, f := range c.calcs {
+			if outside[f.name] {
+				continue
+			}
+
+			for name := range outside {
+				if referencesField(f.spec, name) {
+					outside[f.name] = true
+					grew = true
+
+					break
+				}
+			}
+		}
+	}
+
+	var names []string
+	for _, f := range c.calcs {
+		if !outside[f.name] {
+			names = append(names, f.name)
+		}
+	}
+
+	return names
+}
+
+func (f tableCalculation) readsTheClock() bool {
+	if f.spec.Type != "expression" {
+		return clockFunctions[strings.ToUpper(f.spec.Name)]
+	}
+
+	var reads func(n *exprNode) bool
+	reads = func(n *exprNode) bool {
+		if n == nil {
+			return false
+		}
+
+		if n.kind == "call" && clockFunctions[n.name] {
+			return true
+		}
+
+		return reads(n.left) || reads(n.right) || slices.ContainsFunc(n.args, reads)
+	}
+
+	return reads(f.ast)
+}
+
+var clockFunctions = map[string]bool{"TODAY": true, "NOW": true}
+
+// rowFormulasOf is rowFormulas of a table, kept until one of its fields
+// changes (forgetRowFormulas).
+func (a *App) rowFormulasOf(ctx context.Context, tableID string) []string {
+	if names, ok := a.rowFormulas.Load(tableID); ok {
+		return names.([]string)
+	}
+
+	generation := a.rowFormulasGeneration.Load()
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to read a table's fields to find its row formulas", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	var names []string
+	if engine := a.calculationsFrom(ctx, tableID, meta); engine != nil {
+		names = engine.rowFormulas()
+	}
+
+	// Fields read before a change was forgotten would be kept after it.
+	if a.rowFormulasGeneration.Load() == generation {
+		a.rowFormulas.Store(tableID, names)
+	}
+
+	return names
+}
+
+// storeOptionReadersAgain stores again the row formulas that read the field
+// whose options optionTableID holds, after an option was renamed or deleted
+// around the save that stores them.
+func (a *App) storeOptionReadersAgain(ctx context.Context, workspaceID, optionTableID string) {
+	tableID, field, err := a.optionTableField(ctx, optionTableID)
+	if err != nil {
+		tlog.Errorw("Failed to find the field of an option table", "table_id", optionTableID, "error", err)
+		return
+	}
+
+	stored := a.rowFormulasOf(ctx, tableID)
+	if len(stored) == 0 {
+		return
+	}
+
+	engine := a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
+		return
+	}
+
+	var fields []string
+	for _, name := range engine.readers(field) {
+		if slices.Contains(stored, name) {
+			fields = append(fields, name)
+		}
+	}
+
+	a.refreshStoredValues(ctx, workspaceID, tableID, fields)
+}
+
+func (a *App) forgetRowFormulas(tableIDs ...string) {
+	a.rowFormulasGeneration.Add(1)
+	for _, id := range tableIDs {
+		a.rowFormulas.Delete(id)
+	}
 }
 
 func (c *tableCalculations) has(name string) bool {

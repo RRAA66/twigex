@@ -47,6 +47,10 @@ func (r sumRules) Calculate(_ context.Context, tableID string, rows []map[string
 	return out
 }
 
+func (r sumRules) RowFormulas(context.Context, string) []string {
+	return nil
+}
+
 // SetFields reads a rule's formula as the field whose number of days after
 // 2026-01-01 is the date; a blank gives none.
 func (r sumRules) SetFields(_ context.Context, _ string, rules []model.TableSetField, rows []map[string]any) []map[string]any {
