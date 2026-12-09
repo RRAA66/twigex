@@ -122,4 +122,28 @@ describe("RoleRowRules", () => {
 
         expect(asked).toEqual([200, 50]);
     });
+
+    it("lists a rule's records by name, and by id only for one that is gone", async () => {
+        workspaceService.getTableLinkFieldsForRoleEditor.mockResolvedValue({
+            data: [{ name: "ord", display_name: "Order", linked_table_id: "orders" }],
+        });
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({
+            data: [{ id: "r1", name: "Order 1" }],
+        });
+
+        const w = mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "lines", name: "Lines" }],
+                modelValue: [
+                    { table_id: "lines", field_name: "ord", record_id: "r1" },
+                    { table_id: "lines", field_name: "ord", record_id: "gone" },
+                ],
+            },
+        });
+
+        await flushPromises();
+
+        expect(w.text()).toContain("Order: Order 1, gone");
+    });
 });
