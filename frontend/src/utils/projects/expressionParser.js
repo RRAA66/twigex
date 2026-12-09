@@ -1548,6 +1548,48 @@ Object.assign(BUILTIN_FUNCTIONS, {
     },
 });
 
+Object.assign(BUILTIN_FUNCTIONS, {
+    // IFS(test, value, test, value, ...): the value of the first test that
+    // holds. #VALUE! where none does, as SWITCH has no #N/A to give, and where
+    // a test has no value.
+    IFS: (args) => {
+        if (args.length === 0 || args.length % 2 === 1) return VALUE;
+
+        for (let i = 0; i < args.length; i += 2) {
+            const test = toBool(args[i]);
+
+            if (isFormulaError(test)) return test;
+            if (test) return args[i + 1];
+        }
+
+        return VALUE;
+    },
+    // Whether an odd number of the values hold, a field's blank or text being
+    // skipped as AND and OR skip them.
+    XOR: (args, nodes) => {
+        const values = logicalsOf(args, nodes);
+
+        return isFormulaError(values) ? values : values.filter(Boolean).length % 2 === 1;
+    },
+    BLANK: () => null,
+    // Whether the value is a number, or text that reads as one; a date, a
+    // yes/no and a blank are not.
+    ISNUMBER: (args) => {
+        const v = args[0];
+
+        if (typeof v === "number") return !Number.isNaN(v);
+
+        return typeof v === "string" && !Number.isNaN(readNumber(v));
+    },
+    // Whether the value is text that does not read as a number or a date.
+    ISTEXT: (args) => {
+        const v = args[0];
+
+        return typeof v === "string" && Number.isNaN(readNumber(v)) && !asDate(v);
+    },
+    ISERROR: (args) => isFormulaError(args[0]),
+});
+
 // A field's value as a formula reads it: nothing typed is blank, and a list
 // of choices is its items joined by commas.
 function fieldValue(v) {
