@@ -174,6 +174,7 @@ export function useProjectRealtime() {
     const {
         newFieldHeader,
         applyFieldFormula,
+        applyFieldRename,
         onNewField,
         onDisplayNameUpdate,
         onHeaderOrderUpdate,
@@ -231,6 +232,9 @@ export function useProjectRealtime() {
 
             case "field_formula_updated":
                 if (!own) applyFieldFormula(change.table_id, change.field_name, change.formula);
+                break;
+            case "field_renamed":
+                applyFieldRename(change.table_id, change.field_name, change.display_name);
                 break;
             case "stored_values_refreshed":
                 if (route.params.tid === change.table_id) workspaceStore.bumpGridReloadToken();

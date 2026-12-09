@@ -447,6 +447,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 
 	a.dropPendingFormFiles(ctx, form, task.Attachments)
 	a.publishTaskRow(ctx, "task_created", form.WorkspaceID, form.TableID, task.ID)
+	a.publishDocuments(ctx, form.WorkspaceID, form.TableID, []string{task.ID})
 
 	name, _ := task.Values["name"].(string)
 	assignee, _ := task.Values["assignee"].(string)

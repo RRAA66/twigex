@@ -157,7 +157,7 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 
 // maxRollupPushes is how many rows of one table a change sends again for
 // their rollups; a change that reaches more, such as a customer's name read
-// by every invoice, leaves the rest to the next load.
+// by every invoice, has the table's viewers read its rows again instead.
 const maxRollupPushes = 50
 
 // rollupParentsOf finds, by table, the rows whose rollups read rowIDs of
@@ -192,7 +192,12 @@ func (a *App) publishRollupParents(ctx context.Context, workspaceID string, pare
 	}
 
 	for tableID, ids := range merged {
-		for _, id := range ids[:min(len(ids), maxRollupPushes)] {
+		if len(ids) > maxRollupPushes {
+			a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, nil)
+			continue
+		}
+
+		for _, id := range ids {
 			a.publishRowChange(ctx, "task_updated", workspaceID, tableID, id)
 		}
 	}

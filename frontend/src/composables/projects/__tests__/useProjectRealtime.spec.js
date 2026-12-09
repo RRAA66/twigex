@@ -125,6 +125,31 @@ describe("useProjectRealtime", () => {
         expect(store.getTableHeaders[1].formula).toBeUndefined();
     });
 
+    it("shows a renamed field in this view unless the view named the column", () => {
+        store.setTableHeaders([
+            { name: "c1", display_name: "Old" },
+            { name: "c2", display_name: "Mine", view_label: "Mine" },
+        ]);
+        deliver(
+            change({
+                type: "field_renamed",
+                table_id: "t1",
+                field_name: "c1",
+                display_name: "New",
+            }),
+        );
+        deliver(
+            change({
+                type: "field_renamed",
+                table_id: "t1",
+                field_name: "c2",
+                display_name: "New",
+            }),
+        );
+
+        expect(store.getTableHeaders.map((h) => h.display_name)).toEqual(["New", "Mine"]);
+    });
+
     it("reads the open table again once its stored values are refreshed", () => {
         const before = store.getGridReloadToken;
 

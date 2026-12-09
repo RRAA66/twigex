@@ -114,16 +114,9 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		}
 
 		// The shared copy counts every linked row; this one counts those the
-		// user may see.
+		// user may see, and works out again the calculations that read them.
 		if access := rollupViews[userID]; access != nil {
-			if engine := a.tableCalculationsOf(ctx, change.tableID); engine != nil {
-				a.fillRollups(withRollupAccess(ctx, access, userID), change.tableID, engine.rollups, []map[string]interface{}{task})
-				// A calculation over a rollup holds the full count; the client
-				// keeps what it has until it reloads the row.
-				for _, name := range engine.fromRollups() {
-					delete(task, name)
-				}
-			}
+			a.ownRollups(withRollupAccess(ctx, access, userID), change.tableID, task)
 		}
 
 		stripHiddenValues([]map[string]interface{}{task}, hiddenFields[userID])
@@ -505,7 +498,36 @@ func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskI
 	}
 }
 
+// ownRollups puts into task, a row as loadTaskRow gives it, its rollups as
+// the viewer under ctx sees them, and the calculations that read them worked
+// out again from those. A calculation it cannot work out again is left out,
+// as it holds the rollup of every row.
+func (a *App) ownRollups(ctx context.Context, tableID string, task map[string]interface{}) {
+	engine := a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
+		return
+	}
+
+	a.fillRollups(ctx, tableID, engine.rollups, []map[string]interface{}{task})
+
+	taskID, _ := task["id"].(string)
+	own, _, _, ok := a.readTaskRow(ctx, tableID, taskID)
+	for _, name := range engine.fromRollups() {
+		if ok {
+			task[name] = own[name]
+		} else {
+			delete(task, name)
+		}
+	}
+}
+
 func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[string]interface{}, []model.WorkspaceHeaders, bool, bool) {
+	return a.readTaskRow(withEveryRollupRow(ctx), tableID, taskID)
+}
+
+// readTaskRow is loadTaskRow with the rollups worked out for the viewer
+// under ctx.
+func (a *App) readTaskRow(ctx context.Context, tableID, taskID string) (map[string]interface{}, []model.WorkspaceHeaders, bool, bool) {
 	tableName, isSingleSelect, err := a.Store.Workspace.GetTableMeta(tableID)
 	if err != nil {
 		tlog.Errorw("Failed to load table for a project change", "table_id", tableID, "error", err)
@@ -526,7 +548,7 @@ func (a *App) loadTaskRow(ctx context.Context, tableID, taskID string) (map[stri
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
 	rows := []map[string]interface{}{row}
-	a.withCalculatedValues(withEveryRollupRow(ctx), tableID, headers, rows)
+	a.withCalculatedValues(ctx, tableID, headers, rows)
 	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
 	a.hydrateFileAttachments(ctx, rows, headers, tableID)
 	if !isSingleSelect {

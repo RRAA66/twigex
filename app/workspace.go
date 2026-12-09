@@ -4277,7 +4277,11 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	}
 
 	a.publishViewChange(ctx, viewID, projectChange{kind: "DISPLAY_NAME_UPDATE", workspaceID: workspaceID, tableID: tableID,
-		data: map[string]any{"data": result, "view_id": viewID}})
+		data: map[string]any{"data": result, "view_id": viewID}, revealsField: tableFieldName})
+	// The field's own name is the table's, shown by every view that has not
+	// named the column itself, so all who see the table hear of it.
+	a.publishProjectChange(ctx, projectChange{kind: "field_renamed", workspaceID: workspaceID, tableID: tableID,
+		data: map[string]any{"field_name": tableFieldName, "display_name": displayName}, revealsField: tableFieldName})
 	return &result, nil
 }
 
@@ -5559,6 +5563,13 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
+	// Who sees a task under a row rule is read from the row, which is gone
+	// once deleted, so those users are found first.
+	scopedBefore := map[string]map[string]map[string]bool{tableID: a.scopedViewers(ctx, workspaceID, tableID, taskIDs)}
+	for _, l := range lines {
+		scopedBefore[l.TableID] = a.scopedViewers(ctx, workspaceID, l.TableID, l.TaskIDs)
+	}
+
 	rollupsBefore := a.rollupParentsOf(ctx, tableID, taskIDs)
 	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
 	if errors.Is(err, model.ErrDocumentClosed) {
@@ -5578,6 +5589,13 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	a.publishProjectChange(ctx, deleted)
 	for _, change := range subtasksDeleted {
 		a.publishProjectChange(ctx, change)
+	}
+
+	for table, viewers := range scopedBefore {
+		for id, users := range viewers {
+			a.publishProjectChange(ctx, projectChange{kind: "task_unassigned", workspaceID: workspaceID, tableID: table,
+				data: map[string]any{"task_id": id}, onlyUsers: users})
+		}
 	}
 
 	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
@@ -7098,7 +7116,7 @@ func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAcces
 	}
 
 	if a.WorkspaceRoles != nil {
-		return a.WorkspaceRoles.Resolve(in)
+		return a.withRevealingFields(in, a.WorkspaceRoles.Resolve(in))
 	}
 
 	return newBasicAccess(in)

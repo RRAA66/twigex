@@ -1,0 +1,819 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
+)
+
+// These tests keep three users connected to a real database in
+// TEST_MYSQL_DSN while the tables change: boss sees everything, clerk has a
+// role that hides the lines' price and shows only the lines of the first
+// order, and viewer watches the orders. After every change, each user's grid
+// as the changes they heard left it must be what a reload shows them.
+
+// limitedRoles hides what the clerk role's field permissions hide and shows
+// the clerk only the lines whose order is one of orders.
+type limitedRoles struct {
+	linesTable string
+	orderField string
+	orders     []string
+}
+
+func (r *limitedRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	if !slices.ContainsFunc(in.Roles, func(role model.ProjectWorkspaceRole) bool { return role.Name == "clerk" }) {
+		return openAccess{}
+	}
+
+	hidden := map[string]map[string]string{}
+	for _, p := range in.FieldPerms {
+		if hidden[p.TableID] == nil {
+			hidden[p.TableID] = map[string]string{}
+		}
+
+		hidden[p.TableID][p.FieldName] = p.Access
+	}
+
+	return clerkAccess{roles: r, hidden: hidden}
+}
+
+type clerkAccess struct {
+	openAccess
+	roles  *limitedRoles
+	hidden map[string]map[string]string
+}
+
+func (c clerkAccess) RestrictedFields(tableID string) map[string]string { return c.hidden[tableID] }
+
+func (c clerkAccess) RowScopes(tableID string) []model.RowScope {
+	if tableID != c.roles.linesTable {
+		return nil
+	}
+
+	return []model.RowScope{{Conditions: []model.RowCondition{{Field: c.roles.orderField, RecordIDs: c.roles.orders}}}}
+}
+
+type realtimeScene struct {
+	t           *testing.T
+	a           *App
+	db          *sql.DB
+	ws          string
+	boss        model.User
+	clerk       model.User
+	viewer      model.User
+	clients     map[string]*Client
+	orders      string
+	lines       string
+	order       string // the lines' link to their order
+	price       string
+	qty         string
+	amount      string // qty * price
+	doubled     string // amount * 2, through another calculation
+	net         string // the order's total of its lines' amounts
+	priced      string // the order's rollup of its lines' prices
+	count       string // the order's rollup counting its lines
+	perLine     string // prices / count, a calculation over rollups
+	tenfold     string // count * 10, a calculation over a rollup the clerk sees
+	products    string
+	productLink string
+	listPrice   string
+	shown       map[string][]string // the fields compared, by table
+	orderIDs    []string
+	lineIDs     []string
+}
+
+// newRealtimeScene makes orders with their lines; withRollups adds the
+// orders' rollups of their lines, which send the orders again on their own
+// whenever a line changes.
+func newRealtimeScene(t *testing.T, orders, linesPerOrder int, withRollups bool) *realtimeScene {
+	t.Helper()
+
+	database := openMigratedDatabase(t)
+	a := realTaskApp(t, database)
+	a.Store.Auth = countingAuth{}
+	a.Store.Workspace.SetDocumentRules(documentRules{a})
+	a.Server.License = &model.License{
+		StartsAt:  time.Now().Add(-time.Hour).Unix(),
+		ExpiresAt: time.Now().Add(time.Hour).Unix(),
+		Features:  &model.Features{WorkspaceRoles: boolPtr(true), Forms: boolPtr(true)},
+	}
+	ctx := context.Background()
+
+	s := &realtimeScene{t: t, a: a, db: database}
+	s.boss = createRealUser(t, a, "boss", model.SystemAdminRoleId)
+	s.clerk = createRealUser(t, a, "clerk", model.SystemUserRoleId)
+	s.viewer = createRealUser(t, a, "viewer", model.SystemUserRoleId)
+
+	workspace, appErr := a.CreateProjectWorkspace(s.boss.ID, "Shop", "")
+	if appErr != nil {
+		t.Fatalf("workspace: %v", appErr)
+	}
+
+	s.ws = workspace.ID
+	s.orders = s.table("Orders")
+	s.lines = s.table("Lines")
+
+	s.order = s.field(s.lines, "link", s.orders, "Order", nil)
+	s.qty = s.field(s.lines, "number", "", "Qty", nil)
+	s.price = s.field(s.lines, "decimal", "", "Price", nil)
+	s.amount = s.field(s.lines, "calculations", "", "Amount", &model.FormulaSpec{Type: "expression", Source: "[" + s.qty + "] * [" + s.price + "]"})
+	s.doubled = s.field(s.lines, "calculations", "", "Doubled", &model.FormulaSpec{Type: "expression", Source: "[" + s.amount + "] * 2"})
+
+	_, appErr = a.ConvertLines(ctx, s.ws, s.lines, model.LinesConvertRequest{LinesOfTableID: s.orders, LinkField: s.order}, s.boss)
+	if appErr != nil {
+		t.Fatalf("mark lines: %v", appErr)
+	}
+
+	s.net = s.field(s.orders, "decimal", "", "Net", nil)
+	_, appErr = a.SaveTableRules(ctx, s.ws, s.orders, model.TableRules{Totals: []model.TableTotalRule{
+		{TargetField: s.net, LinesTableID: s.lines, SourceField: s.amount, Op: "SUM"},
+	}}, s.boss)
+	if appErr != nil {
+		t.Fatalf("totals: %v", appErr)
+	}
+
+	if withRollups {
+		backLink := s.linkBack(s.orders, s.lines)
+		s.priced = s.field(s.orders, "calculations", "", "Prices", rollupOver(s.lines, backLink, s.price, "SUM"))
+		s.count = s.field(s.orders, "calculations", "", "Lines", rollupOver(s.lines, backLink, "", "COUNT"))
+		s.perLine = s.field(s.orders, "calculations", "", "Per line", &model.FormulaSpec{Type: "expression", Source: "[" + s.priced + "] / [" + s.count + "]"})
+		s.tenfold = s.field(s.orders, "calculations", "", "Tenfold", &model.FormulaSpec{Type: "expression", Source: "[" + s.count + "] * 10"})
+	}
+
+	for i := range orders {
+		order := s.task(s.orders, fmt.Sprintf("Order %d", i+1))
+		s.orderIDs = append(s.orderIDs, order)
+		for j := range linesPerOrder {
+			line := s.task(s.lines, fmt.Sprintf("Line %d.%d", i+1, j+1))
+			s.lineIDs = append(s.lineIDs, line)
+			s.link(s.boss, line, order)
+			s.set(s.boss, s.lines, line, s.qty, "2")
+			s.set(s.boss, s.lines, line, s.price, fmt.Sprint(10+j))
+		}
+	}
+
+	s.shown = map[string][]string{
+		s.lines:  {"name", s.qty, s.price, s.amount, s.doubled},
+		s.orders: {"name", s.net, s.priced, s.count, s.perLine, s.tenfold},
+	}
+
+	s.addClerk()
+	s.addMember(s.viewer, "user")
+	s.connect()
+
+	return s
+}
+
+// countingAuth lets every submission through the rate limits.
+type countingAuth struct{ store.AuthStore }
+
+func (countingAuth) Incr(string, time.Duration) (int64, error) { return 1, nil }
+
+func rollupOver(tableID, link, source, op string) *model.FormulaSpec {
+	return &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: tableID}, {Type: "link", Value: link}, {Type: "source", Value: source}, {Type: "op", Value: op},
+	}}
+}
+
+func (s *realtimeScene) table(name string) string {
+	s.t.Helper()
+
+	table, appErr := s.a.CreateWorkspaceTable(context.Background(), s.ws, name, false, "", s.boss, false, false, "", "", false)
+	if appErr != nil {
+		s.t.Fatalf("table %s: %v", name, appErr)
+	}
+
+	return table.ID
+}
+
+func (s *realtimeScene) field(tableID, fieldType, linked, name string, formula *model.FormulaSpec) string {
+	s.t.Helper()
+
+	header, appErr := s.a.CreateWorkspaceTableField(context.Background(), s.ws, tableID, fieldType, linked, s.boss, "", linked != "", name, "Lines", "", formula)
+	if appErr != nil {
+		s.t.Fatalf("field %s: %v", name, appErr)
+	}
+
+	return header.Name
+}
+
+// linkBack is the link a rollup of tableID reads the rows of from through.
+func (s *realtimeScene) linkBack(tableID, from string) string {
+	s.t.Helper()
+
+	sources, appErr := s.a.GetRollupSources(context.Background(), s.ws, tableID, s.boss)
+	if appErr != nil {
+		s.t.Fatalf("rollup sources: %v", appErr)
+	}
+
+	for _, source := range sources {
+		if source.TableID == from && !source.Lookup {
+			return source.LinkField
+		}
+	}
+
+	s.t.Fatalf("no rollup of %s reads %s: %+v", tableID, from, sources)
+
+	return ""
+}
+
+func (s *realtimeScene) task(tableID, name string) string {
+	s.t.Helper()
+
+	task, appErr := s.a.CreateWorkspaceTask(context.Background(), s.ws, tableID, name, "", "", model.NewTaskFields{}, s.boss, "")
+	if appErr != nil {
+		s.t.Fatalf("task %s: %v", name, appErr)
+	}
+
+	return fmt.Sprint((*task)["id"])
+}
+
+func (s *realtimeScene) link(user model.User, line, order string, remove ...string) {
+	s.t.Helper()
+
+	var add []string
+	if order != "" {
+		add = []string{order}
+	}
+
+	if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.lines, line, s.order, add, remove, user, false); appErr != nil {
+		s.t.Fatalf("link %s to %s: %v", line, order, appErr)
+	}
+}
+
+func (s *realtimeScene) set(user model.User, tableID, taskID, field, value string) {
+	s.t.Helper()
+
+	if _, appErr := s.a.UpdateWorkspaceTask(context.Background(), s.ws, tableID, taskID, field, value, user, "", false); appErr != nil {
+		s.t.Fatalf("set %s of %s to %s: %v", field, taskID, value, appErr)
+	}
+}
+
+func (s *realtimeScene) addMember(user model.User, role string) {
+	s.t.Helper()
+
+	var name string
+	if err := s.db.QueryRow("SELECT name FROM workspace_roles WHERE workspace_id = ? AND name LIKE ? LIMIT 1", s.ws, "%"+role+"%").Scan(&name); err != nil {
+		name = role
+	}
+
+	_, err := s.db.Exec("INSERT INTO workspace_members (id, user_id, workspace_id, role, date_joined) VALUES (?, ?, ?, ?, ?)",
+		model.NewID(), user.ID, s.ws, name, time.Now().UnixMilli())
+	if err != nil {
+		s.t.Fatalf("member %s: %v", user.Username, err)
+	}
+}
+
+// addClerk gives the clerk a per-table role that hides the lines' price.
+func (s *realtimeScene) addClerk() {
+	s.t.Helper()
+
+	roleID := model.NewID()
+	_, err := s.db.Exec("INSERT INTO workspace_roles (id, workspace_id, name, displayname, description, permissions, per_table_mode, created_at, updated_at) VALUES (?, ?, 'clerk', 'Clerk', '', ?, 1, 0, 0)",
+		roleID, s.ws, "update_task create_task delete_task")
+	if err != nil {
+		s.t.Fatalf("clerk role: %v", err)
+	}
+
+	err = s.a.Store.Workspace.UpdateFieldPermissionsForRole(context.Background(), roleID, s.ws, []model.FieldPermission{
+		{ID: model.NewID(), RoleID: roleID, WorkspaceID: s.ws, TableID: s.lines, FieldName: s.price, Access: model.FieldAccessHidden},
+	})
+	if err != nil {
+		s.t.Fatalf("clerk fields: %v", err)
+	}
+
+	s.a.WorkspaceRoles = &limitedRoles{linesTable: s.lines, orderField: s.order, orders: s.orderIDs[:1]}
+	s.addMember(s.clerk, "clerk")
+}
+
+func (s *realtimeScene) connect() {
+	hub := &Hub{clients: map[*Client]bool{}}
+	s.clients = map[string]*Client{}
+	for _, u := range []model.User{s.boss, s.clerk, s.viewer} {
+		c := &Client{hub: hub, user: u.ID, send: make(chan []byte, 100000)}
+		hub.clients[c] = true
+		s.clients[u.ID] = c
+	}
+
+	s.a.Server.NotificationHub = hub
+}
+
+// heard drains what a user was sent.
+func (s *realtimeScene) heard(user model.User) []map[string]any {
+	var changes []map[string]any
+	for {
+		select {
+		case msg := <-s.clients[user.ID].send:
+			var event model.WebsocketEvent
+			_ = json.Unmarshal(msg, &event)
+			changes = append(changes, event.Data)
+		default:
+			return changes
+		}
+	}
+}
+
+// grid is the rows of a table a user's grid holds, by id.
+type grid map[string]map[string]any
+
+func (s *realtimeScene) load(user model.User, tableID string) grid {
+	s.t.Helper()
+
+	table, appErr := s.a.GetFilteredTableData(context.Background(), s.ws, tableID, "", model.FilterPayload{Limit: 500}, user, false)
+	if appErr != nil {
+		s.t.Fatalf("load %s for %s: %v", tableID, user.Username, appErr)
+	}
+
+	rows := grid{}
+	for _, row := range table.DataBase {
+		rows[fmt.Sprint(row["id"])] = row
+	}
+
+	if user.ID == s.clerk.ID {
+		s.checkNothingHidden("a reload", []map[string]any{{"table_id": tableID, "rows": table.DataBase}})
+	}
+
+	return rows
+}
+
+// apply puts what a user heard into the grids they hold, as the browser does:
+// a row's change is merged over what is shown, a dropped row goes, and a
+// table told to read its rows again is read.
+func (s *realtimeScene) apply(user model.User, grids map[string]grid, changes []map[string]any) {
+	for _, change := range changes {
+		tableID, _ := change["table_id"].(string)
+		rows, open := grids[tableID]
+		if !open {
+			continue
+		}
+
+		switch change["type"] {
+		case "task_created", "task_updated":
+			task, _ := change["task"].(map[string]any)
+			if task == nil {
+				continue
+			}
+
+			id := fmt.Sprint(task["id"])
+			merged := maps.Clone(rows[id])
+			if merged == nil {
+				merged = map[string]any{}
+			}
+
+			maps.Copy(merged, task)
+			rows[id] = merged
+		case "task_deleted":
+			task, _ := change["task"].(map[string]any)
+			delete(rows, fmt.Sprint(task["id"]))
+		case "task_unassigned":
+			delete(rows, fmt.Sprint(change["task_id"]))
+		case "stored_values_refreshed":
+			grids[tableID] = s.load(user, tableID)
+		}
+	}
+}
+
+// open is what each user has open: boss and clerk both tables, viewer the
+// orders.
+func (s *realtimeScene) open() map[string]map[string]grid {
+	open := map[string]map[string]grid{
+		s.boss.ID:   {s.lines: s.load(s.boss, s.lines), s.orders: s.load(s.boss, s.orders)},
+		s.clerk.ID:  {s.lines: s.load(s.clerk, s.lines), s.orders: s.load(s.clerk, s.orders)},
+		s.viewer.ID: {s.orders: s.load(s.viewer, s.orders)},
+	}
+
+	if s.products != "" {
+		open[s.viewer.ID][s.products] = s.load(s.viewer, s.products)
+	}
+
+	s.heard(s.boss)
+	s.heard(s.clerk)
+	s.heard(s.viewer)
+
+	return open
+}
+
+// addProducts gives every line a product, with rollups of the products'
+// lines, and a lookup of the lines' product price.
+func (s *realtimeScene) addProducts(names ...string) []string {
+	s.t.Helper()
+
+	s.products = s.table("Products")
+	listPrice := s.field(s.products, "decimal", "", "List price", nil)
+	productLink := s.field(s.lines, "link", s.products, "Product", nil)
+	back := s.linkBack(s.products, s.lines)
+	sold := s.field(s.products, "calculations", "", "Sold", rollupOver(s.lines, back, s.qty, "SUM"))
+	used := s.field(s.products, "calculations", "", "Used", rollupOver(s.lines, back, "", "COUNT"))
+	listed := s.field(s.lines, "calculations", "", "Listed", &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: s.products}, {Type: "link", Value: productLink}, {Type: "source", Value: listPrice}, {Type: "op", Value: "LOOKUP"},
+	}})
+
+	s.shown[s.products] = []string{"name", listPrice, sold, used}
+	s.shown[s.lines] = append(s.shown[s.lines], listed)
+	s.productLink, s.listPrice = productLink, listPrice
+
+	var ids []string
+	for _, name := range names {
+		ids = append(ids, s.task(s.products, name))
+	}
+
+	for _, line := range s.lineIDs {
+		if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.lines, line, productLink, ids[:1], nil, s.boss, false); appErr != nil {
+			s.t.Fatalf("product link: %v", appErr)
+		}
+	}
+
+	return ids
+}
+
+// settle applies what everyone heard and checks each grid against a reload,
+// and that the clerk never heard a value the price would give away.
+func (s *realtimeScene) settle(step string, open map[string]map[string]grid) {
+	s.t.Helper()
+
+	for _, user := range []model.User{s.boss, s.clerk, s.viewer} {
+		changes := s.heard(user)
+		if user.ID == s.clerk.ID {
+			s.checkNothingHidden(step, changes)
+		}
+
+		s.apply(user, open[user.ID], changes)
+		for tableID, rows := range open[user.ID] {
+			s.compare(step, user, tableID, rows, s.load(user, tableID))
+		}
+	}
+}
+
+func (s *realtimeScene) checkNothingHidden(step string, changes []map[string]any) {
+	s.t.Helper()
+
+	hidden := map[string][]string{
+		s.lines:  {s.price, s.amount, s.doubled},
+		s.orders: {s.priced, s.perLine, s.net},
+	}
+
+	for _, change := range changes {
+		rows, _ := change["rows"].([]map[string]any)
+		if task, ok := change["task"].(map[string]any); ok {
+			rows = append(rows, task)
+		}
+
+		tableID, _ := change["table_id"].(string)
+		for _, row := range rows {
+			for _, field := range hidden[tableID] {
+				if v, ok := row[field]; ok {
+					s.t.Errorf("%s: the clerk was sent %s = %v of %v, which reads the hidden price", step, field, v, row["name"])
+				}
+			}
+		}
+	}
+}
+
+func (s *realtimeScene) compare(step string, user model.User, tableID string, held, fresh grid) {
+	s.t.Helper()
+
+	fields := s.shown[tableID]
+
+	for _, id := range slices.Sorted(maps.Keys(fresh)) {
+		if held[id] == nil {
+			s.t.Errorf("%s: %s's grid of %s lacks row %s (%v) that a reload shows", step, user.Username, tableID, id, fresh[id]["name"])
+			continue
+		}
+
+		for _, f := range fields {
+			if f == "" {
+				continue
+			}
+
+			got, want := fmt.Sprint(held[id][f]), fmt.Sprint(fresh[id][f])
+			if got != want {
+				s.t.Errorf("%s: %s's grid of %s row %v has %s = %s, a reload shows %s", step, user.Username, tableID, fresh[id]["name"], f, got, want)
+			}
+		}
+	}
+
+	for id, row := range held {
+		if fresh[id] == nil {
+			s.t.Errorf("%s: %s's grid of %s still holds row %s (%v) a reload does not show", step, user.Username, tableID, id, row["name"])
+		}
+	}
+}
+
+// netOf is an order's total as a reload shows it to boss.
+func (s *realtimeScene) netOf(order string) string {
+	return fmt.Sprint(s.load(s.boss, s.orders)[order][s.net])
+}
+
+// header is a field of a table as the grid's headers give it.
+func (s *realtimeScene) header(tableID, name string) model.WorkspaceHeaders {
+	s.t.Helper()
+
+	table, appErr := s.a.GetFilteredTableData(context.Background(), s.ws, tableID, "", model.FilterPayload{Limit: 1}, s.boss, false)
+	if appErr != nil {
+		s.t.Fatalf("headers of %s: %v", tableID, appErr)
+	}
+
+	for _, h := range table.Headers {
+		if h.Name == name {
+			return h
+		}
+	}
+
+	s.t.Fatalf("no field %s in %s", name, tableID)
+
+	return model.WorkspaceHeaders{}
+}
+
+// linkedTable is the table a link or select field of tableID picks from.
+func (s *realtimeScene) linkedTable(tableID, field string) string {
+	s.t.Helper()
+
+	linked, err := s.a.Store.Workspace.GetLinkedTableID(tableID, field)
+	if err != nil {
+		s.t.Fatalf("linked table of %s: %v", field, err)
+	}
+
+	return linked
+}
+
+func (s *realtimeScene) appField(tableID, name, fieldType string) model.WorkspaceAppSectionField {
+	h := s.header(tableID, name)
+
+	return model.WorkspaceAppSectionField{ID: model.NewID(), HeaderName: name, Label: name, Visible: true, FieldType: fieldType,
+		LinkedID: h.LinkedID, ParentTableID: h.ParentTableID}
+}
+
+// submitLine sends a line of order through an app whose one section adds
+// lines.
+func (s *realtimeScene) submitLine(order, qty, price string) {
+	s.t.Helper()
+
+	ctx := context.Background()
+	section := model.WorkspaceAppSection{ID: model.NewID(), WorkspaceID: s.ws, TableID: s.lines, Name: "Line", SectionType: "form", AllowCreate: true,
+		Fields: []model.WorkspaceAppSectionField{
+			s.appField(s.lines, s.qty, "number"), s.appField(s.lines, s.price, "decimal"), s.appField(s.lines, s.order, "link"),
+		}}
+
+	app, appErr := s.a.CreateWorkspaceApp(ctx, s.ws, model.WorkspaceApp{Name: "Lines", Sections: []model.WorkspaceAppSection{section}}, s.boss)
+	if appErr != nil {
+		s.t.Fatalf("app: %v", appErr)
+	}
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: section.ID, TableID: s.lines, WorkspaceID: s.ws,
+		Fields: map[string]any{"name": "From the app", s.qty: qty, s.price: price, s.order: order}}}}
+	if _, appErr := s.a.SubmitPublicApp(ctx, app.PublicToken, req, &s.boss, ""); appErr != nil {
+		s.t.Fatalf("app submit: %v", appErr)
+	}
+}
+
+// sendLineForm sends a line of order through a form of the lines.
+func (s *realtimeScene) sendLineForm(order, qty, price string) {
+	s.t.Helper()
+
+	ctx := context.Background()
+	field := func(name string, i int) model.WorkspaceFormField {
+		return model.WorkspaceFormField{ID: model.NewID(), HeaderName: name, Label: name, Visible: true, SortOrder: i}
+	}
+
+	form, appErr := s.a.CreateForm(ctx, s.ws, s.lines, model.WorkspaceForm{Name: "Line", Title: "Line"},
+		[]model.WorkspaceFormField{field("name", 0), field(s.qty, 1), field(s.price, 2), field(s.order, 3)}, s.boss)
+	if appErr != nil {
+		s.t.Fatalf("form: %v", appErr)
+	}
+
+	req := model.FormSubmitRequest{Fields: []model.FormValue{{Name: "name", Value: "From the form"}, {Name: s.qty, Value: qty}, {Name: s.price, Value: price}, {Name: s.order, Value: order}}}
+	if _, appErr := s.a.SubmitForm(ctx, form.PublicToken, req, &s.boss); appErr != nil {
+		s.t.Fatalf("form submit: %v", appErr)
+	}
+}
+
+func TestEveryGridMatchesAReloadAfterAnAppAddsALine(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	open := s.open()
+
+	before := s.netOf(s.orderIDs[0])
+	s.submitLine(s.orderIDs[0], "4", "5")
+	if after := s.netOf(s.orderIDs[0]); after == before {
+		t.Fatalf("the order's total stayed %s", after)
+	}
+
+	s.settle("an app adds a line to the first order", open)
+}
+
+func TestEveryGridMatchesAReloadAfterAFormAddsALine(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	open := s.open()
+
+	before := s.netOf(s.orderIDs[0])
+	s.sendLineForm(s.orderIDs[0], "4", "5")
+	if after := s.netOf(s.orderIDs[0]); after == before {
+		t.Fatalf("the order's total stayed %s", after)
+	}
+
+	s.settle("a form adds a line to the first order", open)
+}
+
+// A field's name is the table's, so everyone who sees the table hears it,
+// whichever view renamed it, except those its value is hidden from.
+func TestARenamedFieldReachesEveryoneWhoSeesItsTable(t *testing.T) {
+	s := newRealtimeScene(t, 1, 1, false)
+	s.open()
+
+	var viewID string
+	if err := s.db.QueryRow("SELECT id FROM workspace_view WHERE table_id = ? LIMIT 1", s.lines).Scan(&viewID); err != nil {
+		t.Fatalf("view: %v", err)
+	}
+
+	renamed := func(user model.User) []string {
+		var names []string
+		for _, change := range s.heard(user) {
+			if change["type"] == "field_renamed" {
+				names = append(names, fmt.Sprint(change["field_name"], "=", change["display_name"]))
+			}
+		}
+
+		return names
+	}
+
+	for _, field := range []string{s.qty, s.price} {
+		if _, appErr := s.a.UpdateDisplayName(context.Background(), s.ws, s.lines, viewID, "Renamed", field, true, s.boss); appErr != nil {
+			t.Fatalf("rename: %v", appErr)
+		}
+	}
+
+	both := []string{s.qty + "=Renamed", s.price + "=Renamed"}
+	if got := renamed(s.viewer); !slices.Equal(got, both) {
+		t.Errorf("viewer heard %v, want %v", got, both)
+	}
+
+	if got := renamed(s.clerk); !slices.Equal(got, both[:1]) {
+		t.Errorf("clerk heard %v, want only the quantity's new name, as the price is hidden", got)
+	}
+}
+
+func TestEveryGridMatchesAReloadAfterAFormulaChanges(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	open := s.open()
+
+	formula := &model.FormulaSpec{Type: "expression", Source: "[" + s.qty + "] * [" + s.price + "] * 3"}
+	if appErr := s.a.UpdateCalculationsField(context.Background(), s.ws, s.lines, s.amount, formula, s.boss); appErr != nil {
+		t.Fatalf("formula: %v", appErr)
+	}
+
+	s.settle("boss changes the amount's formula", open)
+}
+
+// Renaming an option a calculation reads stores the calculation again, and
+// a total of it in the orders with it.
+func TestEveryGridMatchesAReloadAfterAnOptionIsRenamed(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	ctx := context.Background()
+
+	kind := s.field(s.lines, "single select", "", "Kind", nil)
+	big, appErr := s.a.AddFieldValue(ctx, s.ws, s.lines, "Big", kind, s.boss)
+	if appErr != nil {
+		t.Fatalf("option: %v", appErr)
+	}
+
+	bonus := s.field(s.lines, "calculations", "", "Bonus", &model.FormulaSpec{Type: "expression", Source: "IF([" + kind + "] = \"Big\", [" + s.qty + "], 0)"})
+	bonuses := s.field(s.orders, "decimal", "", "Bonuses", nil)
+	_, appErr = s.a.SaveTableRules(ctx, s.ws, s.orders, model.TableRules{Totals: []model.TableTotalRule{
+		{TargetField: s.net, LinesTableID: s.lines, SourceField: s.amount, Op: "SUM"},
+		{TargetField: bonuses, LinesTableID: s.lines, SourceField: bonus, Op: "SUM"},
+	}}, s.boss)
+	if appErr != nil {
+		t.Fatalf("totals: %v", appErr)
+	}
+
+	s.shown[s.lines] = append(s.shown[s.lines], bonus)
+	s.shown[s.orders] = append(s.shown[s.orders], bonuses)
+	s.set(s.boss, s.lines, s.lineIDs[0], kind, big.ID)
+
+	open := s.open()
+	if got := fmt.Sprint(open[s.boss.ID][s.orders][s.orderIDs[0]][bonuses]); got != "2.00" {
+		t.Fatalf("the first order's bonuses are %s, want 2.00", got)
+	}
+
+	s.set(s.boss, s.linkedTable(s.lines, kind), big.ID, "name", "Huge")
+	s.settle("boss renames the option a bonus reads", open)
+}
+
+func TestEveryGridMatchesAReloadWhenAChangeReachesManyRows(t *testing.T) {
+	s := newRealtimeScene(t, 60, 1, true)
+	products := s.addProducts("Widget")
+	open := s.open()
+
+	s.set(s.boss, s.products, products[0], s.listPrice, "99")
+	s.settle("boss prices the product all 60 lines look up", open)
+}
+
+// The clerk sees only some lines, so the orders' rollups count fewer for
+// the clerk, and a calculation over them must follow the clerk's count.
+func TestARestrictedGridFollowsItsOwnRollupsAfterALineIsAdded(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	open := s.open()
+
+	line := s.task(s.lines, "Line 1.3")
+	s.settle("boss adds a line", open)
+
+	s.link(s.boss, line, s.orderIDs[0])
+	s.settle("boss puts the line in the first order", open)
+
+	if got := fmt.Sprint(open[s.clerk.ID][s.orders][s.orderIDs[0]][s.tenfold]); got != "30" {
+		t.Errorf("the clerk's first order shows tenfold %s, want 30 for its 3 lines", got)
+	}
+}
+
+func (s *realtimeScene) deleteLine(line string) {
+	s.t.Helper()
+
+	if _, appErr := s.a.DeleteWorkspaceTask(context.Background(), s.ws, s.lines, line, s.boss); appErr != nil {
+		s.t.Fatalf("delete %s: %v", line, appErr)
+	}
+}
+
+func TestEveryGridMatchesAReloadAfterALineIsDeleted(t *testing.T) {
+	for _, rollups := range []bool{false, true} {
+		t.Run(fmt.Sprint("rollups ", rollups), func(t *testing.T) {
+			s := newRealtimeScene(t, 2, 2, rollups)
+			open := s.open()
+
+			s.deleteLine(s.lineIDs[0])
+			s.settle("boss deletes a line of the first order", open)
+
+			if _, appErr := s.a.DeleteWorkspaceTask(context.Background(), s.ws, s.orders, s.orderIDs[0], s.boss); appErr != nil {
+				t.Fatalf("delete the order: %v", appErr)
+			}
+
+			s.settle("boss deletes the first order with its lines", open)
+		})
+	}
+}
+
+// A line stays with its order, so a move is between products.
+func TestEveryGridMatchesAReloadAfterALineMovesToAnotherProduct(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	products := s.addProducts("Widget", "Gadget")
+	open := s.open()
+
+	for _, line := range []string{s.lineIDs[0], s.lineIDs[2]} {
+		if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.lines, line, s.productLink, products[1:], products[:1], s.boss, false); appErr != nil {
+			t.Fatalf("move: %v", appErr)
+		}
+
+		s.settle("boss moves a line to another product", open)
+	}
+}
+
+func TestEveryGridMatchesAReloadAsAnOrderIsSubmittedCancelledAndAmended(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	s.a.Store.Storage = noStorages{}
+	open := s.open()
+	ctx := context.Background()
+
+	for _, to := range []string{model.DocumentSubmitted, model.DocumentCancelled} {
+		if _, appErr := s.a.MoveDocument(ctx, s.ws, s.orders, s.orderIDs[0], to, s.boss); appErr != nil {
+			t.Fatalf("move to %s: %v", to, appErr)
+		}
+
+		s.settle("boss moves the first order to "+to, open)
+	}
+
+	if _, appErr := s.a.AmendDocument(ctx, s.ws, s.orders, s.orderIDs[0], s.boss); appErr != nil {
+		t.Fatalf("amend: %v", appErr)
+	}
+
+	s.settle("boss amends the first order", open)
+}
+
+// noStorages is a server without file storages, so an amended document has
+// no files to copy.
+type noStorages struct{ store.StorageStore }
+
+func (noStorages) GetAll() ([]model.Storage, error) { return nil, nil }
+
+func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	open := s.open()
+
+	s.set(s.boss, s.lines, s.lineIDs[0], s.price, "25")
+	s.settle("boss edits a price", open)
+
+	s.set(s.boss, s.lines, s.lineIDs[1], s.qty, "5")
+	s.settle("boss edits a quantity", open)
+
+	s.set(s.clerk, s.lines, s.lineIDs[0], s.qty, "3")
+	s.settle("clerk edits a quantity", open)
+}
