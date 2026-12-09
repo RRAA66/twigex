@@ -5702,5 +5702,1837 @@
         },
         "ok": true,
         "want": 4
+    },
+    {
+        "name": "HOUR([d]) with {\"d\":\"2026-03-15 14:30:45\"}",
+        "source": "HOUR([d])",
+        "fields": {
+            "d": "2026-03-15 14:30:45"
+        },
+        "ok": true,
+        "want": 14
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15 14:30:45\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15 14:30:45"
+        },
+        "ok": true,
+        "want": 30
+    },
+    {
+        "name": "SECOND([d]) with {\"d\":\"2026-03-15 14:30:45\"}",
+        "source": "SECOND([d])",
+        "fields": {
+            "d": "2026-03-15 14:30:45"
+        },
+        "ok": true,
+        "want": 45
+    },
+    {
+        "name": "HOUR([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "HOUR([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SECOND([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "SECOND([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "HOUR([d]) with {\"d\":\"2026-03-15T23:59:59\"}",
+        "source": "HOUR([d])",
+        "fields": {
+            "d": "2026-03-15T23:59:59"
+        },
+        "ok": true,
+        "want": 23
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15T23:59:59\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15T23:59:59"
+        },
+        "ok": true,
+        "want": 59
+    },
+    {
+        "name": "SECOND([d]) with {\"d\":\"2026-03-15T23:59:59\"}",
+        "source": "SECOND([d])",
+        "fields": {
+            "d": "2026-03-15T23:59:59"
+        },
+        "ok": true,
+        "want": 59
+    },
+    {
+        "name": "HOUR([d]) unset d",
+        "source": "HOUR([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MINUTE([d]) unset d",
+        "source": "MINUTE([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SECOND([d]) unset d",
+        "source": "SECOND([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "HOUR(\"abc\")",
+        "source": "HOUR(\"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "HOUR(DATE(2026, 1, 1) + 0.75)",
+        "source": "HOUR(DATE(2026, 1, 1) + 0.75)",
+        "ok": true,
+        "want": 18
+    },
+    {
+        "name": "MINUTE(DATE(2026, 1, 1) + 0.5)",
+        "source": "MINUTE(DATE(2026, 1, 1) + 0.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "HOUR(1/0)",
+        "source": "HOUR(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "HOUR(TRUE())",
+        "source": "HOUR(TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15 14:30\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15 14:30"
+        },
+        "ok": true,
+        "want": 30
+    },
+    {
+        "name": "HOUR(DATE(2026, 1, 1) + 1/24)",
+        "source": "HOUR(DATE(2026, 1, 1) + 1/24)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-01-03\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-01-03"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-01-04\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-12-31\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-12-31"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 2) with {\"d\":\"2026-01-04\"}",
+        "source": "WEEKNUM([d], 2)",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 2) with {\"d\":\"2026-01-05\"}",
+        "source": "WEEKNUM([d], 2)",
+        "fields": {
+            "d": "2026-01-05"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 11) with {\"d\":\"2026-01-05\"}",
+        "source": "WEEKNUM([d], 11)",
+        "fields": {
+            "d": "2026-01-05"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2025-12-29\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2025-12-29"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2027-01-01\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2027-01-01"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2021-01-03\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2021-01-03"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2024-12-30\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2024-12-30"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2020-12-31\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2020-12-31"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-06-15\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-06-15"
+        },
+        "ok": true,
+        "want": 25
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2024-12-31\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2024-12-31"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 2) with {\"d\":\"2024-02-29\"}",
+        "source": "WEEKNUM([d], 2)",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": 9
+    },
+    {
+        "name": "WEEKNUM([d], 3) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], 3)",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "WEEKNUM([d], \"x\") with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], \"x\")",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "WEEKNUM([d]) unset d",
+        "source": "WEEKNUM([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-03-15 14:30\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-03-15 14:30"
+        },
+        "ok": true,
+        "want": 12
+    },
+    {
+        "name": "WEEKNUM([d], 12) with {\"d\":\"2026-01-05\"}",
+        "source": "WEEKNUM([d], 12)",
+        "fields": {
+            "d": "2026-01-05"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 12) with {\"d\":\"2026-01-06\"}",
+        "source": "WEEKNUM([d], 12)",
+        "fields": {
+            "d": "2026-01-06"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 17) with {\"d\":\"2026-01-04\"}",
+        "source": "WEEKNUM([d], 17)",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], [t]) with {\"d\":\"2026-01-04\"} unset t",
+        "source": "WEEKNUM([d], [t])",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2000-01-01\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2000-01-01"
+        },
+        "ok": true,
+        "want": 52
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-12-28\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-12-28"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-12-27\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-12-27"
+        },
+        "ok": true,
+        "want": 52
+    },
+    {
+        "name": "WEEKNUM([d], 1.9) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], 1.9)",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM(1/0)",
+        "source": "WEEKNUM(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "WEEKNUM(\"2026-01-01\", 22)",
+        "source": "WEEKNUM(\"2026-01-01\", 22)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "WEEKNUM(\"2026-01-01\", 0)",
+        "source": "WEEKNUM(\"2026-01-01\", 0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"2026-01-31\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"2024-01-31\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "2024-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2024-02-29"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1) with {\"d\":\"2026-03-15\"}",
+        "source": "EOMONTH([d], -1)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 3) with {\"d\":\"2026-11-30\"}",
+        "source": "EOMONTH([d], 3)",
+        "fields": {
+            "d": "2026-11-30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"2026-12-15\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "2026-12-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 12) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 12)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1.9) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 1.9)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1.9) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], -1.9)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-01-15 14:30\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-01-15 14:30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) unset d",
+        "source": "EOMONTH([d], 0)",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], \"x\") with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], \"x\")",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 100000) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 100000)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1000) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], -1000)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "1942-09-30"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1) with {\"d\":\"1900-01-15\"}",
+        "source": "EOMONTH([d], -1)",
+        "fields": {
+            "d": "1900-01-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-02-10\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-02-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2028-02-10\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2028-02-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2028-02-29"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -2) with {\"d\":\"2026-01-31\"}",
+        "source": "EOMONTH([d], -2)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-11-30"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-12-31\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-12-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -6) with {\"d\":\"2026-06-30\"}",
+        "source": "EOMONTH([d], -6)",
+        "fields": {
+            "d": "2026-06-30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d]) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d])",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"9999-12-01\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "9999-12-01"
+        },
+        "ok": true,
+        "want": {
+            "date": "9999-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"9999-12-01\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "9999-12-01"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH(1/0, 1)",
+        "source": "EOMONTH(1/0, 1)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(EOMONTH([d], 0), [d], \"days\") with {\"d\":\"2026-02-12\"}",
+        "source": "DATETIME_DIFF(EOMONTH([d], 0), [d], \"days\")",
+        "fields": {
+            "d": "2026-02-12"
+        },
+        "ok": true,
+        "want": 16
+    },
+    {
+        "name": "EDATE([d], 1) with {\"d\":\"2026-01-31\"}",
+        "source": "EDATE([d], 1)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EDATE([d], 1) with {\"d\":\"2024-01-31\"}",
+        "source": "EDATE([d], 1)",
+        "fields": {
+            "d": "2024-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2024-02-29"
+        }
+    },
+    {
+        "name": "EDATE([d], -1) with {\"d\":\"2026-03-31\"}",
+        "source": "EDATE([d], -1)",
+        "fields": {
+            "d": "2026-03-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EDATE([d], 12) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 12)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-03-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 1) with {\"d\":\"2026-03-15 14:30\"}",
+        "source": "EDATE([d], 1)",
+        "fields": {
+            "d": "2026-03-15 14:30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 12) with {\"d\":\"2024-02-29\"}",
+        "source": "EDATE([d], 12)",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-02-28"
+        }
+    },
+    {
+        "name": "EDATE([d], 48) with {\"d\":\"2024-02-29\"}",
+        "source": "EDATE([d], 48)",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": {
+            "date": "2028-02-29"
+        }
+    },
+    {
+        "name": "EDATE([d], 0) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 0)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 1) unset d",
+        "source": "EDATE([d], 1)",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EDATE([d], \"x\") with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], \"x\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EDATE([d], 1.5) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 1.5)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "EDATE([d], -1.5) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], -1.5)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 100000) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 100000)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EDATE([d], -1) with {\"d\":\"2026-01-31\"}",
+        "source": "EDATE([d], -1)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-12-31"
+        }
+    },
+    {
+        "name": "EDATE([d], 13) with {\"d\":\"2026-01-31\"}",
+        "source": "EDATE([d], 13)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-02-28"
+        }
+    },
+    {
+        "name": "EDATE(1/0, 1)",
+        "source": "EDATE(1/0, 1)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IS_BEFORE(EDATE([d], 1), \"2026-03-01\") with {\"d\":\"2026-01-31\"}",
+        "source": "IS_BEFORE(EDATE([d], 1), \"2026-03-01\")",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EDATE([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-15"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"days\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"days\")",
+        "ok": true,
+        "want": -5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"hours\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"hours\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"minutes\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"minutes\")",
+        "ok": true,
+        "want": 330
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"seconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"seconds\")",
+        "ok": true,
+        "want": 19800
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"milliseconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"milliseconds\")",
+        "ok": true,
+        "want": 19800000
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-22\", \"2026-03-01\", \"weeks\")",
+        "source": "DATETIME_DIFF(\"2026-03-22\", \"2026-03-01\", \"weeks\")",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-01\", \"2026-03-22\", \"weeks\")",
+        "source": "DATETIME_DIFF(\"2026-03-01\", \"2026-03-22\", \"weeks\")",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"weeks\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"weeks\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"months\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-14\", \"2026-01-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-14\", \"2026-01-15\", \"months\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-02-28\", \"2026-01-31\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-02-28\", \"2026-01-31\", \"months\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-02-29\", \"2024-01-31\", \"months\")",
+        "source": "DATETIME_DIFF(\"2024-02-29\", \"2024-01-31\", \"months\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-01-31\", \"2026-03-01\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-01-31\", \"2026-03-01\", \"months\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"month\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"month\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-12-01\", \"2026-01-01\", \"quarters\")",
+        "source": "DATETIME_DIFF(\"2026-12-01\", \"2026-01-01\", \"quarters\")",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-01-01\", \"2026-12-01\", \"quarters\")",
+        "source": "DATETIME_DIFF(\"2026-01-01\", \"2026-12-01\", \"quarters\")",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-16\", \"years\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-16\", \"years\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-15\", \"years\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-15\", \"years\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2020-03-15\", \"year\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2020-03-15\", \"year\")",
+        "ok": true,
+        "want": 6
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-03-15\", \"2026-03-15\", \"years\")",
+        "source": "DATETIME_DIFF(\"2024-03-15\", \"2026-03-15\", \"years\")",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"fortnights\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"fortnights\")",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", [u]) unset u",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", [u])",
+        "unset": [
+            "u"
+        ],
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 10:00\", \"2026-01-15 12:00\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 10:00\", \"2026-01-15 12:00\", \"months\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-03-01\", \"2024-02-01\", \"days\")",
+        "source": "DATETIME_DIFF(\"2024-03-01\", \"2024-02-01\", \"days\")",
+        "ok": true,
+        "want": 29
+    },
+    {
+        "name": "DATETIME_DIFF(\"2025-03-01\", \"2025-02-01\", \"days\")",
+        "source": "DATETIME_DIFF(\"2025-03-01\", \"2025-02-01\", \"days\")",
+        "ok": true,
+        "want": 28
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-30\", \"2026-03-28\", \"hours\")",
+        "source": "DATETIME_DIFF(\"2026-03-30\", \"2026-03-28\", \"hours\")",
+        "ok": true,
+        "want": 48
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 23:00\", \"2026-03-15 01:00\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 23:00\", \"2026-03-15 01:00\", \"days\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"days\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"hours\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"hours\")",
+        "ok": true,
+        "want": -25
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00:30\", \"2026-03-15 01:00:00\", \"seconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00:30\", \"2026-03-15 01:00:00\", \"seconds\")",
+        "ok": true,
+        "want": 30
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-15 01:00\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-15 01:00\", \"days\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF([a], \"2026-03-10\", \"days\") unset a",
+        "source": "DATETIME_DIFF([a], \"2026-03-10\", \"days\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"abc\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"abc\", \"days\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 1/0)",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"DAYS\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"DAYS\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2000-02-29\", \"1999-02-28\", \"days\")",
+        "source": "DATETIME_DIFF(\"2000-02-29\", \"1999-02-28\", \"days\")",
+        "ok": true,
+        "want": 366
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-02-29\", \"2023-02-28\", \"years\")",
+        "source": "DATETIME_DIFF(\"2024-02-29\", \"2023-02-28\", \"years\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-02-28\", \"2023-02-28\", \"year\")",
+        "source": "DATETIME_DIFF(\"2024-02-28\", \"2023-02-28\", \"year\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2025-02-28\", \"2024-02-29\", \"years\")",
+        "source": "DATETIME_DIFF(\"2025-02-28\", \"2024-02-29\", \"years\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \" days \")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \" days \")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 5)",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 5)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"months\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"years\")",
+        "source": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"years\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-01-15\", \"2026-03-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-01-15\", \"2026-03-15\", \"months\")",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-15 00:00:01\", \"seconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-15 00:00:01\", \"seconds\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 00:00:00.5\", \"2026-03-15\", \"milliseconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 00:00:00.5\", \"2026-03-15\", \"milliseconds\")",
+        "ok": true,
+        "want": 500
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYY-MM-DD HH:mm:ss\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"YYYY-MM-DD HH:mm:ss\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "2026-03-05 14:07:09"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"D.M.YY\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"D.M.YY\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "5.3.26"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"dddd, D MMMM YYYY\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"dddd, D MMMM YYYY\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "Thursday, 5 March 2026"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"ddd MMM\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"ddd MMM\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "Thu Mar"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh:mm A\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"hh:mm A\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "02:07 PM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh:mm A\") with {\"d\":\"2026-03-05 00:30\"}",
+        "source": "DATETIME_FORMAT([d], \"hh:mm A\")",
+        "fields": {
+            "d": "2026-03-05 00:30"
+        },
+        "ok": true,
+        "want": "12:30 AM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh:mm A\") with {\"d\":\"2026-03-05 12:00\"}",
+        "source": "DATETIME_FORMAT([d], \"hh:mm A\")",
+        "fields": {
+            "d": "2026-03-05 12:00"
+        },
+        "ok": true,
+        "want": "12:00 PM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"h A\") with {\"d\":\"2026-03-05 09:00\"}",
+        "source": "DATETIME_FORMAT([d], \"h A\")",
+        "fields": {
+            "d": "2026-03-05 09:00"
+        },
+        "ok": true,
+        "want": "9 AM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[at] HH:mm\") with {\"d\":\"2026-03-05 14:07\"}",
+        "source": "DATETIME_FORMAT([d], \"[at] HH:mm\")",
+        "fields": {
+            "d": "2026-03-05 14:07"
+        },
+        "ok": true,
+        "want": "at 14:07"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYYMMDD\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"YYYYMMDD\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "20260305"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYY\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"YYY\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "26Y"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMMMM\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"MMMMM\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "March3"
+    },
+    {
+        "name": "DATETIME_FORMAT([d]) with {\"d\":\"2026-03-05 14:07\"}",
+        "source": "DATETIME_FORMAT([d])",
+        "fields": {
+            "d": "2026-03-05 14:07"
+        },
+        "ok": true,
+        "want": "2026-03-05"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYY\") unset d",
+        "source": "DATETIME_FORMAT([d], \"YYYY\")",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[]x\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[]x\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "x"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[abc\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[abc\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "[abc"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYY – MM\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"YYYY – MM\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "2026 – 03"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"😀 YYYY\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"😀 YYYY\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "😀 2026"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"H:mm\") with {\"d\":\"2026-03-05 05:03\"}",
+        "source": "DATETIME_FORMAT([d], \"H:mm\")",
+        "fields": {
+            "d": "2026-03-05 05:03"
+        },
+        "ok": true,
+        "want": "5:03"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YY\") with {\"d\":\"2005-01-02\"}",
+        "source": "DATETIME_FORMAT([d], \"YY\")",
+        "fields": {
+            "d": "2005-01-02"
+        },
+        "ok": true,
+        "want": "05"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"dddd\") with {\"d\":\"2024-02-29\"}",
+        "source": "DATETIME_FORMAT([d], \"dddd\")",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": "Thursday"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMM\") with {\"d\":\"2026-05-02\"}",
+        "source": "DATETIME_FORMAT([d], \"MMM\")",
+        "fields": {
+            "d": "2026-05-02"
+        },
+        "ok": true,
+        "want": "May"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMM\") with {\"d\":\"2026-09-02\"}",
+        "source": "DATETIME_FORMAT([d], \"MMM\")",
+        "fields": {
+            "d": "2026-09-02"
+        },
+        "ok": true,
+        "want": "Sep"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], 1/0) with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], 1/0)",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT([d], 5) with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], 5)",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "5"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"Dddd\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"Dddd\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "5Thu"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"mm:ss\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"mm:ss\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "07:09"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"a\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"a\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "DATETIME_FORMAT(\"abc\", \"YYYY\")",
+        "source": "DATETIME_FORMAT(\"abc\", \"YYYY\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT(1/0, \"YYYY\")",
+        "source": "DATETIME_FORMAT(1/0, \"YYYY\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMMM D, YYYY\") with {\"d\":\"2024-02-29\"}",
+        "source": "DATETIME_FORMAT([d], \"MMMM D, YYYY\")",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": "February 29, 2024"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"DD/MM/YYYY\") with {\"d\":\"2026-12-31\"}",
+        "source": "DATETIME_FORMAT([d], \"DD/MM/YYYY\")",
+        "fields": {
+            "d": "2026-12-31"
+        },
+        "ok": true,
+        "want": "31/12/2026"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"HH:mm\") with {\"d\":\"2026-12-31 23:59\"}",
+        "source": "DATETIME_FORMAT([d], \"HH:mm\")",
+        "fields": {
+            "d": "2026-12-31 23:59"
+        },
+        "ok": true,
+        "want": "23:59"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh A\") with {\"d\":\"2026-12-31 23:59\"}",
+        "source": "DATETIME_FORMAT([d], \"hh A\")",
+        "fields": {
+            "d": "2026-12-31 23:59"
+        },
+        "ok": true,
+        "want": "11 PM"
+    },
+    {
+        "name": "DATETIME_FORMAT(EOMONTH([d], 0), \"D\") with {\"d\":\"2026-02-10\"}",
+        "source": "DATETIME_FORMAT(EOMONTH([d], 0), \"D\")",
+        "fields": {
+            "d": "2026-02-10"
+        },
+        "ok": true,
+        "want": "28"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"]\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"]\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "]"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[[x]]\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[[x]]\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "[x]"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[YYYY] YYYY\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[YYYY] YYYY\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "YYYY 2026"
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-10\", \"2026-03-15\")",
+        "source": "IS_BEFORE(\"2026-03-10\", \"2026-03-15\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-15\", \"2026-03-10\")",
+        "source": "IS_BEFORE(\"2026-03-15\", \"2026-03-10\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-15\", \"2026-03-15\")",
+        "source": "IS_BEFORE(\"2026-03-15\", \"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-15\", \"2026-03-10\")",
+        "source": "IS_AFTER(\"2026-03-15\", \"2026-03-10\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-10\", \"2026-03-15\")",
+        "source": "IS_AFTER(\"2026-03-10\", \"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-15\", \"2026-03-15\")",
+        "source": "IS_AFTER(\"2026-03-15\", \"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-10 10:00\", \"2026-03-10\")",
+        "source": "IS_AFTER(\"2026-03-10 10:00\", \"2026-03-10\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-10 10:00\", \"2026-03-10 10:01\")",
+        "source": "IS_BEFORE(\"2026-03-10 10:00\", \"2026-03-10 10:01\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE([a], \"2026-03-15\") unset a",
+        "source": "IS_BEFORE([a], \"2026-03-15\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-15\", [a]) unset a",
+        "source": "IS_AFTER(\"2026-03-15\", [a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-15\", \"abc\")",
+        "source": "IS_BEFORE(\"2026-03-15\", \"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_AFTER(1/0, \"2026-03-15\")",
+        "source": "IS_AFTER(1/0, \"2026-03-15\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IS_BEFORE(\"2024-02-29\", \"2024-03-01\")",
+        "source": "IS_BEFORE(\"2024-02-29\", \"2024-03-01\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_AFTER(\"2024-03-01\", \"2024-02-29\")",
+        "source": "IS_AFTER(\"2024-03-01\", \"2024-02-29\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE(DATE(2026, 1, 1), DATE(2026, 1, 2))",
+        "source": "IS_BEFORE(DATE(2026, 1, 1), DATE(2026, 1, 2))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 18:00\", \"day\")",
+        "source": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 18:00\", \"day\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-01\", \"2026-03-31\", \"month\")",
+        "source": "IS_SAME(\"2026-03-01\", \"2026-03-31\", \"month\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-01\", \"2025-03-01\", \"month\")",
+        "source": "IS_SAME(\"2026-03-01\", \"2025-03-01\", \"month\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-01-01\", \"2026-12-31\", \"year\")",
+        "source": "IS_SAME(\"2026-01-01\", \"2026-12-31\", \"year\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05\", \"2026-03-15 10:55\", \"hour\")",
+        "source": "IS_SAME(\"2026-03-15 10:05\", \"2026-03-15 10:55\", \"hour\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:59\", \"2026-03-15 11:00\", \"hour\")",
+        "source": "IS_SAME(\"2026-03-15 10:59\", \"2026-03-15 11:00\", \"hour\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:50\", \"minute\")",
+        "source": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:50\", \"minute\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:10\", \"seconds\")",
+        "source": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:10\", \"seconds\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:11\", \"second\")",
+        "source": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:11\", \"second\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 10:00\")",
+        "source": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 10:00\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:00\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:00\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:01\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:01\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-16\", \"DAY\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-16\", \"DAY\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15\", \"week\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15\", \"week\")",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "IS_SAME([a], \"2026-03-15\", \"day\") unset a",
+        "source": "IS_SAME([a], \"2026-03-15\", \"day\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15\", 1/0)",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"x\", \"day\")",
+        "source": "IS_SAME(\"2026-03-15\", \"x\", \"day\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_SAME(\"2026-02-28\", \"2026-03-01\", \"month\")",
+        "source": "IS_SAME(\"2026-02-28\", \"2026-03-01\", \"month\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2024-02-29\", \"2024-02-01\", \"months\")",
+        "source": "IS_SAME(\"2024-02-29\", \"2024-02-01\", \"months\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-12-31 23:59\", \"2027-01-01 00:00\", \"day\")",
+        "source": "IS_SAME(\"2026-12-31 23:59\", \"2027-01-01 00:00\", \"day\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-12-31\", \"2027-12-31\", \"years\")",
+        "source": "IS_SAME(\"2026-12-31\", \"2027-12-31\", \"years\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15\", [u]) unset u",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15\", [u])",
+        "unset": [
+            "u"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"1999-12-31 23:59\", \"2000-01-01 00:00\", \"minute\")",
+        "source": "IS_SAME(\"1999-12-31 23:59\", \"2000-01-01 00:00\", \"minute\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"1969-12-31 23:59:59\", \"1969-12-31 23:59:00\", \"minute\")",
+        "source": "IS_SAME(\"1969-12-31 23:59:59\", \"1969-12-31 23:59:00\", \"minute\")",
+        "ok": true,
+        "want": true
     }
 ]
