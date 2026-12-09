@@ -1563,7 +1563,7 @@ func (a *API) updateDisplayName(w http.ResponseWriter, r *http.Request) {
 	var s struct {
 		DisplayName    string `json:"display_name"`
 		TableFieldName string `json:"header_name"`
-		Visible        bool   `json:"visible"`
+		Visible        *bool  `json:"visible"`
 	}
 	if !decodeBody(w, r, &s) {
 		return
@@ -1571,7 +1571,10 @@ func (a *API) updateDisplayName(w http.ResponseWriter, r *http.Request) {
 
 	params := mux.Vars(r)
 
-	val, appErr := a.app.UpdateDisplayName(r.Context(), params["id"], params["tid"], params["fid"], s.DisplayName, s.TableFieldName, s.Visible, *user)
+	// A rename that does not say whether the Name is shown keeps it shown.
+	visible := s.Visible != nil && *s.Visible || s.Visible == nil && s.TableFieldName == "name"
+
+	val, appErr := a.app.UpdateDisplayName(r.Context(), params["id"], params["tid"], params["fid"], s.DisplayName, s.TableFieldName, visible, *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

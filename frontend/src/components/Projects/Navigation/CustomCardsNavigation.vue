@@ -116,7 +116,8 @@ const saveHeaderValue = (index) => {
                 view_id: route.params.fid,
                 header_name: header.name,
                 display_name: header.display_name,
-                visible: header.visible, // Ensures only true/false values are sent
+                // The Name is always shown; the server refuses a request that hides it.
+                visible: header.name === "name" || header.visible,
             })
             .catch((error) => {
                 useAlertStore().showError(extractErrorMessage(error));

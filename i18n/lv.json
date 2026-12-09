@@ -2404,6 +2404,10 @@
     "translation": "Tabulas lauku \"Nosaukums\" nevar dzēst vai paslēpt. To var pārdēvēt."
   },
   {
+    "id": "workspace.name_column_required",
+    "translation": "Kolonna Nosaukums ir obligāta, un to nedrīkst paslēpt vai noņemt."
+  },
+  {
     "id": "workspace.field_used_by_rules",
     "translation": "Šo lauku izmanto tabulas noteikumi (rindas, kopsummas, dokumenta numurs, ielasītās vērtības vai datuma formula). Vispirms noņemiet to tabulas izvēlnē \"Rindas un noteikumi\"."
   },

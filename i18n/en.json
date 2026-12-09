@@ -2464,6 +2464,10 @@
     "translation": "A table's Name field can't be deleted or hidden. You can rename it."
   },
   {
+    "id": "workspace.name_column_required",
+    "translation": "The Name column is required and can't be hidden or removed."
+  },
+  {
     "id": "workspace.field_used_by_rules",
     "translation": "This field is used by the table's rules (lines, totals, document number, fetched values or a date formula). Remove it from \"Lines and rules\" in the table menu first."
   },
