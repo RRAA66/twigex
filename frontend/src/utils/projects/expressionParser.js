@@ -1255,6 +1255,299 @@ Object.assign(BUILTIN_FUNCTIONS, {
     COUNTA: (args) => args.filter((v) => !isBlank(v)).length,
 });
 
+// A date's wall clock as milliseconds, as if it were UTC.
+const wallMillis = (d) =>
+    Date.UTC(
+        d.getFullYear(),
+        d.getMonth(),
+        d.getDate(),
+        d.getHours(),
+        d.getMinutes(),
+        d.getSeconds(),
+        d.getMilliseconds(),
+    );
+
+// The whole months from the earlier to the later of two dates, the later
+// one's day and time having to be reached.
+function monthsBetween(a, b) {
+    if (wallMillis(a) > wallMillis(b)) [a, b] = [b, a];
+    const timeOf = (d) =>
+        ((d.getHours() * 60 + d.getMinutes()) * 60 + d.getSeconds()) * 1000 + d.getMilliseconds();
+    const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
+
+    return b.getDate() < a.getDate() || (b.getDate() === a.getDate() && timeOf(b) < timeOf(a))
+        ? months - 1
+        : months;
+}
+
+// A date argument and a whole number of months.
+function monthsArgs(args) {
+    const d = toDate(args[0]);
+    const months = wholeArg(args, 1, 0);
+
+    return { d, months, err: firstError([d, months]) };
+}
+
+function compareDates(test) {
+    return (args) => {
+        const a = toDate(args[0]);
+        const b = toDate(args[1]);
+
+        return firstError([a, b]) || test(wallMillis(a), wallMillis(b));
+    };
+}
+
+const MONTH_NAMES = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const WEEKDAY_NAMES = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+// Longest first, so YYYY is not YY twice.
+const FORMAT_TOKENS = [
+    "YYYY",
+    "YY",
+    "MMMM",
+    "MMM",
+    "MM",
+    "M",
+    "DD",
+    "D",
+    "dddd",
+    "ddd",
+    "HH",
+    "H",
+    "hh",
+    "h",
+    "mm",
+    "ss",
+    "A",
+];
+
+function formatToken(token, d) {
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const hour12 = d.getHours() % 12 || 12;
+
+    switch (token) {
+        case "YYYY":
+            return String(d.getFullYear());
+        case "YY":
+            return pad2(d.getFullYear() % 100);
+        case "MMMM":
+            return MONTH_NAMES[d.getMonth()];
+        case "MMM":
+            return MONTH_NAMES[d.getMonth()].slice(0, 3);
+        case "MM":
+            return pad2(d.getMonth() + 1);
+        case "M":
+            return String(d.getMonth() + 1);
+        case "DD":
+            return pad2(d.getDate());
+        case "D":
+            return String(d.getDate());
+        case "dddd":
+            return WEEKDAY_NAMES[d.getDay()];
+        case "ddd":
+            return WEEKDAY_NAMES[d.getDay()].slice(0, 3);
+        case "HH":
+            return pad2(d.getHours());
+        case "H":
+            return String(d.getHours());
+        case "hh":
+            return pad2(hour12);
+        case "h":
+            return String(hour12);
+        case "mm":
+            return pad2(d.getMinutes());
+        case "ss":
+            return pad2(d.getSeconds());
+        default:
+            return d.getHours() < 12 ? "AM" : "PM";
+    }
+}
+
+Object.assign(BUILTIN_FUNCTIONS, {
+    HOUR: datePart((d) => d.getHours()),
+    MINUTE: datePart((d) => d.getMinutes()),
+    SECOND: datePart((d) => d.getSeconds()),
+    // WEEKNUM(date, type): type 1 and 2, 11 to 17 name the day a week starts
+    // on, as WEEKDAY's types do, and week 1 holds 1 January; 21 is the ISO week.
+    WEEKNUM: (args) => {
+        const d = toDate(args[0]);
+        const kind = isBlank(args[1]) ? 1 : wholeArg(args, 1, 1);
+        const err = firstError([d, kind]);
+
+        if (err) return err;
+        const day = dayNumber(d);
+
+        if (kind === 21) {
+            const thursday = day + 4 - (((d.getDay() + 6) % 7) + 1);
+            const year = new Date(thursday * DAY_MS).getUTCFullYear();
+
+            return Math.floor((thursday - Date.UTC(year, 0, 1) / DAY_MS) / 7) + 1;
+        }
+
+        const start = WEEK_STARTS[kind];
+
+        if (start === undefined) return NUM;
+        const jan1 = new Date(d.getFullYear(), 0, 1);
+        const offset = (jan1.getDay() - start + 7) % 7;
+
+        return Math.floor((day - dayNumber(jan1) + offset) / 7) + 1;
+    },
+    // The last day of the month the given months from the date's, without a
+    // time.
+    EOMONTH: (args) => {
+        const { d, months, err } = monthsArgs(args);
+
+        if (err) return err;
+        const moved = addMonths(new Date(d.getFullYear(), d.getMonth(), 1), months);
+
+        return isFormulaError(moved)
+            ? moved
+            : new Date(moved.getFullYear(), moved.getMonth() + 1, 0);
+    },
+    // The date the given months on, without a time.
+    EDATE: (args) => {
+        const { d, months, err } = monthsArgs(args);
+
+        return err || addMonths(new Date(d.getFullYear(), d.getMonth(), d.getDate()), months);
+    },
+    // The first date minus the second in whole units, negative where the
+    // first is earlier. Units: milliseconds, seconds, minutes, hours, days,
+    // weeks, months, quarters, years; days when left out.
+    DATETIME_DIFF: (args) => {
+        const a = toDate(args[0]);
+        const b = toDate(args[1]);
+        const unit = isBlank(args[2]) ? "days" : toText(args[2]);
+        const err = firstError([a, b, unit]);
+
+        if (err) return err;
+        const span = wallMillis(a) - wallMillis(b);
+        const sign = span < 0 ? -1 : 1;
+
+        switch (unit.trim().toLowerCase()) {
+            case "milliseconds":
+            case "millisecond":
+                return span;
+            case "seconds":
+            case "second":
+                return Math.trunc(span / 1000);
+            case "minutes":
+            case "minute":
+                return Math.trunc(span / 60000);
+            case "hours":
+            case "hour":
+                return Math.trunc(span / 3600000);
+            case "days":
+            case "day":
+                return Math.trunc(span / DAY_MS);
+            case "weeks":
+            case "week":
+                return Math.trunc(span / (7 * DAY_MS));
+            case "months":
+            case "month":
+                return sign * monthsBetween(a, b);
+            case "quarters":
+            case "quarter":
+                return sign * Math.trunc(monthsBetween(a, b) / 3);
+            case "years":
+            case "year":
+                return sign * Math.trunc(monthsBetween(a, b) / 12);
+            default:
+                return NUM;
+        }
+    },
+    // Writes a date by a pattern of YYYY YY MMMM MMM MM M DD D dddd ddd HH H
+    // hh h mm ss A, anything else being kept as it is and [text] being kept
+    // without its brackets. English names; YYYY-MM-DD when the pattern is left
+    // out.
+    DATETIME_FORMAT: (args) => {
+        const d = toDate(args[0]);
+        const pattern = isBlank(args[1]) ? "YYYY-MM-DD" : toText(args[1]);
+        const err = firstError([d, pattern]);
+
+        if (err) return err;
+        let rest = pattern;
+        let out = "";
+
+        while (rest) {
+            const end = rest.indexOf("]");
+
+            if (rest[0] === "[" && end > 0) {
+                out += rest.slice(1, end);
+                rest = rest.slice(end + 1);
+                continue;
+            }
+
+            const token = FORMAT_TOKENS.find((t) => rest.startsWith(t));
+            const size = token ? token.length : String.fromCodePoint(rest.codePointAt(0)).length;
+
+            out += token ? formatToken(token, d) : rest.slice(0, size);
+            rest = rest.slice(size);
+        }
+
+        return out;
+    },
+    IS_BEFORE: compareDates((a, b) => a < b),
+    IS_AFTER: compareDates((a, b) => a > b),
+    // Whether both are in the same year, month, day, hour, minute or second;
+    // to the millisecond when the unit is left out.
+    IS_SAME: (args) => {
+        const a = toDate(args[0]);
+        const b = toDate(args[1]);
+        const unit = isBlank(args[2]) ? "milliseconds" : toText(args[2]);
+        const err = firstError([a, b, unit]);
+
+        if (err) return err;
+        const [wallA, wallB] = [wallMillis(a), wallMillis(b)];
+        const sameBy = (size) => Math.floor(wallA / size) === Math.floor(wallB / size);
+
+        switch (unit.trim().toLowerCase()) {
+            case "milliseconds":
+            case "millisecond":
+                return wallA === wallB;
+            case "seconds":
+            case "second":
+                return sameBy(1000);
+            case "minutes":
+            case "minute":
+                return sameBy(60000);
+            case "hours":
+            case "hour":
+                return sameBy(3600000);
+            case "days":
+            case "day":
+                return sameBy(DAY_MS);
+            case "months":
+            case "month":
+                return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+            case "years":
+            case "year":
+                return a.getFullYear() === b.getFullYear();
+            default:
+                return NUM;
+        }
+    },
+});
+
 // A field's value as a formula reads it: nothing typed is blank, and a list
 // of choices is its items joined by commas.
 function fieldValue(v) {
