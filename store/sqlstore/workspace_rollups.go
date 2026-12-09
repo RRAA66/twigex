@@ -262,6 +262,20 @@ func (w *workspaceRepository) GetRollupTables(ctx context.Context, sourceTableID
 // GetRollupParents gives, by table, the rows whose rollups or lookups read the
 // given rows of sourceTableID, as the links stand now.
 func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error) {
+	return w.rollupParents(ctx, sourceTableID, rowIDs, nil)
+}
+
+// GetRollupParentsReading is GetRollupParents for the rollups and lookups
+// that read one of fields; a count reads no field.
+func (w *workspaceRepository) GetRollupParentsReading(ctx context.Context, sourceTableID string, rowIDs, fields []string) (map[string][]string, error) {
+	if len(fields) == 0 {
+		return map[string][]string{}, nil
+	}
+
+	return w.rollupParents(ctx, sourceTableID, rowIDs, fields)
+}
+
+func (w *workspaceRepository) rollupParents(ctx context.Context, sourceTableID string, rowIDs, fields []string) (map[string][]string, error) {
 	parents := map[string][]string{}
 	if len(rowIDs) == 0 {
 		return parents, nil
@@ -273,6 +287,10 @@ func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableI
 	}
 
 	for _, h := range holders {
+		if fields != nil && (h.spec.Op == "COUNT" || !slices.Contains(fields, h.spec.SourceField)) {
+			continue
+		}
+
 		// A rollup reads rows that link to the owner; a lookup reads the row
 		// the owner links to.
 		owner, key, linked := sourceTableID, "parent_table_item_id", "table_item_id"

@@ -247,6 +247,35 @@ func TestRollupParentsAreTheRowsWhoseRollupsReadTheChangedRows(t *testing.T) {
 	}
 }
 
+func TestRollupParentsReadingLeaveOutRollupsOfOtherFields(t *testing.T) {
+	w := setupRollups(t)
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at, formula)
+		VALUES ('f9', 'ws', 't-c', 'billed', 'Billed', 'calculations', 3, 0,
+		'{"type":"rollup","name":"ROLLUP","args":[{"type":"table","value":"t-i"},{"type":"link","value":"customer"},{"type":"source","value":"total"},{"type":"op","value":"SUM"}]}')`)
+
+	reading := func(fields ...string) map[string][]string {
+		t.Helper()
+		got, err := w.GetRollupParentsReading(context.Background(), "t-i", []string{"i1", "i2", "i4"}, fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return got
+	}
+
+	if got := reading("total"); len(got["t-c"]) != 2 {
+		t.Errorf("parents reading total = %v, want c1 and c2", got)
+	}
+
+	if got := reading("name"); len(got) != 0 {
+		t.Errorf("parents reading name = %v, want none", got)
+	}
+
+	if got := reading(); len(got) != 0 {
+		t.Errorf("parents reading no field = %v, want none", got)
+	}
+}
+
 func TestAJoinRollupListsOnlyTheLinkedRowsTheScopeKeeps(t *testing.T) {
 	w := setupRollups(t)
 	rollups := []model.RollupSpec{
