@@ -1259,7 +1259,7 @@ func TestFormSubmissionsLeaveOutTheFieldsTheRoleHides(t *testing.T) {
 	ws.submissions = []model.WorkspaceFormSubmission{{ID: "s1", FormID: "form-1", TaskID: "task-1"}}
 	ws.rows = []map[string]any{{"id": "task-1", "name": "Order", "note": "LEAKNOTE", "price": "77"}}
 
-	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, submitter)
+	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, *submitter)
 	if appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}

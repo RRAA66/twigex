@@ -110,6 +110,17 @@ export function mergeFormFields(headers, savedFields) {
     return merged;
 }
 
+// The preview shows the form as the builder's own link would: a field their
+// role lets them only read is read-only there, though the form keeps it as
+// built for everyone else.
+export function previewFormFields(fields, headers) {
+    const readOnly = new Set(headers.filter((h) => h.read_only).map((h) => h.name));
+
+    return fields.map((f) =>
+        readOnly.has(f.header_name) && !f.read_only ? { ...f, read_only: true } : f,
+    );
+}
+
 // Mirrors how SubmitForm reads a value: a link with a single-select target
 // takes one option, any other link a list of rows.
 export function formFieldType(field) {

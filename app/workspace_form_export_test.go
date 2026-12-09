@@ -189,7 +189,7 @@ func TestExportFormSubmissionsLeavesOutTheFieldsTheRoleHides(t *testing.T) {
 		"price": {Name: "price", FieldType: "text"},
 	}}
 
-	export, appErr := a.PrepareFormSubmissionsExport(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, "UTC", "24h", nil, submitter)
+	export, appErr := a.PrepareFormSubmissionsExport(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, "UTC", "24h", nil, *submitter)
 	if appErr != nil {
 		t.Fatalf("PrepareFormSubmissionsExport: %v", appErr)
 	}

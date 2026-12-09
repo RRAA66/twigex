@@ -29,6 +29,7 @@ import {
     missingRequiredFields,
     readOnlyWithoutDefault,
     normalizeFormData,
+    previewFormFields,
     shownFormFields,
     isWholeNumberText,
 } from "../forms";
@@ -169,6 +170,19 @@ describe("mergeFormFields", () => {
         const [name] = mergeFormFields(headers, saved);
 
         expect(name).toMatchObject({ visible: true, required: true });
+    });
+});
+
+describe("previewFormFields", () => {
+    it("makes a field the builder's role only reads read-only", () => {
+        const fields = [{ header_name: "name" }, { header_name: "price" }];
+        const headers = [{ name: "name" }, { name: "price", read_only: true }];
+
+        expect(previewFormFields(fields, headers)).toEqual([
+            { header_name: "name" },
+            { header_name: "price", read_only: true },
+        ]);
+        expect(fields[1].read_only).toBeUndefined();
     });
 });
 
