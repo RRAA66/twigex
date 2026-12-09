@@ -7534,5 +7534,703 @@
         "source": "IS_SAME(\"1969-12-31 23:59:59\", \"1969-12-31 23:59:00\", \"minute\")",
         "ok": true,
         "want": true
+    },
+    {
+        "name": "IFS(FALSE(), \"a\", TRUE(), \"b\")",
+        "source": "IFS(FALSE(), \"a\", TRUE(), \"b\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "IFS(1 > 2, \"x\", 2 > 1, \"y\", TRUE(), \"z\")",
+        "source": "IFS(1 > 2, \"x\", 2 > 1, \"y\", TRUE(), \"z\")",
+        "ok": true,
+        "want": "y"
+    },
+    {
+        "name": "IFS(FALSE(), \"a\")",
+        "source": "IFS(FALSE(), \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(TRUE())",
+        "source": "IFS(TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(\"x\", \"a\", TRUE(), \"b\")",
+        "source": "IFS(\"x\", \"a\", TRUE(), \"b\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(1/0, \"a\")",
+        "source": "IFS(1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\") with {\"a\":\"3\"}",
+        "source": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\")",
+        "fields": {
+            "a": "3"
+        },
+        "ok": true,
+        "want": "mid"
+    },
+    {
+        "name": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\") unset a",
+        "source": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": "small"
+    },
+    {
+        "name": "IFS(TRUE(), 1/0)",
+        "source": "IFS(TRUE(), 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IFS(TRUE(), 1, TRUE(), 1/0)",
+        "source": "IFS(TRUE(), 1, TRUE(), 1/0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "IFS()",
+        "source": "IFS()",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(0, \"a\", 1, \"b\")",
+        "source": "IFS(0, \"a\", 1, \"b\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "IFS([x], \"a\", TRUE(), \"b\") unset x",
+        "source": "IFS([x], \"a\", TRUE(), \"b\")",
+        "unset": [
+            "x"
+        ],
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "IFS(TRUE(), [x]) unset x",
+        "source": "IFS(TRUE(), [x])",
+        "unset": [
+            "x"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "IFS(FALSE(), 1, FALSE(), 2)",
+        "source": "IFS(FALSE(), 1, FALSE(), 2)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(\"TRUE\", \"t\")",
+        "source": "IFS(\"TRUE\", \"t\")",
+        "ok": true,
+        "want": "t"
+    },
+    {
+        "name": "IFS([a] >= 90, \"A\", [a] >= 80, \"B\", TRUE(), \"C\") with {\"a\":\"85\"}",
+        "source": "IFS([a] >= 90, \"A\", [a] >= 80, \"B\", TRUE(), \"C\")",
+        "fields": {
+            "a": "85"
+        },
+        "ok": true,
+        "want": "B"
+    },
+    {
+        "name": "IFS(FALSE(), 1, TRUE())",
+        "source": "IFS(FALSE(), 1, TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(TRUE(), \"a\", FALSE())",
+        "source": "IFS(TRUE(), \"a\", FALSE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(TRUE(), FALSE())",
+        "source": "XOR(TRUE(), FALSE())",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR(TRUE(), TRUE())",
+        "source": "XOR(TRUE(), TRUE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR(TRUE(), TRUE(), TRUE())",
+        "source": "XOR(TRUE(), TRUE(), TRUE())",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR(FALSE())",
+        "source": "XOR(FALSE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR()",
+        "source": "XOR()",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(1, 0)",
+        "source": "XOR(1, 0)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR([a], [b]) with {\"a\":\"1\",\"b\":\"0\"}",
+        "source": "XOR([a], [b])",
+        "fields": {
+            "a": "1",
+            "b": "0"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR([a], [b]) with {\"a\":\"1\"} unset b",
+        "source": "XOR([a], [b])",
+        "fields": {
+            "a": "1"
+        },
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR([a], [b]) unset a,b",
+        "source": "XOR([a], [b])",
+        "unset": [
+            "a",
+            "b"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(\"x\")",
+        "source": "XOR(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(1/0)",
+        "source": "XOR(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "XOR(FALSE(), FALSE())",
+        "source": "XOR(FALSE(), FALSE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR(1, 1, 1, 1)",
+        "source": "XOR(1, 1, 1, 1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR([a], [b]) with {\"a\":\"1\",\"b\":\"1\"}",
+        "source": "XOR([a], [b])",
+        "fields": {
+            "a": "1",
+            "b": "1"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR([a], TRUE()) with {\"a\":\"x\"}",
+        "source": "XOR([a], TRUE())",
+        "fields": {
+            "a": "x"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "BLANK()",
+        "source": "BLANK()",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "BLANK() & \"a\"",
+        "source": "BLANK() & \"a\"",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "ISBLANK(BLANK())",
+        "source": "ISBLANK(BLANK())",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IF(TRUE(), BLANK(), 1)",
+        "source": "IF(TRUE(), BLANK(), 1)",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "BLANK() + 1",
+        "source": "BLANK() + 1",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "IF([a] > 0, [a], BLANK()) with {\"a\":\"0\"}",
+        "source": "IF([a] > 0, [a], BLANK())",
+        "fields": {
+            "a": "0"
+        },
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "IF([a] > 0, [a], BLANK()) with {\"a\":\"5\"}",
+        "source": "IF([a] > 0, [a], BLANK())",
+        "fields": {
+            "a": "5"
+        },
+        "ok": true,
+        "want": "5"
+    },
+    {
+        "name": "LEN(BLANK())",
+        "source": "LEN(BLANK())",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA(BLANK(), 1)",
+        "source": "COUNTA(BLANK(), 1)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "IFERROR(1/0, BLANK())",
+        "source": "IFERROR(1/0, BLANK())",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "BLANK(1)",
+        "source": "BLANK(1)",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "ISNUMBER(1)",
+        "source": "ISNUMBER(1)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"1\")",
+        "source": "ISNUMBER(\"1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"1,5\")",
+        "source": "ISNUMBER(\"1,5\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"abc\")",
+        "source": "ISNUMBER(\"abc\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER([a]) unset a",
+        "source": "ISNUMBER([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(TRUE())",
+        "source": "ISNUMBER(TRUE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"2026-03-15\")",
+        "source": "ISNUMBER(\"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(DATE(2026, 1, 1))",
+        "source": "ISNUMBER(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(1/0)",
+        "source": "ISNUMBER(1/0)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"€12\")",
+        "source": "ISNUMBER(\"€12\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"\")",
+        "source": "ISNUMBER(\"\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"12%\")",
+        "source": "ISNUMBER(\"12%\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER([a]) with {\"a\":\"1 200,50\"}",
+        "source": "ISNUMBER([a])",
+        "fields": {
+            "a": "1 200,50"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER([a]) with {\"a\":\"12abc\"}",
+        "source": "ISNUMBER([a])",
+        "fields": {
+            "a": "12abc"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(0)",
+        "source": "ISNUMBER(0)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(-1.5)",
+        "source": "ISNUMBER(-1.5)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"1e3\")",
+        "source": "ISNUMBER(\"1e3\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"-\")",
+        "source": "ISNUMBER(\"-\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"1.2.3\")",
+        "source": "ISNUMBER(\"1.2.3\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(LEN(\"a\"))",
+        "source": "ISNUMBER(LEN(\"a\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"a\" & 1)",
+        "source": "ISNUMBER(\"a\" & 1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"abc\")",
+        "source": "ISTEXT(\"abc\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"1\")",
+        "source": "ISTEXT(\"1\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT([a]) unset a",
+        "source": "ISTEXT([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(1)",
+        "source": "ISTEXT(1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"\")",
+        "source": "ISTEXT(\"\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(TRUE())",
+        "source": "ISTEXT(TRUE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"2026-03-15\")",
+        "source": "ISTEXT(\"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(1/0)",
+        "source": "ISTEXT(1/0)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"a1\")",
+        "source": "ISTEXT(\"a1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"1 000\")",
+        "source": "ISTEXT(\"1 000\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT([a]) with {\"a\":\"hello\"}",
+        "source": "ISTEXT([a])",
+        "fields": {
+            "a": "hello"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT([a]) with {\"a\":\"12\"}",
+        "source": "ISTEXT([a])",
+        "fields": {
+            "a": "12"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(DATE(2026, 1, 1))",
+        "source": "ISTEXT(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"a\" & 1)",
+        "source": "ISTEXT(\"a\" & 1)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(UPPER(\"x\"))",
+        "source": "ISTEXT(UPPER(\"x\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"ā\")",
+        "source": "ISTEXT(\"ā\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"TRUE\")",
+        "source": "ISTEXT(\"TRUE\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"2026-03-15 10:00\")",
+        "source": "ISTEXT(\"2026-03-15 10:00\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(1/0)",
+        "source": "ISERROR(1/0)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(1)",
+        "source": "ISERROR(1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(\"x\" + 1)",
+        "source": "ISERROR(\"x\" + 1)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(SQRT(-1))",
+        "source": "ISERROR(SQRT(-1))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR([a]) unset a",
+        "source": "ISERROR([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(LN(0))",
+        "source": "ISERROR(LN(0))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(VALUE(\"x\"))",
+        "source": "ISERROR(VALUE(\"x\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR([a]) with {\"a\":\"abc\"}",
+        "source": "ISERROR([a])",
+        "fields": {
+            "a": "abc"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(\"\")",
+        "source": "ISERROR(\"\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(FIND(\"z\", \"abc\"))",
+        "source": "ISERROR(FIND(\"z\", \"abc\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(REGEX_MATCH(\"a\", \"(\"))",
+        "source": "ISERROR(REGEX_MATCH(\"a\", \"(\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(IFS(FALSE(), 1))",
+        "source": "ISERROR(IFS(FALSE(), 1))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IF(ISERROR(1/0), \"bad\", \"ok\")",
+        "source": "IF(ISERROR(1/0), \"bad\", \"ok\")",
+        "ok": true,
+        "want": "bad"
+    },
+    {
+        "name": "ISERROR(DATE(2026, 1, 1))",
+        "source": "ISERROR(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(DATETIME_DIFF(\"2026-01-01\", \"2026-01-02\", \"x\"))",
+        "source": "ISERROR(DATETIME_DIFF(\"2026-01-01\", \"2026-01-02\", \"x\"))",
+        "ok": true,
+        "want": true
     }
 ]
