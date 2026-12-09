@@ -1128,14 +1128,24 @@ func (a *App) recordAppSubmission(ctx context.Context, user model.User, app *mod
 
 	a.dropPendingAppFiles(ctx, app.ID, files)
 
+	type table struct{ workspaceID, id string }
+	saved := map[table][]string{}
 	for _, row := range write.Rows {
 		a.publishTaskRow(ctx, "task_created", row.WorkspaceID, row.TableID, row.ID)
+
+		t := table{row.WorkspaceID, row.TableID}
+		saved[t] = append(saved[t], row.ID)
 
 		name, _ := row.Values["name"].(string)
 		assignee, _ := row.Values["assignee"].(string)
 		// The submission is saved, so a failed announcement must not report it
 		// as failed and invite a second one.
 		_ = a.announceTaskCreated(row.WorkspaceID, row.TableID, row.ID, name, assignee, user)
+	}
+
+	// A line added to a saved parent changes the parent's totals.
+	for t, ids := range saved {
+		a.publishDocuments(ctx, t.workspaceID, t.id, ids)
 	}
 
 	go a.createProjectNotification(app.WorkspaceID, user, model.NOTIFICATION_APP_SUBMISSION, map[string]interface{}{

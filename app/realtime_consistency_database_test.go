@@ -476,6 +476,108 @@ func (s *realtimeScene) compare(step string, user model.User, tableID string, he
 	}
 }
 
+// netOf is an order's total as a reload shows it to boss.
+func (s *realtimeScene) netOf(order string) string {
+	return fmt.Sprint(s.load(s.boss, s.orders)[order][s.net])
+}
+
+// header is a field of a table as the grid's headers give it.
+func (s *realtimeScene) header(tableID, name string) model.WorkspaceHeaders {
+	s.t.Helper()
+
+	table, appErr := s.a.GetFilteredTableData(context.Background(), s.ws, tableID, "", model.FilterPayload{Limit: 1}, s.boss, false)
+	if appErr != nil {
+		s.t.Fatalf("headers of %s: %v", tableID, appErr)
+	}
+
+	for _, h := range table.Headers {
+		if h.Name == name {
+			return h
+		}
+	}
+
+	s.t.Fatalf("no field %s in %s", name, tableID)
+
+	return model.WorkspaceHeaders{}
+}
+
+func (s *realtimeScene) appField(tableID, name, fieldType string) model.WorkspaceAppSectionField {
+	h := s.header(tableID, name)
+
+	return model.WorkspaceAppSectionField{ID: model.NewID(), HeaderName: name, Label: name, Visible: true, FieldType: fieldType,
+		LinkedID: h.LinkedID, ParentTableID: h.ParentTableID}
+}
+
+// submitLine sends a line of order through an app whose one section adds
+// lines.
+func (s *realtimeScene) submitLine(order, qty, price string) {
+	s.t.Helper()
+
+	ctx := context.Background()
+	section := model.WorkspaceAppSection{ID: model.NewID(), WorkspaceID: s.ws, TableID: s.lines, Name: "Line", SectionType: "form", AllowCreate: true,
+		Fields: []model.WorkspaceAppSectionField{
+			s.appField(s.lines, s.qty, "number"), s.appField(s.lines, s.price, "decimal"), s.appField(s.lines, s.order, "link"),
+		}}
+
+	app, appErr := s.a.CreateWorkspaceApp(ctx, s.ws, model.WorkspaceApp{Name: "Lines", Sections: []model.WorkspaceAppSection{section}}, s.boss)
+	if appErr != nil {
+		s.t.Fatalf("app: %v", appErr)
+	}
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: section.ID, TableID: s.lines, WorkspaceID: s.ws,
+		Fields: map[string]any{"name": "From the app", s.qty: qty, s.price: price, s.order: order}}}}
+	if _, appErr := s.a.SubmitPublicApp(ctx, app.PublicToken, req, &s.boss, ""); appErr != nil {
+		s.t.Fatalf("app submit: %v", appErr)
+	}
+}
+
+// sendLineForm sends a line of order through a form of the lines.
+func (s *realtimeScene) sendLineForm(order, qty, price string) {
+	s.t.Helper()
+
+	ctx := context.Background()
+	field := func(name string, i int) model.WorkspaceFormField {
+		return model.WorkspaceFormField{ID: model.NewID(), HeaderName: name, Label: name, Visible: true, SortOrder: i}
+	}
+
+	form, appErr := s.a.CreateForm(ctx, s.ws, s.lines, model.WorkspaceForm{Name: "Line", Title: "Line"},
+		[]model.WorkspaceFormField{field("name", 0), field(s.qty, 1), field(s.price, 2), field(s.order, 3)}, s.boss)
+	if appErr != nil {
+		s.t.Fatalf("form: %v", appErr)
+	}
+
+	req := model.FormSubmitRequest{Fields: []model.FormValue{{Name: "name", Value: "From the form"}, {Name: s.qty, Value: qty}, {Name: s.price, Value: price}, {Name: s.order, Value: order}}}
+	if _, appErr := s.a.SubmitForm(ctx, form.PublicToken, req, &s.boss); appErr != nil {
+		s.t.Fatalf("form submit: %v", appErr)
+	}
+}
+
+func TestEveryGridMatchesAReloadAfterAnAppAddsALine(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	open := s.open()
+
+	before := s.netOf(s.orderIDs[0])
+	s.submitLine(s.orderIDs[0], "4", "5")
+	if after := s.netOf(s.orderIDs[0]); after == before {
+		t.Fatalf("the order's total stayed %s", after)
+	}
+
+	s.settle("an app adds a line to the first order", open)
+}
+
+func TestEveryGridMatchesAReloadAfterAFormAddsALine(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	open := s.open()
+
+	before := s.netOf(s.orderIDs[0])
+	s.sendLineForm(s.orderIDs[0], "4", "5")
+	if after := s.netOf(s.orderIDs[0]); after == before {
+		t.Fatalf("the order's total stayed %s", after)
+	}
+
+	s.settle("a form adds a line to the first order", open)
+}
+
 func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()
