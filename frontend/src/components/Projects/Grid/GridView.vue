@@ -983,7 +983,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     </span>
                                 </template>
                                 <template
-                                    v-else-if="getHeaderType(colIndex).header_usage === 'calculations'"
+                                    v-else-if="
+                                        getHeaderType(colIndex).header_usage === 'calculations'
+                                    "
                                 >
                                     <span
                                         class="text-xs text-gray-600 truncate"

@@ -201,7 +201,7 @@ const saveHeaderValue = (index) => {
     const headerName = headers.value[index].name;
     const previous = headers.value[index].display_name;
 
-    emit("update-header", headerName, { display_name: valueToSave });
+    emit("update-header", headerName, { display_name: valueToSave, view_label: valueToSave });
 
     const tableID = props.tableId;
 
@@ -219,7 +219,7 @@ const saveHeaderValue = (index) => {
         })
         .catch((error) => {
             useAlertStore().showError(extractErrorMessage(error));
-            emit("update-header", headerName, { display_name: previous });
+            emit("update-header", headerName, { display_name: previous, view_label: previous });
             resetHeaderEditState();
         });
 };
@@ -268,7 +268,12 @@ const getHeaderDisplayName = (header) => {
         const translationKey = DEFAULT_FIELD_TRANSLATION_KEYS[header.name];
 
         if (translationKey) {
-            return t.value(translationKey);
+            const translated = t.value(translationKey);
+            const own = header.view_label;
+
+            // A name the view gave the column wins; the translation is only
+            // the default for a column the view never renamed.
+            return own && own !== header.name && own !== translated ? own : translated;
         }
     }
 
