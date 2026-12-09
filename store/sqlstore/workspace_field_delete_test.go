@@ -211,3 +211,19 @@ func TestAppSkipsAndCleansFieldsOfDeletedColumns(t *testing.T) {
 		t.Errorf("section fields left %v, want live and name", left)
 	}
 }
+
+func TestDeleteTableFieldOfAMissingOrDeletedFieldIsNotFound(t *testing.T) {
+	w := seedFieldDeleteTables(t)
+
+	if err := w.DeleteTableField("w1", "inv", "f-nope", ""); !errors.Is(err, model.ErrFieldNotFound) {
+		t.Fatalf("missing field: %v", err)
+	}
+
+	if err := w.DeleteTableField("w1", "inv", "f-note", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.DeleteTableField("w1", "inv", "f-note", ""); !errors.Is(err, model.ErrFieldNotFound) {
+		t.Fatalf("deleted twice: %v", err)
+	}
+}

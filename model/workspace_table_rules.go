@@ -9,6 +9,10 @@ import "errors"
 // another parent, take it from its parent, or give it two parents.
 var ErrLineParentFixed = errors.New("a line stays with its parent")
 
+// ErrFieldNotFound is returned for a delete of a field that does not exist
+// or is already deleted.
+var ErrFieldNotFound = errors.New("the field was not found")
+
 // ErrFieldUsedByRules is returned for a delete of a field a table rule sets
 // or reads.
 var ErrFieldUsedByRules = errors.New("the field is used by a table rule")

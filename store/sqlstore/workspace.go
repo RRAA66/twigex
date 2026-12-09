@@ -3996,8 +3996,19 @@ func (w *workspaceRepository) DeleteTableField(workspaceID string, tableID strin
 		}
 	}
 
-	_, err = tx.Exec("UPDATE workspace_fields SET deleted_at = UNIX_TIMESTAMP() WHERE workspace_id = ? AND table_id = ? AND id = ?", workspaceID, tableID, fieldID)
+	var res sql.Result
+	res, err = tx.Exec("UPDATE workspace_fields SET deleted_at = UNIX_TIMESTAMP() WHERE workspace_id = ? AND table_id = ? AND id = ? AND deleted_at = 0", workspaceID, tableID, fieldID)
 	if err != nil {
+		return err
+	}
+
+	var deleted int64
+	if deleted, err = res.RowsAffected(); err != nil {
+		return err
+	}
+
+	if deleted == 0 {
+		err = model.ErrFieldNotFound
 		return err
 	}
 

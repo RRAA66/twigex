@@ -804,3 +804,19 @@ func TestDeletingAFieldATableRuleUsesIsAConflict(t *testing.T) {
 		t.Errorf("a refused delete was published: %v", data)
 	}
 }
+
+type fakeMissingFieldDeleteStore struct{ fakeFieldDeleteStore }
+
+func (fakeMissingFieldDeleteStore) DeleteTableField(_, _, _, _ string) error {
+	return model.ErrFieldNotFound
+}
+
+func TestDeletingAMissingFieldIsNotFound(t *testing.T) {
+	a, _ := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeMissingFieldDeleteStore{fakeFieldDeleteStore{a.Store.Workspace.(perUserRoleStore)}}
+
+	_, appErr := a.DeleteWorkspaceTableField(context.Background(), "ws-a", "t-a", "nope", false, "", workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Fatalf("got %v, want 404", appErr)
+	}
+}

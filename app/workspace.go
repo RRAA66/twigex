@@ -5056,6 +5056,10 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 	}
 
 	if err := a.Store.Workspace.DeleteTableField(workspaceID, tableID, fieldID, parentFieldID); err != nil {
+		if errors.Is(err, model.ErrFieldNotFound) {
+			return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+		}
+
 		if errors.Is(err, model.ErrFieldUsedByRules) {
 			return nil, model.NewAppError("workspace.field_used_by_rules", http.StatusConflict)
 		}
