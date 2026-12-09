@@ -2780,6 +2780,7 @@
     "projects.grid_view.formula_error.unexpected_character": "Negaidīta rakstzīme \"{char}\" pozīcijā {position}",
     "projects.grid_view.formula_error.expected": "Trūkst \"{expected}\"",
     "projects.grid_view.formula_error.unexpected_token": "Negaidīts \"{token}\"",
+    "projects.grid_view.formula_error.unexpected_end": "Formula beidzas par agru: kaut kas trūkst",
     "projects.grid_view.formula_error.unknown_function": "Nezināma funkcija \"{name}\"",
     "projects.grid_view.formula_error.unknown_field": "Nav lauka ar nosaukumu \"{name}\"",
     "projects.grid_view.formula_error.invalid": "Šo formulu nevar aprēķināt",

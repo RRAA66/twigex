@@ -2780,6 +2780,7 @@
     "projects.grid_view.formula_error.unexpected_character": "Unexpected character \"{char}\" at position {position}",
     "projects.grid_view.formula_error.expected": "Missing \"{expected}\"",
     "projects.grid_view.formula_error.unexpected_token": "Unexpected \"{token}\"",
+    "projects.grid_view.formula_error.unexpected_end": "Formula ends too early: something is missing",
     "projects.grid_view.formula_error.unknown_function": "Unknown function \"{name}\"",
     "projects.grid_view.formula_error.unknown_field": "No field named \"{name}\"",
     "projects.grid_view.formula_error.invalid": "This formula cannot be worked out",

@@ -232,7 +232,10 @@ const MIN_EPOCH_SECONDS = 1e8;
 function isSmallNumber(v) {
     if (typeof v === "number") return Math.abs(v) < MIN_EPOCH_SECONDS;
     if (typeof v !== "string") return false;
-    const s = v.trim().replace(/^["']|["']$/g, "").trim();
+    const s = v
+        .trim()
+        .replace(/^["']|["']$/g, "")
+        .trim();
 
     return /^-?\d+(\.\d+)?$/.test(s) && Math.abs(Number(s)) < MIN_EPOCH_SECONDS;
 }
@@ -1944,6 +1947,8 @@ function parse(tokens) {
 
             return inner;
         }
+
+        if (t.type === "eof") throw new ParseError("unexpected_end");
 
         throw new ParseError("unexpected_token", { token: t.value ?? "" });
     }

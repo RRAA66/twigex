@@ -2780,6 +2780,7 @@
     "projects.grid_view.formula_error.unexpected_character": "Nieoczekiwany znak \"{char}\" na pozycji {position}",
     "projects.grid_view.formula_error.expected": "Brakuje \"{expected}\"",
     "projects.grid_view.formula_error.unexpected_token": "Nieoczekiwane \"{token}\"",
+    "projects.grid_view.formula_error.unexpected_end": "Formuła kończy się za wcześnie: czegoś brakuje",
     "projects.grid_view.formula_error.unknown_function": "Nieznana funkcja \"{name}\"",
     "projects.grid_view.formula_error.unknown_field": "Brak pola o nazwie \"{name}\"",
     "projects.grid_view.formula_error.invalid": "Tej formuły nie można obliczyć",

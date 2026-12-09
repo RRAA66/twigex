@@ -2780,6 +2780,7 @@
     "projects.grid_view.formula_error.unexpected_character": "{position} позициясында күтілмеген таңба \"{char}\"",
     "projects.grid_view.formula_error.expected": "\"{expected}\" жетіспейді",
     "projects.grid_view.formula_error.unexpected_token": "Күтілмеген \"{token}\"",
+    "projects.grid_view.formula_error.unexpected_end": "Формула тым ерте аяқталды: бірдеңе жетіспейді",
     "projects.grid_view.formula_error.unknown_function": "Белгісіз функция \"{name}\"",
     "projects.grid_view.formula_error.unknown_field": "\"{name}\" атты өріс жоқ",
     "projects.grid_view.formula_error.invalid": "Бұл формуланы есептеу мүмкін емес",

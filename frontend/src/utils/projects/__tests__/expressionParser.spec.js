@@ -271,6 +271,15 @@ describe("validateExpression", () => {
         expect(validateExpression("[Qty] *").ok).toBe(false);
     });
 
+    it("says a formula that stops mid-way ends too early", () => {
+        for (const source of ["ROUND(1,", "[Qty] *"]) {
+            expect(validateExpression(source).error).toEqual({
+                key: "projects.grid_view.formula_error.unexpected_end",
+                params: {},
+            });
+        }
+    });
+
     it("names the problem as a translation key", () => {
         expect(validateExpression("2 # 3").error).toEqual({
             key: "projects.grid_view.formula_error.unexpected_character",
