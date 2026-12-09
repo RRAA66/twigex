@@ -39,6 +39,46 @@ describe("usePublicAppSubmit", () => {
         expect(app.fieldErrors["s1.0.site"]).toBeUndefined();
     });
 
+    it("asks for the Name at the field when no rule names the row, and sends nothing", async () => {
+        const orders = {
+            id: "s3",
+            table_id: "t1",
+            section_type: "form",
+            fields: [{ header_name: "name", label: "Name", field_type: "text", visible: true }],
+        };
+        const app = usePublicAppSubmit([orders]);
+
+        app.initFormData([orders]);
+
+        expect(await app.submitApp("tok", [orders])).toBe(false);
+        expect(appService.submitPublicApp).not.toHaveBeenCalled();
+        expect(app.fieldErrors["s3.0.name"]).toBe("The Name field is required in our tables");
+
+        app.formData.s3[0].name = "Order 1";
+        await nextTick();
+        expect(app.fieldErrors["s3.0.name"]).toBeUndefined();
+    });
+
+    it("does not ask for the Name when the table's rule names the row", async () => {
+        appService.submitPublicApp.mockResolvedValue({ data: {} });
+        const orders = {
+            id: "s4",
+            table_id: "t1",
+            section_type: "form",
+            name_fill_field: "code",
+            fields: [
+                { header_name: "name", label: "Name", field_type: "text", visible: true },
+                { header_name: "code", label: "Code", field_type: "text", visible: true },
+            ],
+        };
+        const app = usePublicAppSubmit([orders]);
+
+        app.initFormData([orders]);
+        app.formData.s4[0].code = "A1";
+
+        expect(await app.submitApp("tok", [orders])).toBe(true);
+    });
+
     it("neither asks for nor sends a field the role may only read", async () => {
         const priced = {
             id: "s2",

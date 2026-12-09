@@ -7,6 +7,7 @@ import appService from "@/services/appService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { sectionLacksName } from "@/utils/projects/appSectionSync";
 
 // The field mapping below renames only a field's own keys, and Go's JSON
 // decoding does not match triggerField to trigger_field, so without these
@@ -343,10 +344,7 @@ export function useAppBuilder(workspaceId, appId) {
 
         if (status.value !== "ready" || savePending.value) return;
         for (const s of app.sections) {
-            const nameField = s.fields.find((f) => f.name === "name");
-
-            if (!nameField || nameField.visible) continue;
-            if (!s.nameFillField) {
+            if (sectionLacksName(s)) {
                 nameFillErrors[s.id] = true;
                 fieldExpandRequest[s.id] = "name";
                 nextTick(() => {

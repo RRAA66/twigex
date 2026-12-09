@@ -2688,6 +2688,14 @@
     "translation": "This section cannot be changed because it has existing submissions"
   },
   {
+    "id": "workspace.app_section_name_required",
+    "translation": "The Name field is required in our tables. Section \"{{.Section}}\" must include the Name field (visible), or its table must name rows by a rule."
+  },
+  {
+    "id": "workspace.app_submit_name_required",
+    "translation": "The Name field is required in our tables. Fill in the Name for \"{{.Section}}\"."
+  },
+  {
     "id": "workspace.table_fields_failed",
     "translation": "Failed to load table fields"
   },

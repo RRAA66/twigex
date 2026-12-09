@@ -2628,6 +2628,14 @@
     "translation": "Nie można zmienić tej sekcji, ponieważ ma już zgłoszenia"
   },
   {
+    "id": "workspace.app_section_name_required",
+    "translation": "Pole Nazwa jest wymagane w naszych tabelach. Sekcja \"{{.Section}}\" musi zawierać widoczne pole Nazwa albo jej tabela musi nazywać wiersze regułą."
+  },
+  {
+    "id": "workspace.app_submit_name_required",
+    "translation": "Pole Nazwa jest wymagane w naszych tabelach. Wpisz nazwę w sekcji \"{{.Section}}\"."
+  },
+  {
     "id": "workspace.table_fields_failed",
     "translation": "Nie udało się załadować pól tabeli"
   },

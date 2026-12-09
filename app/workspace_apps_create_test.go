@@ -247,3 +247,116 @@ func TestTheBuildersTableListIsRefusedOutsideTheWorkspace(t *testing.T) {
 		}
 	}
 }
+
+type fakeAppNamesStore struct {
+	*fakeAppUpdateStore
+	tablesOf map[string]string
+	rules    []model.WorkspaceTableRules
+	current  *model.WorkspaceApp
+	created  bool
+}
+
+func (f *fakeAppNamesStore) GetRolesByName([]string, string) ([]model.ProjectWorkspaceRole, error) {
+	return []model.ProjectWorkspaceRole{{ID: "r", Name: "admin", Permissions: []string{model.PermissionCreateApp, model.PermissionUpdateApp, model.PermissionViewGrid}}}, nil
+}
+
+func (f *fakeAppNamesStore) DataTableBelongsToWorkspace(_ context.Context, tableID, workspaceID string) (bool, error) {
+	return f.tablesOf[tableID] == workspaceID, nil
+}
+
+func (f *fakeAppNamesStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return f.rules, nil
+}
+
+func (f *fakeAppNamesStore) GetApp(context.Context, string, string) (*model.WorkspaceApp, error) {
+	return f.current, nil
+}
+
+func (f *fakeAppNamesStore) CreateApp(context.Context, *model.WorkspaceApp) error {
+	f.created = true
+	return nil
+}
+
+func (f *fakeAppNamesStore) AddAppMember(context.Context, *model.WorkspaceAppMember) error {
+	return nil
+}
+
+func nameSection(id string, fields ...model.WorkspaceAppSectionField) model.WorkspaceAppSection {
+	return model.WorkspaceAppSection{ID: id, Name: "Orders", TableID: "t1", WorkspaceID: "ws1", SectionType: "form", Fields: fields}
+}
+
+func namesApp(rules []model.WorkspaceTableRules, current *model.WorkspaceApp) (*App, *fakeAppNamesStore) {
+	ws := &fakeAppNamesStore{
+		fakeAppUpdateStore: &fakeAppUpdateStore{fakeAppExportStore: &fakeAppExportStore{}},
+		tablesOf:           map[string]string{"t1": "ws1"}, rules: rules, current: current,
+	}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	return a, ws
+}
+
+func TestCreateWorkspaceAppNeedsTheNameFieldUnlessARuleNamesRows(t *testing.T) {
+	visible := model.WorkspaceAppSectionField{HeaderName: "name", Visible: true}
+	hidden := model.WorkspaceAppSectionField{HeaderName: "name", Visible: false}
+	other := model.WorkspaceAppSectionField{HeaderName: "amount", Visible: true}
+	byRule := []model.WorkspaceTableRules{{TableID: "t1", Rules: model.TableRules{NameFrom: &model.TableNameFrom{Field: "amount"}}}}
+
+	for name, c := range map[string]struct {
+		section model.WorkspaceAppSection
+		rules   []model.WorkspaceTableRules
+		refused bool
+	}{
+		"no name field":      {nameSection("s1", other), nil, true},
+		"hidden name":        {nameSection("s1", hidden, other), nil, true},
+		"visible name":       {nameSection("s1", visible, other), nil, false},
+		"no name, rule":      {nameSection("s1", other), byRule, false},
+		"hidden name, rule":  {nameSection("s1", hidden), byRule, false},
+		"list section":       {func() model.WorkspaceAppSection { s := nameSection("s1", other); s.SectionType = "list"; return s }(), nil, false},
+		"repeating, no name": {func() model.WorkspaceAppSection { s := nameSection("s1", other); s.SectionType = "repeating"; return s }(), nil, true},
+		"repeating, with name": {func() model.WorkspaceAppSection {
+			s := nameSection("s1", visible)
+			s.SectionType = "repeating"
+			return s
+		}(), nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, ws := namesApp(c.rules, nil)
+			_, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", model.WorkspaceApp{Sections: []model.WorkspaceAppSection{c.section}}, model.User{ID: "u1"})
+			if c.refused {
+				if appErr == nil || appErr.ID != "workspace.app_section_name_required" || appErr.Status != http.StatusBadRequest || appErr.Values["Section"] != "Orders" {
+					t.Fatalf("got %v, want workspace.app_section_name_required/400 naming the section", appErr)
+				}
+
+				if ws.created {
+					t.Error("the app was created")
+				}
+
+				return
+			}
+
+			if appErr != nil {
+				t.Fatalf("CreateWorkspaceApp: %v", appErr)
+			}
+		})
+	}
+}
+
+func TestUpdateWorkspaceAppKeepsAnOldSectionWithoutNameButRefusesANewOne(t *testing.T) {
+	other := model.WorkspaceAppSectionField{HeaderName: "amount", Visible: true}
+	old := nameSection("s-old", other)
+	a, ws := namesApp(nil, &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{old}})
+
+	if _, appErr := a.UpdateWorkspaceApp(context.Background(), "app1", "ws1", model.WorkspaceApp{Sections: []model.WorkspaceAppSection{old}}, model.User{ID: "u1"}); appErr != nil {
+		t.Fatalf("an app saved before the rule: %v", appErr)
+	}
+
+	if !ws.updated {
+		t.Error("the old app was not saved")
+	}
+
+	_, appErr := a.UpdateWorkspaceApp(context.Background(), "app1", "ws1", model.WorkspaceApp{Sections: []model.WorkspaceAppSection{old, nameSection("s-new", other)}}, model.User{ID: "u1"})
+	if appErr == nil || appErr.ID != "workspace.app_section_name_required" {
+		t.Fatalf("got %v, want the new section refused", appErr)
+	}
+}

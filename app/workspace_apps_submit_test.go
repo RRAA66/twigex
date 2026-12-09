@@ -30,8 +30,10 @@ type linkCall struct {
 
 type fakeAppSubmitStore struct {
 	store.WorkspaceStore
-	app              *model.WorkspaceApp
-	appByTokenErr    error
+	app           *model.WorkspaceApp
+	appByTokenErr error
+	// noNameRule leaves the tables without the name rule the fake gives them.
+	noNameRule       bool
 	workspaceMembers map[string]bool
 	appMembers       map[string]int
 	mainScopes       []model.AppSessionScope
@@ -112,7 +114,30 @@ func (f *fakeAppSubmitStore) GetAppByToken(context.Context, string) (*model.Work
 	}
 	app := *f.app
 	app.Sections = slices.Clone(f.app.Sections)
+	app.TableRules = slices.Clone(f.app.TableRules)
+	if !f.noNameRule {
+		app.TableRules = withNameRules(app)
+	}
 	return &app, nil
+}
+
+// withNameRules gives every table of the app a name rule, so a test that is
+// not about names need not send one.
+func withNameRules(app model.WorkspaceApp) []model.WorkspaceTableRules {
+	rules := slices.Clone(app.TableRules)
+	for _, s := range app.Sections {
+		i := slices.IndexFunc(rules, func(r model.WorkspaceTableRules) bool { return r.TableID == s.TableID })
+		if i < 0 {
+			rules = append(rules, model.WorkspaceTableRules{TableID: s.TableID})
+			i = len(rules) - 1
+		}
+
+		if rules[i].Rules.NameFrom == nil {
+			rules[i].Rules.NameFrom = &model.TableNameFrom{Field: "amount"}
+		}
+	}
+
+	return rules
 }
 
 func (f *fakeAppSubmitStore) GetTableName(tableID string) (string, error) {
@@ -2462,5 +2487,64 @@ func TestSubmitPublicApp_SavesAHiddenFieldFetchedFromAPickedRecord(t *testing.T)
 
 	if got := ws.rows[0]["vat"]; got != "21" {
 		t.Errorf("vat = %v, want 21 fetched from the product, not dropped or typed", got)
+	}
+}
+
+func submitNameApp(rules []model.WorkspaceTableRules) *fakeAppSubmitStore {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1", TableRules: rules,
+		Sections: []model.WorkspaceAppSection{{
+			ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "name", Visible: true},
+				{HeaderName: "amount", Visible: true},
+			},
+		}},
+	}
+
+	return &fakeAppSubmitStore{app: app, appMembers: map[string]int{}, noNameRule: true}
+}
+
+func TestSubmitPublicApp_RefusesARowWithoutANameNoRuleFills(t *testing.T) {
+	for name, fields := range map[string]map[string]interface{}{
+		"missing": {"amount": "10"},
+		"blank":   {"name": "   ", "amount": "10"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ws := submitNameApp(nil)
+			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+			req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: fields}}}
+
+			_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+			if appErr == nil || appErr.ID != "workspace.app_submit_name_required" || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("got %v, want workspace.app_submit_name_required/400", appErr)
+			}
+
+			if len(ws.rows) != 0 {
+				t.Errorf("rows %v written for a row without a name", ws.rows)
+			}
+		})
+	}
+}
+
+func TestSubmitPublicApp_AcceptsANameOrANameRule(t *testing.T) {
+	rule := []model.WorkspaceTableRules{{TableID: "t-order", Rules: model.TableRules{NameFrom: &model.TableNameFrom{Field: "amount"}}}}
+	for name, c := range map[string]struct {
+		rules  []model.WorkspaceTableRules
+		fields map[string]interface{}
+	}{
+		"typed name":   {nil, map[string]interface{}{"name": "Order 1", "amount": "10"}},
+		"by a rule":    {rule, map[string]interface{}{"amount": "10"}},
+		"rule + typed": {rule, map[string]interface{}{"name": "X"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ws := submitNameApp(c.rules)
+			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+			req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: c.fields}}}
+
+			if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+				t.Fatalf("SubmitPublicApp: %v", appErr)
+			}
+		})
 	}
 }
