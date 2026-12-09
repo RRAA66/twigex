@@ -1060,12 +1060,38 @@ func exprToDate(v interface{}) (time.Time, exprError) {
 		return time.Time{}, exprValue
 	}
 
+	if isSmallExprNumber(v) {
+		return time.Time{}, exprValue
+	}
+
 	d, ok := coerceExprDate(v)
 	if !ok {
 		return time.Time{}, exprValue
 	}
 
 	return d.In(time.Local), ""
+}
+
+// minEpochSeconds is the smallest number a date argument may be: below it a
+// number is a count, not a moment, and would read as the first days of 1970.
+const minEpochSeconds = 1e8
+
+func isSmallExprNumber(v interface{}) bool {
+	switch val := v.(type) {
+	case float64:
+		return math.Abs(val) < minEpochSeconds
+	case string:
+		s := stripFormulaQuotes(exprTrim(val))
+		if !isPlainNumber(s) {
+			return false
+		}
+
+		n, _ := strconv.ParseFloat(s, 64)
+
+		return math.Abs(n) < minEpochSeconds
+	}
+
+	return false
 }
 
 // exprWholeArg is an argument's whole number, or fallback when it is left

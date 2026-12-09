@@ -220,7 +220,21 @@ function toDate(v) {
         return VALUE;
     }
 
+    if (isSmallNumber(v)) return VALUE;
+
     return coerceDate(v) || VALUE;
+}
+
+// Below this a number is a count, not a moment, and would read as the first
+// days of 1970.
+const MIN_EPOCH_SECONDS = 1e8;
+
+function isSmallNumber(v) {
+    if (typeof v === "number") return Math.abs(v) < MIN_EPOCH_SECONDS;
+    if (typeof v !== "string") return false;
+    const s = v.trim().replace(/^["']|["']$/g, "").trim();
+
+    return /^-?\d+(\.\d+)?$/.test(s) && Math.abs(Number(s)) < MIN_EPOCH_SECONDS;
 }
 
 // An argument's whole number, or its fallback when it is left out.

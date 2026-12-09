@@ -605,6 +605,22 @@
         "want": 2001
     },
     {
+        "name": "year of a plain small number",
+        "source": "YEAR(7)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "month of a small number in text",
+        "source": "MONTH(\"7\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
         "name": "weekday Sunday first",
         "source": "WEEKDAY(\"2026-03-15\")",
         "ok": true,
