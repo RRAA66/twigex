@@ -678,6 +678,921 @@ const BUILTIN_FUNCTIONS = {
     },
 };
 
+// Changes the case of the letters of Latin, Greek and Cyrillic one code point
+// to one, as the server does; one to many ones (ß to SS) stay as they are.
+function mapCase(s, upper) {
+    let out = "";
+
+    for (const ch of s) {
+        const c = ch.codePointAt(0);
+        const inRange = c < 0x250 || (c >= 0x370 && c <= 0x4ff) || (c >= 0x1e00 && c <= 0x1eff);
+        const skip = upper
+            ? c === 0xdf ||
+              c === 0x19b ||
+              c === 0x149 ||
+              c === 0x1f0 ||
+              c === 0x390 ||
+              c === 0x3b0 ||
+              (c >= 0x1e96 && c <= 0x1e9a)
+            : c === 0x130;
+
+        if (!inRange || skip) {
+            out += ch;
+            continue;
+        }
+
+        out += upper ? ch.toUpperCase() : ch.toLowerCase();
+    }
+
+    return out;
+}
+
+const MAX_TEXT_UNITS = 32767;
+const MAX_REGEX_TEXT = 5000;
+const MAX_REGEX_UNITS = 200;
+const MAX_REGEX_OUT = 100000;
+const RX_META = "^$.*+?()[]{}|\\/";
+
+// The regular expressions are a subset that this engine and Go's read the
+// same (see exprRegexpOf in workspace_apps_expression_text.go), so a pattern
+// is checked and written out again for each. null where it is not one.
+function regexpOf(pattern) {
+    if (pattern === "" || pattern.length > MAX_REGEX_UNITS) return null;
+    const p = Array.from(pattern);
+    let i = 0;
+    let groups = 0;
+    let quants = 0;
+    const at = (k = 0) => (i + k < p.length ? p[i + k] : "");
+
+    function number() {
+        let n = 0;
+        let digits = 0;
+
+        while (/^[0-9]$/.test(at())) {
+            n = n * 10 + Number(at());
+            digits++;
+            i++;
+            if (digits > 3) return -1;
+        }
+
+        return digits > 0 && n <= 100 ? n : -1;
+    }
+
+    // *, +, ?, {n}, {n,} or {n,m}, with a ? after for the fewest.
+    function quantifier() {
+        let text;
+        let least;
+        let most;
+
+        switch (at()) {
+            case "*":
+                [least, most, text] = [0, 1000, "*"];
+                i++;
+                break;
+            case "+":
+                [least, most, text] = [1, 1000, "+"];
+                i++;
+                break;
+            case "?":
+                [least, most, text] = [0, 1, "?"];
+                i++;
+                break;
+            case "{": {
+                const start = i;
+
+                i++;
+                least = number();
+                if (least < 0) return false;
+                most = least;
+                if (at() === ",") {
+                    i++;
+                    most = 1000;
+                    if (at() !== "}") {
+                        most = number();
+                        if (most < least) return false;
+                    }
+                }
+
+                if (at() !== "}") return false;
+                i++;
+                text = p.slice(start, i).join("");
+                break;
+            }
+
+            default:
+                return null;
+        }
+
+        if (at() === "?") {
+            i++;
+            text += "?";
+        }
+
+        if ("*+?{".includes(at() || " ")) return false;
+
+        return { text, least, most };
+    }
+
+    function unit(first) {
+        const c = at();
+
+        i++;
+        if (c === "" || c === "[" || c === "]") return null;
+        if (c === "-") {
+            if (!first && at() !== "]") return null;
+
+            return { text: "\\-", r: c, single: true };
+        }
+
+        if (c === "\\") {
+            const e = at();
+
+            i++;
+            if (e === "d" || e === "w" || e === "s") return { text: `\\${e}` };
+            if (e === "n") return { text: "\\n", r: "\n", single: true };
+            if (e === "r") return { text: "\\r", r: "\r", single: true };
+            if (e === "t") return { text: "\\t", r: "\t", single: true };
+            if (e !== "" && (RX_META + "-").includes(e)) {
+                return { text: `\\${e}`, r: e, single: true };
+            }
+
+            return null;
+        }
+
+        if (c === "^") return { text: "\\^", r: c, single: true };
+
+        return { text: c, r: c, single: true };
+    }
+
+    function charClass() {
+        let out = "[";
+
+        if (at() === "^") {
+            out += "^";
+            i++;
+        }
+
+        const head = out.length;
+        let first = true;
+
+        while (i < p.length && at() !== "]") {
+            const u = unit(first);
+
+            if (!u) return null;
+            first = false;
+            if (u.single && at() === "-" && at(1) !== "]" && at(1) !== "") {
+                i++;
+                const v = unit(false);
+
+                if (!v || !v.single || v.r.codePointAt(0) < u.r.codePointAt(0)) return null;
+                out += `${u.text}-${v.text}`;
+                continue;
+            }
+
+            out += u.text;
+        }
+
+        if (i >= p.length || out.length === head) return null;
+        i++;
+
+        return `${out}]`;
+    }
+
+    // One thing a quantifier may follow, and what it was: "c" a capture group,
+    // "a" a zero width one such as ^, "o" any other.
+    function atom(depth) {
+        const c = at();
+
+        i++;
+        switch (c) {
+            case "(": {
+                let kind = "c";
+                let head = "(";
+
+                if (at() === "?") {
+                    if (at(1) !== ":") return null;
+                    i += 2;
+                    kind = "o";
+                    head = "(?:";
+                } else if (++groups > 9) {
+                    return null;
+                }
+
+                const inner = alt(depth + 1);
+
+                if (!inner || at() !== ")") return null;
+                i++;
+                if (kind === "c") inner.caps++;
+
+                return { text: `${head}${inner.text})`, info: inner, kind };
+            }
+
+            case "[": {
+                const text = charClass();
+
+                return text && { text, info: {}, kind: "o" };
+            }
+
+            case ".":
+                return { text: "[^\\n\\r\\u2028\\u2029]", info: {}, kind: "o" };
+            case "^":
+            case "$":
+                return { text: c, info: { nullable: true }, kind: "a" };
+            case "\\": {
+                const e = at();
+
+                i++;
+                if ("dDwWsS".includes(e || " ")) return { text: `\\${e}`, info: {}, kind: "o" };
+                if (e === "b" || e === "B") {
+                    return { text: `\\${e}`, info: { nullable: true }, kind: "a" };
+                }
+
+                if ("nrt".includes(e || " ")) return { text: `\\${e}`, info: {}, kind: "o" };
+                if (e !== "" && RX_META.includes(e)) return { text: `\\${e}`, info: {}, kind: "o" };
+
+                return null;
+            }
+
+            case "":
+            case "*":
+            case "+":
+            case "?":
+            case "{":
+            case "}":
+            case "]":
+            case "|":
+            case ")":
+                return null;
+            default:
+                return { text: c, info: {}, kind: "o" };
+        }
+    }
+
+    function quantified(depth) {
+        const a = atom(depth);
+
+        if (!a) return null;
+        const q = quantifier();
+
+        if (q === false) return null;
+        if (q === null) return a;
+        const inner = (a.info.caps || 0) - (a.kind === "c" ? 1 : 0);
+
+        if (
+            a.kind === "a" ||
+            a.info.nullable ||
+            (q.most > 1 && (a.info.quant || a.info.alt || inner > 0))
+        ) {
+            return null;
+        }
+
+        if (++quants > 6) return null;
+
+        return {
+            text: a.text + q.text,
+            info: { ...a.info, quant: true, nullable: q.least === 0 },
+        };
+    }
+
+    function seq(depth) {
+        let text = "";
+        const info = { nullable: true, caps: 0, quant: false, alt: false };
+
+        while (i < p.length && at() !== "|" && !(at() === ")" && depth > 0)) {
+            const a = quantified(depth);
+
+            if (!a) return null;
+            text += a.text;
+            info.nullable = info.nullable && !!a.info.nullable;
+            info.caps += a.info.caps || 0;
+            info.quant = info.quant || !!a.info.quant;
+            info.alt = info.alt || !!a.info.alt;
+        }
+
+        return { text, ...info };
+    }
+
+    function alt(depth) {
+        if (depth > 5) return null;
+        let text = "";
+        const info = { nullable: false, caps: 0, quant: false, alt: false };
+
+        for (;;) {
+            const s = seq(depth);
+
+            if (!s) return null;
+            text += s.text;
+            info.nullable = info.nullable || s.nullable;
+            info.caps += s.caps;
+            info.quant = info.quant || s.quant;
+            info.alt = info.alt || s.alt;
+            if (at() !== "|") return { text, ...info };
+            i++;
+            text += "|";
+            info.alt = true;
+        }
+    }
+
+    const out = alt(0);
+
+    if (!out || i !== p.length) return null;
+
+    try {
+        return new RegExp(out.text, "gu");
+    } catch {
+        return null;
+    }
+}
+
+// The text and the compiled pattern, or the error to give.
+function regexArgs(args) {
+    const text = toText(args[0]);
+    const pattern = toText(args[1]);
+    const err = firstError([text, pattern]);
+
+    if (err) return { fail: err };
+    if (text.length > MAX_REGEX_TEXT) return { fail: VALUE };
+    const re = regexpOf(pattern);
+
+    return re ? { text, re } : { fail: VALUE };
+}
+
+Object.assign(BUILTIN_FUNCTIONS, {
+    REPLACE: (args) => {
+        const text = toText(args[0]);
+        const start = wholeArg(args, 1, 1);
+        const count = wholeArg(args, 2, 0);
+        const repl = toText(args[3]);
+        const err = firstError([text, start, count, repl]);
+
+        if (err) return err;
+        if (start < 1 || count < 0) return VALUE;
+
+        return text.slice(0, start - 1) + repl + text.slice(start - 1 + count);
+    },
+    // At most 32767 UTF-16 units, as in a spreadsheet.
+    REPT: (args) => {
+        const text = toText(args[0]);
+        const n = wholeArg(args, 1, 0);
+        const err = firstError([text, n]);
+
+        if (err) return err;
+        if (n < 0) return VALUE;
+        if (text.length === 0 || n === 0) return "";
+
+        return n * text.length > MAX_TEXT_UNITS ? VALUE : text.repeat(n);
+    },
+    // FIND without case, and without wildcards.
+    SEARCH: (args) => {
+        const needle = toText(args[0]);
+        const text = toText(args[1]);
+        const start = wholeArg(args, 2, 1);
+        const err = firstError([needle, text, start]);
+
+        if (err) return err;
+        const folded = mapCase(text, false);
+
+        if (start < 1 || start > folded.length) return VALUE;
+        const at = folded.indexOf(mapCase(needle, false), start - 1);
+
+        return at < 0 ? VALUE : at + 1;
+    },
+    EXACT: (args) => {
+        const a = toText(args[0]);
+        const b = toText(args[1]);
+
+        return firstError([a, b]) || a === b;
+    },
+    // The first letter of each run of letters a capital, the others small.
+    PROPER: textFn((s) => {
+        let inWord = false;
+        let out = "";
+
+        for (const ch of s) {
+            const isLetter = /^\p{L}$/u.test(ch);
+
+            out += isLetter ? mapCase(ch, !inWord) : ch;
+            inWord = isLetter;
+        }
+
+        return out;
+    }),
+    ENCODE_URL_COMPONENT: (args) => {
+        const s = toText(args[0]);
+
+        if (isFormulaError(s)) return s;
+
+        try {
+            return encodeURIComponent(s);
+        } catch {
+            return VALUE;
+        }
+    },
+    // TEXTJOIN(delimiter, ignore_empty, text, ...).
+    TEXTJOIN: (args) => {
+        if (args.length < 3) return VALUE;
+        const delimiter = toText(args[0]);
+        const ignoreEmpty = toBool(args[1]);
+        const texts = args.slice(2).map(toText);
+        const err = firstError([delimiter, ignoreEmpty, ...texts]);
+
+        if (err) return err;
+
+        return texts.filter((s) => s !== "" || !ignoreEmpty).join(delimiter);
+    },
+    // The text itself, and nothing for what is not text.
+    T: (args) => (isFormulaError(args[0]) || typeof args[0] === "string" ? args[0] : ""),
+    REGEX_MATCH: (args) => {
+        const { text, re, fail } = regexArgs(args);
+
+        if (fail) return fail;
+        re.lastIndex = 0;
+
+        return re.test(text);
+    },
+    // The first match, or its first group where the pattern has one; nothing
+    // where it does not match.
+    REGEX_EXTRACT: (args) => {
+        const { text, re, fail } = regexArgs(args);
+
+        if (fail) return fail;
+        re.lastIndex = 0;
+        const m = re.exec(text);
+
+        if (!m) return "";
+
+        return (m.length > 1 ? m[1] : m[0]) ?? "";
+    },
+    // Replaces every match; $0 to $9 in the replacement are the match and its
+    // groups, $$ is a $. A match with nothing in it right after the one before
+    // is skipped, as the server's side does.
+    REGEX_REPLACE: (args) => {
+        const { text, re, fail } = regexArgs(args);
+        const repl = toText(args[2]);
+
+        if (fail) return fail;
+        if (isFormulaError(repl)) return repl;
+        let out = "";
+        let last = 0;
+
+        for (const m of text.matchAll(re)) {
+            const end = m.index + m[0].length;
+
+            if (m[0] === "" && m.index === last && last > 0) continue;
+            out += text.slice(last, m.index);
+            for (let i = 0; i < repl.length; i++) {
+                const next = repl[i + 1];
+
+                if (repl[i] !== "$" || next === undefined) {
+                    out += repl[i];
+                } else if (next === "$") {
+                    out += "$";
+                    i++;
+                } else if (next >= "0" && next <= "9") {
+                    out += m[Number(next)] ?? "";
+                    i++;
+                } else {
+                    out += "$";
+                }
+            }
+
+            last = end;
+            if (out.length > MAX_REGEX_OUT) return VALUE;
+        }
+
+        out += text.slice(last);
+
+        return out.length > MAX_REGEX_OUT ? VALUE : out;
+    },
+});
+
+// Powers and logarithms are cut to 15 digits, where this engine's and Go's can
+// differ in the last.
+const cut15 = (n) => Number(n.toPrecision(15));
+
+// EVEN and ODD round away from zero to the next even or odd whole number.
+function evenOdd(odd) {
+    return (args) => {
+        const n = toNum(args[0]);
+
+        if (isFormulaError(n)) return n;
+        const abs = Math.abs(cut15(n));
+        let r = Math.ceil(abs / 2) * 2;
+
+        if (odd) {
+            r = Math.ceil(abs);
+            if (r % 2 === 0) r++;
+        }
+
+        return n < 0 ? -r : r;
+    };
+}
+
+Object.assign(BUILTIN_FUNCTIONS, {
+    EXP: (args) => {
+        const n = toNum(args[0]);
+
+        return isFormulaError(n) ? n : cut15(Math.exp(n));
+    },
+    LN: (args) => {
+        const n = toNum(args[0]);
+
+        if (isFormulaError(n)) return n;
+
+        return n <= 0 ? NUM : cut15(Math.log(n));
+    },
+    // The base is 10 when left out. A base of 1 is #DIV/0!.
+    LOG: (args) => {
+        const n = toNum(args[0]);
+        const base = isBlank(args[1]) ? 10 : toNum(args[1]);
+        const err = firstError([n, base]);
+
+        if (err) return err;
+        if (n <= 0 || base <= 0) return NUM;
+        if (base === 1) return DIV0;
+
+        return cut15(Math.log(n) / Math.log(base));
+    },
+    LOG10: (args) => {
+        const n = toNum(args[0]);
+
+        if (isFormulaError(n)) return n;
+
+        return n <= 0 ? NUM : cut15(Math.log(n) / Math.LN10);
+    },
+    SIGN: (args) => {
+        const n = toNum(args[0]);
+
+        return isFormulaError(n) ? n : Math.sign(n);
+    },
+    TRUNC: roundFn("down"),
+    EVEN: evenOdd(false),
+    ODD: evenOdd(true),
+    PI: () => Math.PI,
+    // The middle of the numbers, or the mean of the two middle ones; #NUM!
+    // where there are none.
+    MEDIAN: (args, nodes) => {
+        const nums = numbersOf(args, nodes);
+
+        if (isFormulaError(nums)) return nums;
+        if (!nums.length) return NUM;
+        nums.sort((a, b) => a - b);
+        const mid = Math.floor(nums.length / 2);
+
+        return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+    },
+    // The arguments that are numbers or dates, a number as text being one; a
+    // yes/no, an error and a blank are not.
+    COUNT: (args) =>
+        args.filter(
+            (v) =>
+                (typeof v === "number" && !Number.isNaN(v)) ||
+                v instanceof Date ||
+                (typeof v === "string" && (!Number.isNaN(readNumber(v)) || !!asDate(v))),
+        ).length,
+    // The arguments that are not blank, an error and an empty text written in
+    // the formula included.
+    COUNTA: (args) => args.filter((v) => !isBlank(v)).length,
+});
+
+// A date's wall clock as milliseconds, as if it were UTC.
+const wallMillis = (d) =>
+    Date.UTC(
+        d.getFullYear(),
+        d.getMonth(),
+        d.getDate(),
+        d.getHours(),
+        d.getMinutes(),
+        d.getSeconds(),
+        d.getMilliseconds(),
+    );
+
+// The whole months from the earlier to the later of two dates, the later
+// one's day and time having to be reached.
+function monthsBetween(a, b) {
+    if (wallMillis(a) > wallMillis(b)) [a, b] = [b, a];
+    const timeOf = (d) =>
+        ((d.getHours() * 60 + d.getMinutes()) * 60 + d.getSeconds()) * 1000 + d.getMilliseconds();
+    const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
+
+    return b.getDate() < a.getDate() || (b.getDate() === a.getDate() && timeOf(b) < timeOf(a))
+        ? months - 1
+        : months;
+}
+
+// A date argument and a whole number of months.
+function monthsArgs(args) {
+    const d = toDate(args[0]);
+    const months = wholeArg(args, 1, 0);
+
+    return { d, months, err: firstError([d, months]) };
+}
+
+function compareDates(test) {
+    return (args) => {
+        const a = toDate(args[0]);
+        const b = toDate(args[1]);
+
+        return firstError([a, b]) || test(wallMillis(a), wallMillis(b));
+    };
+}
+
+const MONTH_NAMES = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const WEEKDAY_NAMES = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
+// Longest first, so YYYY is not YY twice.
+const FORMAT_TOKENS = [
+    "YYYY",
+    "YY",
+    "MMMM",
+    "MMM",
+    "MM",
+    "M",
+    "DD",
+    "D",
+    "dddd",
+    "ddd",
+    "HH",
+    "H",
+    "hh",
+    "h",
+    "mm",
+    "ss",
+    "A",
+];
+
+function formatToken(token, d) {
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const hour12 = d.getHours() % 12 || 12;
+
+    switch (token) {
+        case "YYYY":
+            return String(d.getFullYear());
+        case "YY":
+            return pad2(d.getFullYear() % 100);
+        case "MMMM":
+            return MONTH_NAMES[d.getMonth()];
+        case "MMM":
+            return MONTH_NAMES[d.getMonth()].slice(0, 3);
+        case "MM":
+            return pad2(d.getMonth() + 1);
+        case "M":
+            return String(d.getMonth() + 1);
+        case "DD":
+            return pad2(d.getDate());
+        case "D":
+            return String(d.getDate());
+        case "dddd":
+            return WEEKDAY_NAMES[d.getDay()];
+        case "ddd":
+            return WEEKDAY_NAMES[d.getDay()].slice(0, 3);
+        case "HH":
+            return pad2(d.getHours());
+        case "H":
+            return String(d.getHours());
+        case "hh":
+            return pad2(hour12);
+        case "h":
+            return String(hour12);
+        case "mm":
+            return pad2(d.getMinutes());
+        case "ss":
+            return pad2(d.getSeconds());
+        default:
+            return d.getHours() < 12 ? "AM" : "PM";
+    }
+}
+
+Object.assign(BUILTIN_FUNCTIONS, {
+    HOUR: datePart((d) => d.getHours()),
+    MINUTE: datePart((d) => d.getMinutes()),
+    SECOND: datePart((d) => d.getSeconds()),
+    // WEEKNUM(date, type): type 1 and 2, 11 to 17 name the day a week starts
+    // on, as WEEKDAY's types do, and week 1 holds 1 January; 21 is the ISO week.
+    WEEKNUM: (args) => {
+        const d = toDate(args[0]);
+        const kind = isBlank(args[1]) ? 1 : wholeArg(args, 1, 1);
+        const err = firstError([d, kind]);
+
+        if (err) return err;
+        const day = dayNumber(d);
+
+        if (kind === 21) {
+            const thursday = day + 4 - (((d.getDay() + 6) % 7) + 1);
+            const year = new Date(thursday * DAY_MS).getUTCFullYear();
+
+            return Math.floor((thursday - Date.UTC(year, 0, 1) / DAY_MS) / 7) + 1;
+        }
+
+        const start = WEEK_STARTS[kind];
+
+        if (start === undefined) return NUM;
+        const jan1 = new Date(d.getFullYear(), 0, 1);
+        const offset = (jan1.getDay() - start + 7) % 7;
+
+        return Math.floor((day - dayNumber(jan1) + offset) / 7) + 1;
+    },
+    // The last day of the month the given months from the date's, without a
+    // time.
+    EOMONTH: (args) => {
+        const { d, months, err } = monthsArgs(args);
+
+        if (err) return err;
+        const moved = addMonths(new Date(d.getFullYear(), d.getMonth(), 1), months);
+
+        return isFormulaError(moved)
+            ? moved
+            : new Date(moved.getFullYear(), moved.getMonth() + 1, 0);
+    },
+    // The date the given months on, without a time.
+    EDATE: (args) => {
+        const { d, months, err } = monthsArgs(args);
+
+        return err || addMonths(new Date(d.getFullYear(), d.getMonth(), d.getDate()), months);
+    },
+    // The first date minus the second in whole units, negative where the
+    // first is earlier. Units: milliseconds, seconds, minutes, hours, days,
+    // weeks, months, quarters, years; days when left out.
+    DATETIME_DIFF: (args) => {
+        const a = toDate(args[0]);
+        const b = toDate(args[1]);
+        const unit = isBlank(args[2]) ? "days" : toText(args[2]);
+        const err = firstError([a, b, unit]);
+
+        if (err) return err;
+        const span = wallMillis(a) - wallMillis(b);
+        const sign = span < 0 ? -1 : 1;
+
+        switch (unit.trim().toLowerCase()) {
+            case "milliseconds":
+            case "millisecond":
+                return span;
+            case "seconds":
+            case "second":
+                return Math.trunc(span / 1000);
+            case "minutes":
+            case "minute":
+                return Math.trunc(span / 60000);
+            case "hours":
+            case "hour":
+                return Math.trunc(span / 3600000);
+            case "days":
+            case "day":
+                return Math.trunc(span / DAY_MS);
+            case "weeks":
+            case "week":
+                return Math.trunc(span / (7 * DAY_MS));
+            case "months":
+            case "month":
+                return sign * monthsBetween(a, b);
+            case "quarters":
+            case "quarter":
+                return sign * Math.trunc(monthsBetween(a, b) / 3);
+            case "years":
+            case "year":
+                return sign * Math.trunc(monthsBetween(a, b) / 12);
+            default:
+                return NUM;
+        }
+    },
+    // Writes a date by a pattern of YYYY YY MMMM MMM MM M DD D dddd ddd HH H
+    // hh h mm ss A, anything else being kept as it is and [text] being kept
+    // without its brackets. English names; YYYY-MM-DD when the pattern is left
+    // out.
+    DATETIME_FORMAT: (args) => {
+        const d = toDate(args[0]);
+        const pattern = isBlank(args[1]) ? "YYYY-MM-DD" : toText(args[1]);
+        const err = firstError([d, pattern]);
+
+        if (err) return err;
+        let rest = pattern;
+        let out = "";
+
+        while (rest) {
+            const end = rest.indexOf("]");
+
+            if (rest[0] === "[" && end > 0) {
+                out += rest.slice(1, end);
+                rest = rest.slice(end + 1);
+                continue;
+            }
+
+            const token = FORMAT_TOKENS.find((t) => rest.startsWith(t));
+            const size = token ? token.length : String.fromCodePoint(rest.codePointAt(0)).length;
+
+            out += token ? formatToken(token, d) : rest.slice(0, size);
+            rest = rest.slice(size);
+        }
+
+        return out;
+    },
+    IS_BEFORE: compareDates((a, b) => a < b),
+    IS_AFTER: compareDates((a, b) => a > b),
+    // Whether both are in the same year, month, day, hour, minute or second;
+    // to the millisecond when the unit is left out.
+    IS_SAME: (args) => {
+        const a = toDate(args[0]);
+        const b = toDate(args[1]);
+        const unit = isBlank(args[2]) ? "milliseconds" : toText(args[2]);
+        const err = firstError([a, b, unit]);
+
+        if (err) return err;
+        const [wallA, wallB] = [wallMillis(a), wallMillis(b)];
+        const sameBy = (size) => Math.floor(wallA / size) === Math.floor(wallB / size);
+
+        switch (unit.trim().toLowerCase()) {
+            case "milliseconds":
+            case "millisecond":
+                return wallA === wallB;
+            case "seconds":
+            case "second":
+                return sameBy(1000);
+            case "minutes":
+            case "minute":
+                return sameBy(60000);
+            case "hours":
+            case "hour":
+                return sameBy(3600000);
+            case "days":
+            case "day":
+                return sameBy(DAY_MS);
+            case "months":
+            case "month":
+                return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+            case "years":
+            case "year":
+                return a.getFullYear() === b.getFullYear();
+            default:
+                return NUM;
+        }
+    },
+});
+
+Object.assign(BUILTIN_FUNCTIONS, {
+    // IFS(test, value, test, value, ...): the value of the first test that
+    // holds. #VALUE! where none does, as SWITCH has no #N/A to give, and where
+    // a test has no value.
+    IFS: (args) => {
+        if (args.length === 0 || args.length % 2 === 1) return VALUE;
+
+        for (let i = 0; i < args.length; i += 2) {
+            const test = toBool(args[i]);
+
+            if (isFormulaError(test)) return test;
+            if (test) return args[i + 1];
+        }
+
+        return VALUE;
+    },
+    // Whether an odd number of the values hold, a field's blank or text being
+    // skipped as AND and OR skip them.
+    XOR: (args, nodes) => {
+        const values = logicalsOf(args, nodes);
+
+        return isFormulaError(values) ? values : values.filter(Boolean).length % 2 === 1;
+    },
+    BLANK: () => null,
+    // Whether the value is a number, or text that reads as one; a date, a
+    // yes/no and a blank are not.
+    ISNUMBER: (args) => {
+        const v = args[0];
+
+        if (typeof v === "number") return !Number.isNaN(v);
+
+        return typeof v === "string" && !Number.isNaN(readNumber(v));
+    },
+    // Whether the value is text that does not read as a number or a date.
+    ISTEXT: (args) => {
+        const v = args[0];
+
+        return typeof v === "string" && Number.isNaN(readNumber(v)) && !asDate(v);
+    },
+    ISERROR: (args) => isFormulaError(args[0]),
+});
+
+// The names of the functions a formula may call.
+export const expressionFunctionNames = () => Object.keys(BUILTIN_FUNCTIONS);
+
 // A field's value as a formula reads it: nothing typed is blank, and a list
 // of choices is its items joined by commas.
 function fieldValue(v) {

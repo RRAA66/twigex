@@ -2897,5 +2897,5340 @@
         "source": "SUBSTITUTE(1234, 3, \"x\")",
         "ok": true,
         "want": "12x4"
+    },
+    {
+        "name": "REPLACE(\"abcdef\", 3, 2, \"XY\")",
+        "source": "REPLACE(\"abcdef\", 3, 2, \"XY\")",
+        "ok": true,
+        "want": "abXYef"
+    },
+    {
+        "name": "REPLACE(\"abc\", 2, 0, \"-\")",
+        "source": "REPLACE(\"abc\", 2, 0, \"-\")",
+        "ok": true,
+        "want": "a-bc"
+    },
+    {
+        "name": "REPLACE(\"abc\", 10, 2, \"Z\")",
+        "source": "REPLACE(\"abc\", 10, 2, \"Z\")",
+        "ok": true,
+        "want": "abcZ"
+    },
+    {
+        "name": "REPLACE(\"abc\", 2, 100, \"\")",
+        "source": "REPLACE(\"abc\", 2, 100, \"\")",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "REPLACE(\"abc\", 0, 1, \"x\")",
+        "source": "REPLACE(\"abc\", 0, 1, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPLACE(\"abc\", 1, -1, \"x\")",
+        "source": "REPLACE(\"abc\", 1, -1, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPLACE([t], 1, 1, \"J\") with {\"t\":\"šuvums\"}",
+        "source": "REPLACE([t], 1, 1, \"J\")",
+        "fields": {
+            "t": "šuvums"
+        },
+        "ok": true,
+        "want": "Juvums"
+    },
+    {
+        "name": "REPLACE([t], 1, 0, \"x\") unset t",
+        "source": "REPLACE([t], 1, 0, \"x\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": "x"
+    },
+    {
+        "name": "REPLACE(\"a😀b\", 2, 2, \"-\")",
+        "source": "REPLACE(\"a😀b\", 2, 2, \"-\")",
+        "ok": true,
+        "want": "a-b"
+    },
+    {
+        "name": "REPLACE(1/0, 1, 1, \"x\")",
+        "source": "REPLACE(1/0, 1, 1, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "REPLACE(\"abc\", \"x\", 1, \"y\")",
+        "source": "REPLACE(\"abc\", \"x\", 1, \"y\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPLACE(\"abc\", 1.9, 1.9, \"X\")",
+        "source": "REPLACE(\"abc\", 1.9, 1.9, \"X\")",
+        "ok": true,
+        "want": "Xbc"
+    },
+    {
+        "name": "REPLACE(12345, 2, 3, \"-\")",
+        "source": "REPLACE(12345, 2, 3, \"-\")",
+        "ok": true,
+        "want": "1-5"
+    },
+    {
+        "name": "REPT(\"ab\", 3)",
+        "source": "REPT(\"ab\", 3)",
+        "ok": true,
+        "want": "ababab"
+    },
+    {
+        "name": "REPT(\"ab\", 0)",
+        "source": "REPT(\"ab\", 0)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REPT(\"\", 5)",
+        "source": "REPT(\"\", 5)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REPT(\"ab\", -1)",
+        "source": "REPT(\"ab\", -1)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPT(\"ab\", 2.9)",
+        "source": "REPT(\"ab\", 2.9)",
+        "ok": true,
+        "want": "abab"
+    },
+    {
+        "name": "REPT(\"😀\", 2)",
+        "source": "REPT(\"😀\", 2)",
+        "ok": true,
+        "want": "😀😀"
+    },
+    {
+        "name": "LEN(REPT(\"a\", 32767))",
+        "source": "LEN(REPT(\"a\", 32767))",
+        "ok": true,
+        "want": 32767
+    },
+    {
+        "name": "REPT(\"ab\", 16384)",
+        "source": "REPT(\"ab\", 16384)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPT([t], 2) unset t",
+        "source": "REPT([t], 2)",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REPT(\"a\", \"x\")",
+        "source": "REPT(\"a\", \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPT(\"-\", 1/0)",
+        "source": "REPT(\"-\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "SEARCH(\"B\", \"abc\")",
+        "source": "SEARCH(\"B\", \"abc\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "SEARCH(\"b\", \"ABC\", 3)",
+        "source": "SEARCH(\"b\", \"ABC\", 3)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"c\", \"abc\", 3)",
+        "source": "SEARCH(\"c\", \"abc\", 3)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "SEARCH(\"z\", \"abc\")",
+        "source": "SEARCH(\"z\", \"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"\", \"abc\")",
+        "source": "SEARCH(\"\", \"abc\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SEARCH(\"Ā\", \"aššā\")",
+        "source": "SEARCH(\"Ā\", \"aššā\")",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "SEARCH(\"ß\", \"STRASSE\")",
+        "source": "SEARCH(\"ß\", \"STRASSE\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"σ\", \"ΟΔΥΣΣΕΥΣ\")",
+        "source": "SEARCH(\"σ\", \"ΟΔΥΣΣΕΥΣ\")",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "SEARCH(\"a\", [t]) unset t",
+        "source": "SEARCH(\"a\", [t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"x\", \"abc\", 0)",
+        "source": "SEARCH(\"x\", \"abc\", 0)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"😀\", \"a😀\")",
+        "source": "SEARCH(\"😀\", \"a😀\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "SEARCH(\"b\", \"a😀b\")",
+        "source": "SEARCH(\"b\", \"a😀b\")",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "SEARCH(\"i\", \"İ\")",
+        "source": "SEARCH(\"i\", \"İ\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(2, \"a2b\")",
+        "source": "SEARCH(2, \"a2b\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "SEARCH(\"a\", \"abc\", 4)",
+        "source": "SEARCH(\"a\", \"abc\", 4)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EXACT(\"a\", \"a\")",
+        "source": "EXACT(\"a\", \"a\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EXACT(\"a\", \"A\")",
+        "source": "EXACT(\"a\", \"A\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "EXACT(1, \"1\")",
+        "source": "EXACT(1, \"1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EXACT(\"\", [t]) unset t",
+        "source": "EXACT(\"\", [t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EXACT composed and decomposed é",
+        "source": "EXACT(\"é\", \"é\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "EXACT(1/0, \"a\")",
+        "source": "EXACT(1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "EXACT(TRUE(), \"TRUE\")",
+        "source": "EXACT(TRUE(), \"TRUE\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "PROPER(\"hello wORLD\")",
+        "source": "PROPER(\"hello wORLD\")",
+        "ok": true,
+        "want": "Hello World"
+    },
+    {
+        "name": "PROPER(\"o'neil-smith 2cats\")",
+        "source": "PROPER(\"o'neil-smith 2cats\")",
+        "ok": true,
+        "want": "O'Neil-Smith 2Cats"
+    },
+    {
+        "name": "PROPER(\"ĀBOLS ŠĶĒRSLIS\")",
+        "source": "PROPER(\"ĀBOLS ŠĶĒRSLIS\")",
+        "ok": true,
+        "want": "Ābols Šķērslis"
+    },
+    {
+        "name": "PROPER(\"straße\")",
+        "source": "PROPER(\"straße\")",
+        "ok": true,
+        "want": "Straße"
+    },
+    {
+        "name": "PROPER(\"ΟΔΥΣΣΕΥΣ\")",
+        "source": "PROPER(\"ΟΔΥΣΣΕΥΣ\")",
+        "ok": true,
+        "want": "Οδυσσευσ"
+    },
+    {
+        "name": "PROPER(\"\")",
+        "source": "PROPER(\"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "PROPER([t]) unset t",
+        "source": "PROPER([t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "PROPER(123)",
+        "source": "PROPER(123)",
+        "ok": true,
+        "want": "123"
+    },
+    {
+        "name": "PROPER(\"😀abc\")",
+        "source": "PROPER(\"😀abc\")",
+        "ok": true,
+        "want": "😀Abc"
+    },
+    {
+        "name": "PROPER(1/0)",
+        "source": "PROPER(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "PROPER(\"İSTANBUL\")",
+        "source": "PROPER(\"İSTANBUL\")",
+        "ok": true,
+        "want": "İstanbul"
+    },
+    {
+        "name": "PROPER(\"мир ДРУЖБА\")",
+        "source": "PROPER(\"мир ДРУЖБА\")",
+        "ok": true,
+        "want": "Мир Дружба"
+    },
+    {
+        "name": "REGEX_MATCH(\"abc123\", \"\\\\d+\")",
+        "source": "REGEX_MATCH(\"abc123\", \"\\\\d+\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"abc\", \"\\\\d\")",
+        "source": "REGEX_MATCH(\"abc\", \"\\\\d\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"abc\", \"^b\")",
+        "source": "REGEX_MATCH(\"abc\", \"^b\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"abc\", \"c$\")",
+        "source": "REGEX_MATCH(\"abc\", \"c$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a\\nb\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a\nb"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a\\rb\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a\rb"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\sb\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\sb\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\sb\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\sb\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\sb\") with {\"t\":\"a\\nb\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\sb\")",
+        "fields": {
+            "t": "a\nb"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\Sb\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\Sb\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\Sb\") with {\"t\":\"axb\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\Sb\")",
+        "fields": {
+            "t": "axb"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"cat dog\", \"\\\\bdog\\\\b\")",
+        "source": "REGEX_MATCH(\"cat dog\", \"\\\\bdog\\\\b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"concat\", \"\\\\bcat\")",
+        "source": "REGEX_MATCH(\"concat\", \"\\\\bcat\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"éa\", \"\\\\ba\")",
+        "source": "REGEX_MATCH(\"éa\", \"\\\\ba\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"šūna\", \"^\\\\w+$\")",
+        "source": "REGEX_MATCH(\"šūna\", \"^\\\\w+$\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"ā\", \"^.$\")",
+        "source": "REGEX_MATCH(\"ā\", \"^.$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"😀\", \"^.$\")",
+        "source": "REGEX_MATCH(\"😀\", \"^.$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"😀\", \"^..$\")",
+        "source": "REGEX_MATCH(\"😀\", \"^..$\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"ABC\", \"abc\")",
+        "source": "REGEX_MATCH(\"ABC\", \"abc\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"ABC\", \"[Aa][Bb][Cc]\")",
+        "source": "REGEX_MATCH(\"ABC\", \"[Aa][Bb][Cc]\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"cat\", \"dog|cat\")",
+        "source": "REGEX_MATCH(\"cat\", \"dog|cat\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"xyz\", \"(?:dog|cat)\")",
+        "source": "REGEX_MATCH(\"xyz\", \"(?:dog|cat)\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"^$\") unset t",
+        "source": "REGEX_MATCH([t], \"^$\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\") unset t",
+        "source": "REGEX_MATCH([t], \"a\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "LEN(REGEX_REPLACE(REPT(\"a\", 5000), \"a\", \"bb\"))",
+        "source": "LEN(REGEX_REPLACE(REPT(\"a\", 5000), \"a\", \"bb\"))",
+        "ok": true,
+        "want": 10000
+    },
+    {
+        "name": "REGEX_MATCH(REPT(\"a\", 5001), \"a\")",
+        "source": "REGEX_MATCH(REPT(\"a\", 5001), \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(REPT(\"a\", 5000), \"a\")",
+        "source": "REGEX_MATCH(REPT(\"a\", 5000), \"a\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(12345, \"^\\\\d+$\")",
+        "source": "REGEX_MATCH(12345, \"^\\\\d+$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(1/0, \"a\")",
+        "source": "REGEX_MATCH(1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"ab_1@x-y.com\", \"^[\\\\w.-]+@[\\\\w-]+\\\\.[a-z]{2,}$\")",
+        "source": "REGEX_MATCH(\"ab_1@x-y.com\", \"^[\\\\w.-]+@[\\\\w-]+\\\\.[a-z]{2,}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a-b\", \"^[a-]+-?[b]$\")",
+        "source": "REGEX_MATCH(\"a-b\", \"^[a-]+-?[b]$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a^b\", \"[\\\\^]\")",
+        "source": "REGEX_MATCH(\"a^b\", \"[\\\\^]\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a]b\", \"\\\\]\")",
+        "source": "REGEX_MATCH(\"a]b\", \"\\\\]\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a/b\", \"a/b\")",
+        "source": "REGEX_MATCH(\"a/b\", \"a/b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a/b\", \"a\\\\/b\")",
+        "source": "REGEX_MATCH(\"a/b\", \"a\\\\/b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a{b}\", \"\\\\{b\\\\}\")",
+        "source": "REGEX_MATCH(\"a{b}\", \"\\\\{b\\\\}\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a\\\\b\", \"a\\\\\\\\b\")",
+        "source": "REGEX_MATCH(\"a\\\\b\", \"a\\\\\\\\b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"ab\", \"^(?:a|b)+$\")",
+        "source": "REGEX_MATCH(\"ab\", \"^(?:a|b)+$\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"abab\", \"^(?:ab){2}$\")",
+        "source": "REGEX_MATCH(\"abab\", \"^(?:ab){2}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"aaa\", \"^a{2,3}$\")",
+        "source": "REGEX_MATCH(\"aaa\", \"^a{2,3}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"aaaa\", \"^a{2,3}$\")",
+        "source": "REGEX_MATCH(\"aaaa\", \"^a{2,3}$\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH tab escape",
+        "source": "REGEX_MATCH([t], \"a\\\\tb\")",
+        "fields": {
+            "t": "a\tb"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?=a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?=a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?!a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?!a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?<=a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?<=a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?<n>a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?<n>a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a)\\\\1\")",
+        "source": "REGEX_MATCH(\"a\", \"(a)\\\\1\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a**\")",
+        "source": "REGEX_MATCH(\"a\", \"a**\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a+*\")",
+        "source": "REGEX_MATCH(\"a\", \"a+*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a+)+\")",
+        "source": "REGEX_MATCH(\"a\", \"(a+)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a|b)*\")",
+        "source": "REGEX_MATCH(\"a\", \"(a|b)*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a*)*\")",
+        "source": "REGEX_MATCH(\"a\", \"(a*)*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a?)+\")",
+        "source": "REGEX_MATCH(\"a\", \"(a?)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"^*\")",
+        "source": "REGEX_MATCH(\"a\", \"^*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"$+\")",
+        "source": "REGEX_MATCH(\"a\", \"$+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\b+\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\b+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[a\")",
+        "source": "REGEX_MATCH(\"a\", \"[a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a]\")",
+        "source": "REGEX_MATCH(\"a\", \"a]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[]\")",
+        "source": "REGEX_MATCH(\"a\", \"[]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[^]\")",
+        "source": "REGEX_MATCH(\"a\", \"[^]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[b-a]\")",
+        "source": "REGEX_MATCH(\"a\", \"[b-a]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[\\\\d-z]\")",
+        "source": "REGEX_MATCH(\"a\", \"[\\\\d-z]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{2,1}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{2,1}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{\")",
+        "source": "REGEX_MATCH(\"a\", \"a{\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{x}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{x}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"{2}\")",
+        "source": "REGEX_MATCH(\"a\", \"{2}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"}\")",
+        "source": "REGEX_MATCH(\"a\", \"}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?i)a\")",
+        "source": "REGEX_MATCH(\"a\", \"(?i)a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\p{L}\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\p{L}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[[:alpha:]]\")",
+        "source": "REGEX_MATCH(\"a\", \"[[:alpha:]]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\")",
+        "source": "REGEX_MATCH(\"a\", \"\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a|*\")",
+        "source": "REGEX_MATCH(\"a\", \"a|*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(\")",
+        "source": "REGEX_MATCH(\"a\", \"(\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \")\")",
+        "source": "REGEX_MATCH(\"a\", \")\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a)\")",
+        "source": "REGEX_MATCH(\"a\", \"a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\d{101}\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\d{101}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\x41\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\x41\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\u0041\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\u0041\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\A\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\A\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\z\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\z\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\Q\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\Q\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\-\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\-\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\D*\\\\S*(\\\\w+)+\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\D*\\\\S*(\\\\w+)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"((a)b)+\")",
+        "source": "REGEX_MATCH(\"a\", \"((a)b)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\")",
+        "source": "REGEX_MATCH(\"a\", \"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"((((((a))))))\")",
+        "source": "REGEX_MATCH(\"a\", \"((((((a))))))\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[a-c-e]\")",
+        "source": "REGEX_MATCH(\"a\", \"[a-c-e]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[\\\\S]\")",
+        "source": "REGEX_MATCH(\"a\", \"[\\\\S]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[\\\\W]\")",
+        "source": "REGEX_MATCH(\"a\", \"[\\\\W]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{1001}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{1001}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a|b)+\")",
+        "source": "REGEX_MATCH(\"a\", \"(a|b)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?:a*)*\")",
+        "source": "REGEX_MATCH(\"a\", \"(?:a*)*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a?*\")",
+        "source": "REGEX_MATCH(\"a\", \"a?*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{2}{3}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{2}{3}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a++\")",
+        "source": "REGEX_MATCH(\"a\", \"a++\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a?+\")",
+        "source": "REGEX_MATCH(\"a\", \"a?+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"aa\", \"(a)+\")",
+        "source": "REGEX_MATCH(\"aa\", \"(a)+\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"aaa\", \"^(a){3}$\")",
+        "source": "REGEX_MATCH(\"aaa\", \"^(a){3}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a1\", \"a{1}?1\")",
+        "source": "REGEX_MATCH(\"a1\", \"a{1}?1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_EXTRACT(\"order #4821 shipped\", \"#(\\\\d+)\")",
+        "source": "REGEX_EXTRACT(\"order #4821 shipped\", \"#(\\\\d+)\")",
+        "ok": true,
+        "want": "4821"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"abc 123 def 456\", \"\\\\d+\")",
+        "source": "REGEX_EXTRACT(\"abc 123 def 456\", \"\\\\d+\")",
+        "ok": true,
+        "want": "123"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"abc\", \"\\\\d+\")",
+        "source": "REGEX_EXTRACT(\"abc\", \"\\\\d+\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"a1b2\", \"(\\\\d)(\\\\w)\")",
+        "source": "REGEX_EXTRACT(\"a1b2\", \"(\\\\d)(\\\\w)\")",
+        "ok": true,
+        "want": "1"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"john@x.com\", \"@([\\\\w.]+)\")",
+        "source": "REGEX_EXTRACT(\"john@x.com\", \"@([\\\\w.]+)\")",
+        "ok": true,
+        "want": "x.com"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"b\", \"(x)?b\")",
+        "source": "REGEX_EXTRACT(\"b\", \"(x)?b\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"xb\", \"(x)?b\")",
+        "source": "REGEX_EXTRACT(\"xb\", \"(x)?b\")",
+        "ok": true,
+        "want": "x"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"aaa\", \"a*?\")",
+        "source": "REGEX_EXTRACT(\"aaa\", \"a*?\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"Ābols x\", \"^(\\\\S+)\")",
+        "source": "REGEX_EXTRACT(\"Ābols x\", \"^(\\\\S+)\")",
+        "ok": true,
+        "want": "Ābols"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"šūna\", \"^.\")",
+        "source": "REGEX_EXTRACT(\"šūna\", \"^.\")",
+        "ok": true,
+        "want": "š"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"a-b\", \"[a-c]-([a-c])\")",
+        "source": "REGEX_EXTRACT(\"a-b\", \"[a-c]-([a-c])\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"foo.bar\", \"\\\\.(\\\\w+)$\")",
+        "source": "REGEX_EXTRACT(\"foo.bar\", \"\\\\.(\\\\w+)$\")",
+        "ok": true,
+        "want": "bar"
+    },
+    {
+        "name": "REGEX_EXTRACT([t], \"x\") unset t",
+        "source": "REGEX_EXTRACT([t], \"x\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"tel: +371 2000 0000\", \"\\\\+(\\\\d+)\")",
+        "source": "REGEX_EXTRACT(\"tel: +371 2000 0000\", \"\\\\+(\\\\d+)\")",
+        "ok": true,
+        "want": "371"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"2026-03-15\", \"(\\\\d{4})-(\\\\d{2})\")",
+        "source": "REGEX_EXTRACT(\"2026-03-15\", \"(\\\\d{4})-(\\\\d{2})\")",
+        "ok": true,
+        "want": "2026"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"x\", \"[\")",
+        "source": "REGEX_EXTRACT(\"x\", \"[\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_EXTRACT(\"a😀b\", \"a(.)b\")",
+        "source": "REGEX_EXTRACT(\"a😀b\", \"a(.)b\")",
+        "ok": true,
+        "want": "😀"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"aXb\", \"a(?:X)(b)\")",
+        "source": "REGEX_EXTRACT(\"aXb\", \"a(?:X)(b)\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"abc\", \"(a)|(b)\")",
+        "source": "REGEX_EXTRACT(\"abc\", \"(a)|(b)\")",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"b\", \"(a)|(b)\")",
+        "source": "REGEX_EXTRACT(\"b\", \"(a)|(b)\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_REPLACE(\"a1b22c333\", \"\\\\d+\", \"#\")",
+        "source": "REGEX_REPLACE(\"a1b22c333\", \"\\\\d+\", \"#\")",
+        "ok": true,
+        "want": "a#b#c#"
+    },
+    {
+        "name": "REGEX_REPLACE(\"2026-03-15\", \"(\\\\d+)-(\\\\d+)-(\\\\d+)\", \"$3.$2.$1\")",
+        "source": "REGEX_REPLACE(\"2026-03-15\", \"(\\\\d+)-(\\\\d+)-(\\\\d+)\", \"$3.$2.$1\")",
+        "ok": true,
+        "want": "15.03.2026"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"\", \"x\")",
+        "source": "REGEX_REPLACE(\"abc\", \"\", \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"[$0]\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"[$0]\")",
+        "ok": true,
+        "want": "a[b]c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$$\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$$\")",
+        "ok": true,
+        "want": "a$c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$9\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$9\")",
+        "ok": true,
+        "want": "ac"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$\")",
+        "ok": true,
+        "want": "a$c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$x\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$x\")",
+        "ok": true,
+        "want": "a$xc"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"x*\", \"-\")",
+        "source": "REGEX_REPLACE(\"abc\", \"x*\", \"-\")",
+        "ok": true,
+        "want": "-a-b-c-"
+    },
+    {
+        "name": "REGEX_REPLACE(\"baaac\", \"a*\", \"-\")",
+        "source": "REGEX_REPLACE(\"baaac\", \"a*\", \"-\")",
+        "ok": true,
+        "want": "-b-c-"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaa\", \"a\", \"bb\")",
+        "source": "REGEX_REPLACE(\"aaa\", \"a\", \"bb\")",
+        "ok": true,
+        "want": "bbbbbb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"hello world\", \"o\", \"0\")",
+        "source": "REGEX_REPLACE(\"hello world\", \"o\", \"0\")",
+        "ok": true,
+        "want": "hell0 w0rld"
+    },
+    {
+        "name": "REGEX_REPLACE(\"Ābols\", \"[āĀ]\", \"a\")",
+        "source": "REGEX_REPLACE(\"Ābols\", \"[āĀ]\", \"a\")",
+        "ok": true,
+        "want": "abols"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a.b.c\", \"\\\\.\", \"\")",
+        "source": "REGEX_REPLACE(\"a.b.c\", \"\\\\.\", \"\")",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "REGEX_REPLACE(\"😀a😀\", \"😀\", \"x\")",
+        "source": "REGEX_REPLACE(\"😀a😀\", \"😀\", \"x\")",
+        "ok": true,
+        "want": "xax"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a  b   c\", \"\\\\s+\", \" \")",
+        "source": "REGEX_REPLACE(\"a  b   c\", \"\\\\s+\", \" \")",
+        "ok": true,
+        "want": "a b c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"  trim  \", \"^\\\\s+|\\\\s+$\", \"\")",
+        "source": "REGEX_REPLACE(\"  trim  \", \"^\\\\s+|\\\\s+$\", \"\")",
+        "ok": true,
+        "want": "trim"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"(b)|(x)\", \"[$1$2]\")",
+        "source": "REGEX_REPLACE(\"abc\", \"(b)|(x)\", \"[$1$2]\")",
+        "ok": true,
+        "want": "a[b]c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"12345\", \"(\\\\d)(\\\\d)\", \"$2$1\")",
+        "source": "REGEX_REPLACE(\"12345\", \"(\\\\d)(\\\\d)\", \"$2$1\")",
+        "ok": true,
+        "want": "21435"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"(?:b)\", \"$1\")",
+        "source": "REGEX_REPLACE(\"abc\", \"(?:b)\", \"$1\")",
+        "ok": true,
+        "want": "ac"
+    },
+    {
+        "name": "REGEX_REPLACE(\"x\", \".\", \"$0$0\")",
+        "source": "REGEX_REPLACE(\"x\", \".\", \"$0$0\")",
+        "ok": true,
+        "want": "xx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", [t]) unset t",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", [t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": "ac"
+    },
+    {
+        "name": "REGEX_REPLACE([t], \"a\", \"b\") unset t",
+        "source": "REGEX_REPLACE([t], \"a\", \"b\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_REPLACE([t], \"a.b\", \"X\") with {\"t\":\"a\\nb\"}",
+        "source": "REGEX_REPLACE([t], \"a.b\", \"X\")",
+        "fields": {
+            "t": "a\nb"
+        },
+        "ok": true,
+        "want": "a\nb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"tel 29-123\", \"[^\\\\d]\", \"\")",
+        "source": "REGEX_REPLACE(\"tel 29-123\", \"[^\\\\d]\", \"\")",
+        "ok": true,
+        "want": "29123"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"[a-]\", \"x\")",
+        "source": "REGEX_REPLACE(\"ab\", \"[a-]\", \"x\")",
+        "ok": true,
+        "want": "xb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a-b\", \"[a-]\", \"x\")",
+        "source": "REGEX_REPLACE(\"a-b\", \"[a-]\", \"x\")",
+        "ok": true,
+        "want": "xxb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"x^y\", \"[\\\\^]\", \"!\")",
+        "source": "REGEX_REPLACE(\"x^y\", \"[\\\\^]\", \"!\")",
+        "ok": true,
+        "want": "x!y"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a/b\", \"/\", \"-\")",
+        "source": "REGEX_REPLACE(\"a/b\", \"/\", \"-\")",
+        "ok": true,
+        "want": "a-b"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"a{1,2}\", \"x\")",
+        "source": "REGEX_REPLACE(\"ab\", \"a{1,2}\", \"x\")",
+        "ok": true,
+        "want": "xb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaaa\", \"a{2}\", \"x\")",
+        "source": "REGEX_REPLACE(\"aaaa\", \"a{2}\", \"x\")",
+        "ok": true,
+        "want": "xx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaaa\", \"a{2,}?\", \"x\")",
+        "source": "REGEX_REPLACE(\"aaaa\", \"a{2,}?\", \"x\")",
+        "ok": true,
+        "want": "xx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaa\", \"a+?\", \"x\")",
+        "source": "REGEX_REPLACE(\"aaa\", \"a+?\", \"x\")",
+        "ok": true,
+        "want": "xxx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"(a)?b\", \"$1!\")",
+        "source": "REGEX_REPLACE(\"ab\", \"(a)?b\", \"$1!\")",
+        "ok": true,
+        "want": "a!"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aab\", \"(a|ab)(b?)\", \"[$1|$2]\")",
+        "source": "REGEX_REPLACE(\"aab\", \"(a|ab)(b?)\", \"[$1|$2]\")",
+        "ok": true,
+        "want": "[a|][a|b]"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a\\\\b\", \"\\\\\\\\\", \"/\")",
+        "source": "REGEX_REPLACE(\"a\\\\b\", \"\\\\\\\\\", \"/\")",
+        "ok": true,
+        "want": "a/b"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", 1/0)",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "REGEX_REPLACE(\"a\", \"a\", \"😀$0\")",
+        "source": "REGEX_REPLACE(\"a\", \"a\", \"😀$0\")",
+        "ok": true,
+        "want": "😀a"
+    },
+    {
+        "name": "REGEX_REPLACE(\"one two\", \"(\\\\w+) (\\\\w+)\", \"$2 $1\")",
+        "source": "REGEX_REPLACE(\"one two\", \"(\\\\w+) (\\\\w+)\", \"$2 $1\")",
+        "ok": true,
+        "want": "two one"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"$\", \"!\")",
+        "source": "REGEX_REPLACE(\"ab\", \"$\", \"!\")",
+        "ok": true,
+        "want": "ab!"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"^\", \"!\")",
+        "source": "REGEX_REPLACE(\"ab\", \"^\", \"!\")",
+        "ok": true,
+        "want": "!ab"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a b\", \"\\\\b\", \"|\")",
+        "source": "REGEX_REPLACE(\"a b\", \"\\\\b\", \"|\")",
+        "ok": true,
+        "want": "|a| |b|"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abcabc\", \"b|c\", \"\")",
+        "source": "REGEX_REPLACE(\"abcabc\", \"b|c\", \"\")",
+        "ok": true,
+        "want": "aa"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"a b&c=d/é\")",
+        "source": "ENCODE_URL_COMPONENT(\"a b&c=d/é\")",
+        "ok": true,
+        "want": "a%20b%26c%3Dd%2F%C3%A9"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"-_.!~*'()\")",
+        "source": "ENCODE_URL_COMPONENT(\"-_.!~*'()\")",
+        "ok": true,
+        "want": "-_.!~*'()"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"\")",
+        "source": "ENCODE_URL_COMPONENT(\"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT([t]) unset t",
+        "source": "ENCODE_URL_COMPONENT([t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"日本\")",
+        "source": "ENCODE_URL_COMPONENT(\"日本\")",
+        "ok": true,
+        "want": "%E6%97%A5%E6%9C%AC"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"😀\")",
+        "source": "ENCODE_URL_COMPONENT(\"😀\")",
+        "ok": true,
+        "want": "%F0%9F%98%80"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(12.5)",
+        "source": "ENCODE_URL_COMPONENT(12.5)",
+        "ok": true,
+        "want": "12.5"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"a+b\")",
+        "source": "ENCODE_URL_COMPONENT(\"a+b\")",
+        "ok": true,
+        "want": "a%2Bb"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"#?\")",
+        "source": "ENCODE_URL_COMPONENT(\"#?\")",
+        "ok": true,
+        "want": "%23%3F"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"%\")",
+        "source": "ENCODE_URL_COMPONENT(\"%\")",
+        "ok": true,
+        "want": "%25"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(1/0)",
+        "source": "ENCODE_URL_COMPONENT(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\", \", TRUE(), \"a\", [b], \"c\") unset b",
+        "source": "TEXTJOIN(\", \", TRUE(), \"a\", [b], \"c\")",
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": "a, c"
+    },
+    {
+        "name": "TEXTJOIN(\", \", FALSE(), \"a\", [b], \"c\") unset b",
+        "source": "TEXTJOIN(\", \", FALSE(), \"a\", [b], \"c\")",
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": "a, , c"
+    },
+    {
+        "name": "TEXTJOIN(\"-\", 1, 1, 2, 3)",
+        "source": "TEXTJOIN(\"-\", 1, 1, 2, 3)",
+        "ok": true,
+        "want": "1-2-3"
+    },
+    {
+        "name": "TEXTJOIN(\"\", TRUE(), \"a\", \"b\")",
+        "source": "TEXTJOIN(\"\", TRUE(), \"a\", \"b\")",
+        "ok": true,
+        "want": "ab"
+    },
+    {
+        "name": "TEXTJOIN(\",\", TRUE())",
+        "source": "TEXTJOIN(\",\", TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\",\", TRUE(), \"a\")",
+        "source": "TEXTJOIN(\",\", TRUE(), \"a\")",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "TEXTJOIN(\",\", TRUE(), 1/0, \"a\")",
+        "source": "TEXTJOIN(\",\", TRUE(), 1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\",\", \"x\", \"a\")",
+        "source": "TEXTJOIN(\",\", \"x\", \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\" \", TRUE(), [a], [b]) with {\"a\":\"x\",\"b\":\"y\"}",
+        "source": "TEXTJOIN(\" \", TRUE(), [a], [b])",
+        "fields": {
+            "a": "x",
+            "b": "y"
+        },
+        "ok": true,
+        "want": "x y"
+    },
+    {
+        "name": "TEXTJOIN(\", \", TRUE(), \"\", \"\")",
+        "source": "TEXTJOIN(\", \", TRUE(), \"\", \"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "TEXTJOIN(\"|\", FALSE(), \"\", \"\")",
+        "source": "TEXTJOIN(\"|\", FALSE(), \"\", \"\")",
+        "ok": true,
+        "want": "|"
+    },
+    {
+        "name": "TEXTJOIN(1/0, TRUE(), \"a\", \"b\")",
+        "source": "TEXTJOIN(1/0, TRUE(), \"a\", \"b\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "T(\"abc\")",
+        "source": "T(\"abc\")",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "T(1)",
+        "source": "T(1)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(1 + 1)",
+        "source": "T(1 + 1)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(TRUE())",
+        "source": "T(TRUE())",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T([t]) unset t",
+        "source": "T([t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(1/0)",
+        "source": "T(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "T(DATE(2026, 1, 1))",
+        "source": "T(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(\"\")",
+        "source": "T(\"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T([t]) with {\"t\":\"12\"}",
+        "source": "T([t])",
+        "fields": {
+            "t": "12"
+        },
+        "ok": true,
+        "want": "12"
+    },
+    {
+        "name": "EXP(0)",
+        "source": "EXP(0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "EXP(1)",
+        "source": "EXP(1)",
+        "ok": true,
+        "want": 2.71828182845905
+    },
+    {
+        "name": "EXP(-1)",
+        "source": "EXP(-1)",
+        "ok": true,
+        "want": 0.367879441171442
+    },
+    {
+        "name": "EXP(2)",
+        "source": "EXP(2)",
+        "ok": true,
+        "want": 7.38905609893065
+    },
+    {
+        "name": "EXP(0.5)",
+        "source": "EXP(0.5)",
+        "ok": true,
+        "want": 1.64872127070013
+    },
+    {
+        "name": "EXP(10)",
+        "source": "EXP(10)",
+        "ok": true,
+        "want": 22026.4657948067
+    },
+    {
+        "name": "EXP(710)",
+        "source": "EXP(710)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EXP(-1000)",
+        "source": "EXP(-1000)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "EXP(\"x\")",
+        "source": "EXP(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EXP([a]) unset a",
+        "source": "EXP([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "EXP(\"1,5\")",
+        "source": "EXP(\"1,5\")",
+        "ok": true,
+        "want": 4.48168907033806
+    },
+    {
+        "name": "EXP(1/0)",
+        "source": "EXP(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LN(1)",
+        "source": "LN(1)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "LN(10)",
+        "source": "LN(10)",
+        "ok": true,
+        "want": 2.30258509299405
+    },
+    {
+        "name": "LN(0.5)",
+        "source": "LN(0.5)",
+        "ok": true,
+        "want": -0.693147180559945
+    },
+    {
+        "name": "LN(100)",
+        "source": "LN(100)",
+        "ok": true,
+        "want": 4.60517018598809
+    },
+    {
+        "name": "LN(0)",
+        "source": "LN(0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LN(-1)",
+        "source": "LN(-1)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LN([a]) unset a",
+        "source": "LN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LN(\"a\")",
+        "source": "LN(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LN(EXP(2))",
+        "source": "LN(EXP(2))",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "LN(1/0)",
+        "source": "LN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LOG(100)",
+        "source": "LOG(100)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "LOG(8, 2)",
+        "source": "LOG(8, 2)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG(1000)",
+        "source": "LOG(1000)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG(0.001)",
+        "source": "LOG(0.001)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "LOG(1, 10)",
+        "source": "LOG(1, 10)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "LOG(10, 1)",
+        "source": "LOG(10, 1)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LOG(-1)",
+        "source": "LOG(-1)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(10, 0)",
+        "source": "LOG(10, 0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(10, -2)",
+        "source": "LOG(10, -2)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(81, 3)",
+        "source": "LOG(81, 3)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "LOG(1024, 2)",
+        "source": "LOG(1024, 2)",
+        "ok": true,
+        "want": 10
+    },
+    {
+        "name": "LOG(\"x\")",
+        "source": "LOG(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LOG(5)",
+        "source": "LOG(5)",
+        "ok": true,
+        "want": 0.698970004336019
+    },
+    {
+        "name": "LOG(100, \"x\")",
+        "source": "LOG(100, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LOG(0)",
+        "source": "LOG(0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(125, 5)",
+        "source": "LOG(125, 5)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG(1/0)",
+        "source": "LOG(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LOG10(1000)",
+        "source": "LOG10(1000)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG10(0.01)",
+        "source": "LOG10(0.01)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "LOG10(0)",
+        "source": "LOG10(0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG10(-5)",
+        "source": "LOG10(-5)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG10(1)",
+        "source": "LOG10(1)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "LOG10(2)",
+        "source": "LOG10(2)",
+        "ok": true,
+        "want": 0.301029995663981
+    },
+    {
+        "name": "LOG10(\"a\")",
+        "source": "LOG10(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LOG10(1000000)",
+        "source": "LOG10(1000000)",
+        "ok": true,
+        "want": 6
+    },
+    {
+        "name": "LOG10([a]) unset a",
+        "source": "LOG10([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "SIGN(-5)",
+        "source": "SIGN(-5)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "SIGN(0)",
+        "source": "SIGN(0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SIGN(3.2)",
+        "source": "SIGN(3.2)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SIGN([a]) unset a",
+        "source": "SIGN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SIGN(\"-0.5\")",
+        "source": "SIGN(\"-0.5\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "SIGN(\"x\")",
+        "source": "SIGN(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SIGN(-0)",
+        "source": "SIGN(-0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SIGN(TRUE())",
+        "source": "SIGN(TRUE())",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SIGN(0.0000001)",
+        "source": "SIGN(0.0000001)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SIGN(1/0)",
+        "source": "SIGN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "TRUNC(3.7)",
+        "source": "TRUNC(3.7)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "TRUNC(-3.7)",
+        "source": "TRUNC(-3.7)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "TRUNC(3.14159, 2)",
+        "source": "TRUNC(3.14159, 2)",
+        "ok": true,
+        "want": 3.14
+    },
+    {
+        "name": "TRUNC(-3.14159, 2)",
+        "source": "TRUNC(-3.14159, 2)",
+        "ok": true,
+        "want": -3.14
+    },
+    {
+        "name": "TRUNC(1234, -2)",
+        "source": "TRUNC(1234, -2)",
+        "ok": true,
+        "want": 1200
+    },
+    {
+        "name": "TRUNC(-1234, -2)",
+        "source": "TRUNC(-1234, -2)",
+        "ok": true,
+        "want": -1200
+    },
+    {
+        "name": "TRUNC(0.5)",
+        "source": "TRUNC(0.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "TRUNC(-0.5)",
+        "source": "TRUNC(-0.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "TRUNC(2.9999999999999996)",
+        "source": "TRUNC(2.9999999999999996)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "TRUNC([a]) unset a",
+        "source": "TRUNC([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "TRUNC(\"x\")",
+        "source": "TRUNC(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TRUNC(5.5, \"x\")",
+        "source": "TRUNC(5.5, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TRUNC(8.9, 0)",
+        "source": "TRUNC(8.9, 0)",
+        "ok": true,
+        "want": 8
+    },
+    {
+        "name": "TRUNC(12345.6789, 10)",
+        "source": "TRUNC(12345.6789, 10)",
+        "ok": true,
+        "want": 12345.6789
+    },
+    {
+        "name": "TRUNC(1/0)",
+        "source": "TRUNC(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "EVEN(1.5)",
+        "source": "EVEN(1.5)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(3)",
+        "source": "EVEN(3)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "EVEN(2)",
+        "source": "EVEN(2)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(-1)",
+        "source": "EVEN(-1)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN(-2)",
+        "source": "EVEN(-2)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN(0)",
+        "source": "EVEN(0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "EVEN(2.1)",
+        "source": "EVEN(2.1)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "EVEN(-1.5)",
+        "source": "EVEN(-1.5)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN(0.1)",
+        "source": "EVEN(0.1)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(-0.1)",
+        "source": "EVEN(-0.1)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN([a]) unset a",
+        "source": "EVEN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "EVEN(\"a\")",
+        "source": "EVEN(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EVEN(2.0000000000000004)",
+        "source": "EVEN(2.0000000000000004)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(-3.5)",
+        "source": "EVEN(-3.5)",
+        "ok": true,
+        "want": -4
+    },
+    {
+        "name": "EVEN(1/0)",
+        "source": "EVEN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "ODD(1.5)",
+        "source": "ODD(1.5)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(3)",
+        "source": "ODD(3)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(2)",
+        "source": "ODD(2)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(-1)",
+        "source": "ODD(-1)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "ODD(-2)",
+        "source": "ODD(-2)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "ODD(0)",
+        "source": "ODD(0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "ODD(2.1)",
+        "source": "ODD(2.1)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(-0.1)",
+        "source": "ODD(-0.1)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "ODD([a]) unset a",
+        "source": "ODD([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "ODD(0.5)",
+        "source": "ODD(0.5)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "ODD(\"a\")",
+        "source": "ODD(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "ODD(-3.5)",
+        "source": "ODD(-3.5)",
+        "ok": true,
+        "want": -5
+    },
+    {
+        "name": "ODD(1/0)",
+        "source": "ODD(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "PI()",
+        "source": "PI()",
+        "ok": true,
+        "want": 3.141592653589793
+    },
+    {
+        "name": "PI() * 2",
+        "source": "PI() * 2",
+        "ok": true,
+        "want": 6.283185307179586
+    },
+    {
+        "name": "ROUND(PI(), 2)",
+        "source": "ROUND(PI(), 2)",
+        "ok": true,
+        "want": 3.14
+    },
+    {
+        "name": "PI(5)",
+        "source": "PI(5)",
+        "ok": true,
+        "want": 3.141592653589793
+    },
+    {
+        "name": "PI() + \"x\"",
+        "source": "PI() + \"x\"",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MEDIAN(1, 3, 2)",
+        "source": "MEDIAN(1, 3, 2)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN(1, 2, 3, 4)",
+        "source": "MEDIAN(1, 2, 3, 4)",
+        "ok": true,
+        "want": 2.5
+    },
+    {
+        "name": "MEDIAN(5)",
+        "source": "MEDIAN(5)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "MEDIAN()",
+        "source": "MEDIAN()",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "MEDIAN(-1, -5, 3)",
+        "source": "MEDIAN(-1, -5, 3)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "MEDIAN([a], [b], [c]) with {\"a\":\"1\",\"b\":\"10\",\"c\":\"3\"}",
+        "source": "MEDIAN([a], [b], [c])",
+        "fields": {
+            "a": "1",
+            "b": "10",
+            "c": "3"
+        },
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "MEDIAN([a], [b]) with {\"a\":\"4\"} unset b",
+        "source": "MEDIAN([a], [b])",
+        "fields": {
+            "a": "4"
+        },
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "MEDIAN([a], [b]) with {\"a\":\"x\",\"b\":\"2\"}",
+        "source": "MEDIAN([a], [b])",
+        "fields": {
+            "a": "x",
+            "b": "2"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN([a]) unset a",
+        "source": "MEDIAN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "MEDIAN(\"x\")",
+        "source": "MEDIAN(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MEDIAN(1/0)",
+        "source": "MEDIAN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "MEDIAN(1, 2)",
+        "source": "MEDIAN(1, 2)",
+        "ok": true,
+        "want": 1.5
+    },
+    {
+        "name": "MEDIAN(1, 2, \"3\")",
+        "source": "MEDIAN(1, 2, \"3\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN(10, 2, 33, 4, 5)",
+        "source": "MEDIAN(10, 2, 33, 4, 5)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "MEDIAN([a], [b]) with {\"a\":\"1,5\",\"b\":\"1.5\"}",
+        "source": "MEDIAN([a], [b])",
+        "fields": {
+            "a": "1,5",
+            "b": "1.5"
+        },
+        "ok": true,
+        "want": 1.5
+    },
+    {
+        "name": "MEDIAN(3, 1, 2, 2)",
+        "source": "MEDIAN(3, 1, 2, 2)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN(-2.5, 2.5)",
+        "source": "MEDIAN(-2.5, 2.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(1, 2, 3)",
+        "source": "COUNT(1, 2, 3)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "COUNT()",
+        "source": "COUNT()",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT([a], [b], [c]) with {\"a\":\"5\",\"c\":\"x\"} unset b",
+        "source": "COUNT([a], [b], [c])",
+        "fields": {
+            "a": "5",
+            "c": "x"
+        },
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(1, \"x\")",
+        "source": "COUNT(1, \"x\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(TRUE())",
+        "source": "COUNT(TRUE())",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(1/0)",
+        "source": "COUNT(1/0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(DATE(2026, 1, 1))",
+        "source": "COUNT(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "COUNT([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(\"1,5\")",
+        "source": "COUNT(\"1,5\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(\"\")",
+        "source": "COUNT(\"\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(\"3\", \"4\", \"z\")",
+        "source": "COUNT(\"3\", \"4\", \"z\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNT([a], [b]) unset a,b",
+        "source": "COUNT([a], [b])",
+        "unset": [
+            "a",
+            "b"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(0, 0)",
+        "source": "COUNT(0, 0)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNT([a]) with {\"a\":\"€12\"}",
+        "source": "COUNT([a])",
+        "fields": {
+            "a": "€12"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA(1, \"\", [a]) unset a",
+        "source": "COUNTA(1, \"\", [a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNTA()",
+        "source": "COUNTA()",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA([a], [b]) with {\"a\":\"x\",\"b\":\"y\"}",
+        "source": "COUNTA([a], [b])",
+        "fields": {
+            "a": "x",
+            "b": "y"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNTA(1/0)",
+        "source": "COUNTA(1/0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA(TRUE())",
+        "source": "COUNTA(TRUE())",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA([a], [b]) unset a,b",
+        "source": "COUNTA([a], [b])",
+        "unset": [
+            "a",
+            "b"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA([a]) with {\"a\":\"\"}",
+        "source": "COUNTA([a])",
+        "fields": {
+            "a": ""
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA([a]) with {\"a\":null}",
+        "source": "COUNTA([a])",
+        "fields": {
+            "a": null
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA(0)",
+        "source": "COUNTA(0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA([a], 1, \"x\", FALSE()) with {\"a\":\"q\"}",
+        "source": "COUNTA([a], 1, \"x\", FALSE())",
+        "fields": {
+            "a": "q"
+        },
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "HOUR([d]) with {\"d\":\"2026-03-15 14:30:45\"}",
+        "source": "HOUR([d])",
+        "fields": {
+            "d": "2026-03-15 14:30:45"
+        },
+        "ok": true,
+        "want": 14
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15 14:30:45\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15 14:30:45"
+        },
+        "ok": true,
+        "want": 30
+    },
+    {
+        "name": "SECOND([d]) with {\"d\":\"2026-03-15 14:30:45\"}",
+        "source": "SECOND([d])",
+        "fields": {
+            "d": "2026-03-15 14:30:45"
+        },
+        "ok": true,
+        "want": 45
+    },
+    {
+        "name": "HOUR([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "HOUR([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SECOND([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "SECOND([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "HOUR([d]) with {\"d\":\"2026-03-15T23:59:59\"}",
+        "source": "HOUR([d])",
+        "fields": {
+            "d": "2026-03-15T23:59:59"
+        },
+        "ok": true,
+        "want": 23
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15T23:59:59\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15T23:59:59"
+        },
+        "ok": true,
+        "want": 59
+    },
+    {
+        "name": "SECOND([d]) with {\"d\":\"2026-03-15T23:59:59\"}",
+        "source": "SECOND([d])",
+        "fields": {
+            "d": "2026-03-15T23:59:59"
+        },
+        "ok": true,
+        "want": 59
+    },
+    {
+        "name": "HOUR([d]) unset d",
+        "source": "HOUR([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MINUTE([d]) unset d",
+        "source": "MINUTE([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SECOND([d]) unset d",
+        "source": "SECOND([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "HOUR(\"abc\")",
+        "source": "HOUR(\"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "HOUR(DATE(2026, 1, 1) + 0.75)",
+        "source": "HOUR(DATE(2026, 1, 1) + 0.75)",
+        "ok": true,
+        "want": 18
+    },
+    {
+        "name": "MINUTE(DATE(2026, 1, 1) + 0.5)",
+        "source": "MINUTE(DATE(2026, 1, 1) + 0.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "HOUR(1/0)",
+        "source": "HOUR(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "HOUR(TRUE())",
+        "source": "HOUR(TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MINUTE([d]) with {\"d\":\"2026-03-15 14:30\"}",
+        "source": "MINUTE([d])",
+        "fields": {
+            "d": "2026-03-15 14:30"
+        },
+        "ok": true,
+        "want": 30
+    },
+    {
+        "name": "HOUR(DATE(2026, 1, 1) + 1/24)",
+        "source": "HOUR(DATE(2026, 1, 1) + 1/24)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-01-03\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-01-03"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-01-04\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-12-31\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-12-31"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 2) with {\"d\":\"2026-01-04\"}",
+        "source": "WEEKNUM([d], 2)",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 2) with {\"d\":\"2026-01-05\"}",
+        "source": "WEEKNUM([d], 2)",
+        "fields": {
+            "d": "2026-01-05"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 11) with {\"d\":\"2026-01-05\"}",
+        "source": "WEEKNUM([d], 11)",
+        "fields": {
+            "d": "2026-01-05"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2025-12-29\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2025-12-29"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2027-01-01\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2027-01-01"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2021-01-03\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2021-01-03"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2024-12-30\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2024-12-30"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2020-12-31\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2020-12-31"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-06-15\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-06-15"
+        },
+        "ok": true,
+        "want": 25
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2024-12-31\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2024-12-31"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 2) with {\"d\":\"2024-02-29\"}",
+        "source": "WEEKNUM([d], 2)",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": 9
+    },
+    {
+        "name": "WEEKNUM([d], 3) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], 3)",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "WEEKNUM([d], \"x\") with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], \"x\")",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "WEEKNUM([d]) unset d",
+        "source": "WEEKNUM([d])",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "WEEKNUM([d]) with {\"d\":\"2026-03-15 14:30\"}",
+        "source": "WEEKNUM([d])",
+        "fields": {
+            "d": "2026-03-15 14:30"
+        },
+        "ok": true,
+        "want": 12
+    },
+    {
+        "name": "WEEKNUM([d], 12) with {\"d\":\"2026-01-05\"}",
+        "source": "WEEKNUM([d], 12)",
+        "fields": {
+            "d": "2026-01-05"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM([d], 12) with {\"d\":\"2026-01-06\"}",
+        "source": "WEEKNUM([d], 12)",
+        "fields": {
+            "d": "2026-01-06"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 17) with {\"d\":\"2026-01-04\"}",
+        "source": "WEEKNUM([d], 17)",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], [t]) with {\"d\":\"2026-01-04\"} unset t",
+        "source": "WEEKNUM([d], [t])",
+        "fields": {
+            "d": "2026-01-04"
+        },
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2000-01-01\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2000-01-01"
+        },
+        "ok": true,
+        "want": 52
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-12-28\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-12-28"
+        },
+        "ok": true,
+        "want": 53
+    },
+    {
+        "name": "WEEKNUM([d], 21) with {\"d\":\"2026-12-27\"}",
+        "source": "WEEKNUM([d], 21)",
+        "fields": {
+            "d": "2026-12-27"
+        },
+        "ok": true,
+        "want": 52
+    },
+    {
+        "name": "WEEKNUM([d], 1.9) with {\"d\":\"2026-01-01\"}",
+        "source": "WEEKNUM([d], 1.9)",
+        "fields": {
+            "d": "2026-01-01"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "WEEKNUM(1/0)",
+        "source": "WEEKNUM(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "WEEKNUM(\"2026-01-01\", 22)",
+        "source": "WEEKNUM(\"2026-01-01\", 22)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "WEEKNUM(\"2026-01-01\", 0)",
+        "source": "WEEKNUM(\"2026-01-01\", 0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"2026-01-31\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"2024-01-31\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "2024-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2024-02-29"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1) with {\"d\":\"2026-03-15\"}",
+        "source": "EOMONTH([d], -1)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 3) with {\"d\":\"2026-11-30\"}",
+        "source": "EOMONTH([d], 3)",
+        "fields": {
+            "d": "2026-11-30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"2026-12-15\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "2026-12-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 12) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 12)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1.9) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 1.9)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1.9) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], -1.9)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-01-15 14:30\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-01-15 14:30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) unset d",
+        "source": "EOMONTH([d], 0)",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], \"x\") with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], \"x\")",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 100000) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], 100000)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1000) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d], -1000)",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "1942-09-30"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -1) with {\"d\":\"1900-01-15\"}",
+        "source": "EOMONTH([d], -1)",
+        "fields": {
+            "d": "1900-01-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-02-10\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-02-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2028-02-10\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2028-02-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2028-02-29"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -2) with {\"d\":\"2026-01-31\"}",
+        "source": "EOMONTH([d], -2)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-11-30"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"2026-12-31\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "2026-12-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], -6) with {\"d\":\"2026-06-30\"}",
+        "source": "EOMONTH([d], -6)",
+        "fields": {
+            "d": "2026-06-30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d]) with {\"d\":\"2026-01-15\"}",
+        "source": "EOMONTH([d])",
+        "fields": {
+            "d": "2026-01-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-01-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 0) with {\"d\":\"9999-12-01\"}",
+        "source": "EOMONTH([d], 0)",
+        "fields": {
+            "d": "9999-12-01"
+        },
+        "ok": true,
+        "want": {
+            "date": "9999-12-31"
+        }
+    },
+    {
+        "name": "EOMONTH([d], 1) with {\"d\":\"9999-12-01\"}",
+        "source": "EOMONTH([d], 1)",
+        "fields": {
+            "d": "9999-12-01"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EOMONTH(1/0, 1)",
+        "source": "EOMONTH(1/0, 1)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(EOMONTH([d], 0), [d], \"days\") with {\"d\":\"2026-02-12\"}",
+        "source": "DATETIME_DIFF(EOMONTH([d], 0), [d], \"days\")",
+        "fields": {
+            "d": "2026-02-12"
+        },
+        "ok": true,
+        "want": 16
+    },
+    {
+        "name": "EDATE([d], 1) with {\"d\":\"2026-01-31\"}",
+        "source": "EDATE([d], 1)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EDATE([d], 1) with {\"d\":\"2024-01-31\"}",
+        "source": "EDATE([d], 1)",
+        "fields": {
+            "d": "2024-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2024-02-29"
+        }
+    },
+    {
+        "name": "EDATE([d], -1) with {\"d\":\"2026-03-31\"}",
+        "source": "EDATE([d], -1)",
+        "fields": {
+            "d": "2026-03-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-28"
+        }
+    },
+    {
+        "name": "EDATE([d], 12) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 12)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-03-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 1) with {\"d\":\"2026-03-15 14:30\"}",
+        "source": "EDATE([d], 1)",
+        "fields": {
+            "d": "2026-03-15 14:30"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 12) with {\"d\":\"2024-02-29\"}",
+        "source": "EDATE([d], 12)",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-02-28"
+        }
+    },
+    {
+        "name": "EDATE([d], 48) with {\"d\":\"2024-02-29\"}",
+        "source": "EDATE([d], 48)",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": {
+            "date": "2028-02-29"
+        }
+    },
+    {
+        "name": "EDATE([d], 0) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 0)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 1) unset d",
+        "source": "EDATE([d], 1)",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EDATE([d], \"x\") with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], \"x\")",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EDATE([d], 1.5) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 1.5)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-04-15"
+        }
+    },
+    {
+        "name": "EDATE([d], -1.5) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], -1.5)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-02-15"
+        }
+    },
+    {
+        "name": "EDATE([d], 100000) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d], 100000)",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EDATE([d], -1) with {\"d\":\"2026-01-31\"}",
+        "source": "EDATE([d], -1)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2025-12-31"
+        }
+    },
+    {
+        "name": "EDATE([d], 13) with {\"d\":\"2026-01-31\"}",
+        "source": "EDATE([d], 13)",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": {
+            "date": "2027-02-28"
+        }
+    },
+    {
+        "name": "EDATE(1/0, 1)",
+        "source": "EDATE(1/0, 1)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IS_BEFORE(EDATE([d], 1), \"2026-03-01\") with {\"d\":\"2026-01-31\"}",
+        "source": "IS_BEFORE(EDATE([d], 1), \"2026-03-01\")",
+        "fields": {
+            "d": "2026-01-31"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EDATE([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "EDATE([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-15"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"days\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"days\")",
+        "ok": true,
+        "want": -5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"hours\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"hours\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"minutes\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"minutes\")",
+        "ok": true,
+        "want": 330
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"seconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"seconds\")",
+        "ok": true,
+        "want": 19800
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"milliseconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 12:00\", \"2026-03-15 06:30\", \"milliseconds\")",
+        "ok": true,
+        "want": 19800000
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-22\", \"2026-03-01\", \"weeks\")",
+        "source": "DATETIME_DIFF(\"2026-03-22\", \"2026-03-01\", \"weeks\")",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-01\", \"2026-03-22\", \"weeks\")",
+        "source": "DATETIME_DIFF(\"2026-03-01\", \"2026-03-22\", \"weeks\")",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"weeks\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"weeks\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"months\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-14\", \"2026-01-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-14\", \"2026-01-15\", \"months\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-02-28\", \"2026-01-31\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-02-28\", \"2026-01-31\", \"months\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-02-29\", \"2024-01-31\", \"months\")",
+        "source": "DATETIME_DIFF(\"2024-02-29\", \"2024-01-31\", \"months\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-01-31\", \"2026-03-01\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-01-31\", \"2026-03-01\", \"months\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"month\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-01-15\", \"month\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-12-01\", \"2026-01-01\", \"quarters\")",
+        "source": "DATETIME_DIFF(\"2026-12-01\", \"2026-01-01\", \"quarters\")",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-01-01\", \"2026-12-01\", \"quarters\")",
+        "source": "DATETIME_DIFF(\"2026-01-01\", \"2026-12-01\", \"quarters\")",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-16\", \"years\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-16\", \"years\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-15\", \"years\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2024-03-15\", \"years\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2020-03-15\", \"year\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2020-03-15\", \"year\")",
+        "ok": true,
+        "want": 6
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-03-15\", \"2026-03-15\", \"years\")",
+        "source": "DATETIME_DIFF(\"2024-03-15\", \"2026-03-15\", \"years\")",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"fortnights\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"fortnights\")",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", [u]) unset u",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", [u])",
+        "unset": [
+            "u"
+        ],
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 10:00\", \"2026-01-15 12:00\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 10:00\", \"2026-01-15 12:00\", \"months\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-03-01\", \"2024-02-01\", \"days\")",
+        "source": "DATETIME_DIFF(\"2024-03-01\", \"2024-02-01\", \"days\")",
+        "ok": true,
+        "want": 29
+    },
+    {
+        "name": "DATETIME_DIFF(\"2025-03-01\", \"2025-02-01\", \"days\")",
+        "source": "DATETIME_DIFF(\"2025-03-01\", \"2025-02-01\", \"days\")",
+        "ok": true,
+        "want": 28
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-30\", \"2026-03-28\", \"hours\")",
+        "source": "DATETIME_DIFF(\"2026-03-30\", \"2026-03-28\", \"hours\")",
+        "ok": true,
+        "want": 48
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 23:00\", \"2026-03-15 01:00\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 23:00\", \"2026-03-15 01:00\", \"days\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"days\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"hours\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-16 02:00\", \"hours\")",
+        "ok": true,
+        "want": -25
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00:30\", \"2026-03-15 01:00:00\", \"seconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00:30\", \"2026-03-15 01:00:00\", \"seconds\")",
+        "ok": true,
+        "want": 30
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-15 01:00\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 01:00\", \"2026-03-15 01:00\", \"days\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF([a], \"2026-03-10\", \"days\") unset a",
+        "source": "DATETIME_DIFF([a], \"2026-03-10\", \"days\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"abc\", \"days\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"abc\", \"days\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 1/0)",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"DAYS\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \"DAYS\")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2000-02-29\", \"1999-02-28\", \"days\")",
+        "source": "DATETIME_DIFF(\"2000-02-29\", \"1999-02-28\", \"days\")",
+        "ok": true,
+        "want": 366
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-02-29\", \"2023-02-28\", \"years\")",
+        "source": "DATETIME_DIFF(\"2024-02-29\", \"2023-02-28\", \"years\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2024-02-28\", \"2023-02-28\", \"year\")",
+        "source": "DATETIME_DIFF(\"2024-02-28\", \"2023-02-28\", \"year\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2025-02-28\", \"2024-02-29\", \"years\")",
+        "source": "DATETIME_DIFF(\"2025-02-28\", \"2024-02-29\", \"years\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \" days \")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", \" days \")",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 5)",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-10\", 5)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"months\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"years\")",
+        "source": "DATETIME_DIFF(\"2026-03-10\", \"2026-03-15\", \"years\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-01-15\", \"2026-03-15\", \"months\")",
+        "source": "DATETIME_DIFF(\"2026-01-15\", \"2026-03-15\", \"months\")",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-15 00:00:01\", \"seconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15\", \"2026-03-15 00:00:01\", \"seconds\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "DATETIME_DIFF(\"2026-03-15 00:00:00.5\", \"2026-03-15\", \"milliseconds\")",
+        "source": "DATETIME_DIFF(\"2026-03-15 00:00:00.5\", \"2026-03-15\", \"milliseconds\")",
+        "ok": true,
+        "want": 500
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYY-MM-DD HH:mm:ss\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"YYYY-MM-DD HH:mm:ss\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "2026-03-05 14:07:09"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"D.M.YY\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"D.M.YY\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "5.3.26"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"dddd, D MMMM YYYY\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"dddd, D MMMM YYYY\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "Thursday, 5 March 2026"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"ddd MMM\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"ddd MMM\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "Thu Mar"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh:mm A\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"hh:mm A\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "02:07 PM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh:mm A\") with {\"d\":\"2026-03-05 00:30\"}",
+        "source": "DATETIME_FORMAT([d], \"hh:mm A\")",
+        "fields": {
+            "d": "2026-03-05 00:30"
+        },
+        "ok": true,
+        "want": "12:30 AM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh:mm A\") with {\"d\":\"2026-03-05 12:00\"}",
+        "source": "DATETIME_FORMAT([d], \"hh:mm A\")",
+        "fields": {
+            "d": "2026-03-05 12:00"
+        },
+        "ok": true,
+        "want": "12:00 PM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"h A\") with {\"d\":\"2026-03-05 09:00\"}",
+        "source": "DATETIME_FORMAT([d], \"h A\")",
+        "fields": {
+            "d": "2026-03-05 09:00"
+        },
+        "ok": true,
+        "want": "9 AM"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[at] HH:mm\") with {\"d\":\"2026-03-05 14:07\"}",
+        "source": "DATETIME_FORMAT([d], \"[at] HH:mm\")",
+        "fields": {
+            "d": "2026-03-05 14:07"
+        },
+        "ok": true,
+        "want": "at 14:07"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYYMMDD\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"YYYYMMDD\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "20260305"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYY\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"YYY\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "26Y"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMMMM\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"MMMMM\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "March3"
+    },
+    {
+        "name": "DATETIME_FORMAT([d]) with {\"d\":\"2026-03-05 14:07\"}",
+        "source": "DATETIME_FORMAT([d])",
+        "fields": {
+            "d": "2026-03-05 14:07"
+        },
+        "ok": true,
+        "want": "2026-03-05"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYY\") unset d",
+        "source": "DATETIME_FORMAT([d], \"YYYY\")",
+        "unset": [
+            "d"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[]x\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[]x\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "x"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[abc\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[abc\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "[abc"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YYYY – MM\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"YYYY – MM\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "2026 – 03"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"😀 YYYY\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"😀 YYYY\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "😀 2026"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"H:mm\") with {\"d\":\"2026-03-05 05:03\"}",
+        "source": "DATETIME_FORMAT([d], \"H:mm\")",
+        "fields": {
+            "d": "2026-03-05 05:03"
+        },
+        "ok": true,
+        "want": "5:03"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"YY\") with {\"d\":\"2005-01-02\"}",
+        "source": "DATETIME_FORMAT([d], \"YY\")",
+        "fields": {
+            "d": "2005-01-02"
+        },
+        "ok": true,
+        "want": "05"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"dddd\") with {\"d\":\"2024-02-29\"}",
+        "source": "DATETIME_FORMAT([d], \"dddd\")",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": "Thursday"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMM\") with {\"d\":\"2026-05-02\"}",
+        "source": "DATETIME_FORMAT([d], \"MMM\")",
+        "fields": {
+            "d": "2026-05-02"
+        },
+        "ok": true,
+        "want": "May"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMM\") with {\"d\":\"2026-09-02\"}",
+        "source": "DATETIME_FORMAT([d], \"MMM\")",
+        "fields": {
+            "d": "2026-09-02"
+        },
+        "ok": true,
+        "want": "Sep"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], 1/0) with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], 1/0)",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT([d], 5) with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], 5)",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "5"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"Dddd\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"Dddd\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "5Thu"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"mm:ss\") with {\"d\":\"2026-03-05 14:07:09\"}",
+        "source": "DATETIME_FORMAT([d], \"mm:ss\")",
+        "fields": {
+            "d": "2026-03-05 14:07:09"
+        },
+        "ok": true,
+        "want": "07:09"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"a\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"a\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "DATETIME_FORMAT(\"abc\", \"YYYY\")",
+        "source": "DATETIME_FORMAT(\"abc\", \"YYYY\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT(1/0, \"YYYY\")",
+        "source": "DATETIME_FORMAT(1/0, \"YYYY\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"MMMM D, YYYY\") with {\"d\":\"2024-02-29\"}",
+        "source": "DATETIME_FORMAT([d], \"MMMM D, YYYY\")",
+        "fields": {
+            "d": "2024-02-29"
+        },
+        "ok": true,
+        "want": "February 29, 2024"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"DD/MM/YYYY\") with {\"d\":\"2026-12-31\"}",
+        "source": "DATETIME_FORMAT([d], \"DD/MM/YYYY\")",
+        "fields": {
+            "d": "2026-12-31"
+        },
+        "ok": true,
+        "want": "31/12/2026"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"HH:mm\") with {\"d\":\"2026-12-31 23:59\"}",
+        "source": "DATETIME_FORMAT([d], \"HH:mm\")",
+        "fields": {
+            "d": "2026-12-31 23:59"
+        },
+        "ok": true,
+        "want": "23:59"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"hh A\") with {\"d\":\"2026-12-31 23:59\"}",
+        "source": "DATETIME_FORMAT([d], \"hh A\")",
+        "fields": {
+            "d": "2026-12-31 23:59"
+        },
+        "ok": true,
+        "want": "11 PM"
+    },
+    {
+        "name": "DATETIME_FORMAT(EOMONTH([d], 0), \"D\") with {\"d\":\"2026-02-10\"}",
+        "source": "DATETIME_FORMAT(EOMONTH([d], 0), \"D\")",
+        "fields": {
+            "d": "2026-02-10"
+        },
+        "ok": true,
+        "want": "28"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"]\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"]\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "]"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[[x]]\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[[x]]\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "[x]"
+    },
+    {
+        "name": "DATETIME_FORMAT([d], \"[YYYY] YYYY\") with {\"d\":\"2026-03-05\"}",
+        "source": "DATETIME_FORMAT([d], \"[YYYY] YYYY\")",
+        "fields": {
+            "d": "2026-03-05"
+        },
+        "ok": true,
+        "want": "YYYY 2026"
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-10\", \"2026-03-15\")",
+        "source": "IS_BEFORE(\"2026-03-10\", \"2026-03-15\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-15\", \"2026-03-10\")",
+        "source": "IS_BEFORE(\"2026-03-15\", \"2026-03-10\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-15\", \"2026-03-15\")",
+        "source": "IS_BEFORE(\"2026-03-15\", \"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-15\", \"2026-03-10\")",
+        "source": "IS_AFTER(\"2026-03-15\", \"2026-03-10\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-10\", \"2026-03-15\")",
+        "source": "IS_AFTER(\"2026-03-10\", \"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-15\", \"2026-03-15\")",
+        "source": "IS_AFTER(\"2026-03-15\", \"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-10 10:00\", \"2026-03-10\")",
+        "source": "IS_AFTER(\"2026-03-10 10:00\", \"2026-03-10\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-10 10:00\", \"2026-03-10 10:01\")",
+        "source": "IS_BEFORE(\"2026-03-10 10:00\", \"2026-03-10 10:01\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE([a], \"2026-03-15\") unset a",
+        "source": "IS_BEFORE([a], \"2026-03-15\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_AFTER(\"2026-03-15\", [a]) unset a",
+        "source": "IS_AFTER(\"2026-03-15\", [a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_BEFORE(\"2026-03-15\", \"abc\")",
+        "source": "IS_BEFORE(\"2026-03-15\", \"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_AFTER(1/0, \"2026-03-15\")",
+        "source": "IS_AFTER(1/0, \"2026-03-15\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IS_BEFORE(\"2024-02-29\", \"2024-03-01\")",
+        "source": "IS_BEFORE(\"2024-02-29\", \"2024-03-01\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_AFTER(\"2024-03-01\", \"2024-02-29\")",
+        "source": "IS_AFTER(\"2024-03-01\", \"2024-02-29\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_BEFORE(DATE(2026, 1, 1), DATE(2026, 1, 2))",
+        "source": "IS_BEFORE(DATE(2026, 1, 1), DATE(2026, 1, 2))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 18:00\", \"day\")",
+        "source": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 18:00\", \"day\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-01\", \"2026-03-31\", \"month\")",
+        "source": "IS_SAME(\"2026-03-01\", \"2026-03-31\", \"month\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-01\", \"2025-03-01\", \"month\")",
+        "source": "IS_SAME(\"2026-03-01\", \"2025-03-01\", \"month\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-01-01\", \"2026-12-31\", \"year\")",
+        "source": "IS_SAME(\"2026-01-01\", \"2026-12-31\", \"year\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05\", \"2026-03-15 10:55\", \"hour\")",
+        "source": "IS_SAME(\"2026-03-15 10:05\", \"2026-03-15 10:55\", \"hour\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:59\", \"2026-03-15 11:00\", \"hour\")",
+        "source": "IS_SAME(\"2026-03-15 10:59\", \"2026-03-15 11:00\", \"hour\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:50\", \"minute\")",
+        "source": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:50\", \"minute\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:10\", \"seconds\")",
+        "source": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:10\", \"seconds\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:11\", \"second\")",
+        "source": "IS_SAME(\"2026-03-15 10:05:10\", \"2026-03-15 10:05:11\", \"second\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 10:00\")",
+        "source": "IS_SAME(\"2026-03-15 10:00\", \"2026-03-15 10:00\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:00\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:00\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:01\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15 00:01\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-16\", \"DAY\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-16\", \"DAY\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15\", \"week\")",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15\", \"week\")",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "IS_SAME([a], \"2026-03-15\", \"day\") unset a",
+        "source": "IS_SAME([a], \"2026-03-15\", \"day\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15\", 1/0)",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"x\", \"day\")",
+        "source": "IS_SAME(\"2026-03-15\", \"x\", \"day\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IS_SAME(\"2026-02-28\", \"2026-03-01\", \"month\")",
+        "source": "IS_SAME(\"2026-02-28\", \"2026-03-01\", \"month\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2024-02-29\", \"2024-02-01\", \"months\")",
+        "source": "IS_SAME(\"2024-02-29\", \"2024-02-01\", \"months\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"2026-12-31 23:59\", \"2027-01-01 00:00\", \"day\")",
+        "source": "IS_SAME(\"2026-12-31 23:59\", \"2027-01-01 00:00\", \"day\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-12-31\", \"2027-12-31\", \"years\")",
+        "source": "IS_SAME(\"2026-12-31\", \"2027-12-31\", \"years\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"2026-03-15\", \"2026-03-15\", [u]) unset u",
+        "source": "IS_SAME(\"2026-03-15\", \"2026-03-15\", [u])",
+        "unset": [
+            "u"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IS_SAME(\"1999-12-31 23:59\", \"2000-01-01 00:00\", \"minute\")",
+        "source": "IS_SAME(\"1999-12-31 23:59\", \"2000-01-01 00:00\", \"minute\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "IS_SAME(\"1969-12-31 23:59:59\", \"1969-12-31 23:59:00\", \"minute\")",
+        "source": "IS_SAME(\"1969-12-31 23:59:59\", \"1969-12-31 23:59:00\", \"minute\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IFS(FALSE(), \"a\", TRUE(), \"b\")",
+        "source": "IFS(FALSE(), \"a\", TRUE(), \"b\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "IFS(1 > 2, \"x\", 2 > 1, \"y\", TRUE(), \"z\")",
+        "source": "IFS(1 > 2, \"x\", 2 > 1, \"y\", TRUE(), \"z\")",
+        "ok": true,
+        "want": "y"
+    },
+    {
+        "name": "IFS(FALSE(), \"a\")",
+        "source": "IFS(FALSE(), \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(TRUE())",
+        "source": "IFS(TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(\"x\", \"a\", TRUE(), \"b\")",
+        "source": "IFS(\"x\", \"a\", TRUE(), \"b\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(1/0, \"a\")",
+        "source": "IFS(1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\") with {\"a\":\"3\"}",
+        "source": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\")",
+        "fields": {
+            "a": "3"
+        },
+        "ok": true,
+        "want": "mid"
+    },
+    {
+        "name": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\") unset a",
+        "source": "IFS([a] > 5, \"big\", [a] > 2, \"mid\", TRUE(), \"small\")",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": "small"
+    },
+    {
+        "name": "IFS(TRUE(), 1/0)",
+        "source": "IFS(TRUE(), 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "IFS(TRUE(), 1, TRUE(), 1/0)",
+        "source": "IFS(TRUE(), 1, TRUE(), 1/0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "IFS()",
+        "source": "IFS()",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(0, \"a\", 1, \"b\")",
+        "source": "IFS(0, \"a\", 1, \"b\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "IFS([x], \"a\", TRUE(), \"b\") unset x",
+        "source": "IFS([x], \"a\", TRUE(), \"b\")",
+        "unset": [
+            "x"
+        ],
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "IFS(TRUE(), [x]) unset x",
+        "source": "IFS(TRUE(), [x])",
+        "unset": [
+            "x"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "IFS(FALSE(), 1, FALSE(), 2)",
+        "source": "IFS(FALSE(), 1, FALSE(), 2)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(\"TRUE\", \"t\")",
+        "source": "IFS(\"TRUE\", \"t\")",
+        "ok": true,
+        "want": "t"
+    },
+    {
+        "name": "IFS([a] >= 90, \"A\", [a] >= 80, \"B\", TRUE(), \"C\") with {\"a\":\"85\"}",
+        "source": "IFS([a] >= 90, \"A\", [a] >= 80, \"B\", TRUE(), \"C\")",
+        "fields": {
+            "a": "85"
+        },
+        "ok": true,
+        "want": "B"
+    },
+    {
+        "name": "IFS(FALSE(), 1, TRUE())",
+        "source": "IFS(FALSE(), 1, TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "IFS(TRUE(), \"a\", FALSE())",
+        "source": "IFS(TRUE(), \"a\", FALSE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(TRUE(), FALSE())",
+        "source": "XOR(TRUE(), FALSE())",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR(TRUE(), TRUE())",
+        "source": "XOR(TRUE(), TRUE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR(TRUE(), TRUE(), TRUE())",
+        "source": "XOR(TRUE(), TRUE(), TRUE())",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR(FALSE())",
+        "source": "XOR(FALSE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR()",
+        "source": "XOR()",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(1, 0)",
+        "source": "XOR(1, 0)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR([a], [b]) with {\"a\":\"1\",\"b\":\"0\"}",
+        "source": "XOR([a], [b])",
+        "fields": {
+            "a": "1",
+            "b": "0"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR([a], [b]) with {\"a\":\"1\"} unset b",
+        "source": "XOR([a], [b])",
+        "fields": {
+            "a": "1"
+        },
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "XOR([a], [b]) unset a,b",
+        "source": "XOR([a], [b])",
+        "unset": [
+            "a",
+            "b"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(\"x\")",
+        "source": "XOR(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "XOR(1/0)",
+        "source": "XOR(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "XOR(FALSE(), FALSE())",
+        "source": "XOR(FALSE(), FALSE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR(1, 1, 1, 1)",
+        "source": "XOR(1, 1, 1, 1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR([a], [b]) with {\"a\":\"1\",\"b\":\"1\"}",
+        "source": "XOR([a], [b])",
+        "fields": {
+            "a": "1",
+            "b": "1"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "XOR([a], TRUE()) with {\"a\":\"x\"}",
+        "source": "XOR([a], TRUE())",
+        "fields": {
+            "a": "x"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "BLANK()",
+        "source": "BLANK()",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "BLANK() & \"a\"",
+        "source": "BLANK() & \"a\"",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "ISBLANK(BLANK())",
+        "source": "ISBLANK(BLANK())",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IF(TRUE(), BLANK(), 1)",
+        "source": "IF(TRUE(), BLANK(), 1)",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "BLANK() + 1",
+        "source": "BLANK() + 1",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "IF([a] > 0, [a], BLANK()) with {\"a\":\"0\"}",
+        "source": "IF([a] > 0, [a], BLANK())",
+        "fields": {
+            "a": "0"
+        },
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "IF([a] > 0, [a], BLANK()) with {\"a\":\"5\"}",
+        "source": "IF([a] > 0, [a], BLANK())",
+        "fields": {
+            "a": "5"
+        },
+        "ok": true,
+        "want": "5"
+    },
+    {
+        "name": "LEN(BLANK())",
+        "source": "LEN(BLANK())",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA(BLANK(), 1)",
+        "source": "COUNTA(BLANK(), 1)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "IFERROR(1/0, BLANK())",
+        "source": "IFERROR(1/0, BLANK())",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "BLANK(1)",
+        "source": "BLANK(1)",
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "ISNUMBER(1)",
+        "source": "ISNUMBER(1)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"1\")",
+        "source": "ISNUMBER(\"1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"1,5\")",
+        "source": "ISNUMBER(\"1,5\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"abc\")",
+        "source": "ISNUMBER(\"abc\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER([a]) unset a",
+        "source": "ISNUMBER([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(TRUE())",
+        "source": "ISNUMBER(TRUE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"2026-03-15\")",
+        "source": "ISNUMBER(\"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(DATE(2026, 1, 1))",
+        "source": "ISNUMBER(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(1/0)",
+        "source": "ISNUMBER(1/0)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"€12\")",
+        "source": "ISNUMBER(\"€12\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"\")",
+        "source": "ISNUMBER(\"\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"12%\")",
+        "source": "ISNUMBER(\"12%\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER([a]) with {\"a\":\"1 200,50\"}",
+        "source": "ISNUMBER([a])",
+        "fields": {
+            "a": "1 200,50"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER([a]) with {\"a\":\"12abc\"}",
+        "source": "ISNUMBER([a])",
+        "fields": {
+            "a": "12abc"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(0)",
+        "source": "ISNUMBER(0)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(-1.5)",
+        "source": "ISNUMBER(-1.5)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"1e3\")",
+        "source": "ISNUMBER(\"1e3\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"-\")",
+        "source": "ISNUMBER(\"-\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(\"1.2.3\")",
+        "source": "ISNUMBER(\"1.2.3\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISNUMBER(LEN(\"a\"))",
+        "source": "ISNUMBER(LEN(\"a\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISNUMBER(\"a\" & 1)",
+        "source": "ISNUMBER(\"a\" & 1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"abc\")",
+        "source": "ISTEXT(\"abc\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"1\")",
+        "source": "ISTEXT(\"1\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT([a]) unset a",
+        "source": "ISTEXT([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(1)",
+        "source": "ISTEXT(1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"\")",
+        "source": "ISTEXT(\"\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(TRUE())",
+        "source": "ISTEXT(TRUE())",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"2026-03-15\")",
+        "source": "ISTEXT(\"2026-03-15\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(1/0)",
+        "source": "ISTEXT(1/0)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"a1\")",
+        "source": "ISTEXT(\"a1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"1 000\")",
+        "source": "ISTEXT(\"1 000\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT([a]) with {\"a\":\"hello\"}",
+        "source": "ISTEXT([a])",
+        "fields": {
+            "a": "hello"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT([a]) with {\"a\":\"12\"}",
+        "source": "ISTEXT([a])",
+        "fields": {
+            "a": "12"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(DATE(2026, 1, 1))",
+        "source": "ISTEXT(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISTEXT(\"a\" & 1)",
+        "source": "ISTEXT(\"a\" & 1)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(UPPER(\"x\"))",
+        "source": "ISTEXT(UPPER(\"x\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"ā\")",
+        "source": "ISTEXT(\"ā\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"TRUE\")",
+        "source": "ISTEXT(\"TRUE\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISTEXT(\"2026-03-15 10:00\")",
+        "source": "ISTEXT(\"2026-03-15 10:00\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(1/0)",
+        "source": "ISERROR(1/0)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(1)",
+        "source": "ISERROR(1)",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(\"x\" + 1)",
+        "source": "ISERROR(\"x\" + 1)",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(SQRT(-1))",
+        "source": "ISERROR(SQRT(-1))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR([a]) unset a",
+        "source": "ISERROR([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(LN(0))",
+        "source": "ISERROR(LN(0))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(VALUE(\"x\"))",
+        "source": "ISERROR(VALUE(\"x\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR([a]) with {\"a\":\"abc\"}",
+        "source": "ISERROR([a])",
+        "fields": {
+            "a": "abc"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(\"\")",
+        "source": "ISERROR(\"\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(FIND(\"z\", \"abc\"))",
+        "source": "ISERROR(FIND(\"z\", \"abc\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(REGEX_MATCH(\"a\", \"(\"))",
+        "source": "ISERROR(REGEX_MATCH(\"a\", \"(\"))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "ISERROR(IFS(FALSE(), 1))",
+        "source": "ISERROR(IFS(FALSE(), 1))",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "IF(ISERROR(1/0), \"bad\", \"ok\")",
+        "source": "IF(ISERROR(1/0), \"bad\", \"ok\")",
+        "ok": true,
+        "want": "bad"
+    },
+    {
+        "name": "ISERROR(DATE(2026, 1, 1))",
+        "source": "ISERROR(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "ISERROR(DATETIME_DIFF(\"2026-01-01\", \"2026-01-02\", \"x\"))",
+        "source": "ISERROR(DATETIME_DIFF(\"2026-01-01\", \"2026-01-02\", \"x\"))",
+        "ok": true,
+        "want": true
     }
 ]
