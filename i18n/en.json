@@ -1532,6 +1532,10 @@
     "translation": "The request is invalid or malformed."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "A table's Name field can't be deleted or hidden. You can rename it."
+  },
+  {
     "id": "workspace.forbidden",
     "translation": "You do not have permission to perform this action."
   },

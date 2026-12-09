@@ -1492,6 +1492,10 @@
     "translation": "Żądanie jest nieprawidłowe lub uszkodzone."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "Pola Nazwa tabeli nie można usunąć ani ukryć. Można zmienić jego nazwę."
+  },
+  {
     "id": "workspace.forbidden",
     "translation": "Nie masz uprawnień do wykonania tej czynności."
   },

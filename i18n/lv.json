@@ -1492,6 +1492,10 @@
     "translation": "Pieprasījums ir nederīgs vai bojāts."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "Tabulas lauku \"Nosaukums\" nevar dzēst vai paslēpt. To var pārdēvēt."
+  },
+  {
     "id": "workspace.forbidden",
     "translation": "Jums nav atļaujas veikt šo darbību."
   },

@@ -2082,6 +2082,10 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 			err = a.Store.Workspace.UpdateViewName(itemID, workspaceID, tableID, name)
 		}
 	default:
+		if viewType == "grid" {
+			order = withNameColumn(order)
+		}
+
 		_, err = a.Store.Workspace.UpdateView(itemID, workspaceID, tableID, order, name, viewType)
 	}
 
@@ -3590,7 +3594,7 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	for _, item := range items {
 		if name, ok := item["name"].(string); ok && name == tableFieldName {
 			item["display_name"] = displayName
-			item["visible"] = visible
+			item["visible"] = visible || tableFieldName == "name"
 			updated = true
 			break
 		}
@@ -4011,6 +4015,10 @@ func (a *App) UpdateGridHeaders(ctx context.Context, workspaceID string, tableID
 		}
 	}
 
+	if !slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == "name" }) {
+		headers = append(headers, model.WorkspaceHeaders{Name: "name"})
+	}
+
 	headers = idNameFirst(headers)
 
 	var newHeaderObjects []map[string]interface{}
@@ -4020,6 +4028,10 @@ func (a *App) UpdateGridHeaders(ctx context.Context, workspaceID string, tableID
 		name := h.Name
 		newHeaderOrderNames = append(newHeaderOrderNames, name)
 		if existing, ok := headerMap[name]; ok {
+			if name == "name" {
+				existing["visible"] = true
+			}
+
 			newHeaderObjects = append(newHeaderObjects, existing)
 		} else {
 			newHeaderObjects = append(newHeaderObjects, map[string]interface{}{
@@ -4299,6 +4311,10 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspaceTable) &&
 		!a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateFields, model.PermissionCreateFields) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if fieldID == "name" {
+		return nil, model.NewAppError("workspace.name_field_required", http.StatusConflict)
 	}
 
 	var parentFieldID, parentTableID string
