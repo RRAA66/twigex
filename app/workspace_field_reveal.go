@@ -62,29 +62,105 @@ func (r *revealingAccess) RestrictedFields(tableID string) map[string]string {
 }
 
 // revealing lists the fields of tableID the user may not see, worked out once
-// for each table. A table found again while it is being worked out, through
-// links that lead back to it, answers with what is known so far.
+// for each table. Tables whose links lead back to each other are worked out
+// together until none of them grows, so that no table keeps a partial answer.
 func (r *revealingAccess) revealing(tableID string) map[string]bool {
 	if hidden, ok := r.hidden[tableID]; ok || tableID == "" {
 		return hidden
 	}
 
-	hidden := hiddenOnly(r.WorkspaceAccess.RestrictedFields(tableID))
-	r.hidden[tableID] = hidden
+	reached := map[string]*revealTable{}
+	r.reach(tableID, reached)
+
+	for grew := true; grew; {
+		grew = false
+		for _, t := range reached {
+			if r.grow(t, reached) {
+				grew = true
+			}
+		}
+	}
+
+	for id, t := range reached {
+		r.hidden[id] = t.hidden
+	}
+
+	return r.hidden[tableID]
+}
+
+type revealTable struct {
+	meta   *model.TableHeaderMeta
+	rules  model.TableRules
+	hidden map[string]bool
+}
+
+// reach loads tableID and every table its calculations and rules read from,
+// leaving out the tables already worked out.
+func (r *revealingAccess) reach(tableID string, reached map[string]*revealTable) {
+	if _, done := r.hidden[tableID]; done || tableID == "" {
+		return
+	}
+
+	if _, ok := reached[tableID]; ok {
+		return
+	}
+
+	t := &revealTable{hidden: hiddenOnly(r.WorkspaceAccess.RestrictedFields(tableID))}
+	reached[tableID] = t
 
 	ctx, cancel := r.a.dbCtx(context.Background())
 	defer cancel()
 
 	meta, err := r.a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil || meta == nil {
-		return hidden
+		return
 	}
 
-	var rules model.TableRules
+	t.meta = meta
+
 	if all, err := r.a.Store.Workspace.GetTableRules(ctx, []string{tableID}); err == nil {
 		if i := slices.IndexFunc(all, func(t model.WorkspaceTableRules) bool { return t.TableID == tableID }); i >= 0 {
-			rules = all[i].Rules
+			t.rules = all[i].Rules
 		}
+	}
+
+	for _, f := range meta.Fields {
+		if f.FieldType != "calculations" || f.Formula == nil {
+			continue
+		}
+
+		if rollup, ok := f.Formula.Rollup(); ok {
+			r.reach(rollup.TableID, reached)
+		}
+	}
+
+	for _, total := range t.rules.Totals {
+		r.reach(total.LinesTableID, reached)
+	}
+
+	for _, fetch := range t.rules.FetchFrom {
+		r.reach(meta.Links[fetch.LinkField], reached)
+	}
+}
+
+// grow hides the fields of t that read a field hidden so far, and reports
+// whether it hid any.
+func (r *revealingAccess) grow(t *revealTable, reached map[string]*revealTable) bool {
+	if t.meta == nil {
+		return false
+	}
+
+	hidden := t.hidden
+	hiddenIn := func(tableID string) map[string]bool {
+		if h, ok := r.hidden[tableID]; ok {
+			return h
+		}
+
+		if other, ok := reached[tableID]; ok {
+			return other.hidden
+		}
+
+		return nil
 	}
 
 	readsHidden := func(formula any) bool {
@@ -108,45 +184,43 @@ func (r *revealingAccess) revealing(tableID string) map[string]bool {
 		}
 
 		if rollup, ok := f.Formula.Rollup(); ok {
-			return hidden[rollup.LinkField] || (rollup.Op != "COUNT" && r.revealing(rollup.TableID)[rollup.SourceField])
+			return hidden[rollup.LinkField] || (rollup.Op != "COUNT" && hiddenIn(rollup.TableID)[rollup.SourceField])
 		}
 
 		return readsHidden(f.Formula)
 	}
 
-	for grew := true; grew; {
-		grew = false
-		hide := func(field string) {
-			if !hidden[field] {
-				hidden[field] = true
-				grew = true
-			}
-		}
-
-		for name, f := range meta.Fields {
-			if !hidden[name] && reveals(f) {
-				hide(name)
-			}
-		}
-
-		for _, set := range rules.SetFields {
-			if readsHidden(set.Formula) {
-				hide(set.Field)
-			}
-		}
-
-		for _, total := range rules.Totals {
-			if total.Op != "COUNT" && r.revealing(total.LinesTableID)[total.SourceField] {
-				hide(total.TargetField)
-			}
-		}
-
-		for _, fetch := range rules.FetchFrom {
-			if hidden[fetch.LinkField] || r.revealing(meta.Links[fetch.LinkField])[fetch.Col] {
-				hide(fetch.Field)
-			}
+	grew := false
+	hide := func(field string) {
+		if !hidden[field] {
+			hidden[field] = true
+			grew = true
 		}
 	}
 
-	return hidden
+	for name, f := range t.meta.Fields {
+		if !hidden[name] && reveals(f) {
+			hide(name)
+		}
+	}
+
+	for _, set := range t.rules.SetFields {
+		if readsHidden(set.Formula) {
+			hide(set.Field)
+		}
+	}
+
+	for _, total := range t.rules.Totals {
+		if total.Op != "COUNT" && hiddenIn(total.LinesTableID)[total.SourceField] {
+			hide(total.TargetField)
+		}
+	}
+
+	for _, fetch := range t.rules.FetchFrom {
+		if hidden[fetch.LinkField] || hiddenIn(t.meta.Links[fetch.LinkField])[fetch.Col] {
+			hide(fetch.Field)
+		}
+	}
+
+	return grew
 }

@@ -5,8 +5,10 @@ package app
 
 import (
 	"context"
+	"maps"
 	"math"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,6 +171,65 @@ func (a *App) rollupParentsOf(ctx context.Context, tableID string, rowIDs []stri
 	}
 
 	parents, err := a.Store.Workspace.GetRollupParents(ctx, tableID, rowIDs)
+	if err != nil {
+		tlog.Warnw("Failed to find the rows whose rollups a change affects", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	return parents
+}
+
+// storedRows reads rows of a table as the database holds them, which is what
+// another table's rollups and lookups of them read.
+func (a *App) storedRows(ctx context.Context, tableID string, rowIDs []string) map[string]map[string]any {
+	if a.Server.NotificationHub == nil || len(rowIDs) == 0 {
+		return nil
+	}
+
+	tableName, _, err := a.Store.Workspace.GetTableMeta(tableID)
+	if err != nil {
+		tlog.Warnw("Failed to read the table of changed rows", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	rows := make(map[string]map[string]any, len(rowIDs))
+	for _, id := range rowIDs {
+		row, err := a.Store.Workspace.GetTableRowByID(tableName, id)
+		if err != nil {
+			tlog.Warnw("Failed to read a changed row", "table_id", tableID, "row_id", id, "error", err)
+			continue
+		}
+
+		rows[id] = row
+	}
+
+	return rows
+}
+
+// rollupParentsOfChanged finds the rows whose rollups or lookups read a value
+// of the given rows that differs from before, as storedRows gave them. A row
+// that only gained or lost a link, such as a product a new line names, keeps
+// every value its other readers show, so they are not sent again.
+func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before map[string]map[string]any) map[string][]string {
+	if len(before) == 0 {
+		return nil
+	}
+
+	ids := slices.Collect(maps.Keys(before))
+	var changed []string
+	for id, now := range a.storedRows(ctx, tableID, ids) {
+		for field, value := range now {
+			if !slices.Contains(changed, field) && !reflect.DeepEqual(before[id][field], value) {
+				changed = append(changed, field)
+			}
+		}
+	}
+
+	if len(changed) == 0 {
+		return nil
+	}
+
+	parents, err := a.Store.Workspace.GetRollupParentsReading(ctx, tableID, ids, changed)
 	if err != nil {
 		tlog.Warnw("Failed to find the rows whose rollups a change affects", "table_id", tableID, "error", err)
 		return nil

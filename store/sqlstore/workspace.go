@@ -5873,23 +5873,21 @@ func (w *workspaceRepository) reconcileBidirectionalLinksTx(tx *sql.Tx, workspac
 		return nil, "", err
 	}
 
+	// The rows linked to may each have thousands of links back, so only the
+	// one link is looked for, not all of them read with their names.
+	if err := tx.QueryRow(`SELECT table_name FROM workspace_relationships WHERE workspace_id = ? AND table_id = ? AND linked_table_id = ?`,
+		workspaceID, secondParentTableID, secondTableID).Scan(&fieldName); err != nil {
+		return nil, "", err
+	}
+
 	for _, linkedItemID := range linkedItemIDs {
-		current, err := w.getCurrentLinkedItemsTx(tx, secondParentTableID, linkedItemID, secondTableID, workspaceID)
-		if err != nil {
+		var linked int
+		if err := tx.QueryRow("SELECT COUNT(*) FROM "+secondTable+" WHERE table_id = ? AND table_item_id = ? AND parent_table_id = ? AND parent_table_item_id = ?",
+			secondParentTableID, linkedItemID, secondTableID, taskID).Scan(&linked); err != nil {
 			return nil, "", err
 		}
 
-		fieldName = current.ItemFieldName
-
-		alreadyLinked := false
-		for _, item := range current.ItemNames {
-			if item.ID == taskID {
-				alreadyLinked = true
-				break
-			}
-		}
-
-		if alreadyLinked {
+		if linked > 0 {
 			continue
 		}
 

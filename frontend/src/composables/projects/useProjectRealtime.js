@@ -12,6 +12,7 @@ import { fieldChanges } from "./realtime/fieldChanges";
 import { boardChanges } from "./realtime/boardChanges";
 import { viewChanges } from "./realtime/viewChanges";
 import { navigationChanges } from "./realtime/navigationChanges";
+import { coalescedReload } from "./realtime/coalescedReload";
 
 // Applies the changes other tabs make to the workspace that is open, as they
 // arrive on the notification socket.
@@ -150,6 +151,8 @@ export function useProjectRealtime() {
         },
     });
 
+    const tableReload = coalescedReload(route, workspaceStore);
+
     const ctx = {
         route,
         router,
@@ -169,6 +172,7 @@ export function useProjectRealtime() {
         selectedView,
         workspaceTables,
         loaded,
+        reloadTable: tableReload.request,
     };
     const { onTaskCreated, applyTaskRow, removeTaskRow, removeKanbanCard } = taskChanges(ctx);
     const {
@@ -237,7 +241,7 @@ export function useProjectRealtime() {
                 applyFieldRename(change.table_id, change.field_name, change.display_name);
                 break;
             case "stored_values_refreshed":
-                if (route.params.tid === change.table_id) workspaceStore.bumpGridReloadToken();
+                tableReload.request(change.table_id);
                 break;
             case "task_unassigned":
                 if (route.params.tid === change.table_id) {
@@ -298,6 +302,7 @@ export function useProjectRealtime() {
     onBeforeUnmount(() => {
         stopProjectChanges();
         stopReconnect();
+        tableReload.stop();
     });
 
     return { onTaskCreated };

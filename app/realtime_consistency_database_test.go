@@ -818,3 +818,70 @@ func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s.set(s.clerk, s.lines, s.lineIDs[0], s.qty, "3")
 	s.settle("clerk edits a quantity", open)
 }
+
+// A product every line names gains one more line: only the product's own
+// rollups change, so the other lines are not sent again and no grid has to
+// read its rows again.
+func TestALinkToARowAThousandRowsLinkToSendsOnlyWhatChanged(t *testing.T) {
+	s := newRealtimeScene(t, 1, 0, false)
+	products := s.addProducts("Widget")
+	ctx := context.Background()
+
+	s.a.Server.NotificationHub = nil
+	for i := range 1000 {
+		line := s.task(s.lines, fmt.Sprintf("Line %d", i+1))
+		if _, appErr := s.a.ChangeTaskLinks(ctx, s.ws, s.lines, line, s.productLink, products, nil, s.boss, false); appErr != nil {
+			t.Fatalf("product link: %v", appErr)
+		}
+	}
+
+	line := s.task(s.lines, "Line 1001")
+	s.connect()
+
+	if _, appErr := s.a.ChangeTaskLinks(ctx, s.ws, s.lines, line, s.productLink, products, nil, s.boss, false); appErr != nil {
+		t.Fatalf("product link: %v", appErr)
+	}
+
+	heard := s.heard(s.boss)
+	for _, change := range heard {
+		if change["type"] == "stored_values_refreshed" {
+			t.Errorf("a link to the product had %s read again", change["table_id"])
+		}
+	}
+
+	if len(heard) > 6 {
+		t.Errorf("a link to the product sent %d changes, want the line and the product only", len(heard))
+	}
+}
+
+// A line joining an order changes a total the order stores, so the lines
+// that look that total up are sent again.
+func TestEveryGridMatchesAReloadAfterALineJoinsAnOrderItsLinesLookUp(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	units := s.field(s.orders, "decimal", "", "Units", nil)
+	_, appErr := s.a.SaveTableRules(context.Background(), s.ws, s.orders, model.TableRules{Totals: []model.TableTotalRule{
+		{TargetField: s.net, LinesTableID: s.lines, SourceField: s.amount, Op: "SUM"},
+		{TargetField: units, LinesTableID: s.lines, SourceField: s.qty, Op: "SUM"},
+	}}, s.boss)
+	if appErr != nil {
+		t.Fatalf("totals: %v", appErr)
+	}
+
+	orderUnits := s.field(s.lines, "calculations", "", "Order units", &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: s.orders}, {Type: "link", Value: s.order}, {Type: "source", Value: units}, {Type: "op", Value: "LOOKUP"},
+	}})
+	s.shown[s.lines] = append(s.shown[s.lines], orderUnits)
+	s.shown[s.orders] = append(s.shown[s.orders], units)
+
+	line := s.task(s.lines, "Line 1.3")
+	s.set(s.boss, s.lines, line, s.qty, "3")
+	s.set(s.boss, s.lines, line, s.price, "7")
+	open := s.open()
+
+	s.link(s.boss, line, s.orderIDs[0])
+	s.settle("boss puts a priced line in the first order", open)
+
+	if got := fmt.Sprint(open[s.boss.ID][s.lines][s.lineIDs[0]][orderUnits]); got != "7.00" {
+		t.Errorf("the first line looks up the order's units as %s, want 7.00", got)
+	}
+}

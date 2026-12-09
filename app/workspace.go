@@ -4104,8 +4104,9 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	}
 
 	rollupsBefore := []map[string][]string{a.rollupParentsOf(ctx, tableID, []string{taskID})}
+	var linkedRowsBefore map[string]map[string]any
 	if header != nil && header.LinkBothDirections {
-		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+		linkedRowsBefore = a.storedRows(ctx, header.ParentTableID, append(slices.Clone(add), remove...))
 	}
 
 	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
@@ -4141,7 +4142,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	a.publishDocuments(ctx, workspaceID, tableID, []string{taskID})
 	rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, tableID, []string{taskID}))
 	if header != nil && header.LinkBothDirections {
-		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+		rollupsBefore = append(rollupsBefore, a.rollupParentsOfChanged(ctx, header.ParentTableID, linkedRowsBefore))
 	}
 
 	a.publishRollupParents(ctx, workspaceID, rollupsBefore...)
