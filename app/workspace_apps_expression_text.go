@@ -48,7 +48,7 @@ func exprMapCase(s string, upper bool) string {
 }
 
 func exprMapRune(r rune, upper bool) rune {
-	if !(r < 0x250 || r >= 0x370 && r <= 0x4ff || r >= 0x1e00 && r <= 0x1eff) {
+	if r >= 0x250 && (r < 0x370 || r > 0x4ff) && (r < 0x1e00 || r > 0x1eff) {
 		return r
 	}
 
@@ -320,7 +320,7 @@ func (p *rxParser) alt(depth int) (string, rxInfo, bool) {
 func (p *rxParser) seq(depth int) (string, rxInfo, bool) {
 	var out strings.Builder
 	info := rxInfo{nullable: true}
-	for p.more() && p.at(0) != '|' && !(p.at(0) == ')' && depth > 0) {
+	for p.more() && p.at(0) != '|' && (p.at(0) != ')' || depth == 0) {
 		text, atom, ok := p.quantified(depth)
 		if !ok {
 			return "", rxInfo{}, false
