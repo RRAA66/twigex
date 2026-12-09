@@ -17,6 +17,7 @@ export function taskChanges(ctx) {
         taskLists,
         selectedView,
         workspaceTables,
+        reloadTable,
     } = ctx;
 
     function addTaskToKanbanView(processedTask) {
@@ -286,7 +287,7 @@ export function taskChanges(ctx) {
         } else if (created && belongsOnShownPage(merged)) {
             tableData.value = [...tableData.value, merged];
         } else if (!created && route.name === "grid-view" && belongsOnShownPage(merged)) {
-            workspaceStore.bumpGridReloadToken();
+            reloadTable(tableId);
         }
 
         placeKanbanCard(merged, created);

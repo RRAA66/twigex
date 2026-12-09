@@ -9,6 +9,7 @@ import { createRouter, createMemoryHistory } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 import { useProjectRealtime } from "../useProjectRealtime";
+import { RELOAD_MAX_WAIT_MS, RELOAD_QUIET_MS } from "../realtime/coalescedReload";
 
 let deliver;
 
@@ -151,13 +152,46 @@ describe("useProjectRealtime", () => {
     });
 
     it("reads the open table again once its stored values are refreshed", () => {
+        vi.useFakeTimers();
         const before = store.getGridReloadToken;
 
         deliver(change({ type: "stored_values_refreshed", table_id: "t2", fields: ["c1"] }));
+        vi.advanceTimersByTime(RELOAD_QUIET_MS);
         expect(store.getGridReloadToken).toBe(before);
 
         deliver(change({ type: "stored_values_refreshed", table_id: "t1", fields: ["c1"] }));
+        vi.advanceTimersByTime(RELOAD_QUIET_MS);
         expect(store.getGridReloadToken).toBe(before + 1);
+        vi.useRealTimers();
+    });
+
+    it("reads the open table once for a burst of refreshes", () => {
+        vi.useFakeTimers();
+        const before = store.getGridReloadToken;
+
+        for (let i = 0; i < 20; i++) {
+            deliver(change({ type: "stored_values_refreshed", table_id: "t1", fields: [] }));
+            vi.advanceTimersByTime(100);
+        }
+
+        expect(store.getGridReloadToken).toBe(before);
+
+        vi.advanceTimersByTime(RELOAD_QUIET_MS);
+        expect(store.getGridReloadToken).toBe(before + 1);
+        vi.useRealTimers();
+    });
+
+    it("still reads the open table while a burst of refreshes goes on", () => {
+        vi.useFakeTimers();
+        const before = store.getGridReloadToken;
+
+        for (let i = 0; i < 100; i++) {
+            deliver(change({ type: "stored_values_refreshed", table_id: "t1", fields: [] }));
+            vi.advanceTimersByTime(200);
+        }
+
+        expect(store.getGridReloadToken - before).toBe((100 * 200) / RELOAD_MAX_WAIT_MS);
+        vi.useRealTimers();
     });
 
     it("takes a deleted view out of the view menu", () => {
