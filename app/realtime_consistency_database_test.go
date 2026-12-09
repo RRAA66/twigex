@@ -736,6 +736,32 @@ func TestARestrictedGridFollowsItsOwnRollupsAfterALineIsAdded(t *testing.T) {
 	}
 }
 
+func (s *realtimeScene) deleteLine(line string) {
+	s.t.Helper()
+
+	if _, appErr := s.a.DeleteWorkspaceTask(context.Background(), s.ws, s.lines, line, s.boss); appErr != nil {
+		s.t.Fatalf("delete %s: %v", line, appErr)
+	}
+}
+
+func TestEveryGridMatchesAReloadAfterALineIsDeleted(t *testing.T) {
+	for _, rollups := range []bool{false, true} {
+		t.Run(fmt.Sprint("rollups ", rollups), func(t *testing.T) {
+			s := newRealtimeScene(t, 2, 2, rollups)
+			open := s.open()
+
+			s.deleteLine(s.lineIDs[0])
+			s.settle("boss deletes a line of the first order", open)
+
+			if _, appErr := s.a.DeleteWorkspaceTask(context.Background(), s.ws, s.orders, s.orderIDs[0], s.boss); appErr != nil {
+				t.Fatalf("delete the order: %v", appErr)
+			}
+
+			s.settle("boss deletes the first order with its lines", open)
+		})
+	}
+}
+
 func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()

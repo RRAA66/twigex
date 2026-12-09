@@ -5555,6 +5555,13 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
+	// Who sees a task under a row rule is read from the row, which is gone
+	// once deleted, so those users are found first.
+	scopedBefore := map[string]map[string]map[string]bool{tableID: a.scopedViewers(ctx, workspaceID, tableID, taskIDs)}
+	for _, l := range lines {
+		scopedBefore[l.TableID] = a.scopedViewers(ctx, workspaceID, l.TableID, l.TaskIDs)
+	}
+
 	rollupsBefore := a.rollupParentsOf(ctx, tableID, taskIDs)
 	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
 	if errors.Is(err, model.ErrDocumentClosed) {
@@ -5574,6 +5581,13 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	a.publishProjectChange(ctx, deleted)
 	for _, change := range subtasksDeleted {
 		a.publishProjectChange(ctx, change)
+	}
+
+	for table, viewers := range scopedBefore {
+		for id, users := range viewers {
+			a.publishProjectChange(ctx, projectChange{kind: "task_unassigned", workspaceID: workspaceID, tableID: table,
+				data: map[string]any{"task_id": id}, onlyUsers: users})
+		}
 	}
 
 	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
