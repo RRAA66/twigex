@@ -2773,6 +2773,7 @@
     "projects.grid_view.formula_expression_intro": "Өрістерді нақты есептеулермен біріктіріңіз — жеңілдіктер, салықтар, жиынтықтар. Көптеген есептеулер үшін Қарапайым режимі жеткілікті.",
     "projects.grid_view.formula_expression_example_prefix": "мыс.",
     "projects.grid_view.formula_expression_hint": "Өрістерді [Өріс атауы] түрінде көрсетіңіз. + - * / %, салыстыруларды, жақшаларды және ROUND(), IF(), ABS() сияқты функцияларды қолдайды.",
+    "projects.grid_view.formula_expression_functions": "Функциялар",
     "projects.grid_view.formula_expression_tax_hint": "TAX_TOTAL және TAX_AMOUNT мөлшерлемені пайызбен алады: 21% үшін 21, 0,21 емес.",
     "projects.grid_view.formula_expression_example_default": "([Баға] - [Жеңілдік]) * [Саны]",
     "projects.grid_view.formula_error.unexpected_character": "{position} позициясында күтілмеген таңба \"{char}\"",
