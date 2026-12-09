@@ -603,23 +603,9 @@ const shownResult = (header, spec, row, allHeaders) => {
 const isDateHeader = (h) =>
     (h?.header_type || "").toUpperCase() === "DATE" || h?.header_usage === "date";
 
-const isPercentColumn = (header) =>
-    String(header?.display_name || headerKey(header))
-        .trim()
-        .endsWith("%");
-
-// The value a calculations or decimal column shows under its rows.
+// The value a calculations column shows under its rows.
 export const columnTotal = (header, rows, allHeaders = []) => {
     if (!Array.isArray(rows)) return "";
-
-    if (isDecimalField(header)) {
-        if (isPercentColumn(header)) return "";
-
-        const key = headerKey(header);
-        const nums = rows.map((row) => toNumber(row?.[key])).filter(Number.isFinite);
-
-        return combineTotals("SUM", nums);
-    }
 
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
 

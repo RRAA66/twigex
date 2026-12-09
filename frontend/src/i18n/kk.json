@@ -2977,6 +2977,7 @@
     "projects.table_rules.fetch_link": "Сілтеме арқылы",
     "projects.table_rules.fetch_col": "Мәнді алу көзі",
     "projects.table_rules.fetch_note": "Алынатын мәндер сілтеме таңдалғанда көшіріледі.",
+    "projects.table_rules.fetch_no_link": "Басқа кестенің бір жазбасына сілтеме әлі жоқ. Мәнді сол арқылы алу үшін бір жазбаны таңдайтын сілтеме өрісін қосыңыз.",
     "projects.table_rules.totals_heading": "Жолдардан қорытындылар",
     "projects.table_rules.total_target": "Қорытынды өрісі",
     "projects.table_rules.total_source": "Жол өрісі",

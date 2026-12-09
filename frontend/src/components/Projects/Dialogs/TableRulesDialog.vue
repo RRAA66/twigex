@@ -222,6 +222,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ t("projects.table_rules.fetch_heading") }}
                     </p>
                     <p class="text-xs text-gray-500">{{ t("projects.table_rules.fetch_note") }}</p>
+                    <p
+                        v-if="rules.fetch_from.length && !singleLinkOptions.length"
+                        class="text-xs text-amber-700"
+                    >
+                        {{ t("projects.table_rules.fetch_no_link") }}
+                    </p>
                     <div
                         v-if="rules.fetch_from.length"
                         class="flex gap-x-2 text-xs font-medium text-gray-500"

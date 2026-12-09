@@ -16,6 +16,7 @@ vi.mock("@/services/appService", () => ({
         updateWorkspaceApp: vi.fn(),
         createWorkspaceApp: vi.fn(),
         getAppSessions: vi.fn(),
+        getTableRules: vi.fn(),
     },
 }));
 vi.mock("@/services/workspaceService", () => ({
@@ -317,6 +318,37 @@ describe("useAppBuilder", () => {
             formula: { name: "SUM", args: [] },
             required: false,
         });
+    });
+
+    it("starts a section from its table's rules: a name by rule, lines as repeating", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        appService.getAllTablesForUser.mockResolvedValue({
+            data: [
+                { id: "inv", name: "Invoices", headers: [{ name: "name" }] },
+                { id: "lines", name: "Lines", headers: [{ name: "name" }] },
+            ],
+        });
+        appService.getTableRules.mockImplementation((_ws, tableId) =>
+            Promise.resolve({
+                data:
+                    tableId === "inv"
+                        ? { rules: { rules: { name_from: { field: "number" } } } }
+                        : { rules: { lines_of_table_id: "inv", rules: {} } },
+            }),
+        );
+
+        const { builder } = setup();
+
+        await flushPromises();
+        builder.availableTables.value.forEach((t) => builder.addSection(t));
+        await flushPromises();
+
+        const [inv, lines] = builder.currentApp.value.sections;
+
+        expect(inv.fields[0].required).toBe(false);
+        expect(inv.nameFillField).toBe("number");
+        expect(inv.sectionType).toBe("form");
+        expect(lines.sectionType).toBe("repeating");
     });
 
     it("drops the tables and members of a workspace it has left", async () => {

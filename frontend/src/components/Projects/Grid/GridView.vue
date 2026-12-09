@@ -984,9 +984,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </template>
                                 <template
                                     v-else-if="
-                                        ['calculations', 'decimal'].includes(
-                                            getHeaderType(colIndex).header_usage,
-                                        )
+                                        getHeaderType(colIndex).header_usage === 'calculations'
                                     "
                                 >
                                     <span
@@ -3044,7 +3042,7 @@ const pageTotalsKey = computed(() =>
         ? ""
         : JSON.stringify(
               tableHeaders.value
-                  .filter((h) => ["calculations", "decimal"].includes(h.header_usage))
+                  .filter((h) => h.header_usage === "calculations")
                   .map((h) =>
                       columnTotal(withShownDecimals(h), tableData.value, tableHeaders.value),
                   ),

@@ -378,19 +378,11 @@ describe("columnTotal", () => {
         expect(columnTotal(calc({ name: "SUM", args: [] }), null)).toBe("");
     });
 
-    it("adds the values of a decimal column, skipping empty cells", () => {
-        const price = { name: "price", header_usage: "decimal" };
-        const priced = [{ price: "3.50" }, { price: "0.10" }, { price: "" }, { price: null }, {}];
-
-        expect(columnTotal(price, priced)).toBeCloseTo(3.6);
-        expect(formatCellValue(columnTotal(price, priced), { decimals: 2 })).toBe("3.60");
-    });
-
-    it("is empty for a decimal column without values", () => {
+    it("is empty for a decimal column, whatever its values", () => {
         const price = { name: "price", header_usage: "decimal" };
 
+        expect(columnTotal(price, [{ price: "3.50" }, { price: "0.10" }])).toBe("");
         expect(columnTotal(price, [{ price: "" }, {}])).toBe("");
-        expect(columnTotal(price, [])).toBe("");
     });
 });
 

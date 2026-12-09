@@ -448,9 +448,38 @@ export function useAppBuilder(workspaceId, appId) {
         return currentApp.value.sections.some((s) => s.tableId === tableId);
     }
 
+    // A table's own rules decide what a new section starts as: a table that
+    // names its rows needs no Name typed, and a lines table is a repeating
+    // section. The section is there at once and takes them when they arrive.
+    async function applyTableDefaults(section) {
+        let saved;
+
+        try {
+            saved = (await appService.getTableRules(section.workspaceId, section.tableId)).data
+                ?.rules;
+        } catch {
+            return;
+        }
+
+        const field = saved?.rules?.name_from?.field;
+
+        if (field) {
+            section.nameFillSectionId = section.id;
+            section.nameFillField = field;
+
+            const name = section.fields.find((f) => f.name === "name");
+
+            if (name) name.required = false;
+        }
+
+        if (saved?.lines_of_table_id && section.sectionType === "form") {
+            section.sectionType = "repeating";
+        }
+    }
+
     function addSection(table) {
         if (isSectionAdded(table.id)) return;
-        currentApp.value.sections.push({
+        const section = {
             id: crypto.randomUUID(),
             tableId: table.id,
             workspaceId: table.workspaceId || workspaceId.value,
@@ -474,7 +503,12 @@ export function useAppBuilder(workspaceId, appId) {
                 singleSelect: Boolean(h.single_select || h.single_link),
                 formula: h.formula || null,
             })),
-        });
+        };
+
+        currentApp.value.sections.push(section);
+        const added = currentApp.value.sections.at(-1);
+
+        applyTableDefaults(added);
     }
 
     function findSection(sectionId) {

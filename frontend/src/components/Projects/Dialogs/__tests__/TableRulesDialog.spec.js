@@ -329,6 +329,23 @@ describe("TableRulesDialog", () => {
             expect(w.text()).toContain("Rules apply to rows saved from now on.");
         });
 
+        it("says why the Through link list is empty when no link takes one record", async () => {
+            const w = await mountDialog(
+                {
+                    rules: {
+                        table_id: "tb1",
+                        rules: { fetch_from: [{ field: "", link_field: "", col: "" }] },
+                    },
+                    lines_tables: [],
+                    link_fields: [{ name: "many", display_name: "Many", target_table_id: "tb2" }],
+                },
+                "tb1",
+            );
+
+            expect(select(w, "Through link").props("options")).toEqual([]);
+            expect(w.text()).toContain("No link to one record of another table yet.");
+        });
+
         it("names a row only from a plain field, a dropdown or a link to one record", async () => {
             const w = await mountTb1();
 

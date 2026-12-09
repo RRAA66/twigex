@@ -2977,6 +2977,7 @@
     "projects.table_rules.fetch_link": "Through link",
     "projects.table_rules.fetch_col": "Take value from",
     "projects.table_rules.fetch_note": "Fetched values are copied when the link is picked.",
+    "projects.table_rules.fetch_no_link": "No link to one record of another table yet. Add a link field that takes a single record to fetch a value through it.",
     "projects.table_rules.totals_heading": "Totals from lines",
     "projects.table_rules.total_target": "Total field",
     "projects.table_rules.total_source": "Line field",

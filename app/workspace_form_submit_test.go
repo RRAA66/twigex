@@ -406,7 +406,7 @@ func TestSubmitFormIsRateLimited(t *testing.T) {
 	a, _, _ := submitApp(formTextField("name", false))
 
 	var appErr *model.AppError
-	for range 21 {
+	for range 121 {
 		_, appErr = submit(a, submitter, model.FormValue{Name: "name", Value: "Order"})
 	}
 
@@ -418,7 +418,7 @@ func TestSubmitFormIsRateLimited(t *testing.T) {
 func TestSubmitFormRateLimitIsPerUser(t *testing.T) {
 	a, _, _ := submitApp(formTextField("name", false))
 
-	for range 20 {
+	for range 120 {
 		if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
 			t.Fatalf("SubmitForm: %v", appErr)
 		}

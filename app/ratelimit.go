@@ -21,7 +21,7 @@ func (a *App) shareAuthLimiter() ratelimit.Limiter {
 }
 
 func (a *App) formSubmitLimiter() ratelimit.Limiter {
-	return ratelimit.New(a.Store.Auth, "form_submit", 20, time.Minute)
+	return ratelimit.New(a.Store.Auth, "form_submit", 120, time.Minute)
 }
 
 func (a *App) formUploadLimiter() ratelimit.Limiter {
