@@ -578,6 +578,44 @@ func TestEveryGridMatchesAReloadAfterAFormAddsALine(t *testing.T) {
 	s.settle("a form adds a line to the first order", open)
 }
 
+// A field's name is the table's, so everyone who sees the table hears it,
+// whichever view renamed it, except those its value is hidden from.
+func TestARenamedFieldReachesEveryoneWhoSeesItsTable(t *testing.T) {
+	s := newRealtimeScene(t, 1, 1, false)
+	s.open()
+
+	var viewID string
+	if err := s.db.QueryRow("SELECT id FROM workspace_view WHERE table_id = ? LIMIT 1", s.lines).Scan(&viewID); err != nil {
+		t.Fatalf("view: %v", err)
+	}
+
+	renamed := func(user model.User) []string {
+		var names []string
+		for _, change := range s.heard(user) {
+			if change["type"] == "field_renamed" {
+				names = append(names, fmt.Sprint(change["field_name"], "=", change["display_name"]))
+			}
+		}
+
+		return names
+	}
+
+	for _, field := range []string{s.qty, s.price} {
+		if _, appErr := s.a.UpdateDisplayName(context.Background(), s.ws, s.lines, viewID, "Renamed", field, true, s.boss); appErr != nil {
+			t.Fatalf("rename: %v", appErr)
+		}
+	}
+
+	both := []string{s.qty + "=Renamed", s.price + "=Renamed"}
+	if got := renamed(s.viewer); !slices.Equal(got, both) {
+		t.Errorf("viewer heard %v, want %v", got, both)
+	}
+
+	if got := renamed(s.clerk); !slices.Equal(got, both[:1]) {
+		t.Errorf("clerk heard %v, want only the quantity's new name, as the price is hidden", got)
+	}
+}
+
 func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()

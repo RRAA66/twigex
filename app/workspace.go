@@ -4269,7 +4269,11 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	}
 
 	a.publishViewChange(ctx, viewID, projectChange{kind: "DISPLAY_NAME_UPDATE", workspaceID: workspaceID, tableID: tableID,
-		data: map[string]any{"data": result, "view_id": viewID}})
+		data: map[string]any{"data": result, "view_id": viewID}, revealsField: tableFieldName})
+	// The field's own name is the table's, shown by every view that has not
+	// named the column itself, so all who see the table hear of it.
+	a.publishProjectChange(ctx, projectChange{kind: "field_renamed", workspaceID: workspaceID, tableID: tableID,
+		data: map[string]any{"field_name": tableFieldName, "display_name": displayName}, revealsField: tableFieldName})
 	return &result, nil
 }
 
