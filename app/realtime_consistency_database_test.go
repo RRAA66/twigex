@@ -762,6 +762,21 @@ func TestEveryGridMatchesAReloadAfterALineIsDeleted(t *testing.T) {
 	}
 }
 
+// A line stays with its order, so a move is between products.
+func TestEveryGridMatchesAReloadAfterALineMovesToAnotherProduct(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	products := s.addProducts("Widget", "Gadget")
+	open := s.open()
+
+	for _, line := range []string{s.lineIDs[0], s.lineIDs[2]} {
+		if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.lines, line, s.productLink, products[1:], products[:1], s.boss, false); appErr != nil {
+			t.Fatalf("move: %v", appErr)
+		}
+
+		s.settle("boss moves a line to another product", open)
+	}
+}
+
 func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()
