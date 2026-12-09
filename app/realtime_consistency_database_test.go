@@ -563,6 +563,7 @@ func (s *realtimeScene) submitLine(order, qty, price string) {
 	ctx := context.Background()
 	section := model.WorkspaceAppSection{ID: model.NewID(), WorkspaceID: s.ws, TableID: s.lines, Name: "Line", SectionType: "form", AllowCreate: true,
 		Fields: []model.WorkspaceAppSectionField{
+			{ID: model.NewID(), HeaderName: "name", Label: "Name", Visible: true, FieldType: "text"},
 			s.appField(s.lines, s.qty, "number"), s.appField(s.lines, s.price, "decimal"), s.appField(s.lines, s.order, "link"),
 		}}
 
