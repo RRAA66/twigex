@@ -2384,7 +2384,7 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 				return nil, nameColumnRequired()
 			}
 
-			order = withNameColumn(order)
+			order = withNameColumn(withOmittedColumns(current.TaskOrder, order))
 		}
 
 		_, err = a.Store.Workspace.UpdateView(itemID, workspaceID, tableID, order, name, viewType)

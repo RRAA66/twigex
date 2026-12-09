@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -136,5 +137,38 @@ func TestHeaderOrderWithoutNameIsRefused(t *testing.T) {
 
 	if ws.order != before {
 		t.Errorf("order %s: a refused request wrote something", ws.order)
+	}
+}
+
+func TestOmittedColumnsAreKeptHiddenWhenAViewIsUpdated(t *testing.T) {
+	stored := `[{"name":"name","visible":true},{"name":"c1","visible":true},{"name":"headerOrder","value":["id","name","c1"]}]`
+	sent := `[{"name":"name","visible":true},{"name":"headerOrder","value":["id","name"]}]`
+
+	var got []map[string]interface{}
+	if err := json.Unmarshal([]byte(withOmittedColumns(stored, sent)), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	var c1 map[string]interface{}
+	var header []interface{}
+	for _, it := range got {
+		switch it["name"] {
+		case "c1":
+			c1 = it
+		case "headerOrder":
+			header, _ = it["value"].([]interface{})
+		}
+	}
+
+	if c1 == nil || c1["visible"] != false {
+		t.Fatalf("c1 was not kept hidden: %v", got)
+	}
+
+	if !slices.Contains(header, interface{}("c1")) {
+		t.Fatalf("c1 missing from headerOrder: %v", header)
+	}
+
+	if withOmittedColumns(stored, stored) != stored {
+		t.Fatal("a full order was changed")
 	}
 }

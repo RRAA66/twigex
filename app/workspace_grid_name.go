@@ -87,3 +87,51 @@ func withNameColumn(order string) string {
 
 	return string(out)
 }
+
+// withOmittedColumns returns a grid view's new order with every column of the
+// stored order that the client left out put back, hidden, and added to
+// headerOrder, so a partial update cannot strip the view. Orders that are not
+// column lists are returned as they came.
+func withOmittedColumns(stored, order string) string {
+	var old, items []map[string]interface{}
+	if json.Unmarshal([]byte(stored), &old) != nil || json.Unmarshal([]byte(order), &items) != nil || items == nil {
+		return order
+	}
+
+	sent := map[interface{}]bool{}
+	headerAt := -1
+	for i, it := range items {
+		sent[it["name"]] = true
+		if it["name"] == "headerOrder" {
+			headerAt = i
+		}
+	}
+
+	var missing []interface{}
+	for _, it := range old {
+		if it["name"] == "headerOrder" || sent[it["name"]] {
+			continue
+		}
+
+		it["visible"] = false
+		items = append(items, it)
+		missing = append(missing, it["name"])
+	}
+
+	if len(missing) == 0 {
+		return order
+	}
+
+	if headerAt >= 0 {
+		if names, ok := items[headerAt]["value"].([]interface{}); ok {
+			items[headerAt]["value"] = append(names, missing...)
+		}
+	}
+
+	out, err := json.Marshal(items)
+	if err != nil {
+		return order
+	}
+
+	return string(out)
+}
