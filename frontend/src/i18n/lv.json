@@ -2977,6 +2977,7 @@
     "projects.table_rules.fetch_link": "Caur saiti",
     "projects.table_rules.fetch_col": "Vērtību ņemt no",
     "projects.table_rules.fetch_note": "Ielasītās vērtības tiek nokopētas, kad izvēlas saiti.",
+    "projects.table_rules.fetch_no_link": "Vēl nav saites uz vienu citas tabulas ierakstu. Pievienojiet saites lauku, kas ņem vienu ierakstu, lai caur to ielasītu vērtību.",
     "projects.table_rules.totals_heading": "Kopsummas no rindām",
     "projects.table_rules.total_target": "Kopsummas lauks",
     "projects.table_rules.total_source": "Rindas lauks",

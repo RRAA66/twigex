@@ -2977,6 +2977,7 @@
     "projects.table_rules.fetch_link": "Przez powiązanie",
     "projects.table_rules.fetch_col": "Pobierz wartość z",
     "projects.table_rules.fetch_note": "Pobierane wartości są kopiowane w chwili wybrania powiązania.",
+    "projects.table_rules.fetch_no_link": "Brak jeszcze powiązania z jednym rekordem innej tabeli. Dodaj pole powiązania wybierające jeden rekord, aby pobrać wartość przez nie.",
     "projects.table_rules.totals_heading": "Sumy z wierszy",
     "projects.table_rules.total_target": "Pole sumy",
     "projects.table_rules.total_source": "Pole wiersza",
