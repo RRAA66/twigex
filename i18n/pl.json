@@ -2400,6 +2400,10 @@
     "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu lub data z formuły), nie można go wpisać."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "Pola Nazwa tabeli nie można usunąć ani ukryć. Można zmienić jego nazwę."
+  },
+  {
     "id": "workspace.field_used_by_rules",
     "translation": "To pole jest używane przez reguły tabeli (pozycje, sumy, numer dokumentu, pobierane wartości lub formuła daty). Najpierw usuń je w \"Wiersze i reguły\" w menu tabeli."
   },

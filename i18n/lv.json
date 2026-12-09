@@ -2400,6 +2400,10 @@
     "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs vai datums no formulas), to nevar ievadīt."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "Tabulas lauku \"Nosaukums\" nevar dzēst vai paslēpt. To var pārdēvēt."
+  },
+  {
     "id": "workspace.field_used_by_rules",
     "translation": "Šo lauku izmanto tabulas noteikumi (rindas, kopsummas, dokumenta numurs, ielasītās vērtības vai datuma formula). Vispirms noņemiet to tabulas izvēlnē \"Rindas un noteikumi\"."
   },
