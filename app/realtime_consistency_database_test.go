@@ -777,6 +777,33 @@ func TestEveryGridMatchesAReloadAfterALineMovesToAnotherProduct(t *testing.T) {
 	}
 }
 
+func TestEveryGridMatchesAReloadAsAnOrderIsSubmittedCancelledAndAmended(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	s.a.Store.Storage = noStorages{}
+	open := s.open()
+	ctx := context.Background()
+
+	for _, to := range []string{model.DocumentSubmitted, model.DocumentCancelled} {
+		if _, appErr := s.a.MoveDocument(ctx, s.ws, s.orders, s.orderIDs[0], to, s.boss); appErr != nil {
+			t.Fatalf("move to %s: %v", to, appErr)
+		}
+
+		s.settle("boss moves the first order to "+to, open)
+	}
+
+	if _, appErr := s.a.AmendDocument(ctx, s.ws, s.orders, s.orderIDs[0], s.boss); appErr != nil {
+		t.Fatalf("amend: %v", appErr)
+	}
+
+	s.settle("boss amends the first order", open)
+}
+
+// noStorages is a server without file storages, so an amended document has
+// no files to copy.
+type noStorages struct{ store.StorageStore }
+
+func (noStorages) GetAll() ([]model.Storage, error) { return nil, nil }
+
 func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()
