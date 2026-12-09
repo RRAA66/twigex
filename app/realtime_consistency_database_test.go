@@ -719,6 +719,23 @@ func TestEveryGridMatchesAReloadWhenAChangeReachesManyRows(t *testing.T) {
 	s.settle("boss prices the product all 60 lines look up", open)
 }
 
+// The clerk sees only some lines, so the orders' rollups count fewer for
+// the clerk, and a calculation over them must follow the clerk's count.
+func TestARestrictedGridFollowsItsOwnRollupsAfterALineIsAdded(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	open := s.open()
+
+	line := s.task(s.lines, "Line 1.3")
+	s.settle("boss adds a line", open)
+
+	s.link(s.boss, line, s.orderIDs[0])
+	s.settle("boss puts the line in the first order", open)
+
+	if got := fmt.Sprint(open[s.clerk.ID][s.orders][s.orderIDs[0]][s.tenfold]); got != "30" {
+		t.Errorf("the clerk's first order shows tenfold %s, want 30 for its 3 lines", got)
+	}
+}
+
 func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()
