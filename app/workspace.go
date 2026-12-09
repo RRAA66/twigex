@@ -4795,6 +4795,10 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 		return appErr
 	}
 
+	if appErr := a.checkExpressionFormula(ctx, tableID, formula); appErr != nil {
+		return appErr
+	}
+
 	if err := a.Store.Workspace.UpdateFieldFormula(ctx, workspaceID, tableID, fieldName, formula); err != nil {
 		tlog.Errorw("Failed to update field formula", "workspace_id", workspaceID, "table_id", tableID, "field", fieldName, "error", err)
 		return model.NewAppError("workspace.field_formula_update_failed", http.StatusInternalServerError)
@@ -6540,6 +6544,10 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 
 	if fieldType == "calculations" && formula != nil {
 		if appErr := a.checkRollupFormula(ctx, workspaceID, tableID, formula); appErr != nil {
+			return nil, appErr
+		}
+
+		if appErr := a.checkExpressionFormula(ctx, tableID, formula); appErr != nil {
 			return nil, appErr
 		}
 	}

@@ -1928,6 +1928,18 @@
     "translation": "Formula ir nepilnīga vai nederīga."
   },
   {
+    "id": "workspace.field_formula_ends_too_early",
+    "translation": "Formula beidzas par agru: kaut kas trūkst"
+  },
+  {
+    "id": "workspace.field_formula_unknown_function",
+    "translation": "Nezināma funkcija \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.field_formula_unknown_field",
+    "translation": "Nav lauka ar nosaukumu \"{{.Name}}\""
+  },
+  {
     "id": "workspace.rollup_sources_failed",
     "translation": "Neizdevās ielādēt, ko var izmantot saistīto rindu kolonna."
   },

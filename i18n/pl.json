@@ -1928,6 +1928,18 @@
     "translation": "Formuła jest niekompletna lub nieprawidłowa."
   },
   {
+    "id": "workspace.field_formula_ends_too_early",
+    "translation": "Formuła kończy się za wcześnie: czegoś brakuje"
+  },
+  {
+    "id": "workspace.field_formula_unknown_function",
+    "translation": "Nieznana funkcja \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.field_formula_unknown_field",
+    "translation": "Brak pola o nazwie \"{{.Name}}\""
+  },
+  {
     "id": "workspace.rollup_sources_failed",
     "translation": "Nie udało się wczytać danych, z których może korzystać kolumna powiązanych wierszy."
   },

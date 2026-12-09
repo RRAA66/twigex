@@ -1988,6 +1988,18 @@
     "translation": "The formula is incomplete or not valid."
   },
   {
+    "id": "workspace.field_formula_ends_too_early",
+    "translation": "Formula ends too early: something is missing"
+  },
+  {
+    "id": "workspace.field_formula_unknown_function",
+    "translation": "Unknown function \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.field_formula_unknown_field",
+    "translation": "No field named \"{{.Name}}\""
+  },
+  {
     "id": "workspace.rollup_sources_failed",
     "translation": "Failed to load what a linked-rows column can use."
   },

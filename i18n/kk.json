@@ -1928,6 +1928,18 @@
     "translation": "Формула толық емес немесе жарамсыз."
   },
   {
+    "id": "workspace.field_formula_ends_too_early",
+    "translation": "Формула тым ерте аяқталды: бірдеңе жетіспейді"
+  },
+  {
+    "id": "workspace.field_formula_unknown_function",
+    "translation": "Белгісіз функция \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.field_formula_unknown_field",
+    "translation": "\"{{.Name}}\" деген өріс жоқ"
+  },
+  {
     "id": "workspace.rollup_sources_failed",
     "translation": "Байланысты жолдар бағанына қолдануға болатын деректерді жүктеу мүмкін болмады."
   },

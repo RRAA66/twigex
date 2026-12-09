@@ -786,6 +786,30 @@ func TestAFormulaThatCannotWorkIsRefused(t *testing.T) {
 	}
 }
 
+func TestAnExpressionThatCannotWorkIsRefusedWithWhatTheEditorSays(t *testing.T) {
+	a, _ := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}
+
+	for source, id := range map[string]string{
+		"ROUND(1,":     "workspace.field_formula_ends_too_early",
+		"FOO(1)":       "workspace.field_formula_unknown_function",
+		"[nope] + 1":   "workspace.field_formula_unknown_field",
+		"1 # 2":        "workspace.field_formula_invalid",
+		"ROUND([name]": "workspace.field_formula_ends_too_early",
+	} {
+		formula := &model.FormulaSpec{Type: "expression", Source: source}
+		appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", formula, workspaceAdmin)
+		if appErr == nil || appErr.ID != id || appErr.Status != http.StatusBadRequest {
+			t.Errorf("%q: got %v, want %s", source, appErr, id)
+		}
+	}
+
+	ok := &model.FormulaSpec{Type: "expression", Source: "ROUND([name], 2)"}
+	if appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", ok, workspaceAdmin); appErr != nil {
+		t.Errorf("a good formula was refused: %v", appErr)
+	}
+}
+
 type fakeRuledFieldDeleteStore struct{ fakeFieldDeleteStore }
 
 func (fakeRuledFieldDeleteStore) DeleteTableField(_, _, _, _ string) error {
