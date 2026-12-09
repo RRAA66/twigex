@@ -205,30 +205,26 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 	return aggregate, numeric, nil
 }
 
-// GetRollupParents gives, by table, the rows whose rollups or lookups read the
-// given rows of sourceTableID, as the links stand now.
-func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error) {
-	parents := map[string][]string{}
-	if len(rowIDs) == 0 {
-		return parents, nil
-	}
+// rollupHolder is a rollup or lookup and the table that has it.
+type rollupHolder struct {
+	tableID string
+	spec    model.RollupSpec
+}
 
+// rollupHolders lists the rollups and lookups that read sourceTableID.
+func (w *workspaceRepository) rollupHolders(ctx context.Context, sourceTableID string) ([]rollupHolder, error) {
 	found, err := w.Db.QueryContext(ctx, `SELECT table_id, formula FROM workspace_fields
 		WHERE field_type = 'calculations' AND deleted_at = 0 AND formula LIKE '%"rollup"%' AND formula LIKE ?`, "%"+sourceTableID+"%")
 	if err != nil {
 		return nil, err
 	}
 
-	type holder struct {
-		tableID string
-		spec    model.RollupSpec
-	}
+	defer found.Close()
 
-	var holders []holder
+	var holders []rollupHolder
 	for found.Next() {
 		var tableID, text string
 		if err := found.Scan(&tableID, &text); err != nil {
-			found.Close()
 			return nil, err
 		}
 
@@ -238,12 +234,41 @@ func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableI
 		}
 
 		if spec, ok := f.Rollup(); ok && spec.TableID == sourceTableID {
-			holders = append(holders, holder{tableID, spec})
+			holders = append(holders, rollupHolder{tableID, spec})
 		}
 	}
 
-	found.Close()
-	if err := found.Err(); err != nil {
+	return holders, found.Err()
+}
+
+// GetRollupTables lists the tables whose rollups or lookups read
+// sourceTableID.
+func (w *workspaceRepository) GetRollupTables(ctx context.Context, sourceTableID string) ([]string, error) {
+	holders, err := w.rollupHolders(ctx, sourceTableID)
+	if err != nil {
+		return nil, err
+	}
+
+	var tables []string
+	for _, h := range holders {
+		if !slices.Contains(tables, h.tableID) {
+			tables = append(tables, h.tableID)
+		}
+	}
+
+	return tables, nil
+}
+
+// GetRollupParents gives, by table, the rows whose rollups or lookups read the
+// given rows of sourceTableID, as the links stand now.
+func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error) {
+	parents := map[string][]string{}
+	if len(rowIDs) == 0 {
+		return parents, nil
+	}
+
+	holders, err := w.rollupHolders(ctx, sourceTableID)
+	if err != nil {
 		return nil, err
 	}
 

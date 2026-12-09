@@ -340,9 +340,56 @@ func (a *App) storeRowFormulas(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
+// publishStoredValuesRefreshed has the viewers of a table read its rows
+// again, and the viewers of the tables whose totals, rollups or lookups read
+// it, directly or through others, as what those show may have changed too.
 func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tableID string, fields []string) {
+	if a.Server.NotificationHub == nil {
+		return
+	}
+
 	a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"fields": fields}})
+
+	reached := map[string]bool{tableID: true}
+	next := []string{tableID}
+	for len(next) > 0 {
+		source := next[0]
+		next = next[1:]
+
+		for _, dependent := range a.tablesReading(ctx, source) {
+			if reached[dependent] {
+				continue
+			}
+
+			reached[dependent] = true
+			next = append(next, dependent)
+			a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: dependent,
+				data: map[string]any{"fields": []string{}}})
+		}
+	}
+}
+
+// tablesReading lists the tables whose rows show values of tableID's rows:
+// the parent its lines total into, and those with rollups or lookups of it.
+func (a *App) tablesReading(ctx context.Context, tableID string) []string {
+	tables, err := a.Store.Workspace.GetRollupTables(ctx, tableID)
+	if err != nil {
+		tlog.Warnw("Failed to find the tables whose rollups read a table", "table_id", tableID, "error", err)
+	}
+
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules to find its parent", "table_id", tableID, "error", err)
+	}
+
+	for _, r := range rules {
+		if r.TableID == tableID && r.LinesOfTableID != "" && !slices.Contains(tables, r.LinesOfTableID) {
+			tables = append(tables, r.LinesOfTableID)
+		}
+	}
+
+	return tables
 }
 
 // readers lists name and the calculations that read it, directly or

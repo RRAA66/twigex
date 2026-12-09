@@ -66,30 +66,32 @@ func (c clerkAccess) RowScopes(tableID string) []model.RowScope {
 }
 
 type realtimeScene struct {
-	t        *testing.T
-	a        *App
-	db       *sql.DB
-	ws       string
-	boss     model.User
-	clerk    model.User
-	viewer   model.User
-	clients  map[string]*Client
-	orders   string
-	lines    string
-	order    string // the lines' link to their order
-	price    string
-	qty      string
-	amount   string // qty * price
-	doubled  string // amount * 2, through another calculation
-	net      string // the order's total of its lines' amounts
-	priced   string // the order's rollup of its lines' prices
-	count    string // the order's rollup counting its lines
-	perLine  string // prices / count, a calculation over rollups
-	tenfold  string // count * 10, a calculation over a rollup the clerk sees
-	products string
-	shown    map[string][]string // the fields compared, by table
-	orderIDs []string
-	lineIDs  []string
+	t           *testing.T
+	a           *App
+	db          *sql.DB
+	ws          string
+	boss        model.User
+	clerk       model.User
+	viewer      model.User
+	clients     map[string]*Client
+	orders      string
+	lines       string
+	order       string // the lines' link to their order
+	price       string
+	qty         string
+	amount      string // qty * price
+	doubled     string // amount * 2, through another calculation
+	net         string // the order's total of its lines' amounts
+	priced      string // the order's rollup of its lines' prices
+	count       string // the order's rollup counting its lines
+	perLine     string // prices / count, a calculation over rollups
+	tenfold     string // count * 10, a calculation over a rollup the clerk sees
+	products    string
+	productLink string
+	listPrice   string
+	shown       map[string][]string // the fields compared, by table
+	orderIDs    []string
+	lineIDs     []string
 }
 
 // newRealtimeScene makes orders with their lines; withRollups adds the
@@ -403,6 +405,39 @@ func (s *realtimeScene) open() map[string]map[string]grid {
 	return open
 }
 
+// addProducts gives every line a product, with rollups of the products'
+// lines, and a lookup of the lines' product price.
+func (s *realtimeScene) addProducts(names ...string) []string {
+	s.t.Helper()
+
+	s.products = s.table("Products")
+	listPrice := s.field(s.products, "decimal", "", "List price", nil)
+	productLink := s.field(s.lines, "link", s.products, "Product", nil)
+	back := s.linkBack(s.products, s.lines)
+	sold := s.field(s.products, "calculations", "", "Sold", rollupOver(s.lines, back, s.qty, "SUM"))
+	used := s.field(s.products, "calculations", "", "Used", rollupOver(s.lines, back, "", "COUNT"))
+	listed := s.field(s.lines, "calculations", "", "Listed", &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: s.products}, {Type: "link", Value: productLink}, {Type: "source", Value: listPrice}, {Type: "op", Value: "LOOKUP"},
+	}})
+
+	s.shown[s.products] = []string{"name", listPrice, sold, used}
+	s.shown[s.lines] = append(s.shown[s.lines], listed)
+	s.productLink, s.listPrice = productLink, listPrice
+
+	var ids []string
+	for _, name := range names {
+		ids = append(ids, s.task(s.products, name))
+	}
+
+	for _, line := range s.lineIDs {
+		if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.lines, line, productLink, ids[:1], nil, s.boss, false); appErr != nil {
+			s.t.Fatalf("product link: %v", appErr)
+		}
+	}
+
+	return ids
+}
+
 // settle applies what everyone heard and checks each grid against a reload,
 // and that the clerk never heard a value the price would give away.
 func (s *realtimeScene) settle(step string, open map[string]map[string]grid) {
@@ -499,6 +534,18 @@ func (s *realtimeScene) header(tableID, name string) model.WorkspaceHeaders {
 	s.t.Fatalf("no field %s in %s", name, tableID)
 
 	return model.WorkspaceHeaders{}
+}
+
+// linkedTable is the table a link or select field of tableID picks from.
+func (s *realtimeScene) linkedTable(tableID, field string) string {
+	s.t.Helper()
+
+	linked, err := s.a.Store.Workspace.GetLinkedTableID(tableID, field)
+	if err != nil {
+		s.t.Fatalf("linked table of %s: %v", field, err)
+	}
+
+	return linked
 }
 
 func (s *realtimeScene) appField(tableID, name, fieldType string) model.WorkspaceAppSectionField {
@@ -614,6 +661,62 @@ func TestARenamedFieldReachesEveryoneWhoSeesItsTable(t *testing.T) {
 	if got := renamed(s.clerk); !slices.Equal(got, both[:1]) {
 		t.Errorf("clerk heard %v, want only the quantity's new name, as the price is hidden", got)
 	}
+}
+
+func TestEveryGridMatchesAReloadAfterAFormulaChanges(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	open := s.open()
+
+	formula := &model.FormulaSpec{Type: "expression", Source: "[" + s.qty + "] * [" + s.price + "] * 3"}
+	if appErr := s.a.UpdateCalculationsField(context.Background(), s.ws, s.lines, s.amount, formula, s.boss); appErr != nil {
+		t.Fatalf("formula: %v", appErr)
+	}
+
+	s.settle("boss changes the amount's formula", open)
+}
+
+// Renaming an option a calculation reads stores the calculation again, and
+// a total of it in the orders with it.
+func TestEveryGridMatchesAReloadAfterAnOptionIsRenamed(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	ctx := context.Background()
+
+	kind := s.field(s.lines, "single select", "", "Kind", nil)
+	big, appErr := s.a.AddFieldValue(ctx, s.ws, s.lines, "Big", kind, s.boss)
+	if appErr != nil {
+		t.Fatalf("option: %v", appErr)
+	}
+
+	bonus := s.field(s.lines, "calculations", "", "Bonus", &model.FormulaSpec{Type: "expression", Source: "IF([" + kind + "] = \"Big\", [" + s.qty + "], 0)"})
+	bonuses := s.field(s.orders, "decimal", "", "Bonuses", nil)
+	_, appErr = s.a.SaveTableRules(ctx, s.ws, s.orders, model.TableRules{Totals: []model.TableTotalRule{
+		{TargetField: s.net, LinesTableID: s.lines, SourceField: s.amount, Op: "SUM"},
+		{TargetField: bonuses, LinesTableID: s.lines, SourceField: bonus, Op: "SUM"},
+	}}, s.boss)
+	if appErr != nil {
+		t.Fatalf("totals: %v", appErr)
+	}
+
+	s.shown[s.lines] = append(s.shown[s.lines], bonus)
+	s.shown[s.orders] = append(s.shown[s.orders], bonuses)
+	s.set(s.boss, s.lines, s.lineIDs[0], kind, big.ID)
+
+	open := s.open()
+	if got := fmt.Sprint(open[s.boss.ID][s.orders][s.orderIDs[0]][bonuses]); got != "2.00" {
+		t.Fatalf("the first order's bonuses are %s, want 2.00", got)
+	}
+
+	s.set(s.boss, s.linkedTable(s.lines, kind), big.ID, "name", "Huge")
+	s.settle("boss renames the option a bonus reads", open)
+}
+
+func TestEveryGridMatchesAReloadWhenAChangeReachesManyRows(t *testing.T) {
+	s := newRealtimeScene(t, 60, 1, true)
+	products := s.addProducts("Widget")
+	open := s.open()
+
+	s.set(s.boss, s.products, products[0], s.listPrice, "99")
+	s.settle("boss prices the product all 60 lines look up", open)
 }
 
 func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {

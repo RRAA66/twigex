@@ -416,6 +416,10 @@ func (f *fakeRefreshStore) GetTableRules(context.Context, []string) ([]model.Wor
 	}}}}, nil
 }
 
+func (f *fakeRefreshStore) GetRollupTables(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func (f *fakeRefreshStore) RefreshStoredValues(_ context.Context, _ string, fields []string, after string, _ int) (string, error) {
 	f.fields = append(f.fields, fields)
 	f.after = append(f.after, after)
