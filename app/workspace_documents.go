@@ -165,6 +165,10 @@ func calculationValue(v any, fieldType string) any {
 // publishDocuments sends again the rows a save worked out besides the one
 // written: a line's parent, whose totals follow its lines.
 func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string, rowIDs []string) {
+	if a.Server.NotificationHub == nil {
+		return
+	}
+
 	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
 	if err != nil {
 		tlog.Warnw("Failed to read a table's rules to send its documents", "table_id", tableID, "error", err)
