@@ -2404,6 +2404,10 @@
     "translation": "Pola Nazwa tabeli nie można usunąć ani ukryć. Można zmienić jego nazwę."
   },
   {
+    "id": "workspace.name_column_required",
+    "translation": "Kolumna Nazwa jest wymagana i nie można jej ukryć ani usunąć."
+  },
+  {
     "id": "workspace.field_used_by_rules",
     "translation": "To pole jest używane przez reguły tabeli (pozycje, sumy, numer dokumentu, pobierane wartości lub formuła daty). Najpierw usuń je w \"Wiersze i reguły\" w menu tabeli."
   },
@@ -2626,6 +2630,14 @@
   {
     "id": "workspace.app_section_locked",
     "translation": "Nie można zmienić tej sekcji, ponieważ ma już zgłoszenia"
+  },
+  {
+    "id": "workspace.app_section_name_required",
+    "translation": "Pole Nazwa jest wymagane w naszych tabelach. Sekcja \"{{.Section}}\" musi zawierać widoczne pole Nazwa albo jej tabela musi nazywać wiersze regułą."
+  },
+  {
+    "id": "workspace.app_submit_name_required",
+    "translation": "Pole Nazwa jest wymagane w naszych tabelach. Wpisz nazwę w sekcji \"{{.Section}}\"."
   },
   {
     "id": "workspace.table_fields_failed",

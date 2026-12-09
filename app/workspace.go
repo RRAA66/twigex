@@ -2380,6 +2380,10 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 		}
 	default:
 		if viewType == "grid" {
+			if dropsNameColumn(order) {
+				return nil, nameColumnRequired()
+			}
+
 			order = withNameColumn(order)
 		}
 
@@ -4161,6 +4165,10 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 }
 
 func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID string, viewID string, displayName string, tableFieldName string, visible bool, user model.User) (*map[string]interface{}, *model.AppError) {
+	if tableFieldName == "name" && !visible {
+		return nil, nameColumnRequired()
+	}
+
 	if appErr := a.requireViewAccess(ctx, user.ID, viewID); appErr != nil {
 		return nil, appErr
 	}
@@ -4199,7 +4207,7 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	for _, item := range items {
 		if name, ok := item["name"].(string); ok && name == tableFieldName {
 			item["display_name"] = displayName
-			item["visible"] = visible || tableFieldName == "name"
+			item["visible"] = visible
 			updated = true
 			break
 		}
@@ -4225,7 +4233,7 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 		items = append(items, map[string]interface{}{
 			"name":         tableFieldName,
 			"display_name": displayName,
-			"visible":      visible || tableFieldName == "name",
+			"visible":      visible,
 			"width":        "100",
 		})
 	}
@@ -4697,7 +4705,7 @@ func (a *App) UpdateGridHeaders(ctx context.Context, workspaceID string, tableID
 	}
 
 	if !slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == "name" }) {
-		headers = append(headers, model.WorkspaceHeaders{Name: "name"})
+		return nil, nameColumnRequired()
 	}
 
 	headers = idNameFirst(headers)

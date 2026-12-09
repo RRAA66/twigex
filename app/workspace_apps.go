@@ -42,6 +42,10 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		return nil, appErr
 	}
 
+	if appErr := a.checkAppSectionNames(ctx, req.Sections, nil); appErr != nil {
+		return nil, appErr
+	}
+
 	// Its images are set through their own calls, once the app exists.
 	req.CoverImage, req.Logo = "", ""
 
@@ -482,6 +486,10 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	}
 
 	if appErr := checkAppLook(req); appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := a.checkAppSectionNames(ctx, req.Sections, current.Sections); appErr != nil {
 		return nil, appErr
 	}
 

@@ -16,6 +16,7 @@ import {
     isFieldVisible,
     recomputeSectionCalcFields,
     reduceAggregateValues,
+    sectionLacksName,
     rowFields,
     storedNumber,
     syncCrossSectionAggregation,
@@ -881,5 +882,27 @@ describe("appFieldLabel", () => {
         expect(appFieldLabel({ header_name: "name", label: "Client" }, translate)).toBe("Client");
         expect(appFieldLabel({ header_name: "qty", label: "Name" }, translate)).toBe("Name");
         expect(appFieldLabel({ header_name: "qty", label: "" }, translate)).toBe("qty");
+    });
+});
+
+describe("sectionLacksName", () => {
+    const named = { section_type: "form", fields: [{ header_name: "name", visible: true }] };
+
+    it("accepts a shown Name, a name rule and a list", () => {
+        expect(sectionLacksName(named)).toBe(false);
+        expect(
+            sectionLacksName({ section_type: "form", name_fill_field: "code", fields: [] }),
+        ).toBe(false);
+        expect(sectionLacksName({ sectionType: "list", fields: [] })).toBe(false);
+    });
+
+    it("flags a section with no Name or a hidden one and no rule", () => {
+        expect(sectionLacksName({ section_type: "form", fields: [] })).toBe(true);
+        expect(
+            sectionLacksName({
+                section_type: "repeating",
+                fields: [{ header_name: "name", visible: false }],
+            }),
+        ).toBe(true);
     });
 });

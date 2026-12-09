@@ -162,6 +162,21 @@ export function usePublicAppSubmit(sections) {
                     }
                 }
 
+                // Every row gets a Name: the table's rule gives it, or the
+                // submitter does. The server refuses a row without one.
+                if (
+                    !section.name_fill_field &&
+                    section.fields.some(
+                        (f) => f.header_name === "name" && f.visible && !f.read_only,
+                    ) &&
+                    isEmpty(row.name) &&
+                    !fieldErrors[`${section.id}.${rowIdx}.name`]
+                ) {
+                    fieldErrors[`${section.id}.${rowIdx}.name`] = t.value(
+                        "common.error.name_required",
+                    );
+                }
+
                 // The server refuses these too; saying so at the field shows
                 // which answer to change.
                 for (const field of section.fields.filter(

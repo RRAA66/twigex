@@ -329,6 +329,14 @@ function displayValueOf(val) {
     return item;
 }
 
+// A section that adds rows to a table that names none by a rule needs the
+// Name field shown: every row gets a Name, and the submitter gives it.
+export function sectionLacksName(section) {
+    if (sectionType(section) === "list" || nameFillField(section)) return false;
+
+    return !(section.fields || []).some((f) => headerKey(f) === "name" && f.visible !== false);
+}
+
 export function syncNameFill(dataStore, sections) {
     for (const section of sections) {
         const fillSectionId = nameFillSectionId(section);

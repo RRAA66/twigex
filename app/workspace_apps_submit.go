@@ -399,6 +399,10 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 			}
 		}
 
+		if appErr := checkAppRowName(section, row.fields); appErr != nil {
+			return nil, appErr
+		}
+
 		if appErr := a.checkAppRowValues(ctx, user, section, row.fields); appErr != nil {
 			return nil, appErr
 		}

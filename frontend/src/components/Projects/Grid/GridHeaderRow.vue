@@ -212,7 +212,8 @@ const saveHeaderValue = (index) => {
             view_id: props.viewId || route.params.fid,
             header_name: editableHeader.header_name,
             display_name: valueToSave,
-            visible: headers.value[index].visible,
+            // The Name is always shown; the server refuses a request that hides it.
+            visible: headerName === "name" || headers.value[index].visible,
         })
         .then(() => {
             editableHeader.index = null;

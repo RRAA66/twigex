@@ -48,6 +48,18 @@ function iconButton(w, label) {
 }
 
 describe("AppSectionCard", () => {
+    it("warns before saving when the section shows no Name and no rule names the rows", () => {
+        const hidden = { ...invoices, fields: [{ ...invoices.fields[0], visible: false }] };
+
+        expect(mountCard().text()).not.toContain("The Name field is required in our tables");
+        expect(mountCard({ section: hidden }).text()).toContain(
+            "The Name field is required in our tables",
+        );
+        expect(mountCard({ section: { ...hidden, nameFillField: "code" } }).text()).not.toContain(
+            "The Name field is required in our tables",
+        );
+    });
+
     // Without the fallback the browser's own drag drops a quickly dragged
     // field one place off.
     it("drags fields with the mouse rather than the browser's drag and drop", () => {

@@ -81,6 +81,14 @@
             </div>
         </div>
 
+        <p
+            v-if="lacksName"
+            class="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800"
+            role="alert"
+        >
+            {{ t("projects.app_builder.section.name_missing") }}
+        </p>
+
         <AppSectionOptions
             :section="section"
             @update="emit('updateSection', section.id, $event)"
@@ -127,6 +135,7 @@ import { t } from "@/i18n/index.js";
 import BaseSelect from "@/components/BaseSelect.vue";
 import AppFieldRow from "@/components/Projects/AppBuilder/AppFieldRow.vue";
 import AppSectionOptions from "@/components/Projects/AppBuilder/AppSectionOptions.vue";
+import { sectionLacksName } from "@/utils/projects/appSectionSync";
 
 const props = defineProps({
     section: {
@@ -167,6 +176,8 @@ const emit = defineEmits([
     "remove",
     "applyView",
 ]);
+
+const lacksName = computed(() => sectionLacksName(props.section));
 
 const renamed = computed(() => {
     const title = (props.section.title || "").trim();

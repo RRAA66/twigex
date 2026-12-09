@@ -127,11 +127,37 @@ describe("useAppBuilder", () => {
         expect(appService.updateWorkspaceApp).not.toHaveBeenCalled();
     });
 
+    it("does not save a section that has no Name and no name rule, and says which", async () => {
+        const saved = {
+            id: "a1",
+            name: "App",
+            sections: [{ id: "s1", table_id: "t1", table_display_name: "Orders", fields: [] }],
+        };
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: saved });
+
+        const { builder } = setup();
+
+        await flushPromises();
+        await builder.saveApp();
+
+        expect(appService.updateWorkspaceApp).not.toHaveBeenCalled();
+        expect(builder.nameFillErrors.s1).toBe(true);
+        expect(useAlertStore().message).toContain("Orders");
+    });
+
     it("keeps a section's own workspace when the app is saved again", async () => {
         const saved = {
             id: "a1",
             name: "App",
-            sections: [{ id: "s1", table_id: "t1", workspace_id: "other", fields: [] }],
+            sections: [
+                {
+                    id: "s1",
+                    table_id: "t1",
+                    workspace_id: "other",
+                    fields: [{ header_name: "name", visible: true }],
+                },
+            ],
         };
 
         appService.getWorkspaceApp.mockResolvedValue({ data: saved });
@@ -157,14 +183,14 @@ describe("useAppBuilder", () => {
                     table_id: "t1",
                     name: "Invoice",
                     table_display_name: "Sales invoices",
-                    fields: [],
+                    fields: [{ header_name: "name", visible: true }],
                 },
                 {
                     id: "s2",
                     table_id: "t2",
                     name: "Items",
                     table_display_name: "Invoice items",
-                    fields: [],
+                    fields: [{ header_name: "name", visible: true }],
                 },
             ],
         };
