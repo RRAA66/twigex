@@ -4672,5 +4672,1035 @@
         },
         "ok": true,
         "want": "12"
+    },
+    {
+        "name": "EXP(0)",
+        "source": "EXP(0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "EXP(1)",
+        "source": "EXP(1)",
+        "ok": true,
+        "want": 2.71828182845905
+    },
+    {
+        "name": "EXP(-1)",
+        "source": "EXP(-1)",
+        "ok": true,
+        "want": 0.367879441171442
+    },
+    {
+        "name": "EXP(2)",
+        "source": "EXP(2)",
+        "ok": true,
+        "want": 7.38905609893065
+    },
+    {
+        "name": "EXP(0.5)",
+        "source": "EXP(0.5)",
+        "ok": true,
+        "want": 1.64872127070013
+    },
+    {
+        "name": "EXP(10)",
+        "source": "EXP(10)",
+        "ok": true,
+        "want": 22026.4657948067
+    },
+    {
+        "name": "EXP(710)",
+        "source": "EXP(710)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "EXP(-1000)",
+        "source": "EXP(-1000)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "EXP(\"x\")",
+        "source": "EXP(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EXP([a]) unset a",
+        "source": "EXP([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "EXP(\"1,5\")",
+        "source": "EXP(\"1,5\")",
+        "ok": true,
+        "want": 4.48168907033806
+    },
+    {
+        "name": "EXP(1/0)",
+        "source": "EXP(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LN(1)",
+        "source": "LN(1)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "LN(10)",
+        "source": "LN(10)",
+        "ok": true,
+        "want": 2.30258509299405
+    },
+    {
+        "name": "LN(0.5)",
+        "source": "LN(0.5)",
+        "ok": true,
+        "want": -0.693147180559945
+    },
+    {
+        "name": "LN(100)",
+        "source": "LN(100)",
+        "ok": true,
+        "want": 4.60517018598809
+    },
+    {
+        "name": "LN(0)",
+        "source": "LN(0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LN(-1)",
+        "source": "LN(-1)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LN([a]) unset a",
+        "source": "LN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LN(\"a\")",
+        "source": "LN(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LN(EXP(2))",
+        "source": "LN(EXP(2))",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "LN(1/0)",
+        "source": "LN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LOG(100)",
+        "source": "LOG(100)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "LOG(8, 2)",
+        "source": "LOG(8, 2)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG(1000)",
+        "source": "LOG(1000)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG(0.001)",
+        "source": "LOG(0.001)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "LOG(1, 10)",
+        "source": "LOG(1, 10)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "LOG(10, 1)",
+        "source": "LOG(10, 1)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LOG(-1)",
+        "source": "LOG(-1)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(10, 0)",
+        "source": "LOG(10, 0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(10, -2)",
+        "source": "LOG(10, -2)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(81, 3)",
+        "source": "LOG(81, 3)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "LOG(1024, 2)",
+        "source": "LOG(1024, 2)",
+        "ok": true,
+        "want": 10
+    },
+    {
+        "name": "LOG(\"x\")",
+        "source": "LOG(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LOG(5)",
+        "source": "LOG(5)",
+        "ok": true,
+        "want": 0.698970004336019
+    },
+    {
+        "name": "LOG(100, \"x\")",
+        "source": "LOG(100, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LOG(0)",
+        "source": "LOG(0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG(125, 5)",
+        "source": "LOG(125, 5)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG(1/0)",
+        "source": "LOG(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "LOG10(1000)",
+        "source": "LOG10(1000)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "LOG10(0.01)",
+        "source": "LOG10(0.01)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "LOG10(0)",
+        "source": "LOG10(0)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG10(-5)",
+        "source": "LOG10(-5)",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "LOG10(1)",
+        "source": "LOG10(1)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "LOG10(2)",
+        "source": "LOG10(2)",
+        "ok": true,
+        "want": 0.301029995663981
+    },
+    {
+        "name": "LOG10(\"a\")",
+        "source": "LOG10(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "LOG10(1000000)",
+        "source": "LOG10(1000000)",
+        "ok": true,
+        "want": 6
+    },
+    {
+        "name": "LOG10([a]) unset a",
+        "source": "LOG10([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "SIGN(-5)",
+        "source": "SIGN(-5)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "SIGN(0)",
+        "source": "SIGN(0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SIGN(3.2)",
+        "source": "SIGN(3.2)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SIGN([a]) unset a",
+        "source": "SIGN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SIGN(\"-0.5\")",
+        "source": "SIGN(\"-0.5\")",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "SIGN(\"x\")",
+        "source": "SIGN(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SIGN(-0)",
+        "source": "SIGN(-0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "SIGN(TRUE())",
+        "source": "SIGN(TRUE())",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SIGN(0.0000001)",
+        "source": "SIGN(0.0000001)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SIGN(1/0)",
+        "source": "SIGN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "TRUNC(3.7)",
+        "source": "TRUNC(3.7)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "TRUNC(-3.7)",
+        "source": "TRUNC(-3.7)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "TRUNC(3.14159, 2)",
+        "source": "TRUNC(3.14159, 2)",
+        "ok": true,
+        "want": 3.14
+    },
+    {
+        "name": "TRUNC(-3.14159, 2)",
+        "source": "TRUNC(-3.14159, 2)",
+        "ok": true,
+        "want": -3.14
+    },
+    {
+        "name": "TRUNC(1234, -2)",
+        "source": "TRUNC(1234, -2)",
+        "ok": true,
+        "want": 1200
+    },
+    {
+        "name": "TRUNC(-1234, -2)",
+        "source": "TRUNC(-1234, -2)",
+        "ok": true,
+        "want": -1200
+    },
+    {
+        "name": "TRUNC(0.5)",
+        "source": "TRUNC(0.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "TRUNC(-0.5)",
+        "source": "TRUNC(-0.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "TRUNC(2.9999999999999996)",
+        "source": "TRUNC(2.9999999999999996)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "TRUNC([a]) unset a",
+        "source": "TRUNC([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "TRUNC(\"x\")",
+        "source": "TRUNC(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TRUNC(5.5, \"x\")",
+        "source": "TRUNC(5.5, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TRUNC(8.9, 0)",
+        "source": "TRUNC(8.9, 0)",
+        "ok": true,
+        "want": 8
+    },
+    {
+        "name": "TRUNC(12345.6789, 10)",
+        "source": "TRUNC(12345.6789, 10)",
+        "ok": true,
+        "want": 12345.6789
+    },
+    {
+        "name": "TRUNC(1/0)",
+        "source": "TRUNC(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "EVEN(1.5)",
+        "source": "EVEN(1.5)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(3)",
+        "source": "EVEN(3)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "EVEN(2)",
+        "source": "EVEN(2)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(-1)",
+        "source": "EVEN(-1)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN(-2)",
+        "source": "EVEN(-2)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN(0)",
+        "source": "EVEN(0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "EVEN(2.1)",
+        "source": "EVEN(2.1)",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "EVEN(-1.5)",
+        "source": "EVEN(-1.5)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN(0.1)",
+        "source": "EVEN(0.1)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(-0.1)",
+        "source": "EVEN(-0.1)",
+        "ok": true,
+        "want": -2
+    },
+    {
+        "name": "EVEN([a]) unset a",
+        "source": "EVEN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "EVEN(\"a\")",
+        "source": "EVEN(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EVEN(2.0000000000000004)",
+        "source": "EVEN(2.0000000000000004)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "EVEN(-3.5)",
+        "source": "EVEN(-3.5)",
+        "ok": true,
+        "want": -4
+    },
+    {
+        "name": "EVEN(1/0)",
+        "source": "EVEN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "ODD(1.5)",
+        "source": "ODD(1.5)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(3)",
+        "source": "ODD(3)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(2)",
+        "source": "ODD(2)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(-1)",
+        "source": "ODD(-1)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "ODD(-2)",
+        "source": "ODD(-2)",
+        "ok": true,
+        "want": -3
+    },
+    {
+        "name": "ODD(0)",
+        "source": "ODD(0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "ODD(2.1)",
+        "source": "ODD(2.1)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "ODD(-0.1)",
+        "source": "ODD(-0.1)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "ODD([a]) unset a",
+        "source": "ODD([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "ODD(0.5)",
+        "source": "ODD(0.5)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "ODD(\"a\")",
+        "source": "ODD(\"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "ODD(-3.5)",
+        "source": "ODD(-3.5)",
+        "ok": true,
+        "want": -5
+    },
+    {
+        "name": "ODD(1/0)",
+        "source": "ODD(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "PI()",
+        "source": "PI()",
+        "ok": true,
+        "want": 3.141592653589793
+    },
+    {
+        "name": "PI() * 2",
+        "source": "PI() * 2",
+        "ok": true,
+        "want": 6.283185307179586
+    },
+    {
+        "name": "ROUND(PI(), 2)",
+        "source": "ROUND(PI(), 2)",
+        "ok": true,
+        "want": 3.14
+    },
+    {
+        "name": "PI(5)",
+        "source": "PI(5)",
+        "ok": true,
+        "want": 3.141592653589793
+    },
+    {
+        "name": "PI() + \"x\"",
+        "source": "PI() + \"x\"",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MEDIAN(1, 3, 2)",
+        "source": "MEDIAN(1, 3, 2)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN(1, 2, 3, 4)",
+        "source": "MEDIAN(1, 2, 3, 4)",
+        "ok": true,
+        "want": 2.5
+    },
+    {
+        "name": "MEDIAN(5)",
+        "source": "MEDIAN(5)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "MEDIAN()",
+        "source": "MEDIAN()",
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "MEDIAN(-1, -5, 3)",
+        "source": "MEDIAN(-1, -5, 3)",
+        "ok": true,
+        "want": -1
+    },
+    {
+        "name": "MEDIAN([a], [b], [c]) with {\"a\":\"1\",\"b\":\"10\",\"c\":\"3\"}",
+        "source": "MEDIAN([a], [b], [c])",
+        "fields": {
+            "a": "1",
+            "b": "10",
+            "c": "3"
+        },
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "MEDIAN([a], [b]) with {\"a\":\"4\"} unset b",
+        "source": "MEDIAN([a], [b])",
+        "fields": {
+            "a": "4"
+        },
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "MEDIAN([a], [b]) with {\"a\":\"x\",\"b\":\"2\"}",
+        "source": "MEDIAN([a], [b])",
+        "fields": {
+            "a": "x",
+            "b": "2"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN([a]) unset a",
+        "source": "MEDIAN([a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "MEDIAN(\"x\")",
+        "source": "MEDIAN(\"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "MEDIAN(1/0)",
+        "source": "MEDIAN(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "MEDIAN(1, 2)",
+        "source": "MEDIAN(1, 2)",
+        "ok": true,
+        "want": 1.5
+    },
+    {
+        "name": "MEDIAN(1, 2, \"3\")",
+        "source": "MEDIAN(1, 2, \"3\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN(10, 2, 33, 4, 5)",
+        "source": "MEDIAN(10, 2, 33, 4, 5)",
+        "ok": true,
+        "want": 5
+    },
+    {
+        "name": "MEDIAN([a], [b]) with {\"a\":\"1,5\",\"b\":\"1.5\"}",
+        "source": "MEDIAN([a], [b])",
+        "fields": {
+            "a": "1,5",
+            "b": "1.5"
+        },
+        "ok": true,
+        "want": 1.5
+    },
+    {
+        "name": "MEDIAN(3, 1, 2, 2)",
+        "source": "MEDIAN(3, 1, 2, 2)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "MEDIAN(-2.5, 2.5)",
+        "source": "MEDIAN(-2.5, 2.5)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(1, 2, 3)",
+        "source": "COUNT(1, 2, 3)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "COUNT()",
+        "source": "COUNT()",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT([a], [b], [c]) with {\"a\":\"5\",\"c\":\"x\"} unset b",
+        "source": "COUNT([a], [b], [c])",
+        "fields": {
+            "a": "5",
+            "c": "x"
+        },
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(1, \"x\")",
+        "source": "COUNT(1, \"x\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(TRUE())",
+        "source": "COUNT(TRUE())",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(1/0)",
+        "source": "COUNT(1/0)",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(DATE(2026, 1, 1))",
+        "source": "COUNT(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT([d]) with {\"d\":\"2026-03-15\"}",
+        "source": "COUNT([d])",
+        "fields": {
+            "d": "2026-03-15"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(\"1,5\")",
+        "source": "COUNT(\"1,5\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNT(\"\")",
+        "source": "COUNT(\"\")",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(\"3\", \"4\", \"z\")",
+        "source": "COUNT(\"3\", \"4\", \"z\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNT([a], [b]) unset a,b",
+        "source": "COUNT([a], [b])",
+        "unset": [
+            "a",
+            "b"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNT(0, 0)",
+        "source": "COUNT(0, 0)",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNT([a]) with {\"a\":\"€12\"}",
+        "source": "COUNT([a])",
+        "fields": {
+            "a": "€12"
+        },
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA(1, \"\", [a]) unset a",
+        "source": "COUNTA(1, \"\", [a])",
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNTA()",
+        "source": "COUNTA()",
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA([a], [b]) with {\"a\":\"x\",\"b\":\"y\"}",
+        "source": "COUNTA([a], [b])",
+        "fields": {
+            "a": "x",
+            "b": "y"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "COUNTA(1/0)",
+        "source": "COUNTA(1/0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA(TRUE())",
+        "source": "COUNTA(TRUE())",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA([a], [b]) unset a,b",
+        "source": "COUNTA([a], [b])",
+        "unset": [
+            "a",
+            "b"
+        ],
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA([a]) with {\"a\":\"\"}",
+        "source": "COUNTA([a])",
+        "fields": {
+            "a": ""
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA([a]) with {\"a\":null}",
+        "source": "COUNTA([a])",
+        "fields": {
+            "a": null
+        },
+        "ok": true,
+        "want": 0
+    },
+    {
+        "name": "COUNTA(0)",
+        "source": "COUNTA(0)",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "COUNTA([a], 1, \"x\", FALSE()) with {\"a\":\"q\"}",
+        "source": "COUNTA([a], 1, \"x\", FALSE())",
+        "fields": {
+            "a": "q"
+        },
+        "ok": true,
+        "want": 4
     }
 ]

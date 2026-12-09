@@ -1166,6 +1166,95 @@ Object.assign(BUILTIN_FUNCTIONS, {
     },
 });
 
+// Powers and logarithms are cut to 15 digits, where this engine's and Go's can
+// differ in the last.
+const cut15 = (n) => Number(n.toPrecision(15));
+
+// EVEN and ODD round away from zero to the next even or odd whole number.
+function evenOdd(odd) {
+    return (args) => {
+        const n = toNum(args[0]);
+
+        if (isFormulaError(n)) return n;
+        const abs = Math.abs(cut15(n));
+        let r = Math.ceil(abs / 2) * 2;
+
+        if (odd) {
+            r = Math.ceil(abs);
+            if (r % 2 === 0) r++;
+        }
+
+        return n < 0 ? -r : r;
+    };
+}
+
+Object.assign(BUILTIN_FUNCTIONS, {
+    EXP: (args) => {
+        const n = toNum(args[0]);
+
+        return isFormulaError(n) ? n : cut15(Math.exp(n));
+    },
+    LN: (args) => {
+        const n = toNum(args[0]);
+
+        if (isFormulaError(n)) return n;
+
+        return n <= 0 ? NUM : cut15(Math.log(n));
+    },
+    // The base is 10 when left out. A base of 1 is #DIV/0!.
+    LOG: (args) => {
+        const n = toNum(args[0]);
+        const base = isBlank(args[1]) ? 10 : toNum(args[1]);
+        const err = firstError([n, base]);
+
+        if (err) return err;
+        if (n <= 0 || base <= 0) return NUM;
+        if (base === 1) return DIV0;
+
+        return cut15(Math.log(n) / Math.log(base));
+    },
+    LOG10: (args) => {
+        const n = toNum(args[0]);
+
+        if (isFormulaError(n)) return n;
+
+        return n <= 0 ? NUM : cut15(Math.log(n) / Math.LN10);
+    },
+    SIGN: (args) => {
+        const n = toNum(args[0]);
+
+        return isFormulaError(n) ? n : Math.sign(n);
+    },
+    TRUNC: roundFn("down"),
+    EVEN: evenOdd(false),
+    ODD: evenOdd(true),
+    PI: () => Math.PI,
+    // The middle of the numbers, or the mean of the two middle ones; #NUM!
+    // where there are none.
+    MEDIAN: (args, nodes) => {
+        const nums = numbersOf(args, nodes);
+
+        if (isFormulaError(nums)) return nums;
+        if (!nums.length) return NUM;
+        nums.sort((a, b) => a - b);
+        const mid = Math.floor(nums.length / 2);
+
+        return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+    },
+    // The arguments that are numbers or dates, a number as text being one; a
+    // yes/no, an error and a blank are not.
+    COUNT: (args) =>
+        args.filter(
+            (v) =>
+                (typeof v === "number" && !Number.isNaN(v)) ||
+                v instanceof Date ||
+                (typeof v === "string" && (!Number.isNaN(readNumber(v)) || !!asDate(v))),
+        ).length,
+    // The arguments that are not blank, an error and an empty text written in
+    // the formula included.
+    COUNTA: (args) => args.filter((v) => !isBlank(v)).length,
+});
+
 // A field's value as a formula reads it: nothing typed is blank, and a list
 // of choices is its items joined by commas.
 function fieldValue(v) {
