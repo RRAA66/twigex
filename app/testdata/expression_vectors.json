@@ -2897,5 +2897,1780 @@
         "source": "SUBSTITUTE(1234, 3, \"x\")",
         "ok": true,
         "want": "12x4"
+    },
+    {
+        "name": "REPLACE(\"abcdef\", 3, 2, \"XY\")",
+        "source": "REPLACE(\"abcdef\", 3, 2, \"XY\")",
+        "ok": true,
+        "want": "abXYef"
+    },
+    {
+        "name": "REPLACE(\"abc\", 2, 0, \"-\")",
+        "source": "REPLACE(\"abc\", 2, 0, \"-\")",
+        "ok": true,
+        "want": "a-bc"
+    },
+    {
+        "name": "REPLACE(\"abc\", 10, 2, \"Z\")",
+        "source": "REPLACE(\"abc\", 10, 2, \"Z\")",
+        "ok": true,
+        "want": "abcZ"
+    },
+    {
+        "name": "REPLACE(\"abc\", 2, 100, \"\")",
+        "source": "REPLACE(\"abc\", 2, 100, \"\")",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "REPLACE(\"abc\", 0, 1, \"x\")",
+        "source": "REPLACE(\"abc\", 0, 1, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPLACE(\"abc\", 1, -1, \"x\")",
+        "source": "REPLACE(\"abc\", 1, -1, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPLACE([t], 1, 1, \"J\") with {\"t\":\"šuvums\"}",
+        "source": "REPLACE([t], 1, 1, \"J\")",
+        "fields": {
+            "t": "šuvums"
+        },
+        "ok": true,
+        "want": "Juvums"
+    },
+    {
+        "name": "REPLACE([t], 1, 0, \"x\") unset t",
+        "source": "REPLACE([t], 1, 0, \"x\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": "x"
+    },
+    {
+        "name": "REPLACE(\"a😀b\", 2, 2, \"-\")",
+        "source": "REPLACE(\"a😀b\", 2, 2, \"-\")",
+        "ok": true,
+        "want": "a-b"
+    },
+    {
+        "name": "REPLACE(1/0, 1, 1, \"x\")",
+        "source": "REPLACE(1/0, 1, 1, \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "REPLACE(\"abc\", \"x\", 1, \"y\")",
+        "source": "REPLACE(\"abc\", \"x\", 1, \"y\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPLACE(\"abc\", 1.9, 1.9, \"X\")",
+        "source": "REPLACE(\"abc\", 1.9, 1.9, \"X\")",
+        "ok": true,
+        "want": "Xbc"
+    },
+    {
+        "name": "REPLACE(12345, 2, 3, \"-\")",
+        "source": "REPLACE(12345, 2, 3, \"-\")",
+        "ok": true,
+        "want": "1-5"
+    },
+    {
+        "name": "REPT(\"ab\", 3)",
+        "source": "REPT(\"ab\", 3)",
+        "ok": true,
+        "want": "ababab"
+    },
+    {
+        "name": "REPT(\"ab\", 0)",
+        "source": "REPT(\"ab\", 0)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REPT(\"\", 5)",
+        "source": "REPT(\"\", 5)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REPT(\"ab\", -1)",
+        "source": "REPT(\"ab\", -1)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPT(\"ab\", 2.9)",
+        "source": "REPT(\"ab\", 2.9)",
+        "ok": true,
+        "want": "abab"
+    },
+    {
+        "name": "REPT(\"😀\", 2)",
+        "source": "REPT(\"😀\", 2)",
+        "ok": true,
+        "want": "😀😀"
+    },
+    {
+        "name": "LEN(REPT(\"a\", 32767))",
+        "source": "LEN(REPT(\"a\", 32767))",
+        "ok": true,
+        "want": 32767
+    },
+    {
+        "name": "REPT(\"ab\", 16384)",
+        "source": "REPT(\"ab\", 16384)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPT([t], 2) unset t",
+        "source": "REPT([t], 2)",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REPT(\"a\", \"x\")",
+        "source": "REPT(\"a\", \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REPT(\"-\", 1/0)",
+        "source": "REPT(\"-\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "SEARCH(\"B\", \"abc\")",
+        "source": "SEARCH(\"B\", \"abc\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "SEARCH(\"b\", \"ABC\", 3)",
+        "source": "SEARCH(\"b\", \"ABC\", 3)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"c\", \"abc\", 3)",
+        "source": "SEARCH(\"c\", \"abc\", 3)",
+        "ok": true,
+        "want": 3
+    },
+    {
+        "name": "SEARCH(\"z\", \"abc\")",
+        "source": "SEARCH(\"z\", \"abc\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"\", \"abc\")",
+        "source": "SEARCH(\"\", \"abc\")",
+        "ok": true,
+        "want": 1
+    },
+    {
+        "name": "SEARCH(\"Ā\", \"aššā\")",
+        "source": "SEARCH(\"Ā\", \"aššā\")",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "SEARCH(\"ß\", \"STRASSE\")",
+        "source": "SEARCH(\"ß\", \"STRASSE\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"σ\", \"ΟΔΥΣΣΕΥΣ\")",
+        "source": "SEARCH(\"σ\", \"ΟΔΥΣΣΕΥΣ\")",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "SEARCH(\"a\", [t]) unset t",
+        "source": "SEARCH(\"a\", [t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"x\", \"abc\", 0)",
+        "source": "SEARCH(\"x\", \"abc\", 0)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(\"😀\", \"a😀\")",
+        "source": "SEARCH(\"😀\", \"a😀\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "SEARCH(\"b\", \"a😀b\")",
+        "source": "SEARCH(\"b\", \"a😀b\")",
+        "ok": true,
+        "want": 4
+    },
+    {
+        "name": "SEARCH(\"i\", \"İ\")",
+        "source": "SEARCH(\"i\", \"İ\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "SEARCH(2, \"a2b\")",
+        "source": "SEARCH(2, \"a2b\")",
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "SEARCH(\"a\", \"abc\", 4)",
+        "source": "SEARCH(\"a\", \"abc\", 4)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "EXACT(\"a\", \"a\")",
+        "source": "EXACT(\"a\", \"a\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EXACT(\"a\", \"A\")",
+        "source": "EXACT(\"a\", \"A\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "EXACT(1, \"1\")",
+        "source": "EXACT(1, \"1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EXACT(\"\", [t]) unset t",
+        "source": "EXACT(\"\", [t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "EXACT composed and decomposed é",
+        "source": "EXACT(\"é\", \"é\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "EXACT(1/0, \"a\")",
+        "source": "EXACT(1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "EXACT(TRUE(), \"TRUE\")",
+        "source": "EXACT(TRUE(), \"TRUE\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "PROPER(\"hello wORLD\")",
+        "source": "PROPER(\"hello wORLD\")",
+        "ok": true,
+        "want": "Hello World"
+    },
+    {
+        "name": "PROPER(\"o'neil-smith 2cats\")",
+        "source": "PROPER(\"o'neil-smith 2cats\")",
+        "ok": true,
+        "want": "O'Neil-Smith 2Cats"
+    },
+    {
+        "name": "PROPER(\"ĀBOLS ŠĶĒRSLIS\")",
+        "source": "PROPER(\"ĀBOLS ŠĶĒRSLIS\")",
+        "ok": true,
+        "want": "Ābols Šķērslis"
+    },
+    {
+        "name": "PROPER(\"straße\")",
+        "source": "PROPER(\"straße\")",
+        "ok": true,
+        "want": "Straße"
+    },
+    {
+        "name": "PROPER(\"ΟΔΥΣΣΕΥΣ\")",
+        "source": "PROPER(\"ΟΔΥΣΣΕΥΣ\")",
+        "ok": true,
+        "want": "Οδυσσευσ"
+    },
+    {
+        "name": "PROPER(\"\")",
+        "source": "PROPER(\"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "PROPER([t]) unset t",
+        "source": "PROPER([t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "PROPER(123)",
+        "source": "PROPER(123)",
+        "ok": true,
+        "want": "123"
+    },
+    {
+        "name": "PROPER(\"😀abc\")",
+        "source": "PROPER(\"😀abc\")",
+        "ok": true,
+        "want": "😀Abc"
+    },
+    {
+        "name": "PROPER(1/0)",
+        "source": "PROPER(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "PROPER(\"İSTANBUL\")",
+        "source": "PROPER(\"İSTANBUL\")",
+        "ok": true,
+        "want": "İstanbul"
+    },
+    {
+        "name": "PROPER(\"мир ДРУЖБА\")",
+        "source": "PROPER(\"мир ДРУЖБА\")",
+        "ok": true,
+        "want": "Мир Дружба"
+    },
+    {
+        "name": "REGEX_MATCH(\"abc123\", \"\\\\d+\")",
+        "source": "REGEX_MATCH(\"abc123\", \"\\\\d+\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"abc\", \"\\\\d\")",
+        "source": "REGEX_MATCH(\"abc\", \"\\\\d\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"abc\", \"^b\")",
+        "source": "REGEX_MATCH(\"abc\", \"^b\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"abc\", \"c$\")",
+        "source": "REGEX_MATCH(\"abc\", \"c$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a\\nb\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a\nb"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a\\rb\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a\rb"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a.b\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a.b\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\sb\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\sb\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\sb\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\sb\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\sb\") with {\"t\":\"a\\nb\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\sb\")",
+        "fields": {
+            "t": "a\nb"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\Sb\") with {\"t\":\"a b\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\Sb\")",
+        "fields": {
+            "t": "a b"
+        },
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\\\\Sb\") with {\"t\":\"axb\"}",
+        "source": "REGEX_MATCH([t], \"a\\\\Sb\")",
+        "fields": {
+            "t": "axb"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"cat dog\", \"\\\\bdog\\\\b\")",
+        "source": "REGEX_MATCH(\"cat dog\", \"\\\\bdog\\\\b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"concat\", \"\\\\bcat\")",
+        "source": "REGEX_MATCH(\"concat\", \"\\\\bcat\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"éa\", \"\\\\ba\")",
+        "source": "REGEX_MATCH(\"éa\", \"\\\\ba\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"šūna\", \"^\\\\w+$\")",
+        "source": "REGEX_MATCH(\"šūna\", \"^\\\\w+$\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"ā\", \"^.$\")",
+        "source": "REGEX_MATCH(\"ā\", \"^.$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"😀\", \"^.$\")",
+        "source": "REGEX_MATCH(\"😀\", \"^.$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"😀\", \"^..$\")",
+        "source": "REGEX_MATCH(\"😀\", \"^..$\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"ABC\", \"abc\")",
+        "source": "REGEX_MATCH(\"ABC\", \"abc\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH(\"ABC\", \"[Aa][Bb][Cc]\")",
+        "source": "REGEX_MATCH(\"ABC\", \"[Aa][Bb][Cc]\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"cat\", \"dog|cat\")",
+        "source": "REGEX_MATCH(\"cat\", \"dog|cat\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"xyz\", \"(?:dog|cat)\")",
+        "source": "REGEX_MATCH(\"xyz\", \"(?:dog|cat)\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH([t], \"^$\") unset t",
+        "source": "REGEX_MATCH([t], \"^$\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH([t], \"a\") unset t",
+        "source": "REGEX_MATCH([t], \"a\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "LEN(REGEX_REPLACE(REPT(\"a\", 5000), \"a\", \"bb\"))",
+        "source": "LEN(REGEX_REPLACE(REPT(\"a\", 5000), \"a\", \"bb\"))",
+        "ok": true,
+        "want": 10000
+    },
+    {
+        "name": "REGEX_MATCH(REPT(\"a\", 5001), \"a\")",
+        "source": "REGEX_MATCH(REPT(\"a\", 5001), \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(REPT(\"a\", 5000), \"a\")",
+        "source": "REGEX_MATCH(REPT(\"a\", 5000), \"a\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(12345, \"^\\\\d+$\")",
+        "source": "REGEX_MATCH(12345, \"^\\\\d+$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(1/0, \"a\")",
+        "source": "REGEX_MATCH(1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"ab_1@x-y.com\", \"^[\\\\w.-]+@[\\\\w-]+\\\\.[a-z]{2,}$\")",
+        "source": "REGEX_MATCH(\"ab_1@x-y.com\", \"^[\\\\w.-]+@[\\\\w-]+\\\\.[a-z]{2,}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a-b\", \"^[a-]+-?[b]$\")",
+        "source": "REGEX_MATCH(\"a-b\", \"^[a-]+-?[b]$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a^b\", \"[\\\\^]\")",
+        "source": "REGEX_MATCH(\"a^b\", \"[\\\\^]\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a]b\", \"\\\\]\")",
+        "source": "REGEX_MATCH(\"a]b\", \"\\\\]\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a/b\", \"a/b\")",
+        "source": "REGEX_MATCH(\"a/b\", \"a/b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a/b\", \"a\\\\/b\")",
+        "source": "REGEX_MATCH(\"a/b\", \"a\\\\/b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a{b}\", \"\\\\{b\\\\}\")",
+        "source": "REGEX_MATCH(\"a{b}\", \"\\\\{b\\\\}\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a\\\\b\", \"a\\\\\\\\b\")",
+        "source": "REGEX_MATCH(\"a\\\\b\", \"a\\\\\\\\b\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"ab\", \"^(?:a|b)+$\")",
+        "source": "REGEX_MATCH(\"ab\", \"^(?:a|b)+$\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"abab\", \"^(?:ab){2}$\")",
+        "source": "REGEX_MATCH(\"abab\", \"^(?:ab){2}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"aaa\", \"^a{2,3}$\")",
+        "source": "REGEX_MATCH(\"aaa\", \"^a{2,3}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"aaaa\", \"^a{2,3}$\")",
+        "source": "REGEX_MATCH(\"aaaa\", \"^a{2,3}$\")",
+        "ok": true,
+        "want": false
+    },
+    {
+        "name": "REGEX_MATCH tab escape",
+        "source": "REGEX_MATCH([t], \"a\\\\tb\")",
+        "fields": {
+            "t": "a\tb"
+        },
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?=a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?=a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?!a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?!a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?<=a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?<=a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?<n>a)\")",
+        "source": "REGEX_MATCH(\"a\", \"(?<n>a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a)\\\\1\")",
+        "source": "REGEX_MATCH(\"a\", \"(a)\\\\1\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a**\")",
+        "source": "REGEX_MATCH(\"a\", \"a**\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a+*\")",
+        "source": "REGEX_MATCH(\"a\", \"a+*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a+)+\")",
+        "source": "REGEX_MATCH(\"a\", \"(a+)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a|b)*\")",
+        "source": "REGEX_MATCH(\"a\", \"(a|b)*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a*)*\")",
+        "source": "REGEX_MATCH(\"a\", \"(a*)*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a?)+\")",
+        "source": "REGEX_MATCH(\"a\", \"(a?)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"^*\")",
+        "source": "REGEX_MATCH(\"a\", \"^*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"$+\")",
+        "source": "REGEX_MATCH(\"a\", \"$+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\b+\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\b+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[a\")",
+        "source": "REGEX_MATCH(\"a\", \"[a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a]\")",
+        "source": "REGEX_MATCH(\"a\", \"a]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[]\")",
+        "source": "REGEX_MATCH(\"a\", \"[]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[^]\")",
+        "source": "REGEX_MATCH(\"a\", \"[^]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[b-a]\")",
+        "source": "REGEX_MATCH(\"a\", \"[b-a]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[\\\\d-z]\")",
+        "source": "REGEX_MATCH(\"a\", \"[\\\\d-z]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{2,1}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{2,1}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{\")",
+        "source": "REGEX_MATCH(\"a\", \"a{\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{x}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{x}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"{2}\")",
+        "source": "REGEX_MATCH(\"a\", \"{2}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"}\")",
+        "source": "REGEX_MATCH(\"a\", \"}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?i)a\")",
+        "source": "REGEX_MATCH(\"a\", \"(?i)a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\p{L}\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\p{L}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[[:alpha:]]\")",
+        "source": "REGEX_MATCH(\"a\", \"[[:alpha:]]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\")",
+        "source": "REGEX_MATCH(\"a\", \"\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a|*\")",
+        "source": "REGEX_MATCH(\"a\", \"a|*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(\")",
+        "source": "REGEX_MATCH(\"a\", \"(\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \")\")",
+        "source": "REGEX_MATCH(\"a\", \")\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a)\")",
+        "source": "REGEX_MATCH(\"a\", \"a)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\d{101}\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\d{101}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\x41\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\x41\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\u0041\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\u0041\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\A\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\A\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\z\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\z\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\Q\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\Q\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\-\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\-\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"\\\\D*\\\\S*(\\\\w+)+\")",
+        "source": "REGEX_MATCH(\"a\", \"\\\\D*\\\\S*(\\\\w+)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"((a)b)+\")",
+        "source": "REGEX_MATCH(\"a\", \"((a)b)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\")",
+        "source": "REGEX_MATCH(\"a\", \"(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"((((((a))))))\")",
+        "source": "REGEX_MATCH(\"a\", \"((((((a))))))\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[a-c-e]\")",
+        "source": "REGEX_MATCH(\"a\", \"[a-c-e]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[\\\\S]\")",
+        "source": "REGEX_MATCH(\"a\", \"[\\\\S]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"[\\\\W]\")",
+        "source": "REGEX_MATCH(\"a\", \"[\\\\W]\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{1001}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{1001}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(a|b)+\")",
+        "source": "REGEX_MATCH(\"a\", \"(a|b)+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"(?:a*)*\")",
+        "source": "REGEX_MATCH(\"a\", \"(?:a*)*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a?*\")",
+        "source": "REGEX_MATCH(\"a\", \"a?*\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a{2}{3}\")",
+        "source": "REGEX_MATCH(\"a\", \"a{2}{3}\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a++\")",
+        "source": "REGEX_MATCH(\"a\", \"a++\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"a\", \"a?+\")",
+        "source": "REGEX_MATCH(\"a\", \"a?+\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_MATCH(\"aa\", \"(a)+\")",
+        "source": "REGEX_MATCH(\"aa\", \"(a)+\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"aaa\", \"^(a){3}$\")",
+        "source": "REGEX_MATCH(\"aaa\", \"^(a){3}$\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_MATCH(\"a1\", \"a{1}?1\")",
+        "source": "REGEX_MATCH(\"a1\", \"a{1}?1\")",
+        "ok": true,
+        "want": true
+    },
+    {
+        "name": "REGEX_EXTRACT(\"order #4821 shipped\", \"#(\\\\d+)\")",
+        "source": "REGEX_EXTRACT(\"order #4821 shipped\", \"#(\\\\d+)\")",
+        "ok": true,
+        "want": "4821"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"abc 123 def 456\", \"\\\\d+\")",
+        "source": "REGEX_EXTRACT(\"abc 123 def 456\", \"\\\\d+\")",
+        "ok": true,
+        "want": "123"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"abc\", \"\\\\d+\")",
+        "source": "REGEX_EXTRACT(\"abc\", \"\\\\d+\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"a1b2\", \"(\\\\d)(\\\\w)\")",
+        "source": "REGEX_EXTRACT(\"a1b2\", \"(\\\\d)(\\\\w)\")",
+        "ok": true,
+        "want": "1"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"john@x.com\", \"@([\\\\w.]+)\")",
+        "source": "REGEX_EXTRACT(\"john@x.com\", \"@([\\\\w.]+)\")",
+        "ok": true,
+        "want": "x.com"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"b\", \"(x)?b\")",
+        "source": "REGEX_EXTRACT(\"b\", \"(x)?b\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"xb\", \"(x)?b\")",
+        "source": "REGEX_EXTRACT(\"xb\", \"(x)?b\")",
+        "ok": true,
+        "want": "x"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"aaa\", \"a*?\")",
+        "source": "REGEX_EXTRACT(\"aaa\", \"a*?\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"Ābols x\", \"^(\\\\S+)\")",
+        "source": "REGEX_EXTRACT(\"Ābols x\", \"^(\\\\S+)\")",
+        "ok": true,
+        "want": "Ābols"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"šūna\", \"^.\")",
+        "source": "REGEX_EXTRACT(\"šūna\", \"^.\")",
+        "ok": true,
+        "want": "š"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"a-b\", \"[a-c]-([a-c])\")",
+        "source": "REGEX_EXTRACT(\"a-b\", \"[a-c]-([a-c])\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"foo.bar\", \"\\\\.(\\\\w+)$\")",
+        "source": "REGEX_EXTRACT(\"foo.bar\", \"\\\\.(\\\\w+)$\")",
+        "ok": true,
+        "want": "bar"
+    },
+    {
+        "name": "REGEX_EXTRACT([t], \"x\") unset t",
+        "source": "REGEX_EXTRACT([t], \"x\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_EXTRACT(\"tel: +371 2000 0000\", \"\\\\+(\\\\d+)\")",
+        "source": "REGEX_EXTRACT(\"tel: +371 2000 0000\", \"\\\\+(\\\\d+)\")",
+        "ok": true,
+        "want": "371"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"2026-03-15\", \"(\\\\d{4})-(\\\\d{2})\")",
+        "source": "REGEX_EXTRACT(\"2026-03-15\", \"(\\\\d{4})-(\\\\d{2})\")",
+        "ok": true,
+        "want": "2026"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"x\", \"[\")",
+        "source": "REGEX_EXTRACT(\"x\", \"[\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_EXTRACT(\"a😀b\", \"a(.)b\")",
+        "source": "REGEX_EXTRACT(\"a😀b\", \"a(.)b\")",
+        "ok": true,
+        "want": "😀"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"aXb\", \"a(?:X)(b)\")",
+        "source": "REGEX_EXTRACT(\"aXb\", \"a(?:X)(b)\")",
+        "ok": true,
+        "want": "b"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"abc\", \"(a)|(b)\")",
+        "source": "REGEX_EXTRACT(\"abc\", \"(a)|(b)\")",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "REGEX_EXTRACT(\"b\", \"(a)|(b)\")",
+        "source": "REGEX_EXTRACT(\"b\", \"(a)|(b)\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_REPLACE(\"a1b22c333\", \"\\\\d+\", \"#\")",
+        "source": "REGEX_REPLACE(\"a1b22c333\", \"\\\\d+\", \"#\")",
+        "ok": true,
+        "want": "a#b#c#"
+    },
+    {
+        "name": "REGEX_REPLACE(\"2026-03-15\", \"(\\\\d+)-(\\\\d+)-(\\\\d+)\", \"$3.$2.$1\")",
+        "source": "REGEX_REPLACE(\"2026-03-15\", \"(\\\\d+)-(\\\\d+)-(\\\\d+)\", \"$3.$2.$1\")",
+        "ok": true,
+        "want": "15.03.2026"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"\", \"x\")",
+        "source": "REGEX_REPLACE(\"abc\", \"\", \"x\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"[$0]\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"[$0]\")",
+        "ok": true,
+        "want": "a[b]c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$$\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$$\")",
+        "ok": true,
+        "want": "a$c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$9\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$9\")",
+        "ok": true,
+        "want": "ac"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$\")",
+        "ok": true,
+        "want": "a$c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", \"$x\")",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", \"$x\")",
+        "ok": true,
+        "want": "a$xc"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"x*\", \"-\")",
+        "source": "REGEX_REPLACE(\"abc\", \"x*\", \"-\")",
+        "ok": true,
+        "want": "-a-b-c-"
+    },
+    {
+        "name": "REGEX_REPLACE(\"baaac\", \"a*\", \"-\")",
+        "source": "REGEX_REPLACE(\"baaac\", \"a*\", \"-\")",
+        "ok": true,
+        "want": "-b-c-"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaa\", \"a\", \"bb\")",
+        "source": "REGEX_REPLACE(\"aaa\", \"a\", \"bb\")",
+        "ok": true,
+        "want": "bbbbbb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"hello world\", \"o\", \"0\")",
+        "source": "REGEX_REPLACE(\"hello world\", \"o\", \"0\")",
+        "ok": true,
+        "want": "hell0 w0rld"
+    },
+    {
+        "name": "REGEX_REPLACE(\"Ābols\", \"[āĀ]\", \"a\")",
+        "source": "REGEX_REPLACE(\"Ābols\", \"[āĀ]\", \"a\")",
+        "ok": true,
+        "want": "abols"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a.b.c\", \"\\\\.\", \"\")",
+        "source": "REGEX_REPLACE(\"a.b.c\", \"\\\\.\", \"\")",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "REGEX_REPLACE(\"😀a😀\", \"😀\", \"x\")",
+        "source": "REGEX_REPLACE(\"😀a😀\", \"😀\", \"x\")",
+        "ok": true,
+        "want": "xax"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a  b   c\", \"\\\\s+\", \" \")",
+        "source": "REGEX_REPLACE(\"a  b   c\", \"\\\\s+\", \" \")",
+        "ok": true,
+        "want": "a b c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"  trim  \", \"^\\\\s+|\\\\s+$\", \"\")",
+        "source": "REGEX_REPLACE(\"  trim  \", \"^\\\\s+|\\\\s+$\", \"\")",
+        "ok": true,
+        "want": "trim"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"(b)|(x)\", \"[$1$2]\")",
+        "source": "REGEX_REPLACE(\"abc\", \"(b)|(x)\", \"[$1$2]\")",
+        "ok": true,
+        "want": "a[b]c"
+    },
+    {
+        "name": "REGEX_REPLACE(\"12345\", \"(\\\\d)(\\\\d)\", \"$2$1\")",
+        "source": "REGEX_REPLACE(\"12345\", \"(\\\\d)(\\\\d)\", \"$2$1\")",
+        "ok": true,
+        "want": "21435"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"(?:b)\", \"$1\")",
+        "source": "REGEX_REPLACE(\"abc\", \"(?:b)\", \"$1\")",
+        "ok": true,
+        "want": "ac"
+    },
+    {
+        "name": "REGEX_REPLACE(\"x\", \".\", \"$0$0\")",
+        "source": "REGEX_REPLACE(\"x\", \".\", \"$0$0\")",
+        "ok": true,
+        "want": "xx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", [t]) unset t",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", [t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": "ac"
+    },
+    {
+        "name": "REGEX_REPLACE([t], \"a\", \"b\") unset t",
+        "source": "REGEX_REPLACE([t], \"a\", \"b\")",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "REGEX_REPLACE([t], \"a.b\", \"X\") with {\"t\":\"a\\nb\"}",
+        "source": "REGEX_REPLACE([t], \"a.b\", \"X\")",
+        "fields": {
+            "t": "a\nb"
+        },
+        "ok": true,
+        "want": "a\nb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"tel 29-123\", \"[^\\\\d]\", \"\")",
+        "source": "REGEX_REPLACE(\"tel 29-123\", \"[^\\\\d]\", \"\")",
+        "ok": true,
+        "want": "29123"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"[a-]\", \"x\")",
+        "source": "REGEX_REPLACE(\"ab\", \"[a-]\", \"x\")",
+        "ok": true,
+        "want": "xb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a-b\", \"[a-]\", \"x\")",
+        "source": "REGEX_REPLACE(\"a-b\", \"[a-]\", \"x\")",
+        "ok": true,
+        "want": "xxb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"x^y\", \"[\\\\^]\", \"!\")",
+        "source": "REGEX_REPLACE(\"x^y\", \"[\\\\^]\", \"!\")",
+        "ok": true,
+        "want": "x!y"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a/b\", \"/\", \"-\")",
+        "source": "REGEX_REPLACE(\"a/b\", \"/\", \"-\")",
+        "ok": true,
+        "want": "a-b"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"a{1,2}\", \"x\")",
+        "source": "REGEX_REPLACE(\"ab\", \"a{1,2}\", \"x\")",
+        "ok": true,
+        "want": "xb"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaaa\", \"a{2}\", \"x\")",
+        "source": "REGEX_REPLACE(\"aaaa\", \"a{2}\", \"x\")",
+        "ok": true,
+        "want": "xx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaaa\", \"a{2,}?\", \"x\")",
+        "source": "REGEX_REPLACE(\"aaaa\", \"a{2,}?\", \"x\")",
+        "ok": true,
+        "want": "xx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aaa\", \"a+?\", \"x\")",
+        "source": "REGEX_REPLACE(\"aaa\", \"a+?\", \"x\")",
+        "ok": true,
+        "want": "xxx"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"(a)?b\", \"$1!\")",
+        "source": "REGEX_REPLACE(\"ab\", \"(a)?b\", \"$1!\")",
+        "ok": true,
+        "want": "a!"
+    },
+    {
+        "name": "REGEX_REPLACE(\"aab\", \"(a|ab)(b?)\", \"[$1|$2]\")",
+        "source": "REGEX_REPLACE(\"aab\", \"(a|ab)(b?)\", \"[$1|$2]\")",
+        "ok": true,
+        "want": "[a|][a|b]"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a\\\\b\", \"\\\\\\\\\", \"/\")",
+        "source": "REGEX_REPLACE(\"a\\\\b\", \"\\\\\\\\\", \"/\")",
+        "ok": true,
+        "want": "a/b"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abc\", \"b\", 1/0)",
+        "source": "REGEX_REPLACE(\"abc\", \"b\", 1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "REGEX_REPLACE(\"a\", \"a\", \"😀$0\")",
+        "source": "REGEX_REPLACE(\"a\", \"a\", \"😀$0\")",
+        "ok": true,
+        "want": "😀a"
+    },
+    {
+        "name": "REGEX_REPLACE(\"one two\", \"(\\\\w+) (\\\\w+)\", \"$2 $1\")",
+        "source": "REGEX_REPLACE(\"one two\", \"(\\\\w+) (\\\\w+)\", \"$2 $1\")",
+        "ok": true,
+        "want": "two one"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"$\", \"!\")",
+        "source": "REGEX_REPLACE(\"ab\", \"$\", \"!\")",
+        "ok": true,
+        "want": "ab!"
+    },
+    {
+        "name": "REGEX_REPLACE(\"ab\", \"^\", \"!\")",
+        "source": "REGEX_REPLACE(\"ab\", \"^\", \"!\")",
+        "ok": true,
+        "want": "!ab"
+    },
+    {
+        "name": "REGEX_REPLACE(\"a b\", \"\\\\b\", \"|\")",
+        "source": "REGEX_REPLACE(\"a b\", \"\\\\b\", \"|\")",
+        "ok": true,
+        "want": "|a| |b|"
+    },
+    {
+        "name": "REGEX_REPLACE(\"abcabc\", \"b|c\", \"\")",
+        "source": "REGEX_REPLACE(\"abcabc\", \"b|c\", \"\")",
+        "ok": true,
+        "want": "aa"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"a b&c=d/é\")",
+        "source": "ENCODE_URL_COMPONENT(\"a b&c=d/é\")",
+        "ok": true,
+        "want": "a%20b%26c%3Dd%2F%C3%A9"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"-_.!~*'()\")",
+        "source": "ENCODE_URL_COMPONENT(\"-_.!~*'()\")",
+        "ok": true,
+        "want": "-_.!~*'()"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"\")",
+        "source": "ENCODE_URL_COMPONENT(\"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT([t]) unset t",
+        "source": "ENCODE_URL_COMPONENT([t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"日本\")",
+        "source": "ENCODE_URL_COMPONENT(\"日本\")",
+        "ok": true,
+        "want": "%E6%97%A5%E6%9C%AC"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"😀\")",
+        "source": "ENCODE_URL_COMPONENT(\"😀\")",
+        "ok": true,
+        "want": "%F0%9F%98%80"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(12.5)",
+        "source": "ENCODE_URL_COMPONENT(12.5)",
+        "ok": true,
+        "want": "12.5"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"a+b\")",
+        "source": "ENCODE_URL_COMPONENT(\"a+b\")",
+        "ok": true,
+        "want": "a%2Bb"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"#?\")",
+        "source": "ENCODE_URL_COMPONENT(\"#?\")",
+        "ok": true,
+        "want": "%23%3F"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(\"%\")",
+        "source": "ENCODE_URL_COMPONENT(\"%\")",
+        "ok": true,
+        "want": "%25"
+    },
+    {
+        "name": "ENCODE_URL_COMPONENT(1/0)",
+        "source": "ENCODE_URL_COMPONENT(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\", \", TRUE(), \"a\", [b], \"c\") unset b",
+        "source": "TEXTJOIN(\", \", TRUE(), \"a\", [b], \"c\")",
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": "a, c"
+    },
+    {
+        "name": "TEXTJOIN(\", \", FALSE(), \"a\", [b], \"c\") unset b",
+        "source": "TEXTJOIN(\", \", FALSE(), \"a\", [b], \"c\")",
+        "unset": [
+            "b"
+        ],
+        "ok": true,
+        "want": "a, , c"
+    },
+    {
+        "name": "TEXTJOIN(\"-\", 1, 1, 2, 3)",
+        "source": "TEXTJOIN(\"-\", 1, 1, 2, 3)",
+        "ok": true,
+        "want": "1-2-3"
+    },
+    {
+        "name": "TEXTJOIN(\"\", TRUE(), \"a\", \"b\")",
+        "source": "TEXTJOIN(\"\", TRUE(), \"a\", \"b\")",
+        "ok": true,
+        "want": "ab"
+    },
+    {
+        "name": "TEXTJOIN(\",\", TRUE())",
+        "source": "TEXTJOIN(\",\", TRUE())",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\",\", TRUE(), \"a\")",
+        "source": "TEXTJOIN(\",\", TRUE(), \"a\")",
+        "ok": true,
+        "want": "a"
+    },
+    {
+        "name": "TEXTJOIN(\",\", TRUE(), 1/0, \"a\")",
+        "source": "TEXTJOIN(\",\", TRUE(), 1/0, \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\",\", \"x\", \"a\")",
+        "source": "TEXTJOIN(\",\", \"x\", \"a\")",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "TEXTJOIN(\" \", TRUE(), [a], [b]) with {\"a\":\"x\",\"b\":\"y\"}",
+        "source": "TEXTJOIN(\" \", TRUE(), [a], [b])",
+        "fields": {
+            "a": "x",
+            "b": "y"
+        },
+        "ok": true,
+        "want": "x y"
+    },
+    {
+        "name": "TEXTJOIN(\", \", TRUE(), \"\", \"\")",
+        "source": "TEXTJOIN(\", \", TRUE(), \"\", \"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "TEXTJOIN(\"|\", FALSE(), \"\", \"\")",
+        "source": "TEXTJOIN(\"|\", FALSE(), \"\", \"\")",
+        "ok": true,
+        "want": "|"
+    },
+    {
+        "name": "TEXTJOIN(1/0, TRUE(), \"a\", \"b\")",
+        "source": "TEXTJOIN(1/0, TRUE(), \"a\", \"b\")",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "T(\"abc\")",
+        "source": "T(\"abc\")",
+        "ok": true,
+        "want": "abc"
+    },
+    {
+        "name": "T(1)",
+        "source": "T(1)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(1 + 1)",
+        "source": "T(1 + 1)",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(TRUE())",
+        "source": "T(TRUE())",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T([t]) unset t",
+        "source": "T([t])",
+        "unset": [
+            "t"
+        ],
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(1/0)",
+        "source": "T(1/0)",
+        "ok": true,
+        "want": {
+            "error": "#DIV/0!"
+        }
+    },
+    {
+        "name": "T(DATE(2026, 1, 1))",
+        "source": "T(DATE(2026, 1, 1))",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T(\"\")",
+        "source": "T(\"\")",
+        "ok": true,
+        "want": ""
+    },
+    {
+        "name": "T([t]) with {\"t\":\"12\"}",
+        "source": "T([t])",
+        "fields": {
+            "t": "12"
+        },
+        "ok": true,
+        "want": "12"
     }
 ]
