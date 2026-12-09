@@ -22,8 +22,7 @@ import (
 type footerColumn struct {
 	name string
 	// fn is how the rows' numbers combine: SUM, AVERAGE, MIN or MAX.
-	fn      string
-	percent bool
+	fn string
 	// ratio is a DIVIDE column: ratios of rows do not add up to the ratio of
 	// the whole, so it has no total, as a percentage has none.
 	ratio bool
@@ -59,7 +58,7 @@ func (c *footerColumn) add(n float64) {
 
 // total is what the footer shows: "" for none.
 func (c *footerColumn) total() any {
-	if c.count == 0 || c.percent || c.ratio || c.holdsDates {
+	if c.count == 0 || c.ratio || c.holdsDates {
 		return ""
 	}
 
@@ -82,7 +81,7 @@ func (c *footerColumn) total() any {
 	return v
 }
 
-// GetFilteredTableFooter works the totals of a grid's decimal and calculated
+// GetFilteredTableFooter works the totals of a grid's calculated
 // columns out over every row its filter shows and the subtasks beneath them,
 // not the page. A column the server cannot work out is left out, and the
 // grid totals it over its page as before.
@@ -279,11 +278,7 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 	}
 
 	for _, h := range q.headers {
-		percent := strings.HasSuffix(strings.TrimSpace(firstNonEmpty(h.DisplayName, h.Name)), "%")
 		switch h.HeaderUsage {
-		case "decimal":
-			want(h.Name)
-			cols = append(cols, &footerColumn{name: h.Name, fn: "SUM", percent: percent})
 		case "calculations":
 			c := &footerColumn{name: h.Name, fn: "SUM"}
 			cols = append(cols, c)

@@ -11,7 +11,12 @@ import workspaceService from "@/services/workspaceService";
 const headers = [
     { name: "name", header_type: "TEXT", header_usage: "text" },
     { name: "note", header_type: "TEXT", header_usage: "text" },
-    { name: "qty", header_type: "DECIMAL", header_usage: "decimal" },
+    {
+        name: "qty",
+        header_type: "TEXT",
+        header_usage: "calculations",
+        formula: { name: "SUM", args: [{ type: "field", value: "name" }] },
+    },
 ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
 
 vi.mock("@/services/workspaceService", () => {
@@ -79,7 +84,7 @@ it("shows a column's total over every row the filter shows, not the loaded page"
         { timeout: 5000 },
     );
     await flushPromises();
-    await vi.waitFor(() => expect(w.find(".new-task-row-sticky").text()).toContain("450.00"), {
+    await vi.waitFor(() => expect(w.find(".new-task-row-sticky").text()).toContain("450"), {
         timeout: 5000,
     });
     expect(w.find(".new-task-row-sticky").text()).not.toContain("7.00");

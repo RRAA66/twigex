@@ -86,9 +86,6 @@ func TestAFooterTotalsEveryRowTheStreamGivesNotAPage(t *testing.T) {
 	}
 
 	want := map[string]any{
-		"qty":    450.0,
-		"rate":   312.5,
-		"margin": "",
 		"amount": 612.5,
 		"line":   762.5,
 		"avg":    1.526,
@@ -97,6 +94,12 @@ func TestAFooterTotalsEveryRowTheStreamGivesNotAPage(t *testing.T) {
 		"age":    800.0,
 		"today":  "",
 		"ratio":  "",
+	}
+
+	for _, name := range []string{"qty", "rate", "margin"} {
+		if _, has := totals[name]; has {
+			t.Errorf("%s is a plain decimal column and has a server total, want none", name)
+		}
 	}
 
 	for name, w := range want {
@@ -132,7 +135,7 @@ func TestAFooterLeavesOutAColumnTheServerCannotWorkOut(t *testing.T) {
 		}
 	}
 
-	if _, has := totals["qty"]; !has {
-		t.Error("qty has no total")
+	if _, has := totals["amount"]; !has {
+		t.Error("amount has no total")
 	}
 }
