@@ -88,7 +88,7 @@ func (r documentRules) SetFields(ctx context.Context, tableID string, rules []mo
 // setFieldsEngine reads a table's set-field rules as calculations named by
 // the field each sets.
 func (a *App) setFieldsEngine(ctx context.Context, tableID string, rules []model.TableSetField) *tableCalculations {
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to read a table's fields to work out its set-field rules", "table_id", tableID, "error", err)
 		return nil

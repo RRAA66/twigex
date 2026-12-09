@@ -18,7 +18,7 @@ type rowFormulaStore struct {
 	batches   int
 }
 
-func (s *rowFormulaStore) GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error) {
+func (s *rowFormulaStore) GetTableHeaderMeta(_ context.Context, tableID string) (*model.TableHeaderMeta, error) {
 	s.metaReads++
 	if tableID != "t-orders" {
 		return &model.TableHeaderMeta{}, nil

@@ -17,7 +17,21 @@ import (
 
 // projectFiles copies and removes the files of a table's attachments, which
 // are kept by workspace, table and row, so a copied row needs files of its own.
-type projectFiles struct{ a *App }
+// It works inside the amendment's transaction, so the storages' directories
+// are read before it starts: reading one then would take a second connection.
+type projectFiles struct {
+	a    *App
+	dirs map[string]string
+}
+
+func (p projectFiles) filePath(storageID, subPath string) (string, error) {
+	dir, ok := p.dirs[storageID]
+	if !ok {
+		return "", fmt.Errorf("storage %s not found", storageID)
+	}
+
+	return path.Join(dir, "projects", subPath), nil
+}
 
 func (p projectFiles) CopyAttachmentFile(ctx context.Context, from, to model.WorkspaceAttachment) error {
 	ext := filepath.Ext(from.Name)
@@ -52,12 +66,12 @@ func (p projectFiles) CopyAttachmentFile(ctx context.Context, from, to model.Wor
 		return fmt.Errorf("storage backend %s not available", from.StorageID)
 	}
 
-	src, err := p.a.BuildFilePath(from.StorageID, projectFileSubPath(from, ext), model.AppProjects)
+	src, err := p.filePath(from.StorageID, projectFileSubPath(from, ext))
 	if err != nil {
 		return err
 	}
 
-	dst, err := p.a.BuildFilePath(to.StorageID, projectFileSubPath(to, ext), model.AppProjects)
+	dst, err := p.filePath(to.StorageID, projectFileSubPath(to, ext))
 	if err != nil {
 		return err
 	}
@@ -84,7 +98,7 @@ func (p projectFiles) RemoveAttachmentFile(ctx context.Context, attachment model
 		return
 	}
 
-	filePath, err := p.a.BuildFilePath(attachment.StorageID, projectFileSubPath(attachment, ext), model.AppProjects)
+	filePath, err := p.filePath(attachment.StorageID, projectFileSubPath(attachment, ext))
 	if err != nil {
 		return
 	}

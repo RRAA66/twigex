@@ -49,10 +49,21 @@ func (a *App) AmendDocument(ctx context.Context, workspaceID, tableID, taskID st
 		return nil, appErr
 	}
 
+	storages, err := a.Store.Storage.GetAll()
+	if err != nil {
+		tlog.Errorw("Failed to read the file storages to amend a document", "table_id", tableID, "task_id", taskID, "error", err)
+		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	files := projectFiles{a: a, dirs: map[string]string{}}
+	for _, s := range storages {
+		files.dirs[s.ID] = s.Directory
+	}
+
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	amended, err := a.Store.Workspace.AmendDocument(dbCtx, workspaceID, tableID, taskID, user.ID, projectFiles{a})
+	amended, err := a.Store.Workspace.AmendDocument(dbCtx, workspaceID, tableID, taskID, user.ID, files)
 	switch {
 	case errors.Is(err, model.ErrNotADocument):
 		return nil, model.NewAppError("workspace.not_a_document", http.StatusBadRequest)

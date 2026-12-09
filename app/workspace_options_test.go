@@ -19,7 +19,7 @@ func (f fakeOptionStore) IsTableSingleSelect(tableID string) (bool, error) {
 	return tableID == "t-priority" || tableID == "t-status" || tableID == "t-other-options", nil
 }
 
-func (f fakeOptionStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f fakeOptionStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{}, nil
 }
 

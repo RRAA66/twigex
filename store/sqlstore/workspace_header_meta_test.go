@@ -52,7 +52,7 @@ func TestGetTableHeaderMetaReadsEveryColumnsSettings(t *testing.T) {
 	setupHeaderMeta(t)
 	w := &workspaceRepository{Db: testDB}
 
-	meta, err := w.GetTableHeaderMeta("t-tasks")
+	meta, err := w.GetTableHeaderMeta(context.Background(), "t-tasks")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestAnAdvancedFormulaIsReadBackAsSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	meta, err := w.GetTableHeaderMeta("t-tasks")
+	meta, err := w.GetTableHeaderMeta(context.Background(), "t-tasks")
 	if err != nil {
 		t.Fatal(err)
 	}

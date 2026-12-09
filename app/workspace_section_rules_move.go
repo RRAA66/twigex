@@ -381,7 +381,7 @@ func (a *App) dropTotalsOverNoLines(ctx context.Context, tableIDs []string, move
 // linkTarget is the table a link field of the table picks from; "" when it
 // is not a link.
 func (a *App) linkTarget(tableID, link string) string {
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(context.Background(), tableID)
 	if err != nil {
 		return ""
 	}

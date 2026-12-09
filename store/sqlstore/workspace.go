@@ -93,7 +93,7 @@ func (w *workspaceRepository) CreateTask(workspaceID, tableID, name, userID, par
 
 	args = append(args, taskID)
 
-	tx, err := w.Db.Begin()
+	tx, err := w.Db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -5223,8 +5223,10 @@ func (w *workspaceRepository) DeleteMember(workspaceID string, memberID string) 
 }
 
 // GetTableHeaderMeta loads what a table's headers are built from in four
-// queries, whatever the number of columns.
-func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error) {
+// queries, whatever the number of columns, through the save's transaction
+// when ctx carries one.
+func (w *workspaceRepository) GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error) {
+	q := w.reader(ctx)
 	meta := &model.TableHeaderMeta{
 		Fields:           map[string]model.WorkspaceFieldData{},
 		Links:            map[string]string{},
@@ -5233,7 +5235,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		SingleLinkFields: map[string]bool{},
 	}
 
-	rows, err := w.Db.Query(`
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, COALESCE(workspace_id, ''), table_id, field_name, COALESCE(field_display_name, ''), COALESCE(field_type, ''),
 			formula, COALESCE(created_at, 0), COALESCE(updated_at, 0), deleted_at
 		FROM workspace_fields WHERE table_id = ? AND deleted_at = 0`, tableID)
@@ -5269,7 +5271,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		return nil, err
 	}
 
-	rows, err = w.Db.Query(`SELECT table_name, linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
+	rows, err = q.QueryContext(ctx, `SELECT table_name, linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
 	if err != nil {
 		return nil, err
 	}
@@ -5299,7 +5301,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		return meta, nil
 	}
 
-	rows, err = w.Db.Query(`SELECT id, COALESCE(parent_table_id, ''), COALESCE(single_select, 0), COALESCE(both_direction_link, 0)
+	rows, err = q.QueryContext(ctx, `SELECT id, COALESCE(parent_table_id, ''), COALESCE(single_select, 0), COALESCE(both_direction_link, 0)
 		FROM workspace_tables WHERE id IN (`+sqlPlaceholders(len(linkedIDs))+`)`, linkedIDs...)
 	if err != nil {
 		return nil, err
@@ -5329,7 +5331,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		return meta, nil
 	}
 
-	rows, err = w.Db.Query(`SELECT table_id, parent_field_id, field_name FROM workspace_fields
+	rows, err = q.QueryContext(ctx, `SELECT table_id, parent_field_id, field_name FROM workspace_fields
 		WHERE deleted_at = 0 AND table_id IN (`+sqlPlaceholders(len(parentIDs))+`) AND parent_field_id IN (`+sqlPlaceholders(len(fieldIDs))+`)`,
 		append(append([]any{}, parentIDs...), fieldIDs...)...)
 	if err != nil {
@@ -5364,8 +5366,9 @@ func (w *workspaceRepository) GetSingleSelectOptions(ctx context.Context, linked
 		return options, nil
 	}
 
+	q := w.reader(ctx)
 	var tableName string
-	err := w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, linkedID).Scan(&tableName)
+	err := q.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, linkedID).Scan(&tableName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return options, nil
 	}
@@ -5379,7 +5382,7 @@ func (w *workspaceRepository) GetSingleSelectOptions(ctx context.Context, linked
 		return nil, err
 	}
 
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT id, COALESCE(name, ''), COALESCE(color, '') FROM %s WHERE id IN (%s)",
+	rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT id, COALESCE(name, ''), COALESCE(color, '') FROM %s WHERE id IN (%s)",
 		table, sqlPlaceholders(len(ids))), toInterfaceSlice(ids)...)
 	if err != nil {
 		return nil, err

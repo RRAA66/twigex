@@ -11,7 +11,7 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
-func (f *fakeFormSubmitStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *fakeFormSubmitStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return f.meta, nil
 }
 

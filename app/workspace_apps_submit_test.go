@@ -2105,7 +2105,7 @@ func TestSubmitPublicApp_TotalsNeverWriteAServerKeptColumn(t *testing.T) {
 	}
 }
 
-func (f *fakeAppSubmitStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *fakeAppSubmitStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	if f.headerMeta != nil {
 		return f.headerMeta, nil
 	}

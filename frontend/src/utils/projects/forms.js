@@ -110,6 +110,17 @@ export function mergeFormFields(headers, savedFields) {
     return merged;
 }
 
+// The preview shows the form as the builder's own link would: a field their
+// role lets them only read is read-only there, though the form keeps it as
+// built for everyone else.
+export function previewFormFields(fields, headers) {
+    const readOnly = new Set(headers.filter((h) => h.read_only).map((h) => h.name));
+
+    return fields.map((f) =>
+        readOnly.has(f.header_name) && !f.read_only ? { ...f, read_only: true } : f,
+    );
+}
+
 // Mirrors how SubmitForm reads a value: a link with a single-select target
 // takes one option, any other link a list of rows.
 export function formFieldType(field) {
@@ -244,11 +255,15 @@ function answeredFields(fields) {
     return fields.filter((f) => formFieldType(f) !== "calculated");
 }
 
+// A read-only field is filled by the server, which refuses a value sent for
+// one the submitter's role does not let them edit.
 export function formSubmitFields(fields, values) {
-    return answeredFields(fields).map((f) => ({
-        name: f.header_name,
-        value: submitValue(values[f.header_name]),
-    }));
+    return answeredFields(fields)
+        .filter((f) => !f.read_only)
+        .map((f) => ({
+            name: f.header_name,
+            value: submitValue(values[f.header_name]),
+        }));
 }
 
 // A number as its column stores it: a decimal field is a DECIMAL(20,2), which

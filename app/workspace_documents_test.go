@@ -23,7 +23,7 @@ type fakeDocumentStore struct {
 	meta *model.TableHeaderMeta
 }
 
-func (f *fakeDocumentStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *fakeDocumentStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return f.meta, nil
 }
 
@@ -61,6 +61,55 @@ func TestADocumentRowsCalculationsAreWorkedOutFromTheSavedRow(t *testing.T) {
 
 	if len(got) != 1 || got[0]["amount"] != "21" || got[0]["gross"] != "25.41" {
 		t.Errorf("calculated %v, want amount 21 and gross 25.41, gross reading amount and the option's name", got)
+	}
+}
+
+type saveCtxKey struct{}
+
+// saveCtxStore notes each read made without the save's context, which
+// carries the transaction the read must go through.
+type saveCtxStore struct {
+	fakeDocumentStore
+	missed []string
+}
+
+func (f *saveCtxStore) GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error) {
+	if ctx.Value(saveCtxKey{}) == nil {
+		f.missed = append(f.missed, "fields of "+tableID)
+	}
+
+	return f.fakeDocumentStore.GetTableHeaderMeta(ctx, tableID)
+}
+
+func (f *saveCtxStore) GetSingleSelectOptions(ctx context.Context, linkedID string, ids []string) (map[string]*model.TaskOrderField, error) {
+	if ctx.Value(saveCtxKey{}) == nil {
+		f.missed = append(f.missed, "options of "+linkedID)
+	}
+
+	return f.fakeDocumentStore.GetSingleSelectOptions(ctx, linkedID, ids)
+}
+
+func TestTheRulesReadWithTheSavesContext(t *testing.T) {
+	ws := &saveCtxStore{fakeDocumentStore: fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"vat":   {FieldType: "single select"},
+			"gross": {FieldType: "calculations", Formula: expression("100 * (1 + [vat] / 100)")},
+		},
+		Links:        map[string]string{"vat": "t-vat"},
+		LinkedTables: map[string]model.LinkedTableMeta{"t-vat": {SingleSelect: true}},
+	}}}
+	a := &App{}
+	a.Store.Workspace = ws
+	ctx := context.WithValue(context.Background(), saveCtxKey{}, true)
+	rows := []map[string]any{{"id": "l1", "vat": "opt-vat"}}
+	rules := documentRules{a}
+
+	rules.RowFormulas(ctx, "t-items")
+	rules.Calculate(ctx, "t-items", rows)
+	rules.SetFields(ctx, "t-items", []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Type: "expression", Source: "[vat]"}}}, rows)
+
+	if len(ws.missed) > 0 {
+		t.Errorf("read without the save's context: %v", ws.missed)
 	}
 }
 
@@ -238,6 +287,7 @@ func TestADocumentsMoveRefusalReachesTheUser(t *testing.T) {
 	} {
 		a, base := taskWriteApp()
 		a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base, err: tc.err}
+		a.Store.Storage = &fakeFormStorageStore{}
 
 		_, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentSubmitted, workspaceAdmin)
 		if appErr == nil || appErr.Status != tc.status || appErr.ID != tc.id {
@@ -276,6 +326,7 @@ func TestAnAmendmentsRefusalReachesTheUser(t *testing.T) {
 	} {
 		a, base := taskWriteApp()
 		a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base, err: tc.err}
+		a.Store.Storage = &fakeFormStorageStore{}
 
 		_, appErr := a.AmendDocument(context.Background(), "ws", "t-a", "task-1", workspaceAdmin)
 		if appErr == nil || appErr.Status != tc.status || appErr.ID != tc.id {
@@ -285,6 +336,7 @@ func TestAnAmendmentsRefusalReachesTheUser(t *testing.T) {
 
 	a, base := taskWriteApp()
 	a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base}
+	a.Store.Storage = &fakeFormStorageStore{}
 	if got, appErr := a.AmendDocument(context.Background(), "ws", "t-a", "task-1", workspaceAdmin); appErr != nil || got.Name != "INV-1-1" {
 		t.Errorf("amend: %v, %v", got, appErr)
 	}

@@ -844,7 +844,7 @@ func (a *App) buildTableHeaders(tableID string, colTypes []*sql.ColumnType, with
 		return headers
 	}
 
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(context.Background(), tableID)
 	if err != nil {
 		tlog.Errorw("Failed to load table headers", "table_id", tableID, "error", err)
 		return headers
@@ -3997,7 +3997,7 @@ func validLinkID(id string) bool {
 // linkFieldHeader returns what the table's link field links to, or nil when
 // the table has no such link field.
 func (a *App) linkFieldHeader(tableID, field string) (*model.WorkspaceHeaders, error) {
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(context.Background(), tableID)
 	if err != nil || meta == nil {
 		return nil, err
 	}
@@ -4204,7 +4204,7 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	if !updated {
 		// A column some paths added to the table without the view's order
 		// shows in the grid all the same, so it is put in the order now.
-		meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+		meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 		if err != nil {
 			tlog.Errorw("Failed to read a table's fields to rename one",
 				"workspace_id", workspaceID,
@@ -7316,7 +7316,7 @@ func (a *App) nameChangedFields(ctx context.Context, tableID string, comments []
 		return
 	}
 
-	meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		tlog.Errorw("Failed to load the fields of a row's history", "table_id", tableID, "error", err)
 		return

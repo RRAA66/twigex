@@ -233,7 +233,7 @@ func (f *fakeLinesStore) GetTableRules(_ context.Context, ids []string) ([]model
 	return all, nil
 }
 
-func (f *fakeLinesStore) GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error) {
+func (f *fakeLinesStore) GetTableHeaderMeta(_ context.Context, tableID string) (*model.TableHeaderMeta, error) {
 	parent := map[string]string{"t-items": "t-inv", "t-orders": "t-customers"}[tableID]
 	if parent == "" {
 		return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"net": {}, "number": {}}}, nil
@@ -409,7 +409,7 @@ func (f *linesNowStore) GetTableRules(context.Context, []string) ([]model.Worksp
 	return f.rules, nil
 }
 
-func (f *linesNowStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *linesNowStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{}, nil
 }
 
@@ -469,7 +469,7 @@ func (f *setFieldsStore) GetTableRules(context.Context, []string) ([]model.Works
 	return slices.Collect(maps.Values(f.rules)), nil
 }
 
-func (f *setFieldsStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *setFieldsStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"net": {FieldType: "number"}, "number": {FieldType: "text"}}}, nil
 }
 

@@ -180,3 +180,21 @@ func TestExportFormSubmissionsWorksOutACalculationAsThePageDoes(t *testing.T) {
 		t.Errorf("total %q, want 1493.82 as the submissions page shows it", got)
 	}
 }
+
+func TestExportFormSubmissionsLeavesOutTheFieldsTheRoleHides(t *testing.T) {
+	a, ws := roleLimitedFormApp()
+	ws.columns = columnTypes(t, "id", "name", "note", "price")
+	ws.meta = &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+		"note":  {Name: "note", FieldType: "text"},
+		"price": {Name: "price", FieldType: "text"},
+	}}
+
+	export, appErr := a.PrepareFormSubmissionsExport(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, "UTC", "24h", nil, *submitter)
+	if appErr != nil {
+		t.Fatalf("PrepareFormSubmissionsExport: %v", appErr)
+	}
+
+	if slices.Contains(export.labels, "Note") || !slices.Contains(export.labels, "Price") {
+		t.Errorf("columns %q, want Price and no Note", export.labels)
+	}
+}

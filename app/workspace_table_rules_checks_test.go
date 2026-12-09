@@ -16,7 +16,7 @@ type checksStore struct {
 	setFieldsStore
 }
 
-func (f *checksStore) GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error) {
+func (f *checksStore) GetTableHeaderMeta(_ context.Context, tableID string) (*model.TableHeaderMeta, error) {
 	field := func(fieldType string) model.WorkspaceFieldData { return model.WorkspaceFieldData{FieldType: fieldType} }
 
 	return map[string]*model.TableHeaderMeta{

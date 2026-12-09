@@ -43,6 +43,7 @@ func (a *App) GetPublicForm(ctx context.Context, token string, user *model.User)
 		}
 	}
 
+	fields = formFieldsFor(fields, a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID))
 	a.nameFormDefaults(ctx, *user, form.WorkspaceID, fields)
 
 	public := model.PublicForm{
@@ -207,14 +208,27 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		return "", model.NewAppError("link.rate_limited", http.StatusTooManyRequests)
 	}
 
+	restricted := a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID)
+	for _, v := range request.Fields {
+		if _, limited := restricted[v.Name]; limited && formAnswered(v.Value) {
+			return "", model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
+		}
+	}
+
 	fields := make(map[string]model.WorkspaceFormField, len(form.Fields))
 	fileFields := map[string]model.WorkspaceFormField{}
+	// A field the role limits is filled as a read-only one is: with the
+	// form's default, which the submitter does not choose.
 	for _, f := range form.Fields {
+		_, limited := restricted[f.HeaderName]
 		switch {
 		case !f.Visible || isCalculationField(f) || model.IsServerKeptColumn(f.HeaderName):
 		case isFileField(f):
-			fileFields[f.HeaderName] = f
+			if !limited {
+				fileFields[f.HeaderName] = f
+			}
 		default:
+			f.ReadOnly = f.ReadOnly || limited
 			fields[f.HeaderName] = f
 		}
 	}
@@ -443,6 +457,45 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	return task.ID, nil
 }
 
+// formFieldsFor leaves out the fields the user's role hides and makes the
+// ones it lets them only read read-only, as an app's page does. A
+// calculation is never answered, so it stays as it is.
+func formFieldsFor(fields []model.WorkspaceFormField, restricted map[string]string) []model.WorkspaceFormField {
+	if len(restricted) == 0 {
+		return fields
+	}
+
+	kept := make([]model.WorkspaceFormField, 0, len(fields))
+	for _, f := range fields {
+		access, limited := restricted[f.HeaderName]
+		if limited && access == model.FieldAccessHidden {
+			continue
+		}
+
+		f.ReadOnly = f.ReadOnly || limited && !isCalculationField(f)
+		kept = append(kept, f)
+	}
+
+	return kept
+}
+
+// formAnswered is whether a sent value writes anything: a blank, false or
+// an empty list does not.
+func formAnswered(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(v) != ""
+	case bool:
+		return v
+	case []any:
+		return len(v) > 0
+	}
+
+	return true
+}
+
 // requireFormRecordsAllowed refuses the links the submitter chose to records
 // their roles do not let them see, as Grid does. Defaults the form's editor
 // set are not the submitter's choice and are left alone.
@@ -576,7 +629,9 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 		return nil, failed
 	}
 
-	result := &model.FormSubmissionsPage{Items: submissions, Total: total, Fields: form.Fields, PublicToken: form.PublicToken}
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	fields := slices.DeleteFunc(slices.Clone(form.Fields), func(f model.WorkspaceFormField) bool { return hidden[f.HeaderName] })
+	result := &model.FormSubmissionsPage{Items: submissions, Total: total, Fields: fields, PublicToken: form.PublicToken}
 
 	if err := a.nameSubmitters(result.Items); err != nil {
 		tlog.Errorw("Failed to retrieve form submitters",
@@ -592,6 +647,10 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 			"error", err,
 		)
 		return nil, failed
+	}
+
+	for _, item := range result.Items {
+		stripHiddenValues([]map[string]any{item.Row}, hidden)
 	}
 
 	return result, nil

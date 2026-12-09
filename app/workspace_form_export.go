@@ -77,9 +77,10 @@ func (a *App) PrepareFormSubmissionsExport(ctx context.Context, workspaceID, tab
 		labels:     []string{labelOr(labels, "submitted_by", "Submitted by"), labelOr(labels, "submitted_at", "Submitted at")},
 	}
 
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
 	for _, f := range form.Fields {
 		h, ok := byName[f.HeaderName]
-		if !f.Visible || !ok {
+		if !f.Visible || !ok || hidden[f.HeaderName] {
 			continue
 		}
 

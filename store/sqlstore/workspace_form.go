@@ -319,7 +319,7 @@ func (w *workspaceRepository) getFormFields(ctx context.Context, formID, tableID
 		return fields, nil
 	}
 
-	meta, err := w.GetTableHeaderMeta(tableID)
+	meta, err := w.GetTableHeaderMeta(ctx, tableID)
 	if err != nil {
 		return nil, err
 	}
