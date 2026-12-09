@@ -1590,6 +1590,9 @@ Object.assign(BUILTIN_FUNCTIONS, {
     ISERROR: (args) => isFormulaError(args[0]),
 });
 
+// The names of the functions a formula may call.
+export const expressionFunctionNames = () => Object.keys(BUILTIN_FUNCTIONS);
+
 // A field's value as a formula reads it: nothing typed is blank, and a list
 // of choices is its items joined by commas.
 function fieldValue(v) {

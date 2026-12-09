@@ -2692,6 +2692,7 @@
     "projects.grid_view.formula_expression_intro": "Apvienojiet laukus ar reāliem aprēķiniem — atlaidēm, nodokļiem, kopsummām. Lielākajai daļai aprēķinu pietiek ar Vienkāršo režīmu.",
     "projects.grid_view.formula_expression_example_prefix": "piem.",
     "projects.grid_view.formula_expression_hint": "Norādiet laukus ar [Lauka nosaukums]. Atbalsta + - * / %, salīdzinājumus, iekavas un funkcijas, piemēram, ROUND(), IF(), ABS().",
+    "projects.grid_view.formula_expression_functions": "Funkcijas",
     "projects.grid_view.formula_expression_tax_hint": "TAX_TOTAL un TAX_AMOUNT likmi ņem procentos: 21 nozīmē 21%, nevis 0,21.",
     "projects.grid_view.formula_expression_example_default": "([Cena] - [Atlaide]) * [Daudzums]",
     "projects.grid_view.formula_error.unexpected_character": "Negaidīta rakstzīme \"{char}\" pozīcijā {position}",

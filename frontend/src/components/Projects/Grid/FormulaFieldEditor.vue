@@ -61,15 +61,15 @@ SPDX-License-Identifier: AGPL-3.0-only
                 "
                 @input="onExpressionInput"
                 @blur="typing = false"
-                @keydown.down.prevent="fieldRefs.move(1)"
-                @keydown.up.prevent="fieldRefs.move(-1)"
+                @keydown.down.prevent="suggestions().move(1)"
+                @keydown.up.prevent="suggestions().move(-1)"
                 @keydown.enter.prevent="
                     (e) => {
-                        if (!fieldRefs.chooseSelected()) e.target.blur();
+                        if (!suggestions().chooseSelected()) e.target.blur();
                     }
                 "
-                @keydown.tab="(e) => fieldRefs.chooseSelected() && e.preventDefault()"
-                @keydown.esc="fieldRefs.close"
+                @keydown.tab="(e) => suggestions().chooseSelected() && e.preventDefault()"
+                @keydown.esc="closeSuggestions"
             />
             <p v-if="showError" class="mt-1 text-xs text-red-600" role="alert">
                 {{ t(expressionValidation.error.key, expressionValidation.error.params) }}
@@ -81,6 +81,19 @@ SPDX-License-Identifier: AGPL-3.0-only
             <p v-else class="mt-1 text-xs text-gray-400">
                 {{ t("projects.grid_view.formula_expression_hint") }}
             </p>
+            <details class="mt-2 text-xs text-gray-500" data-testid="formula-functions">
+                <summary class="cursor-pointer select-none">
+                    {{ t("projects.grid_view.formula_expression_functions") }}
+                </summary>
+                <div class="mt-1 max-h-48 overflow-auto">
+                    <template v-for="group in functionGroups" :key="group.name">
+                        <p class="mt-1 font-medium text-gray-700">{{ group.name }}</p>
+                        <p v-for="f in group.functions" :key="f.name">
+                            <code class="text-gray-700">{{ f.sig }}</code> {{ f.desc }}
+                        </p>
+                    </template>
+                </div>
+            </details>
             <p v-if="usesTax" class="mt-1 text-xs text-gray-500">
                 {{ t("projects.grid_view.formula_expression_tax_hint") }}
             </p>
@@ -102,6 +115,35 @@ SPDX-License-Identifier: AGPL-3.0-only
                     @mouseenter="fieldRefs.selected.value = index"
                 >
                     {{ entry.label }}
+                </li>
+            </ul>
+            <ul
+                v-if="functionRefs.visible.value && functionRefs.entries.value.length"
+                class="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none"
+                data-testid="function-suggestions"
+            >
+                <li
+                    v-for="(entry, index) in functionRefs.entries.value"
+                    :key="entry.name"
+                    class="cursor-pointer select-none px-3 py-1.5"
+                    :class="
+                        index === functionRefs.selected.value
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-gray-900'
+                    "
+                    @mousedown.prevent.stop="functionRefs.choose(entry)"
+                    @mouseenter="functionRefs.selected.value = index"
+                >
+                    <code>{{ entry.sig }}</code>
+                    <span
+                        class="ml-2 text-xs"
+                        :class="
+                            index === functionRefs.selected.value
+                                ? 'text-indigo-100'
+                                : 'text-gray-500'
+                        "
+                        >{{ entry.desc }}</span
+                    >
                 </li>
             </ul>
         </div>
@@ -381,6 +423,8 @@ import { Listbox, ListboxButton, ListboxOptions, ListboxOption } from "@headless
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 import { fieldLabel } from "@/utils/projects/rows";
 import { useFieldRefAutocomplete } from "@/composables/projects/useFieldRefAutocomplete";
+import { useFunctionAutocomplete } from "@/composables/projects/useFunctionAutocomplete";
+import { EXPRESSION_FUNCTIONS } from "@/constants/expressionFunctions";
 import { useSettingsStore } from "@/store/settings";
 import RollupFieldEditor from "@/components/Projects/Grid/RollupFieldEditor.vue";
 
@@ -411,6 +455,24 @@ const fieldRefs = useFieldRefAutocomplete({
     input: () => expressionInput.value,
     fields: allHeaders,
 });
+const functionRefs = useFunctionAutocomplete({
+    text: expressionSource,
+    input: () => expressionInput.value,
+});
+
+// The list the arrow keys and Enter work on: the fields after a [, else the
+// functions.
+const suggestions = () => (fieldRefs.visible.value ? fieldRefs : functionRefs);
+
+function closeSuggestions() {
+    fieldRefs.close();
+    functionRefs.close();
+}
+
+const functionGroups = ["Math", "Text", "Date", "Logic"].map((name) => ({
+    name,
+    functions: EXPRESSION_FUNCTIONS.filter((f) => f.group === name),
+}));
 
 // A half-typed expression is nearly always wrong, so it is called wrong
 // only after a pause, on leaving the box, and never while a field is being
@@ -422,11 +484,17 @@ let typingTimer = 0;
 const usesTax = computed(() => /\bTAX_(TOTAL|AMOUNT)\b/i.test(expressionSource.value));
 
 const showError = computed(
-    () => !expressionValidation.value.ok && !typing.value && !fieldRefs.visible.value,
+    () =>
+        !expressionValidation.value.ok &&
+        !typing.value &&
+        !fieldRefs.visible.value &&
+        !functionRefs.visible.value,
 );
 
 function onExpressionInput(event) {
     fieldRefs.onInput(event);
+    if (fieldRefs.visible.value) functionRefs.close();
+    else functionRefs.onInput(event);
     typing.value = true;
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => (typing.value = false), TYPING_PAUSE_MS);
