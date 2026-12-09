@@ -213,7 +213,7 @@ func (w *workspaceRepository) rowIDCollation(ctx context.Context, tableName stri
 	}
 
 	var collation string
-	err := w.Db.QueryRowContext(ctx, `
+	err := w.reader(ctx).QueryRowContext(ctx, `
 		SELECT COLLATION_NAME FROM information_schema.COLUMNS
 		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'id'`, tableName).Scan(&collation)
 	if err != nil {

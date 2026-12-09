@@ -29,7 +29,7 @@ type rollupLink struct {
 
 func (w *workspaceRepository) rollupLinkOf(ctx context.Context, ownerTableID, field string) (rollupLink, error) {
 	var l rollupLink
-	err := w.Db.QueryRowContext(ctx, `SELECT l.name, l.id, COALESCE(l.parent_table_id, '') FROM workspace_relationships r
+	err := w.reader(ctx).QueryRowContext(ctx, `SELECT l.name, l.id, COALESCE(l.parent_table_id, '') FROM workspace_relationships r
 		JOIN workspace_tables l ON l.id = r.linked_table_id
 		WHERE r.table_id = ? AND r.table_name = ? AND r.deleted_at = 0 AND l.single_select = 0
 		ORDER BY r.created_at DESC LIMIT 1`, ownerTableID, field).Scan(&l.junction, &l.junctionID, &l.parentID)
@@ -86,7 +86,8 @@ func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQ
 		return err
 	}
 
-	source, err := w.GetTableName(first.TableID)
+	var source string
+	err = w.reader(ctx).QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, first.TableID).Scan(&source)
 	if err != nil {
 		return err
 	}
@@ -125,7 +126,7 @@ func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQ
 
 	for chunk := range slices.Chunk(q.RowIDs, rollupBatch) {
 		args := append([]any{link.junctionID}, toInterfaceSlice(chunk)...)
-		rows, err := w.Db.QueryContext(ctx, "SELECT j."+key+", "+strings.Join(aggregates, ", ")+" FROM "+junction+" j JOIN "+table+" s ON s.id = j."+linked+" COLLATE "+collation+
+		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+key+", "+strings.Join(aggregates, ", ")+" FROM "+junction+" j JOIN "+table+" s ON s.id = j."+linked+" COLLATE "+collation+
 			" WHERE j.parent_table_id = ? AND j."+key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"+scope+" GROUP BY j."+key,
 			append(args, scopeArgs...)...)
 		if err != nil {
@@ -174,7 +175,7 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 	}
 
 	var fieldType string
-	err = w.Db.QueryRowContext(ctx, `SELECT field_type FROM workspace_fields WHERE table_id = ? AND field_name = ? AND deleted_at = 0 LIMIT 1`,
+	err = w.reader(ctx).QueryRowContext(ctx, `SELECT field_type FROM workspace_fields WHERE table_id = ? AND field_name = ? AND deleted_at = 0 LIMIT 1`,
 		r.TableID, r.SourceField).Scan(&fieldType)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, err

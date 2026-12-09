@@ -16,7 +16,8 @@ import (
 )
 
 // poolRules works out what sumRules does, reading through the store first
-// as the App Builder's engine does: the table's fields and a select option.
+// as the App Builder's engine does: the table's fields, a select option and
+// a rollup over the lines.
 type poolRules struct {
 	sumRules
 	w          *workspaceRepository
@@ -30,6 +31,12 @@ func (r poolRules) read(ctx context.Context, tableID string) {
 	}
 
 	if _, err := r.w.GetSingleSelectOptions(ctx, "t-none", []string{"o1"}); err != nil {
+		r.failed.Store(err)
+	}
+
+	_, err := r.w.GetRollupValues(ctx, model.RollupQuery{TableID: "t-inv", RowIDs: []string{"p1"},
+		Rollups: []model.RollupSpec{{TableID: "t-items", LinkField: "invoice", SourceField: "amount", Op: "SUM"}}})
+	if err != nil {
 		r.failed.Store(err)
 	}
 }
