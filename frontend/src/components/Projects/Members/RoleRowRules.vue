@@ -266,21 +266,22 @@ async function openEditor(tableId) {
 
     editor.value = {
         tableId,
-        field: existing ? existing.field || OWN_RECORDS : "",
+        field: existing && existing.field ? existing.field : OWN_RECORDS,
         selected: existing ? [...existing.recordIds] : [],
         search: "",
         results: [],
     };
 
     await loadFields(tableId);
-    if (editor.value?.field) await searchRecords();
+    await searchRecords();
 }
 
 async function onTableChange() {
-    editor.value.field = "";
+    editor.value.field = OWN_RECORDS;
     editor.value.selected = [];
     editor.value.results = [];
     await loadFields(editor.value.tableId);
+    await searchRecords();
 }
 
 async function onFieldChange() {
