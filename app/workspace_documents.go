@@ -310,10 +310,10 @@ func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID strin
 // StoreRowFormulasOnce stores, once after the update that has every save
 // store them, the row formulas of the rows of every table, which a table
 // without rules never stored before, once more since lookups are among
-// them, and again since they read the row's Name and ID. It runs beside the
-// server; a run cut short runs again at the next start.
+// them, and again since they read the row's built-in columns. It runs beside
+// the server; a run cut short runs again at the next start.
 func (a *App) StoreRowFormulasOnce() {
-	a.runMigration("app_row_formulas_stored_with_name", func() error {
+	a.runMigration("app_row_formulas_stored_with_built_in_columns", func() error {
 		return a.storeRowFormulas(context.Background())
 	})
 }

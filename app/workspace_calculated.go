@@ -99,7 +99,7 @@ func (a *App) calculationsFrom(ctx context.Context, tableID string, meta *model.
 		return options(linkedID, id)
 	}
 
-	readable := slices.AppendSeq(slices.Clone(builtInTextColumns), maps.Keys(meta.Fields))
+	readable := slices.AppendSeq(model.SystemFieldNames(), maps.Keys(meta.Fields))
 	for _, f := range calcs {
 		for _, name := range readable {
 			if name == f.name || !referencesField(f.spec, name) {
@@ -113,10 +113,6 @@ func (a *App) calculationsFrom(ctx context.Context, tableID string, meta *model.
 
 	return c
 }
-
-// builtInTextColumns are the built-in columns a calculation reads as the grid
-// does, from their own columns rather than the table's fields.
-var builtInTextColumns = []string{"id", "name", "description"}
 
 // inDependencyOrder puts each calculation after the ones it reads, in name
 // order otherwise. Calculations that read each other in a circle keep their

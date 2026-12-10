@@ -84,3 +84,36 @@ func TestACalculationOverTheNameStoredWithoutItIsFilledAtStart(t *testing.T) {
 		t.Errorf("label is ORD-2 / Bob after the fill: %v, want ORD-2", found)
 	}
 }
+
+func TestACalculationOverTheDueDateIsStoredForFiltersAndSorts(t *testing.T) {
+	inRiga(t)
+	s, _ := newNamedOrdersScene(t)
+	column := func(name string) model.FormulaArg { return model.FormulaArg{Type: "field", Value: name} }
+	constant := func(value string) model.FormulaArg { return model.FormulaArg{Type: "const", Value: value} }
+	days := s.field(s.orders, "calculations", "", "Days", &model.FormulaSpec{Name: "DATEDIF", Args: []model.FormulaArg{
+		column("start_date"), column("due_date"), constant("D"),
+	}})
+	followUp := s.field(s.orders, "calculations", "", "Follow-up", &model.FormulaSpec{Name: "DATEADD", Args: []model.FormulaArg{
+		column("due_date"), constant("7"), constant("days"),
+	}})
+
+	for i, due := range []string{"2026-12-24", "2026-12-05", "2027-01-31"} {
+		s.set(s.boss, s.orders, s.orderIDs[i], "start_date", "2026-12-01")
+		s.set(s.boss, s.orders, s.orderIDs[i], "due_date", due)
+	}
+
+	found := s.orderNames(s.boss, model.FilterPayload{FlatFilters: []model.Filter{{Field: days, Operator: "greater_than", Value: "10"}}})
+	if got := sortedNames(found); !slices.Equal(got, []string{"ORD-1", "ORD-3"}) {
+		t.Errorf("more than 10 days: %v, want ORD-1 (23) and ORD-3 (61)", got)
+	}
+
+	sorted := s.orderNames(s.boss, model.FilterPayload{Sort: []model.SortParam{{Field: days, Direction: "asc"}}})
+	if !slices.Equal(sorted, []string{"ORD-2", "ORD-1", "ORD-3"}) {
+		t.Errorf("sorted by days: %v, want ORD-2 (4), ORD-1 (23), ORD-3 (61)", sorted)
+	}
+
+	found = s.orderNames(s.boss, model.FilterPayload{FlatFilters: []model.Filter{{Field: followUp, Operator: "is", Value: "2026-12-31"}}})
+	if !slices.Equal(found, []string{"ORD-1"}) {
+		t.Errorf("follow-up on 2026-12-31: %v, want ORD-1", found)
+	}
+}

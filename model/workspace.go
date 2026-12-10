@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -447,6 +449,12 @@ func (m *TableHeaderMeta) DescribeFormField(tableID string, f *WorkspaceFormFiel
 	f.ParentTableID = linked.ParentTableID
 
 	return true
+}
+
+// SystemFieldNames are the built-in columns every task table has, in name
+// order.
+func SystemFieldNames() []string {
+	return slices.Sorted(maps.Keys(systemFields))
 }
 
 func SystemFieldData(tableID, fieldName string) *WorkspaceFieldData {

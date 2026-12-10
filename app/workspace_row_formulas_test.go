@@ -228,11 +228,11 @@ func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForLookups(t *testing.
 	}
 }
 
-// A server that stored its row formulas without the row's Name and ID
+// A server that stored its row formulas without the row's built-in columns
 // stores them once more, so the calculations that read them are filled.
-func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForTheName(t *testing.T) {
+func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForTheBuiltInColumns(t *testing.T) {
 	a, s := rowFormulaApp()
-	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups"}}
+	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups", "app_row_formulas_stored_with_name"}}
 
 	a.StoreRowFormulasOnce()
 	a.StoreRowFormulasOnce()
