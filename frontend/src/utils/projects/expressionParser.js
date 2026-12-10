@@ -2063,7 +2063,8 @@ const CHOICE_FUNCTIONS = new Set(["IF", "IFERROR", "IFS", "SWITCH"]);
 function nodeReturnsText(node) {
     if (!node) return false;
 
-    if (node.type === "literal") return typeof node.value === "string";
+    // An empty text is how a number column shows a blank, not a text result.
+    if (node.type === "literal") return typeof node.value === "string" && node.value !== "";
     if (node.type === "binary") return node.op === "&";
     if (node.type !== "call") return false;
     if (TEXT_FUNCTIONS.has(node.name)) return true;

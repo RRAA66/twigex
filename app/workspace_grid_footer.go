@@ -426,8 +426,9 @@ func returnsText(n *exprNode) bool {
 
 	switch n.kind {
 	case "literal":
-		_, isText := n.value.(string)
-		return isText
+		text, isText := n.value.(string)
+
+		return isText && text != ""
 	case "call":
 		if slices.Contains(textFunctions, n.name) {
 			return true

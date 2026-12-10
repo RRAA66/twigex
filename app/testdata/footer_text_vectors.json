@@ -149,5 +149,24 @@
             }
         ],
         "total": ""
+    },
+    {
+        "name": "a number column that shows a blank as empty text is summed",
+        "source": "IF([label] = \"\", \"\", [qty] * 2)",
+        "rows": [
+            {
+                "label": "",
+                "qty": "5"
+            },
+            {
+                "label": "a",
+                "qty": "2"
+            },
+            {
+                "label": "b",
+                "qty": "4"
+            }
+        ],
+        "total": 12
     }
 ]
