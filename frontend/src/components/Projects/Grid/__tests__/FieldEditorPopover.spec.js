@@ -218,4 +218,32 @@ describe("FieldEditorPopover", () => {
         expect(showError).toHaveBeenCalled();
         w.unmount();
     });
+
+    it("gives a calculation field room for its three tab names and lets them wrap", async () => {
+        const w = await mountPopover();
+
+        await edit(w, {
+            name: "total",
+            display_name: "Total",
+            header_usage: "calculations",
+            formula: { name: "SUM", args: [] },
+        });
+
+        const panel = document.body.querySelector("div.z-\\[60\\]");
+        const tabs = document.body.querySelector("[aria-pressed]").parentElement;
+
+        expect(panel.style.maxWidth).toContain("100vw");
+        expect(tabs.className).toContain("flex-wrap");
+        expect(tabs.querySelector("button").className).not.toContain("truncate");
+        w.unmount();
+    });
+
+    it("keeps the narrow popover for other field types", async () => {
+        const w = await mountPopover();
+
+        await edit(w, qty);
+
+        expect(document.body.querySelector("div.z-\\[60\\]").style.maxWidth).toBe("250px");
+        w.unmount();
+    });
 });

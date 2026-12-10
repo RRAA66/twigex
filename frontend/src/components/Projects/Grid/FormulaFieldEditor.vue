@@ -7,11 +7,11 @@ SPDX-License-Identifier: AGPL-3.0-only
     <div>
         <div
             v-if="settingsStore.isAppBuilderAvailable"
-            class="flex rounded-md bg-gray-100 p-0.5 text-sm"
+            class="flex flex-wrap rounded-md bg-gray-100 p-0.5 text-sm"
         >
             <button
                 type="button"
-                class="flex-1 rounded py-1 font-medium"
+                class="flex-auto whitespace-nowrap rounded px-2 py-1 font-medium"
                 :aria-pressed="mode === 'simple'"
                 :class="mode === 'simple' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
                 @click="mode = 'simple'"
@@ -20,7 +20,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </button>
             <button
                 type="button"
-                class="flex-1 rounded py-1 font-medium"
+                class="flex-auto whitespace-nowrap rounded px-2 py-1 font-medium"
                 :aria-pressed="mode === 'advanced'"
                 :class="mode === 'advanced' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
                 @click="mode = 'advanced'"
@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </button>
             <button
                 type="button"
-                class="flex-1 rounded py-1 font-medium"
+                class="flex-auto whitespace-nowrap rounded px-2 py-1 font-medium"
                 :aria-pressed="mode === 'rollup'"
                 :class="mode === 'rollup' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
                 @click="mode = 'rollup'"

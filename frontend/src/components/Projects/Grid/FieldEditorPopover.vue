@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <Teleport to="body">
             <div
                 ref="popoverContent"
-                :style="{ ...fieldPopupStyles, maxWidth: '250px' }"
+                :style="{ ...fieldPopupStyles, ...popoverSize }"
                 class="z-[60] rounded-lg bg-white p-4 shadow-xl ring-1 ring-black/5"
                 @click.stop
             >
@@ -111,10 +111,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </div>
 
                     <FormulaFieldEditor
-                        v-if="
-                            selected.value === 'calculations' ||
-                            (isEditMode && editingFieldIsCalculations)
-                        "
+                        v-if="showsFormulaEditor"
                         class="mt-3 space-y-3"
                         :editor="formulaEditor"
                         :table-id="tableId"
@@ -688,6 +685,18 @@ const isEditMode = computed(() => editingField.value !== null);
 
 const editingFieldIsCalculations = computed(
     () => (editingField.value?.header_usage || "").toLowerCase() === "calculations",
+);
+
+const showsFormulaEditor = computed(
+    () =>
+        selected.value.value === "calculations" ||
+        (isEditMode.value && editingFieldIsCalculations.value),
+);
+
+const popoverSize = computed(() =>
+    showsFormulaEditor.value
+        ? { width: "min(340px, calc(100vw - 1rem))", maxWidth: "min(340px, calc(100vw - 1rem))" }
+        : { maxWidth: "250px" },
 );
 
 async function handleEditField(field, anchor) {
