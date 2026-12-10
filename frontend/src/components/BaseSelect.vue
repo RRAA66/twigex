@@ -24,7 +24,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                         : 'ring-gray-300 focus:ring-indigo-600'
                 "
             >
-                <span class="block truncate" :class="selectedOption ? '' : 'text-gray-400'">
+                <span
+                    class="block truncate"
+                    :class="selectedOption ? '' : 'text-gray-400'"
+                    @mouseenter="titleIfCut"
+                >
                     <slot name="selected" :option="selectedOption">{{
                         selectedLabel || "\u00A0"
                     }}</slot>
@@ -64,6 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             selected ? 'font-semibold' : 'font-normal',
                                             'block truncate',
                                         ]"
+                                        @mouseenter="titleIfCut"
                                         >{{ option.label }}</span
                                     >
                                 </slot>
@@ -151,6 +156,14 @@ const selectedOption = computed(() =>
 );
 
 const selectedLabel = computed(() => selectedOption.value?.label ?? props.placeholder);
+
+// A name that does not fit its box is shown whole as a tooltip. It is set on
+// hover because the width is only known once the name is on screen.
+function titleIfCut(event) {
+    const el = event.currentTarget;
+
+    el.title = el.scrollWidth > el.clientWidth ? el.textContent.trim() : "";
+}
 
 // An option with action set, such as "New folder…", does something rather
 // than choose a value, so it looks like a link below a line.

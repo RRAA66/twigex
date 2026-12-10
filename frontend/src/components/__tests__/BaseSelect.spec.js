@@ -84,4 +84,43 @@ describe("Select", () => {
 
         expect(w.findAll("li")).toHaveLength(0);
     });
+
+    describe("a name that is cut", () => {
+        const cut = (el, on) => {
+            Object.defineProperty(el, "scrollWidth", { value: on ? 200 : 50, configurable: true });
+            Object.defineProperty(el, "clientWidth", { value: 100, configurable: true });
+        };
+
+        it("shows the full chosen value on hover", async () => {
+            const w = select({ modelValue: "disable" });
+            const name = w.find("button span");
+
+            cut(name.element, true);
+            await name.trigger("mouseenter");
+
+            expect(name.attributes("title")).toBe("Not encrypted");
+        });
+
+        it("shows the full name of an option on hover", async () => {
+            const w = select();
+
+            await w.find("button").trigger("click");
+            const name = w.findAll("li span")[1];
+
+            cut(name.element, true);
+            await name.trigger("mouseenter");
+
+            expect(name.attributes("title")).toBe("Not encrypted");
+        });
+
+        it("shows nothing when the name fits", async () => {
+            const w = select({ modelValue: "disable" });
+            const name = w.find("button span");
+
+            cut(name.element, false);
+            await name.trigger("mouseenter");
+
+            expect(name.attributes("title") || "").toBe("");
+        });
+    });
 });
