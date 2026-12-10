@@ -320,6 +320,7 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 
 			name := strings.ToUpper(c.calc.spec.Name)
 			c.ratio = name == "DIVIDE"
+			c.holdsText = slices.Contains(textFunctions, name)
 			if slices.Contains([]string{"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT"}, name) {
 				c.fn = name
 				if name == "PRODUCT" {

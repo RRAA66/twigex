@@ -142,17 +142,18 @@ func TestAFooterLeavesOutAColumnTheServerCannotWorkOut(t *testing.T) {
 	}
 }
 
-func TestAnExpressionFooterIsTotalledOnlyWhenItsResultIsANumber(t *testing.T) {
+func TestACalculationFooterIsTotalledOnlyWhenItsResultIsANumber(t *testing.T) {
 	raw, err := os.ReadFile("testdata/footer_text_vectors.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var vectors []struct {
-		Name   string              `json:"name"`
-		Source string              `json:"source"`
-		Rows   []map[string]string `json:"rows"`
-		Total  any                 `json:"total"`
+		Name    string              `json:"name"`
+		Source  string              `json:"source"`
+		Formula *model.FormulaSpec  `json:"formula"`
+		Rows    []map[string]string `json:"rows"`
+		Total   any                 `json:"total"`
 	}
 	if err := json.Unmarshal(raw, &vectors); err != nil {
 		t.Fatal(err)
@@ -160,12 +161,17 @@ func TestAnExpressionFooterIsTotalledOnlyWhenItsResultIsANumber(t *testing.T) {
 
 	for _, v := range vectors {
 		t.Run(v.Name, func(t *testing.T) {
+			formula := v.Formula
+			if formula == nil {
+				formula = &model.FormulaSpec{Type: "expression", Source: v.Source}
+			}
+
 			a := &App{}
 			a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{
 				Fields: map[string]model.WorkspaceFieldData{
 					"label": {FieldType: "text"},
 					"qty":   {FieldType: "decimal"},
-					"calc":  {FieldType: "calculations", Formula: &model.FormulaSpec{Type: "expression", Source: v.Source}},
+					"calc":  {FieldType: "calculations", Formula: formula},
 				},
 			}}
 

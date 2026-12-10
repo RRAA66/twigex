@@ -2074,6 +2074,8 @@ function nodeReturnsText(node) {
     return CHOICE_FUNCTIONS.has(node.name) && node.args.some(nodeReturnsText);
 }
 
+export const isTextFunction = (name) => TEXT_FUNCTIONS.has(String(name).toUpperCase());
+
 // Whether an Advanced formula's result is text, from its top-level function.
 export function expressionReturnsText(source) {
     try {

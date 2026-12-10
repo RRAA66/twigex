@@ -8,6 +8,7 @@ import {
     isFormulaError,
     mapFieldRefs,
     expressionReturnsText,
+    isTextFunction,
     readNumber,
     validateExpression,
 } from "./expressionParser";
@@ -708,7 +709,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
 
     // The ratios of rows do not add up to a ratio of the whole, and a text
     // has no sum.
-    if (name === "DIVIDE" || name === "JOIN") return "";
+    if (name === "DIVIDE" || isTextFunction(name)) return "";
 
     const nums = rows
         .map((row) => shownResult(header, spec, row, allHeaders))

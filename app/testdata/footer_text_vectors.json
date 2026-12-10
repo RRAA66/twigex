@@ -168,5 +168,121 @@
             }
         ],
         "total": 12
+    },
+    {
+        "name": "Simple JOIN is text",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": " / "
+                },
+                {
+                    "type": "field",
+                    "value": "label"
+                },
+                {
+                    "type": "field",
+                    "value": "qty"
+                }
+            ]
+        },
+        "rows": [
+            {
+                "label": "",
+                "qty": "-3"
+            },
+            {
+                "label": "ORD-2",
+                "qty": "3"
+            },
+            {
+                "label": "",
+                "qty": "-346"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "Simple UPPER of a number field is text",
+        "formula": {
+            "name": "UPPER",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "qty"
+                }
+            ]
+        },
+        "rows": [
+            {
+                "label": "",
+                "qty": "-3"
+            },
+            {
+                "label": "ORD-2",
+                "qty": "3"
+            },
+            {
+                "label": "",
+                "qty": "-346"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "Simple TRIM is text",
+        "formula": {
+            "name": "TRIM",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "label"
+                }
+            ]
+        },
+        "rows": [
+            {
+                "label": "12",
+                "qty": "1"
+            },
+            {
+                "label": " 3 ",
+                "qty": "2"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "Simple ROUND is a number",
+        "formula": {
+            "name": "ROUND",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "qty"
+                },
+                {
+                    "type": "const",
+                    "value": "0"
+                }
+            ]
+        },
+        "rows": [
+            {
+                "label": "",
+                "qty": "-3"
+            },
+            {
+                "label": "ORD-2",
+                "qty": "3"
+            },
+            {
+                "label": "",
+                "qty": "-346"
+            }
+        ],
+        "total": -346
     }
 ]

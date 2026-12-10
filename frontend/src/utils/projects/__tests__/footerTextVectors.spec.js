@@ -11,13 +11,13 @@ const headers = [
     { name: "qty", header_type: "DECIMAL", header_usage: "decimal" },
 ];
 
-describe("footer of an Advanced calculation, vectors shared with the server", () => {
+describe("footer of a calculation, vectors shared with the server", () => {
     for (const vector of vectors) {
         it(vector.name, () => {
             const header = {
                 name: "calc",
                 header_usage: "calculations",
-                formula: { type: "expression", source: vector.source },
+                formula: vector.formula ?? { type: "expression", source: vector.source },
             };
             const got = columnTotal(header, vector.rows, [...headers, header]);
 
