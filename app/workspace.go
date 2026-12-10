@@ -771,7 +771,7 @@ func (a *App) keepVisibleRows(ctx context.Context, items []map[string]interface{
 
 // taskFilterSQL turns a filter payload from the filter builder into SQL for
 // the table, or into an empty filter when it holds no conditions.
-func (a *App) taskFilterSQL(tableID, tableName string, filters model.FilterPayload, user model.User) (model.SQLFilter, error) {
+func (a *App) taskFilterSQL(ctx context.Context, workspaceID, tableID, tableName string, filters model.FilterPayload, user model.User) (model.SQLFilter, error) {
 	if len(filters.Groups) == 0 && len(filters.FlatFilters) == 0 {
 		return model.SQLFilter{}, nil
 	}
@@ -782,6 +782,7 @@ func (a *App) taskFilterSQL(tableID, tableName string, filters model.FilterPaylo
 	}
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 
 	return a.filterSQLForHeaders(tableID, headers, filters, a.filterLocation(filters, user)), nil
 }
@@ -1818,7 +1819,7 @@ func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID stri
 	}
 
 	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
-	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve table column types for gantt filter",
 			"table_id", tableID, "error", err,
@@ -1879,7 +1880,7 @@ func (a *App) GetTasksByCalendarRange(ctx context.Context, workspaceID, tableID 
 	}
 
 	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
-	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve table column types for calendar filter", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.calendar_range_failed", http.StatusInternalServerError)
@@ -2047,7 +2048,7 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 		return failed("failed to get columns", err)
 	}
 
-	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		return failed("failed to build filter", err)
 	}
@@ -3083,7 +3084,8 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		return 1, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	filters = withoutHiddenFilters(filters, a.hiddenFieldsFor(user, workspaceID, tableID))
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	filters = withoutHiddenFilters(filters, hidden)
 
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
@@ -3095,7 +3097,8 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 	colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName)
 	filtered := len(filters.FlatFilters) > 0 || len(filters.Groups) > 0
 	if cErr == nil && (filtered || len(filters.Sort) > 0) {
-		headers = a.buildTableHeaders(tableID, colTypes, false, true)
+		headers = withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden)
+		a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 	}
 
 	if cErr == nil && filtered {
@@ -3108,7 +3111,7 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		linkedSort = linkSortExprs(headers, names)
 	}
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers), linkedSort)
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers), linkedSort, rollupOrder(headers))
 	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
@@ -3735,7 +3738,7 @@ func (a *App) TaskShownByFilter(ctx context.Context, workspaceID, tableID, taskI
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
-	filter, err := a.taskFilterSQL(tableID, tableName, filters, user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, filters, user)
 	if err != nil {
 		tlog.Errorw("Failed to build filter", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
@@ -3785,7 +3788,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	offset := (page - 1) * limit
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort)
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort, rollupOrder(q.headers))
 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -3901,6 +3904,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		return nil, filterConditionAppError(bad)
 	}
 
+	a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {
@@ -3954,8 +3958,8 @@ func filterConditionAppError(bad *model.FilterConditionError) *model.AppError {
 
 // gridOrder is gridSortSQL, except that a table of lines with no sort chosen
 // shows each parent's lines together, in their places.
-func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known, calculated func(string) bool, linked map[string]string) string {
-	if buildSortSQL(sort, known, nil, nil) == buildSortSQL(nil, nil, nil, nil) && known("created_at") {
+func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known, calculated func(string) bool, linked, rollups map[string]string) string {
+	if buildSortSQL(sort, known, nil, nil, nil) == buildSortSQL(nil, nil, nil, nil, nil) && known("created_at") {
 		if order, err := a.Store.Workspace.LinesOrderSQL(ctx, tableID); err == nil && order != "" {
 			return order
 		} else if err != nil {
@@ -3963,15 +3967,15 @@ func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortPa
 		}
 	}
 
-	return gridSortSQL(sort, known, calculated, linked)
+	return gridSortSQL(sort, known, calculated, linked, rollups)
 }
 
 // gridSortSQL orders a grid by the sort asked for or, without one, newest
 // first, so that a task just made is on the first page.
-func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked map[string]string) string {
-	sortSQL := buildSortSQL(sort, known, calculated, linked)
-	if sortSQL == buildSortSQL(nil, nil, nil, nil) && known("created_at") {
-		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known, nil, nil)
+func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked, rollups map[string]string) string {
+	sortSQL := buildSortSQL(sort, known, calculated, linked, rollups)
+	if sortSQL == buildSortSQL(nil, nil, nil, nil, nil) && known("created_at") {
+		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known, nil, nil, nil)
 	}
 
 	return sortSQL
@@ -3981,7 +3985,9 @@ func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool, li
 // table's columns, as known tells; any other is left out. A calculated field
 // is stored as text, so one holding numbers is ordered by their value first,
 // and a link field is ordered by the expression linked holds for it.
-func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked map[string]string) string {
+// A rollup is ordered by what rollups gives for it, and left out when that is
+// empty.
+func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked, rollups map[string]string) string {
 	validField := regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 	parts := make([]string, 0, len(sort))
 	dir := "ASC"
@@ -3993,6 +3999,14 @@ func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool, l
 		dir = "ASC"
 		if strings.EqualFold(s.Direction, "desc") {
 			dir = "DESC"
+		}
+
+		if expr, ok := rollups[s.Field]; ok {
+			if expr != "" {
+				parts = append(parts, expr+" "+dir)
+			}
+
+			continue
 		}
 
 		if expr := linked[s.Field]; expr != "" {

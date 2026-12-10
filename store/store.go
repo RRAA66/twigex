@@ -682,6 +682,7 @@ type WorkspaceStore interface {
 	GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error)
 	AmendDocument(ctx context.Context, workspaceID, tableID, rowID, userID string, files model.AttachmentCopier) (*model.DocumentRef, error)
 	GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error)
+	GetRollupSQL(ctx context.Context, tableID string, spec model.RollupSpec) (model.RollupSQL, error)
 	GetRollupSources(ctx context.Context, tableID string) ([]model.RollupSource, error)
 	GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error)
 	GetRollupParentsReading(ctx context.Context, sourceTableID string, rowIDs, fields []string) (map[string][]string, error)

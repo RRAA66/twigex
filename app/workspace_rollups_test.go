@@ -39,6 +39,12 @@ func (s *rollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([
 	return out, nil
 }
 
+func (s *rollupStore) GetRollupSQL(_ context.Context, _ string, spec model.RollupSpec) (model.RollupSQL, error) {
+	s.asked++
+
+	return model.RollupSQL{Expr: "text_" + spec.Op, Number: "number_" + spec.Op}, nil
+}
+
 func rollupFormula(op string) *model.FormulaSpec {
 	return &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
 		{Type: "table", Value: "t-i"}, {Type: "link", Value: "customer"}, {Type: "source", Value: "total"}, {Type: "op", Value: op},
@@ -348,5 +354,63 @@ func TestAChangeToALinkedRowSendsTheRowsWhoseRollupsReadIt(t *testing.T) {
 
 	if !slices.Equal(got, []string{"t-i/inv-1", "t-c/row-1"}) {
 		t.Errorf("sent %v, want the invoice and then the customer whose rollups read it", got)
+	}
+}
+
+func TestARollupIsSortedAndFilteredByOnlyWhereItsViewerSeesAllItReads(t *testing.T) {
+	cases := []struct {
+		name   string
+		access rollupAccess
+		want   map[string]string
+	}{
+		{"sees every row", rollupAccess{}, map[string]string{"billed": "number_SUM", "invoices": "number_COUNT"}},
+		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, map[string]string{"billed": "", "invoices": ""}},
+		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, map[string]string{"billed": "", "invoices": "number_COUNT"}},
+		{"unreadable table", rollupAccess{unreadable: true}, map[string]string{"billed": "", "invoices": ""}},
+	}
+
+	for _, c := range cases {
+		a, _, _ := rollupFixture()
+		headers := []model.WorkspaceHeaders{
+			{Name: "billed", HeaderUsage: "calculations", Formula: rollupFormula("SUM")},
+			{Name: "invoices", HeaderUsage: "calculations", Formula: rollupFormula("COUNT")},
+			{Name: "twice", HeaderUsage: "calculations", Formula: expression("[billed] * 2")},
+		}
+
+		viewer := &rollupViewer{userID: "anna", load: func() interfaces.WorkspaceAccess { return c.access }}
+		used := model.FilterPayload{Sort: []model.SortParam{{Field: "billed"}}, FlatFilters: []model.Filter{{Field: "invoices", Operator: "is_set"}}}
+		a.withRollupSQL(context.Background(), viewer, "t-c", headers, used)
+
+		order := rollupOrder(headers)
+		if len(order) != 2 || order["billed"] != c.want["billed"] || order["invoices"] != c.want["invoices"] {
+			t.Errorf("%s: order = %v, want %v", c.name, order, c.want)
+		}
+	}
+}
+
+func TestAGridSortsByARollupOrLeavesItOut(t *testing.T) {
+	known := func(string) bool { return true }
+	sort := []model.SortParam{{Field: "billed", Direction: "desc"}, {Field: "name"}}
+
+	got := buildSortSQL(sort, known, nil, nil, map[string]string{"billed": "(SELECT 1)"})
+	if want := "ORDER BY (SELECT 1) DESC, main.`name` ASC, main.id ASC"; got != want {
+		t.Errorf("sort = %q, want %q", got, want)
+	}
+
+	got = buildSortSQL(sort, known, nil, nil, map[string]string{"billed": ""})
+	if want := "ORDER BY main.`name` ASC, main.id ASC"; got != want {
+		t.Errorf("sort by a rollup the user may not use = %q, want %q", got, want)
+	}
+}
+
+func TestARollupNoSortOrFilterNamesIsNotWorkedOut(t *testing.T) {
+	a, s, _ := rollupFixture()
+	headers := []model.WorkspaceHeaders{{Name: "billed", HeaderUsage: "calculations", Formula: rollupFormula("SUM")}}
+	viewer := &rollupViewer{userID: "anna", load: func() interfaces.WorkspaceAccess { return rollupAccess{} }}
+
+	a.withRollupSQL(context.Background(), viewer, "t-c", headers, model.FilterPayload{Sort: []model.SortParam{{Field: "name"}}})
+
+	if s.asked != 0 || headers[0].Rollup != nil {
+		t.Errorf("a rollup nothing sorts or filters by was worked out: asked %d, %+v", s.asked, headers[0].Rollup)
 	}
 }
