@@ -127,3 +127,19 @@ func TestACalculationChainIsWorkedOutWhateverOrderItsColumnsAreNamed(t *testing.
 		t.Errorf("c, b, a = %v, %v, %v, want 4, 8, 9", rows[0]["c"], rows[0]["b"], rows[0]["a"])
 	}
 }
+
+func TestAnAdvancedCalculationReadsTheRowsNameAsTheGridDoes(t *testing.T) {
+	a := &App{}
+	a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"customer": {FieldType: "text"},
+			"label":    {FieldType: "calculations", Formula: expression(`[name] & " / " & [customer]`)},
+		},
+	}}
+
+	got := documentRules{a}.Calculate(context.Background(), "t1", []map[string]any{{"id": "r1", "name": "ORD-2", "customer": "Bob", "label": nil}})
+
+	if got[0]["label"] != "ORD-2 / Bob" {
+		t.Errorf("label = %q, want %q", got[0]["label"], "ORD-2 / Bob")
+	}
+}

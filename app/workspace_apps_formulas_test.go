@@ -4,7 +4,9 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"os"
 	"strconv"
@@ -322,5 +324,48 @@ func TestACalculatedFieldIsSortedAsTextWhenItJoinsFields(t *testing.T) {
 
 	if !calculated("total") || calculated("label") {
 		t.Errorf("total %v, label %v; want true, false", calculated("total"), calculated("label"))
+	}
+}
+
+// A save stores what the grid shows, so the same vectors are worked out from
+// a row as the database holds it, where Name and ID are its own columns.
+func TestAStoredCalculationWorksTheVectorsOutAsTheGridDoes(t *testing.T) {
+	inRiga(t)
+
+	raw, err := os.ReadFile("testdata/simple_calc_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []struct {
+		Name    string            `json:"name"`
+		Formula model.FormulaSpec `json:"formula"`
+		Row     map[string]any    `json:"row"`
+		Want    string            `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			fields := map[string]model.WorkspaceFieldData{"out": {FieldType: "calculations", Formula: &v.Formula}}
+			for name := range v.Row {
+				if model.SystemFieldData("t1", name) == nil {
+					fields[name] = model.WorkspaceFieldData{FieldType: "text"}
+				}
+			}
+
+			a := &App{}
+			a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{Fields: fields}}
+
+			row := maps.Clone(v.Row)
+			row["out"] = nil
+			got := documentRules{a}.Calculate(context.Background(), "t1", []map[string]any{row})
+
+			if got[0]["out"] != v.Want {
+				t.Errorf("stored %q, want %q", got[0]["out"], v.Want)
+			}
+		})
 	}
 }

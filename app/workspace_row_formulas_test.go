@@ -227,3 +227,17 @@ func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForLookups(t *testing.
 		t.Errorf("the row formulas were stored %d times, want once", got)
 	}
 }
+
+// A server that stored its row formulas without the row's Name and ID
+// stores them once more, so the calculations that read them are filled.
+func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForTheName(t *testing.T) {
+	a, s := rowFormulaApp()
+	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups"}}
+
+	a.StoreRowFormulasOnce()
+	a.StoreRowFormulasOnce()
+
+	if got := len(s.refreshed["t-orders"]); got != 1 {
+		t.Errorf("the row formulas were stored %d times, want once", got)
+	}
+}

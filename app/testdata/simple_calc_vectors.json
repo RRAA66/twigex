@@ -524,5 +524,61 @@
             "b": ""
         },
         "want": ""
+    },
+    {
+        "name": "JOIN reads a row's Name and ID",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": " / "
+                },
+                {
+                    "type": "field",
+                    "value": "name"
+                },
+                {
+                    "type": "field",
+                    "value": "customer"
+                },
+                {
+                    "type": "field",
+                    "value": "id"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-2",
+            "customer": "Bob"
+        },
+        "want": "ORD-2 / Bob / r7"
+    },
+    {
+        "name": "CONCATENATE reads a row's Name",
+        "formula": {
+            "name": "CONCATENATE",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "name"
+                },
+                {
+                    "type": "const",
+                    "value": " for "
+                },
+                {
+                    "type": "field",
+                    "value": "customer"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-2",
+            "customer": "Bob"
+        },
+        "want": "ORD-2 for Bob"
     }
 ]
