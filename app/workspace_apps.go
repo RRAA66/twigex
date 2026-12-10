@@ -1217,15 +1217,38 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 
 // Fetch-from is scoped to the linked picker's own section, never across
 // sections, and to the linked table's columns the user's role does not hide.
+// The fields the section's lookups read through the picker are given too, so
+// the page shows them, and what reads them, before the save.
 func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldHeaderName string, hidden map[string]bool) []string {
 	var cols []string
 	for _, f := range section.Fields {
 		if f.FetchFromField == linkedFieldHeaderName && f.FetchFromCol != "" && !hidden[f.FetchFromCol] {
 			cols = append(cols, f.FetchFromCol)
 		}
+
+		if lookup, ok := sectionLookup(f); ok && lookup.LinkField == linkedFieldHeaderName && !hidden[lookup.SourceField] {
+			cols = append(cols, lookup.SourceField)
+		}
 	}
 
 	return cols
+}
+
+// sectionLookup reads a section field's formula as a lookup.
+func sectionLookup(f model.WorkspaceAppSectionField) (model.RollupSpec, bool) {
+	if f.FieldType != "calculations" || f.Formula == nil {
+		return model.RollupSpec{}, false
+	}
+
+	var spec model.FormulaSpec
+	raw, err := json.Marshal(f.Formula)
+	if err != nil || json.Unmarshal(raw, &spec) != nil {
+		return model.RollupSpec{}, false
+	}
+
+	rollup, ok := spec.Rollup()
+
+	return rollup, ok && rollup.Op == "LOOKUP"
 }
 
 // A fetch-from column renamed or removed since it was configured stops being
@@ -1725,15 +1748,32 @@ func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable
 
 // calculate works a section's calculations out from each row as Grid and
 // the forms export do, so a row edited since it was sent shows them as they
-// are now. The values stored when it was sent are not read.
-func (r *appSessionReader) calculate(t *appSectionTable, rows []map[string]interface{}) {
+// are now. The values stored when it was sent are not read. Rollups and
+// lookups are read from the linked rows as the user sees them, first, as
+// calculations may read them.
+func (r *appSessionReader) calculate(ctx context.Context, sec model.WorkspaceAppSection, t *appSectionTable, rows []map[string]interface{}) {
 	if len(t.calcs) == 0 {
 		return
+	}
+
+	var rollups []tableRollup
+	for _, c := range t.calcs {
+		if spec, ok := c.formula.Rollup(); ok {
+			rollups = append(rollups, tableRollup{name: c.field, spec: spec})
+		}
+	}
+
+	if len(rollups) > 0 {
+		r.a.fillRollups(r.a.withRollupViewer(ctx, r.user, sec.WorkspaceID), sec.TableID, rollups, rows)
 	}
 
 	for _, row := range rows {
 		values := calculationRow(row)
 		for _, c := range t.calcs {
+			if c.formula.Type == model.FormulaRollup {
+				continue
+			}
+
 			if v := formCalculation(c.formula, values, r.loc, r.now); v != "" {
 				row[c.field] = v
 			} else {
@@ -1775,7 +1815,7 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 		r.a.restrictLinkedItems(ctx, rows, t.headers, r.user, sec.WorkspaceID)
 	}
 
-	r.calculate(t, rows)
+	r.calculate(ctx, sec, t, rows)
 	if t.headers != nil {
 		r.a.hydrateFileAttachments(ctx, rows, t.headers, sec.TableID)
 		r.a.resolveUserFields(ctx, rows, t.headers)

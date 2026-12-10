@@ -546,8 +546,20 @@ export function isFieldVisible(field, row, fields = []) {
     return conditionMet(triggerFieldOf(rule), rule.operator, rule.value, row, fields);
 }
 
+// The field of the picked record a lookup of the section shows, when it
+// looks up through the link key; "" for any other field.
+function lookupSourceOf(field, key) {
+    if (fieldTypeOf(field) !== "calculations") return "";
+    const spec = normalizeFormulaSpec(field.formula);
+
+    if (spec?.type !== "rollup") return "";
+    const arg = (type) => (spec.args || []).find((a) => a.type === type)?.value;
+
+    return arg("op") === "LOOKUP" && arg("link") === key ? arg("source") || "" : "";
+}
+
 // A multi-select keeps the whole picked array, as Grid's junction-table
-// links do; fetch-from fields copy from the last picked record.
+// links do; fetch-from fields and lookups copy from the last picked record.
 export function applyLinkedFieldChange(dataStore, section, rowIdx, field, newValue) {
     const key = headerKey(field);
     const row = dataStore[section.id][rowIdx];
@@ -560,6 +572,15 @@ export function applyLinkedFieldChange(dataStore, section, rowIdx, field, newVal
           : null;
 
     for (const f of section.fields || []) {
+        const source = lookupSourceOf(f, key);
+
+        if (source) {
+            const val = item ? item[source] : "";
+
+            row[headerKey(f)] = val != null ? String(val) : "";
+            continue;
+        }
+
         if (fetchFromFieldOf(f) !== key) continue;
         const col = fetchFromColOf(f);
 

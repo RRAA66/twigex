@@ -998,3 +998,60 @@ func TestSubmissions_ShowAHiddenFetchedValue(t *testing.T) {
 func (f *fakeAppExportStore) GetAppLinePairs(context.Context, string) ([]model.AppLinePair, error) {
 	return nil, nil
 }
+
+// rollupExportStore gives each row the rollup values the grid shows: the
+// lookup of its product's price and the count of its lines.
+type rollupExportStore struct {
+	*fakeAppExportStore
+}
+
+func (rollupExportStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	out := make([]model.RollupValues, len(q.Rollups))
+	for i, r := range q.Rollups {
+		out[i] = model.RollupValues{Values: map[string]string{"line-1": "4.25"}}
+		if r.Op == "COUNT" {
+			out[i] = model.RollupValues{Values: map[string]string{"line-1": "2"}, Numeric: true}
+		}
+	}
+
+	return out, nil
+}
+
+// A submission shows its rollups and lookups as the grid does, and the
+// calculations over them, not blanks and zeros.
+func TestASubmissionShowsItsLookupsAndRollupsAndWhatReadsThem(t *testing.T) {
+	rollup := func(op, source string) map[string]any {
+		return map[string]any{"type": "rollup", "name": "ROLLUP", "args": []any{
+			map[string]any{"type": "table", "value": "t-products"}, map[string]any{"type": "link", "value": "product"},
+			map[string]any{"type": "source", "value": source}, map[string]any{"type": "op", "value": op},
+		}}
+	}
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "qty", Label: "Qty", Visible: true, FieldType: "number"},
+		{HeaderName: "unit", Label: "Unit price", Visible: true, FieldType: "calculations", Formula: rollup("LOOKUP", "price")},
+		{HeaderName: "amount", Label: "Amount", Visible: true, FieldType: "calculations", Formula: map[string]any{"type": "expression", "source": "[qty] * [unit]"}},
+		{HeaderName: "count", Label: "Count", Visible: true, FieldType: "calculations", Formula: rollup("COUNT", "")},
+		{HeaderName: "tenfold", Label: "Tenfold", Visible: true, FieldType: "calculations", Formula: map[string]any{"type": "expression", "source": "[count] * 10"}},
+	}
+
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "Line", TableID: "t-lines", SectionType: "form", Fields: fields},
+		}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "line-1"}},
+		rows:        map[string]map[string]interface{}{"line-1": {"id": "line-1", "qty": int64(3)}},
+	}
+	a := exportAppTestApp(ws)
+	a.Store.Workspace = rollupExportStore{ws}
+
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("detail: %+v", appErr)
+	}
+
+	task := detail.Sections[0].Tasks[0]
+	if task["unit"] != "4.25" || task["amount"] != "12.75" || task["count"] != "2" || task["tenfold"] != "20" {
+		t.Errorf("detail = unit %v, amount %v, count %v, tenfold %v; want 4.25, 12.75, 2 and 20", task["unit"], task["amount"], task["count"], task["tenfold"])
+	}
+}
