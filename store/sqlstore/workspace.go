@@ -1773,6 +1773,10 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 		return setCondition(col, f.Operator)
 	}
 
+	if cond, ok := operatorCondition(col, header, f); ok {
+		return cond
+	}
+
 	if header.Name == "start_date" || header.Name == "due_date" {
 		if start, end, ok := inlineDateBounds(f, loc); ok {
 			within := dateBoundsCondition(col, start, end)

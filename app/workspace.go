@@ -3885,6 +3885,10 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 	restricted := a.restrictedFieldsFor(user, workspaceID, tableID)
 	hidden := hiddenOnly(restricted)
 	headers := markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden), a.withKeptFields(ctx, tableID, restricted))
+	if bad := filters.CheckFilters(headers); bad != nil {
+		return nil, filterConditionAppError(bad)
+	}
+
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {
@@ -3904,6 +3908,17 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		access:    a.rowScope(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
 	}, nil
+}
+
+// filterConditionAppError answers a condition the table's field cannot be
+// filtered by with a 400 that names the field and what is wrong.
+func filterConditionAppError(bad *model.FilterConditionError) *model.AppError {
+	id := "workspace.filter_operator_invalid"
+	if bad.Value {
+		id = "workspace.filter_value_invalid"
+	}
+
+	return model.NewAppErrorWithParams(id, http.StatusBadRequest, map[string]any{"Field": bad.Field, "Operator": bad.Operator})
 }
 
 // gridOrder is gridSortSQL, except that a table of lines with no sort chosen

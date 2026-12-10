@@ -1736,6 +1736,14 @@
     "translation": "Nie udało się zaktualizować nazwy wyświetlanej. Spróbuj ponownie."
   },
   {
+    "id": "workspace.filter_operator_invalid",
+    "translation": "Pola \"{{.Field}}\" nie można filtrować operatorem \"{{.Operator}}\"."
+  },
+  {
+    "id": "workspace.filter_value_invalid",
+    "translation": "Wartość dla \"{{.Operator}}\" w polu \"{{.Field}}\" nie jest prawidłową liczbą ani datą."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Nie znaleziono widoku ani pola."
   },

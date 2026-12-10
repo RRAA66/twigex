@@ -1736,6 +1736,14 @@
     "translation": "Көрсетілетін атауды жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   },
   {
+    "id": "workspace.filter_operator_invalid",
+    "translation": "\"{{.Field}}\" өрісін \"{{.Operator}}\" арқылы сүзуге болмайды."
+  },
+  {
+    "id": "workspace.filter_value_invalid",
+    "translation": "\"{{.Field}}\" өрісіндегі \"{{.Operator}}\" үшін мән жарамды сан немесе күн емес."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Көрініс немесе өріс табылмады."
   },

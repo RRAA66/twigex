@@ -1796,6 +1796,14 @@
     "translation": "Failed to update display name. Please try again."
   },
   {
+    "id": "workspace.filter_operator_invalid",
+    "translation": "The field \"{{.Field}}\" cannot be filtered with \"{{.Operator}}\"."
+  },
+  {
+    "id": "workspace.filter_value_invalid",
+    "translation": "The value for \"{{.Operator}}\" on \"{{.Field}}\" is not a valid number or date."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "View or field not found."
   },
