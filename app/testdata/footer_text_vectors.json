@@ -1,0 +1,153 @@
+[
+    {
+        "name": "JOIN with an empty text leaves a number alone but is text",
+        "source": "JOIN(\" / \", [label], [qty])",
+        "rows": [
+            {
+                "label": "",
+                "qty": "-3"
+            },
+            {
+                "label": "ORD-2",
+                "qty": "3"
+            },
+            {
+                "label": "",
+                "qty": "-346"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "CONCAT is text",
+        "source": "CONCAT([label], [qty])",
+        "rows": [
+            {
+                "label": "",
+                "qty": "-3"
+            },
+            {
+                "label": "ORD-2",
+                "qty": "3"
+            },
+            {
+                "label": "",
+                "qty": "-346"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "a text function of numeric looking text is text",
+        "source": "LEFT([label], 2)",
+        "rows": [
+            {
+                "label": "12",
+                "qty": "1"
+            },
+            {
+                "label": "34",
+                "qty": "2"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "UPPER is text",
+        "source": "UPPER([label])",
+        "rows": [
+            {
+                "label": "12",
+                "qty": "1"
+            },
+            {
+                "label": "34",
+                "qty": "2"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "IF returning text is text",
+        "source": "IF([qty] > 0, \"yes\", \"no\")",
+        "rows": [
+            {
+                "label": "",
+                "qty": "-3"
+            },
+            {
+                "label": "ORD-2",
+                "qty": "3"
+            },
+            {
+                "label": "",
+                "qty": "-346"
+            }
+        ],
+        "total": ""
+    },
+    {
+        "name": "a number result is summed",
+        "source": "[qty] * 2",
+        "rows": [
+            {
+                "label": "a",
+                "qty": "2"
+            },
+            {
+                "label": "b",
+                "qty": "4"
+            }
+        ],
+        "total": 12
+    },
+    {
+        "name": "IF returning numbers is summed",
+        "source": "IF([qty] > 0, [qty], 0)",
+        "rows": [
+            {
+                "label": "a",
+                "qty": "2"
+            },
+            {
+                "label": "b",
+                "qty": "4"
+            }
+        ],
+        "total": 6
+    },
+    {
+        "name": "a field of numbers only is summed when unknown",
+        "source": "[label]",
+        "rows": [
+            {
+                "label": "5",
+                "qty": ""
+            },
+            {
+                "label": "7",
+                "qty": ""
+            },
+            {
+                "label": "",
+                "qty": ""
+            }
+        ],
+        "total": 12
+    },
+    {
+        "name": "a field of mixed text is not summed",
+        "source": "[label]",
+        "rows": [
+            {
+                "label": "5",
+                "qty": ""
+            },
+            {
+                "label": "ORD-2",
+                "qty": ""
+            }
+        ],
+        "total": ""
+    }
+]

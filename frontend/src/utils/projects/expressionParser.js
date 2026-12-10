@@ -2038,6 +2038,50 @@ function checkNode(node, isField) {
     }
 }
 
+const TEXT_FUNCTIONS = new Set([
+    "JOIN",
+    "CONCAT",
+    "CONCATENATE",
+    "TEXTJOIN",
+    "LEFT",
+    "RIGHT",
+    "MID",
+    "TRIM",
+    "UPPER",
+    "LOWER",
+    "PROPER",
+    "REPLACE",
+    "SUBSTITUTE",
+    "REPT",
+    "T",
+    "TEXT",
+    "DATETIME_FORMAT",
+]);
+
+const CHOICE_FUNCTIONS = new Set(["IF", "IFERROR", "IFS", "SWITCH"]);
+
+function nodeReturnsText(node) {
+    if (!node) return false;
+
+    if (node.type === "literal") return typeof node.value === "string";
+    if (node.type === "binary") return node.op === "&";
+    if (node.type !== "call") return false;
+    if (TEXT_FUNCTIONS.has(node.name)) return true;
+
+    if (node.name === "IF") return node.args.slice(1, 3).some(nodeReturnsText);
+
+    return CHOICE_FUNCTIONS.has(node.name) && node.args.some(nodeReturnsText);
+}
+
+// Whether an Advanced formula's result is text, from its top-level function.
+export function expressionReturnsText(source) {
+    try {
+        return nodeReturnsText(parse(tokenize(source)));
+    } catch {
+        return false;
+    }
+}
+
 // Never throws, so a bad formula cannot break the UI it renders in. An
 // error is {key, params}, a translation key and its values.
 export function evaluateExpression(source, resolveField) {

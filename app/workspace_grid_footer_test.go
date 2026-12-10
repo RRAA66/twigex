@@ -5,8 +5,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -137,5 +139,84 @@ func TestAFooterLeavesOutAColumnTheServerCannotWorkOut(t *testing.T) {
 
 	if _, has := totals["amount"]; !has {
 		t.Error("amount has no total")
+	}
+}
+
+func TestAnExpressionFooterIsTotalledOnlyWhenItsResultIsANumber(t *testing.T) {
+	raw, err := os.ReadFile("testdata/footer_text_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []struct {
+		Name   string              `json:"name"`
+		Source string              `json:"source"`
+		Rows   []map[string]string `json:"rows"`
+		Total  any                 `json:"total"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			a := &App{}
+			a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{
+				Fields: map[string]model.WorkspaceFieldData{
+					"label": {FieldType: "text"},
+					"qty":   {FieldType: "decimal"},
+					"calc":  {FieldType: "calculations", Formula: &model.FormulaSpec{Type: "expression", Source: v.Source}},
+				},
+			}}
+
+			headers := []model.WorkspaceHeaders{
+				{Name: "label", HeaderUsage: "text"},
+				{Name: "qty", HeaderUsage: "decimal"},
+				{Name: "calc", HeaderUsage: "calculations"},
+			}
+			q := &gridQuery{headers: headers, isColumn: func(string) bool { return true }}
+			engine := a.tableCalculationsOf(context.Background(), "t1")
+			stream := func(fn func(map[string]any) error) error {
+				for _, r := range v.Rows {
+					if err := fn(map[string]any{"label": r["label"], "qty": r["qty"]}); err != nil {
+						return err
+					}
+				}
+
+				return nil
+			}
+
+			cols, _, dates := footerColumns(q, engine)
+			totals, err := footerTotals(stream, cols, engine, dates)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got := totals["calc"]
+			if want, isNumber := v.Total.(float64); isNumber {
+				if g, ok := got.(float64); !ok || math.Abs(g-want) > 1e-6 {
+					t.Errorf("total = %v, want %v", got, want)
+				}
+
+				return
+			}
+
+			if got != "" {
+				t.Errorf("total = %v, want none", got)
+			}
+		})
+	}
+}
+
+func TestATextExpressionIsSortedAsTextNotByItsLeadingNumber(t *testing.T) {
+	headers := []model.WorkspaceHeaders{
+		{Name: "num", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: "expression", Source: "[a] * 2"}},
+		{Name: "join", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: "expression", Source: `JOIN(" / ", [a], [b])`}},
+		{Name: "pick", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: "expression", Source: `IF([a] > 1, "big", "small")`}},
+	}
+	calculated := calculatedSet(headers)
+
+	if !calculated("num") || calculated("join") || calculated("pick") {
+		t.Errorf("num %v, join %v, pick %v; want true, false, false", calculated("num"), calculated("join"), calculated("pick"))
 	}
 }

@@ -36,6 +36,7 @@ type footerColumn struct {
 	min, max    float64
 	count       int
 	holdsDates  bool
+	holdsText   bool
 	unsupported bool
 }
 
@@ -58,7 +59,7 @@ func (c *footerColumn) add(n float64) {
 
 // total is what the footer shows: "" for none.
 func (c *footerColumn) total() any {
-	if c.count == 0 || c.ratio || c.holdsDates {
+	if c.count == 0 || c.ratio || c.holdsDates || c.holdsText {
 		return ""
 	}
 
@@ -205,11 +206,23 @@ func (c *footerColumn) addCalculated(engine *tableCalculations, row map[string]a
 
 		c.checkFilledDates(engine, row, dates)
 
+		if returnsText(c.calc.ast) {
+			c.holdsText = true
+			return
+		}
+
 		if n, isNumber := result.(float64); isNumber {
 			c.add(roundedTo2(n))
-		} else {
-			c.add(readExprNumber(value))
+			return
 		}
+
+		n := readExprNumber(value)
+		if math.IsNaN(n) && strings.TrimSpace(value) != "" && !strings.HasPrefix(value, "#") {
+			c.holdsText = true
+			return
+		}
+
+		c.add(n)
 
 		return
 	}
@@ -397,4 +410,45 @@ func roundedTo2(n float64) float64 {
 	}
 
 	return n
+}
+
+var textFunctions = []string{
+	"JOIN", "CONCAT", "CONCATENATE", "TEXTJOIN", "LEFT", "RIGHT", "MID", "TRIM", "UPPER", "LOWER",
+	"PROPER", "REPLACE", "SUBSTITUTE", "REPT", "T", "TEXT", "DATETIME_FORMAT",
+}
+
+// returnsText is whether an expression's result is text, from its top-level
+// function: a text function, a quoted string, or a choice with a text branch.
+func returnsText(n *exprNode) bool {
+	if n == nil {
+		return false
+	}
+
+	switch n.kind {
+	case "literal":
+		_, isText := n.value.(string)
+		return isText
+	case "call":
+		if slices.Contains(textFunctions, n.name) {
+			return true
+		}
+
+		switch n.name {
+		case "IF":
+			return len(n.args) > 2 && (returnsText(n.args[1]) || returnsText(n.args[2]))
+		case "IFERROR", "IFS", "SWITCH":
+			return slices.ContainsFunc(n.args, returnsText)
+		}
+	case "binary":
+		return n.op == "&"
+	}
+
+	return false
+}
+
+// expressionReturnsText is whether an Advanced formula's source gives text.
+func expressionReturnsText(source string) bool {
+	ast, ok := parseAppExpression(source)
+
+	return ok && returnsText(ast)
 }

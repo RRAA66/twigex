@@ -7,6 +7,7 @@ import {
     evaluateExpression,
     isFormulaError,
     mapFieldRefs,
+    expressionReturnsText,
     readNumber,
     validateExpression,
 } from "./expressionParser";
@@ -662,6 +663,20 @@ export const columnTotal = (header, rows, allHeaders = []) => {
         ].some((v) => v instanceof Date);
 
         if (holdsDates) return "";
+
+        if (expressionReturnsText(spec.source)) return "";
+
+        // A text that is not wholly a number is no number, so the column is
+        // text; an error code is left out of the sum as before.
+        const isText = values.some(
+            (v) =>
+                typeof v === "string" &&
+                v.trim() !== "" &&
+                !v.startsWith("#") &&
+                !Number.isFinite(readNumber(v)),
+        );
+
+        if (isText) return "";
 
         const nums = values
             .map((v) => (typeof v === "number" ? roundDecimals(v, 2) : readNumber(v)))

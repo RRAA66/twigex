@@ -4043,12 +4043,20 @@ func columnSet(colTypes []*sql.ColumnType) func(string) bool {
 func calculatedSet(headers []model.WorkspaceHeaders) func(string) bool {
 	names := map[string]bool{}
 	for _, h := range headers {
-		if h.HeaderUsage == "calculations" && (h.Formula == nil || h.Formula.Name != "JOIN") {
+		if h.HeaderUsage == "calculations" && !holdsTextFormula(h.Formula) {
 			names[h.Name] = true
 		}
 	}
 
 	return func(name string) bool { return names[name] }
+}
+
+func holdsTextFormula(f *model.FormulaSpec) bool {
+	if f == nil {
+		return false
+	}
+
+	return f.Name == "JOIN" || (f.Type == "expression" && expressionReturnsText(f.Source))
 }
 
 func headerSet(headers []model.WorkspaceHeaders) func(string) bool {
