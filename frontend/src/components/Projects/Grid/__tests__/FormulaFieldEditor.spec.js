@@ -80,6 +80,51 @@ describe("FormulaFieldEditor", () => {
         expect(named).toEqual(labels);
     });
 
+    it("groups the formula list under Numbers, Dates and Text", async () => {
+        const { w } = mountEditor();
+
+        await w.find("button[aria-label='Formula']").trigger("click");
+
+        const headings = w.findAll("li[role='presentation']").map((li) => li.text());
+
+        expect(headings).toEqual(["Numbers", "Dates", "Text"]);
+    });
+
+    it("sends a person who needs more to the Advanced tab", async () => {
+        const { editor, w } = mountEditor();
+
+        await w.find("[data-testid='formula-need-more']").trigger("click");
+
+        expect(editor.mode.value).toBe("advanced");
+    });
+
+    it("offers no way to Advanced while App Builder is off", () => {
+        appBuilder(false);
+        const { w } = mountEditor();
+
+        expect(w.find("[data-testid='formula-need-more']").exists()).toBe(false);
+    });
+
+    it("asks for a separator when joining, and keeps it in the formula", async () => {
+        const { editor, w } = mountEditor();
+
+        editor.chosenFormula.value = POPULAR_FORMULAS.find((f) => f.name === "JOIN");
+        await nextTick();
+
+        await w.find("input[id$='-separator']").setValue(" / ");
+
+        expect(editor.joinSeparator.value).toBe(" / ");
+    });
+
+    it("lets the amount of DATEADD be negative", async () => {
+        const { editor, w } = mountEditor();
+
+        editor.chosenFormula.value = POPULAR_FORMULAS.find((f) => f.name === "DATEADD");
+        await nextTick();
+
+        expect(w.find("input[aria-label='Amount']").attributes("min")).toBeUndefined();
+    });
+
     describe("a half-typed expression", () => {
         afterEach(() => vi.useRealTimers());
 

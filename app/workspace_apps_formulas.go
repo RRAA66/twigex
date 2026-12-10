@@ -120,6 +120,7 @@ func formulaArgs(spec appFormula, answers map[string]interface{}) (args []interf
 var dateFunctions = map[string]bool{
 	"TODAY": true, "NOW": true, "DATE": true, "YEAR": true,
 	"MONTH": true, "DAY": true, "DATEDIF": true, "WEEKDAY": true,
+	"DATEADD": true, "WORKDAY": true, "NETWORKDAYS": true,
 }
 
 // dateFormulaValue works a date function out in the server's timezone, as an
@@ -353,6 +354,19 @@ func scalarFormula(name string, args []interface{}, js bool) (interface{}, bool)
 		return name == "AND", true
 	case "NOT":
 		return !formulaTruthy(arg(0)), true
+	case "JOIN":
+		// The first argument is the separator, as TEXTJOIN takes it, and an
+		// empty field is left out.
+		if len(args) == 0 {
+			return "", true
+		}
+
+		joined := exprTextJoin(append([]interface{}{args[0], true}, args[1:]...), nil)
+		if _, failed := joined.(exprError); failed {
+			return "", true
+		}
+
+		return joined, true
 	case "CONCATENATE":
 		var b strings.Builder
 		for _, a := range args {

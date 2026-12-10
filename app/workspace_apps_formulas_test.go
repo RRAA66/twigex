@@ -263,3 +263,64 @@ func TestDecimalAmountsCountsASubtractionAndADivision(t *testing.T) {
 		t.Errorf("got %v, want left and share", got)
 	}
 }
+
+// The vectors are shared with frontend/src/utils/projects/__tests__/simpleCalcVectors.spec.js.
+func TestAppCalculationWorksTheDateAndJoinFunctionsOutAsAdvancedDoes(t *testing.T) {
+	inRiga(t)
+
+	raw, err := os.ReadFile("testdata/simple_calc_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []struct {
+		Name    string                 `json:"name"`
+		Formula map[string]interface{} `json:"formula"`
+		Row     map[string]interface{} `json:"row"`
+		Want    string                 `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			got, ok := appCalculation(v.Formula, nil, v.Row)
+			if !ok || got != v.Want {
+				t.Errorf("got %q, %v; want %q, true", got, ok, v.Want)
+			}
+		})
+	}
+}
+
+func TestFormCalculationWorksTheNewSimpleFunctionsOut(t *testing.T) {
+	inRiga(t)
+
+	row := map[string]any{"d": "2026-03-13", "a": "Ann", "b": "Bob"}
+	cases := []struct {
+		formula *model.FormulaSpec
+		want    string
+	}{
+		{&model.FormulaSpec{Name: "WORKDAY", Args: []model.FormulaArg{{Type: "field", Value: "d"}, {Type: "const", Value: "1"}}}, "16.03.2026"},
+		{&model.FormulaSpec{Name: "NETWORKDAYS", Args: []model.FormulaArg{{Type: "field", Value: "d"}, {Type: "field", Value: "d"}}}, "1"},
+		{&model.FormulaSpec{Name: "JOIN", Args: []model.FormulaArg{{Type: "const", Value: ", "}, {Type: "field", Value: "a"}, {Type: "field", Value: "b"}}}, "Ann, Bob"},
+	}
+
+	for _, tc := range cases {
+		if got := formCalculation(tc.formula, row, time.Local, time.Now()); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.formula.Name, got, tc.want)
+		}
+	}
+}
+
+func TestACalculatedFieldIsSortedAsTextWhenItJoinsFields(t *testing.T) {
+	headers := []model.WorkspaceHeaders{
+		{Name: "total", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Name: "SUM"}},
+		{Name: "label", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Name: "JOIN"}},
+	}
+	calculated := calculatedSet(headers)
+
+	if !calculated("total") || calculated("label") {
+		t.Errorf("total %v, label %v; want true, false", calculated("total"), calculated("label"))
+	}
+}

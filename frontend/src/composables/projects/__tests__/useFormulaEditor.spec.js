@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { ref } from "vue";
+import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 import { useFormulaEditor } from "../useFormulaEditor";
 
 function setup(headers = []) {
@@ -216,5 +217,62 @@ describe("useFormulaEditor — Linked rows mode", () => {
             field: "",
             op: "COUNT",
         });
+    });
+});
+
+describe("useFormulaEditor — the added Simple functions", () => {
+    const fields = [
+        { name: "a", header_usage: "text" },
+        { name: "b", header_usage: "text" },
+        { name: "start", header_usage: "date" },
+    ];
+    const named = (name) => POPULAR_FORMULAS.find((f) => f.name === name);
+
+    it("saves a join with its separator first and its fields in the order picked", () => {
+        const editor = setup(fields);
+
+        editor.chosenFormula.value = named("JOIN");
+        editor.formulaArgs.value = [fields[1], fields[0]];
+        editor.joinSeparator.value = " | ";
+
+        expect(editor.payload()).toEqual({
+            name: "JOIN",
+            args: [
+                { type: "const", value: " | " },
+                { type: "field", value: "b" },
+                { type: "field", value: "a" },
+            ],
+        });
+    });
+
+    it("joins with a comma until another separator is typed", () => {
+        const editor = setup(fields);
+
+        editor.chosenFormula.value = named("JOIN");
+        editor.formulaArgs.value = [fields[0], fields[1]];
+
+        expect(editor.payload().args[0]).toEqual({ type: "const", value: ", " });
+    });
+
+    it("saves DATEADD with days when no unit is chosen", () => {
+        const editor = setup(fields);
+
+        editor.chosenFormula.value = named("DATEADD");
+        editor.formulaArgs.value = [fields[2], -3];
+
+        expect(editor.payload().args).toEqual([
+            { type: "field", value: "start" },
+            { type: "const", value: "-3" },
+            { type: "const", value: "days" },
+        ]);
+    });
+
+    it("puts the separator back after a reset", () => {
+        const editor = setup(fields);
+
+        editor.joinSeparator.value = "-";
+        editor.reset();
+
+        expect(editor.joinSeparator.value).toBe(", ");
     });
 });

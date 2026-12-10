@@ -3,6 +3,7 @@
 
 import { fieldLabel } from "./rows";
 import {
+    callExpressionFunction,
     evaluateExpression,
     isFormulaError,
     mapFieldRefs,
@@ -118,7 +119,7 @@ const readsFields = (spec) =>
 // typed. A variadic formula marks its field arguments itself; a fixed one
 // says in its catalog entry which of its arguments are fields.
 export const formulaArgsFor = (formula, spec, headers) =>
-    (spec?.args || []).map((a, i) => {
+    (spec?.args || []).slice(formula.separator ? 1 : 0).map((a, i) => {
         const isField =
             formula.arity === "variadic" ? a.type === "field" : formula.args?.[i]?.kind === "field";
 
@@ -126,6 +127,9 @@ export const formulaArgsFor = (formula, spec, headers) =>
             ? headers.find((h) => (h.header_name || h.name) === a.value) || null
             : (a.value ?? "");
     });
+
+// A join saves its separator as the first argument, ahead of its fields.
+export const joinSeparatorOf = (spec) => stripQuotes(spec?.args?.[0]?.value ?? ", ");
 
 export const normalizeFormulaSpec = (spec) => {
     if (!spec) return null;
@@ -467,6 +471,25 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
             return js + 1; // Sun=1..Sat=7
         }
 
+        case "DATEADD":
+        case "WORKDAY":
+        case "NETWORKDAYS": {
+            const out = callExpressionFunction(fn, rawArgs);
+
+            return isFormulaError(out) ? "" : out;
+        }
+
+        case "JOIN": {
+            const [separator, ...values] = rawArgs;
+            const out = callExpressionFunction("TEXTJOIN", [
+                separator,
+                true,
+                ...values.map(optionName),
+            ]);
+
+            return isFormulaError(out) ? "" : out;
+        }
+
         default:
             return "";
     }
@@ -668,8 +691,9 @@ export const columnTotal = (header, rows, allHeaders = []) => {
         return combineTotals(name, nums);
     }
 
-    // The ratios of rows do not add up to a ratio of the whole.
-    if (name === "DIVIDE") return "";
+    // The ratios of rows do not add up to a ratio of the whole, and a text
+    // has no sum.
+    if (name === "DIVIDE" || name === "JOIN") return "";
 
     const nums = rows
         .map((row) => shownResult(header, spec, row, allHeaders))
