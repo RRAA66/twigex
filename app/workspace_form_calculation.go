@@ -143,6 +143,13 @@ func (c dateCalc) value(fn string, args []any) any {
 		}
 
 		return ""
+	case "DATEADD", "WORKDAY", "NETWORKDAYS":
+		out := exprFunctions[fn](args, nil)
+		if _, failed := out.(exprError); failed {
+			return ""
+		}
+
+		return out
 	case "WEEKDAY":
 		t, ok := c.date(arg(0))
 		if !ok {

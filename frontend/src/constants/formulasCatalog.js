@@ -11,6 +11,7 @@ export const POPULAR_FORMULAS = [
         desc: "Adds all numbers together. Ignores empty/non-numeric values.",
         arity: "variadic",
         argType: "number",
+        group: "numbers",
         out: "number",
     },
     {
@@ -20,6 +21,7 @@ export const POPULAR_FORMULAS = [
         desc: "Arithmetic mean of the inputs.",
         arity: "variadic",
         argType: "number",
+        group: "numbers",
         out: "number",
     },
     {
@@ -29,6 +31,7 @@ export const POPULAR_FORMULAS = [
         desc: "Multiplies all numbers together.",
         arity: "variadic",
         argType: "number",
+        group: "numbers",
         out: "number",
     },
     {
@@ -39,6 +42,7 @@ export const POPULAR_FORMULAS = [
         arity: "variadic",
         argType: "number",
         fieldsOnly: true,
+        group: "numbers",
         out: "number",
     },
     {
@@ -49,6 +53,7 @@ export const POPULAR_FORMULAS = [
         arity: "variadic",
         argType: "number",
         fieldsOnly: true,
+        group: "numbers",
         out: "number",
     },
     {
@@ -58,6 +63,7 @@ export const POPULAR_FORMULAS = [
         desc: "Returns the smallest number.",
         arity: "variadic",
         argType: "number",
+        group: "numbers",
         out: "number",
     },
     {
@@ -67,6 +73,7 @@ export const POPULAR_FORMULAS = [
         desc: "Returns the largest number.",
         arity: "variadic",
         argType: "number",
+        group: "numbers",
         out: "number",
     },
     {
@@ -79,6 +86,7 @@ export const POPULAR_FORMULAS = [
             { kind: "field", type: "number", label: "Number (field)" },
             { kind: "const", type: "number", label: "Digits", default: 0 },
         ],
+        group: "numbers",
         out: "number",
     },
     {
@@ -91,6 +99,7 @@ export const POPULAR_FORMULAS = [
             { kind: "field", type: "number", label: "Number (field)" },
             { kind: "const", type: "number", label: "Digits", default: 0 },
         ],
+        group: "numbers",
         out: "number",
     },
     {
@@ -103,6 +112,7 @@ export const POPULAR_FORMULAS = [
             { kind: "field", type: "number", label: "Number (field)" },
             { kind: "const", type: "number", label: "Digits", default: 0 },
         ],
+        group: "numbers",
         out: "number",
     },
     {
@@ -112,6 +122,7 @@ export const POPULAR_FORMULAS = [
         desc: "Absolute value (makes number non-negative).",
         arity: 1,
         args: [{ kind: "field", type: "number", label: "Number (field)" }],
+        group: "numbers",
         out: "number",
     },
     {
@@ -124,6 +135,7 @@ export const POPULAR_FORMULAS = [
             { kind: "field", type: "number", label: "Base (field)" },
             { kind: "const", type: "number", label: "Exponent", default: 2 },
         ],
+        group: "numbers",
         out: "number",
     },
 
@@ -134,6 +146,7 @@ export const POPULAR_FORMULAS = [
         sig: "TODAY()",
         desc: "Current date (no time).",
         arity: 0,
+        group: "dates",
         out: "date",
     },
     {
@@ -142,6 +155,7 @@ export const POPULAR_FORMULAS = [
         sig: "NOW()",
         desc: "Current date & time.",
         arity: 0,
+        group: "dates",
         out: "date",
     },
     {
@@ -155,6 +169,7 @@ export const POPULAR_FORMULAS = [
             { kind: "const", type: "number", label: "Month (1-12)" },
             { kind: "const", type: "number", label: "Day (1-31)" },
         ],
+        group: "dates",
         out: "date",
     },
     {
@@ -164,6 +179,7 @@ export const POPULAR_FORMULAS = [
         desc: "Extracts the year from a date.",
         arity: 1,
         args: [{ kind: "field", type: "date", label: "Date (field)" }],
+        group: "dates",
         out: "number",
     },
     {
@@ -173,6 +189,7 @@ export const POPULAR_FORMULAS = [
         desc: "Extracts the month number (1–12).",
         arity: 1,
         args: [{ kind: "field", type: "date", label: "Date (field)" }],
+        group: "dates",
         out: "number",
     },
     {
@@ -182,6 +199,7 @@ export const POPULAR_FORMULAS = [
         desc: "Extracts the day of month (1–31).",
         arity: 1,
         args: [{ kind: "field", type: "date", label: "Date (field)" }],
+        group: "dates",
         out: "number",
     },
     {
@@ -195,6 +213,7 @@ export const POPULAR_FORMULAS = [
             { kind: "field", type: "date", label: "End date (field)" },
             { kind: "const", type: "text-const", label: 'Unit ("D","M","Y")', default: "D" },
         ],
+        group: "dates",
         out: "number",
     },
     {
@@ -207,6 +226,101 @@ export const POPULAR_FORMULAS = [
             { kind: "field", type: "date", label: "Date (field)" },
             { kind: "const", type: "number", label: "Type (optional)", default: 1 },
         ],
+        group: "dates",
         out: "number",
+    },
+    {
+        name: "DATEADD",
+        label: "DATEADD(date, amount, unit)",
+        sig: "DATEADD(date, amount, unit)",
+        desc: "Adds days, months or years to a date. A negative amount goes back.",
+        arity: 3,
+        args: [
+            {
+                kind: "field",
+                type: "date",
+                label: "Date (field)",
+                labelKey: "projects.grid_view.formula_arg_date",
+            },
+            {
+                kind: "const",
+                type: "number",
+                label: "Amount",
+                labelKey: "projects.grid_view.formula_arg_amount",
+                default: 1,
+                allowNegative: true,
+            },
+            {
+                kind: "const",
+                type: "unit",
+                label: "Unit",
+                labelKey: "projects.grid_view.formula_arg_unit",
+                default: "days",
+                choices: ["days", "months", "years"],
+            },
+        ],
+        group: "dates",
+        out: "date",
+    },
+    {
+        name: "WORKDAY",
+        label: "WORKDAY(date, working days)",
+        sig: "WORKDAY(date, days)",
+        desc: "A date moved by working days, Monday to Friday. A negative number goes back.",
+        arity: 2,
+        args: [
+            {
+                kind: "field",
+                type: "date",
+                label: "Date (field)",
+                labelKey: "projects.grid_view.formula_arg_date",
+            },
+            {
+                kind: "const",
+                type: "number",
+                label: "Working days",
+                labelKey: "projects.grid_view.formula_arg_working_days",
+                default: 1,
+                allowNegative: true,
+            },
+        ],
+        group: "dates",
+        out: "date",
+    },
+    {
+        name: "NETWORKDAYS",
+        label: "NETWORKDAYS(start, end)",
+        sig: "NETWORKDAYS(start_date, end_date)",
+        desc: "Working days from the start to the end, both included.",
+        arity: 2,
+        args: [
+            {
+                kind: "field",
+                type: "date",
+                label: "Start date (field)",
+                labelKey: "projects.grid_view.formula_arg_start_date",
+            },
+            {
+                kind: "field",
+                type: "date",
+                label: "End date (field)",
+                labelKey: "projects.grid_view.formula_arg_end_date",
+            },
+        ],
+        group: "dates",
+        out: "number",
+    },
+
+    // Text
+    {
+        name: "JOIN",
+        label: "JOIN (fields with a separator)",
+        sig: "JOIN(separator, field1, field2, ...)",
+        desc: "Joins two or more fields into one text, leaving out empty ones.",
+        arity: "variadic",
+        fieldsOnly: true,
+        separator: true,
+        group: "text",
+        out: "text",
     },
 ];

@@ -1,0 +1,528 @@
+[
+    {
+        "name": "DATEADD adds days",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "10"
+                },
+                {
+                    "type": "const",
+                    "value": "days"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-15"
+        },
+        "want": "2026-03-25"
+    },
+    {
+        "name": "DATEADD takes days off",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "-1"
+                },
+                {
+                    "type": "const",
+                    "value": "days"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-01"
+        },
+        "want": "2026-02-28"
+    },
+    {
+        "name": "DATEADD keeps the last day of a shorter month",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "1"
+                },
+                {
+                    "type": "const",
+                    "value": "months"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-01-31"
+        },
+        "want": "2026-02-28"
+    },
+    {
+        "name": "DATEADD adds years from a leap day",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "1"
+                },
+                {
+                    "type": "const",
+                    "value": "years"
+                }
+            ]
+        },
+        "row": {
+            "d": "2024-02-29"
+        },
+        "want": "2025-02-28"
+    },
+    {
+        "name": "DATEADD reads the unit in any case",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "2"
+                },
+                {
+                    "type": "const",
+                    "value": "Months"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-15"
+        },
+        "want": "2026-05-15"
+    },
+    {
+        "name": "DATEADD with an unknown unit is empty",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "2"
+                },
+                {
+                    "type": "const",
+                    "value": "weeks"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-15"
+        },
+        "want": ""
+    },
+    {
+        "name": "DATEADD on an empty date is empty",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "2"
+                },
+                {
+                    "type": "const",
+                    "value": "days"
+                }
+            ]
+        },
+        "row": {
+            "d": ""
+        },
+        "want": ""
+    },
+    {
+        "name": "WORKDAY from Friday",
+        "formula": {
+            "name": "WORKDAY",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "1"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-13"
+        },
+        "want": "2026-03-16"
+    },
+    {
+        "name": "WORKDAY from a Saturday",
+        "formula": {
+            "name": "WORKDAY",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "1"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-14"
+        },
+        "want": "2026-03-16"
+    },
+    {
+        "name": "WORKDAY back from Monday",
+        "formula": {
+            "name": "WORKDAY",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "-1"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-16"
+        },
+        "want": "2026-03-13"
+    },
+    {
+        "name": "WORKDAY over two weeks",
+        "formula": {
+            "name": "WORKDAY",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "10"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-09"
+        },
+        "want": "2026-03-23"
+    },
+    {
+        "name": "WORKDAY of none stays",
+        "formula": {
+            "name": "WORKDAY",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "0"
+                }
+            ]
+        },
+        "row": {
+            "d": "2026-03-09"
+        },
+        "want": "2026-03-09"
+    },
+    {
+        "name": "WORKDAY on an empty date is empty",
+        "formula": {
+            "name": "WORKDAY",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "d"
+                },
+                {
+                    "type": "const",
+                    "value": "3"
+                }
+            ]
+        },
+        "row": {},
+        "want": ""
+    },
+    {
+        "name": "NETWORKDAYS of a week",
+        "formula": {
+            "name": "NETWORKDAYS",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                }
+            ]
+        },
+        "row": {
+            "a": "2026-03-09",
+            "b": "2026-03-13"
+        },
+        "want": "5"
+    },
+    {
+        "name": "NETWORKDAYS of two weeks",
+        "formula": {
+            "name": "NETWORKDAYS",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                }
+            ]
+        },
+        "row": {
+            "a": "2026-03-09",
+            "b": "2026-03-22"
+        },
+        "want": "10"
+    },
+    {
+        "name": "NETWORKDAYS backwards",
+        "formula": {
+            "name": "NETWORKDAYS",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                }
+            ]
+        },
+        "row": {
+            "a": "2026-03-13",
+            "b": "2026-03-09"
+        },
+        "want": "-5"
+    },
+    {
+        "name": "NETWORKDAYS of a weekend",
+        "formula": {
+            "name": "NETWORKDAYS",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                }
+            ]
+        },
+        "row": {
+            "a": "2026-03-14",
+            "b": "2026-03-15"
+        },
+        "want": "0"
+    },
+    {
+        "name": "NETWORKDAYS with an empty date is empty",
+        "formula": {
+            "name": "NETWORKDAYS",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                }
+            ]
+        },
+        "row": {
+            "a": "2026-03-09",
+            "b": ""
+        },
+        "want": ""
+    },
+    {
+        "name": "JOIN puts the separator between fields",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": ", "
+                },
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                },
+                {
+                    "type": "field",
+                    "value": "c"
+                }
+            ]
+        },
+        "row": {
+            "a": "Ann",
+            "b": "Bob",
+            "c": "Cy"
+        },
+        "want": "Ann, Bob, Cy"
+    },
+    {
+        "name": "JOIN leaves out an empty field",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": " - "
+                },
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                },
+                {
+                    "type": "field",
+                    "value": "c"
+                }
+            ]
+        },
+        "row": {
+            "a": "Ann",
+            "b": "",
+            "c": "Cy"
+        },
+        "want": "Ann - Cy"
+    },
+    {
+        "name": "JOIN writes a number as the grid does",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": " / "
+                },
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "n"
+                }
+            ]
+        },
+        "row": {
+            "a": "Ann",
+            "n": 12.5
+        },
+        "want": "Ann / 12.5"
+    },
+    {
+        "name": "JOIN with no separator",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": ""
+                },
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                }
+            ]
+        },
+        "row": {
+            "a": "Ann",
+            "b": "Bob"
+        },
+        "want": "AnnBob"
+    },
+    {
+        "name": "JOIN of empty fields is empty",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": ", "
+                },
+                {
+                    "type": "field",
+                    "value": "a"
+                },
+                {
+                    "type": "field",
+                    "value": "b"
+                }
+            ]
+        },
+        "row": {
+            "a": "",
+            "b": ""
+        },
+        "want": ""
+    }
+]

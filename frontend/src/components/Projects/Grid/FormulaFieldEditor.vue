@@ -166,45 +166,53 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <ListboxOptions
                         class="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-md bg-white py-1 text-base shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm"
                     >
-                        <ListboxOption
-                            v-for="f in POPULAR_FORMULAS"
-                            :key="f.name"
-                            :value="f"
-                            as="template"
-                            v-slot="{ active, selected: isSelected }"
-                        >
+                        <template v-for="group in formulaGroups" :key="group.key">
                             <li
-                                :class="[
-                                    active ? 'bg-indigo-600 text-white' : 'text-gray-900',
-                                    'cursor-default select-none py-2 pl-3 pr-3',
-                                ]"
+                                role="presentation"
+                                class="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
                             >
-                                <div class="flex flex-col">
-                                    <span
-                                        :class="[
-                                            isSelected ? 'font-semibold' : 'font-normal',
-                                            'truncate',
-                                        ]"
-                                    >
-                                        {{ f.label }}
-                                    </span>
-                                    <span
-                                        :class="[
-                                            active ? 'text-indigo-100' : 'text-gray-500',
-                                            'text-xs',
-                                        ]"
-                                        >{{ f.desc }}</span
-                                    >
-                                    <code
-                                        :class="[
-                                            active ? 'text-indigo-200' : 'text-gray-400',
-                                            'text-[11px]',
-                                        ]"
-                                        >{{ f.sig }}</code
-                                    >
-                                </div>
+                                {{ t(`projects.grid_view.formula_group_${group.key}`) }}
                             </li>
-                        </ListboxOption>
+                            <ListboxOption
+                                v-for="f in group.items"
+                                :key="f.name"
+                                :value="f"
+                                as="template"
+                                v-slot="{ active, selected: isSelected }"
+                            >
+                                <li
+                                    :class="[
+                                        active ? 'bg-indigo-600 text-white' : 'text-gray-900',
+                                        'cursor-default select-none py-2 pl-3 pr-3',
+                                    ]"
+                                >
+                                    <div class="flex flex-col">
+                                        <span
+                                            :class="[
+                                                isSelected ? 'font-semibold' : 'font-normal',
+                                                'truncate',
+                                            ]"
+                                        >
+                                            {{ f.label }}
+                                        </span>
+                                        <span
+                                            :class="[
+                                                active ? 'text-indigo-100' : 'text-gray-500',
+                                                'text-xs',
+                                            ]"
+                                            >{{ f.desc }}</span
+                                        >
+                                        <code
+                                            :class="[
+                                                active ? 'text-indigo-200' : 'text-gray-400',
+                                                'text-[11px]',
+                                            ]"
+                                            >{{ f.sig }}</code
+                                        >
+                                    </div>
+                                </li>
+                            </ListboxOption>
+                        </template>
                     </ListboxOptions>
                 </div>
             </Listbox>
@@ -276,8 +284,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                             t("projects.select_one_or_more")
                         }}</span>
                     </label>
-                    <p v-if="chosenFormula.fieldsOnly" class="text-xs text-gray-500">
+                    <p
+                        v-if="chosenFormula.fieldsOnly && !chosenFormula.separator"
+                        class="text-xs text-gray-500"
+                    >
                         {{ t("projects.grid_view.first_picked_column") }}
+                    </p>
+                    <p v-if="chosenFormula.separator" class="text-xs text-gray-500">
+                        {{ t("projects.grid_view.formula_join_order") }}
                     </p>
 
                     <div
@@ -326,19 +340,33 @@ SPDX-License-Identifier: AGPL-3.0-only
                             {{ t("projects.grid_view.columns") }}
                         </p>
                     </div>
+
+                    <div v-if="chosenFormula.separator" class="mt-2">
+                        <label
+                            :for="`${id}-separator`"
+                            class="block text-sm font-medium text-gray-900"
+                            >{{ t("projects.grid_view.formula_join_separator") }}</label
+                        >
+                        <input
+                            :id="`${id}-separator`"
+                            v-model="joinSeparator"
+                            type="text"
+                            class="mt-1 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600 sm:text-sm"
+                        />
+                    </div>
                 </div>
 
                 <div v-else-if="chosenFormula.args">
                     <div v-for="(arg, i) in chosenFormula.args" :key="i" class="mt-2">
                         <label class="block text-sm font-medium text-gray-900">
-                            {{ arg.label }}
+                            {{ argLabel(arg) }}
                         </label>
 
                         <div v-if="arg.kind === 'field'">
                             <Listbox v-model="formulaArgs[i]" :by="'header_name'" as="div">
                                 <div class="relative mt-2">
                                     <ListboxButton
-                                        :aria-label="arg.label"
+                                        :aria-label="argLabel(arg)"
                                         class="relative w-full cursor-default rounded-md bg-white py-1.5 pl-3 pr-10 text-left text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-600 sm:text-sm"
                                     >
                                         <span class="block truncate">
@@ -384,14 +412,24 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </Listbox>
                         </div>
 
+                        <div v-else-if="arg.type === 'unit'">
+                            <BaseSelect
+                                :model-value="formulaArgs[i] ?? arg.default"
+                                :label="argLabel(arg)"
+                                hide-label
+                                :options="unitOptions(arg)"
+                                @update:model-value="formulaArgs[i] = $event"
+                            />
+                        </div>
+
                         <div v-else-if="arg.kind === 'const'">
                             <input
                                 v-model.number="formulaArgs[i]"
-                                :aria-label="arg.label"
+                                :aria-label="argLabel(arg)"
                                 :type="arg.type === 'number' ? 'number' : 'text'"
                                 class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600 sm:text-sm"
-                                :placeholder="arg.label"
-                                :min="arg.type === 'number' ? 0 : null"
+                                :placeholder="argLabel(arg)"
+                                :min="arg.type === 'number' && !arg.allowNegative ? 0 : null"
                                 step="1"
                             />
                         </div>
@@ -412,6 +450,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </p>
                 </div>
             </div>
+
+            <p v-if="settingsStore.isAppBuilderAvailable" class="mt-3 text-xs text-gray-500">
+                {{ t("projects.grid_view.formula_need_more") }}
+                <button
+                    type="button"
+                    class="font-medium text-indigo-600 hover:text-indigo-500"
+                    data-testid="formula-need-more"
+                    @click="mode = 'advanced'"
+                >
+                    {{ t("projects.grid_view.formula_use_advanced") }}
+                </button>
+            </p>
         </div>
     </div>
 </template>
@@ -426,6 +476,7 @@ import { useFieldRefAutocomplete } from "@/composables/projects/useFieldRefAutoc
 import { useFunctionAutocomplete } from "@/composables/projects/useFunctionAutocomplete";
 import { EXPRESSION_FUNCTIONS } from "@/constants/expressionFunctions";
 import { useSettingsStore } from "@/store/settings";
+import BaseSelect from "@/components/BaseSelect.vue";
 import RollupFieldEditor from "@/components/Projects/Grid/RollupFieldEditor.vue";
 
 // editor is what useFormulaEditor returns. It stays with the field editor so
@@ -445,6 +496,7 @@ const {
     exampleExpression,
     allHeaders,
     fieldOptionsForArg,
+    joinSeparator,
 } = props.editor;
 
 const settingsStore = useSettingsStore();
@@ -468,6 +520,19 @@ function closeSuggestions() {
     fieldRefs.close();
     functionRefs.close();
 }
+
+const formulaGroups = ["numbers", "dates", "text"].map((key) => ({
+    key,
+    items: POPULAR_FORMULAS.filter((f) => f.group === key),
+}));
+
+const argLabel = (arg) => (arg.labelKey ? t.value(arg.labelKey) : arg.label);
+
+const unitOptions = (arg) =>
+    arg.choices.map((value) => ({
+        value,
+        label: t.value(`projects.grid_view.formula_unit_${value}`),
+    }));
 
 const functionGroups = ["Math", "Text", "Date", "Logic"].map((name) => ({
     name,

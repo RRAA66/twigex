@@ -4043,7 +4043,7 @@ func columnSet(colTypes []*sql.ColumnType) func(string) bool {
 func calculatedSet(headers []model.WorkspaceHeaders) func(string) bool {
 	names := map[string]bool{}
 	for _, h := range headers {
-		if h.HeaderUsage == "calculations" {
+		if h.HeaderUsage == "calculations" && (h.Formula == nil || h.Formula.Name != "JOIN") {
 			names[h.Name] = true
 		}
 	}

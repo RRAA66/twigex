@@ -363,7 +363,7 @@ import { useSettingsStore } from "@/store/settings";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { fieldLabel } from "@/utils/projects/rows";
-import { formulaArgsFor, normalizeFormulaSpec } from "@/utils/projects/formulas";
+import { formulaArgsFor, joinSeparatorOf, normalizeFormulaSpec } from "@/utils/projects/formulas";
 import { workspaceTables } from "@/utils/projects/tree";
 
 const props = defineProps({
@@ -519,6 +519,7 @@ const {
     chosenFormula,
     formulaArgs,
     useMultipleFields,
+    joinSeparator,
     mode: formulaMode,
     expressionSource,
     expressionValidation,
@@ -533,6 +534,10 @@ const isValidFormulaSpec = (spec) => !!spec && (!!spec.name || spec.type === "ex
 // Why the formula cannot be saved, or "" when it can.
 function formulaProblem(spec) {
     if (!isValidFormulaSpec(spec)) return t.value("projects.grid_view.pick_formula_alert");
+
+    if (spec.name === "JOIN" && spec.args.length < 3) {
+        return t.value("projects.grid_view.formula_join_needs_two");
+    }
 
     const { ok, error } = expressionValidation.value;
 
@@ -751,6 +756,7 @@ async function handleEditField(field, anchor) {
     // that watch(chosenFormula) fires first and doesn't wipe what we set.
     let pendingUseMultipleFields = false;
     let pendingFormulaArgs = [];
+    let pendingSeparator = ", ";
 
     const spec = usage === "calculations" ? normalizeFormulaSpec(field.formula) : null;
 
@@ -771,6 +777,7 @@ async function handleEditField(field, anchor) {
             if (spec.args?.length) {
                 pendingUseMultipleFields = formula.arity === "variadic";
                 pendingFormulaArgs = formulaArgsFor(formula, spec, allHeaders.value);
+                if (formula.separator) pendingSeparator = joinSeparatorOf(spec);
             }
         }
     }
@@ -783,6 +790,7 @@ async function handleEditField(field, anchor) {
     await nextTick();
     useMultipleFields.value = pendingUseMultipleFields;
     formulaArgs.value = pendingFormulaArgs;
+    joinSeparator.value = pendingSeparator;
 
     document.addEventListener("mousedown", handleClickOutside);
 }

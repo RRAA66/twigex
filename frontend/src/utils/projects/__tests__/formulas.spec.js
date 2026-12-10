@@ -931,6 +931,58 @@ describe("SUBTRACT and DIVIDE", () => {
     it("is offered by the formula list with the fields picked in order", () => {
         const names = POPULAR_FORMULAS.filter((f) => f.fieldsOnly).map((f) => f.name);
 
-        expect(names).toEqual(["SUBTRACT", "DIVIDE"]);
+        expect(names).toEqual(["SUBTRACT", "DIVIDE", "JOIN"]);
+    });
+});
+
+describe("the four added Simple functions", () => {
+    const named = (name) => POPULAR_FORMULAS.find((f) => f.name === name);
+
+    it("brings the list to 24, in three groups", () => {
+        expect(POPULAR_FORMULAS).toHaveLength(24);
+        expect(new Set(POPULAR_FORMULAS.map((f) => f.group))).toEqual(
+            new Set(["numbers", "dates", "text"]),
+        );
+        expect(POPULAR_FORMULAS.filter((f) => f.group === "text").map((f) => f.name)).toEqual([
+            "JOIN",
+        ]);
+    });
+
+    it("reads a select field in a join by its option name", () => {
+        const row = { a: { id: "o1", name: "Urgent" }, b: "x" };
+        const args = [{ type: "const", value: "-" }, fieldArg("a"), fieldArg("b")];
+
+        expect(evaluateFormulaForRow(header("JOIN", args), row)).toBe("Urgent-x");
+    });
+
+    it("saves a join with its separator first, then the fields", () => {
+        const join = named("JOIN");
+        const spec = { name: "JOIN", args: [constArg(" | "), fieldArg("a"), fieldArg("b")] };
+        const headers = [{ name: "a" }, { name: "b" }];
+
+        expect(formulaArgsFor(join, spec, headers)).toEqual(headers);
+    });
+
+    it("does not total a join, even of numbers", () => {
+        const total = calc({ name: "JOIN", args: [constArg(""), fieldArg("a"), fieldArg("b")] });
+
+        expect(
+            columnTotal(total, [
+                { a: 1, b: 2 },
+                { a: 3, b: 4 },
+            ]),
+        ).toBe("");
+    });
+
+    it("does not total a date moved, and counts the working days", () => {
+        const moved = calc({ name: "WORKDAY", args: [fieldArg("a"), constArg(1)] });
+        const counted = calc({ name: "NETWORKDAYS", args: [fieldArg("a"), fieldArg("b")] });
+        const rows = [
+            { a: "2026-03-09", b: "2026-03-13" },
+            { a: "2026-03-09", b: "2026-03-10" },
+        ];
+
+        expect(columnTotal(moved, rows)).toBe("");
+        expect(columnTotal(counted, rows)).toBe(7);
     });
 });
