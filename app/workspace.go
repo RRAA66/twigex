@@ -877,6 +877,8 @@ func (a *App) buildTableHeaders(tableID string, colTypes []*sql.ColumnType, with
 			Formula:       field.Formula,
 			StatusType:    field.StatusType,
 		}
+		h.RollupResult = a.rollupResult(field.Formula)
+
 		if withBothDirections {
 			h.LinkBothDirections = linked.BothDirections
 		}

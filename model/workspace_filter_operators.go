@@ -51,7 +51,8 @@ const (
 )
 
 // FilterKind tells which operators the field takes. A calculated field is
-// stored as text whatever it works out, so it takes those of text and number.
+// stored as text whatever it works out, so it takes those of text and number,
+// unless it is a rollup known to give a date or text.
 func (h WorkspaceHeaders) FilterKind() FilterKind {
 	if h.LinkedID != "" || h.ParentTableID != "" || h.SingleSelect {
 		return FilterKindOther
@@ -59,6 +60,13 @@ func (h WorkspaceHeaders) FilterKind() FilterKind {
 
 	switch h.HeaderUsage {
 	case "calculations":
+		switch h.RollupResult {
+		case "date":
+			return FilterKindDate
+		case "text":
+			return FilterKindText
+		}
+
 		return FilterKindCalculated
 	case "bool", "status", "single select", "assignee", "default_assignee", "link", "master link", "file":
 		return FilterKindOther

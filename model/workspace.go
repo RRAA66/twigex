@@ -334,6 +334,8 @@ type WorkspaceHeaders struct {
 	// Rollup is how a rollup field is worked out in SQL for the user asking,
 	// so it can be sorted and filtered by; it never leaves the server.
 	Rollup *RollupSQL `json:"-"`
+	// RollupResult is what a rollup gives: "number", "date" or "text".
+	RollupResult string `json:"rollup_result,omitempty"`
 }
 
 type WorkspaceView struct {
