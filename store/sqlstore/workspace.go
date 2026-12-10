@@ -1707,7 +1707,7 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 	opU := strings.ToLower(f.Operator)
 
 	if header.Formula != nil && header.Formula.Type == model.FormulaRollup {
-		return rollupCondition(opU, f.Value, header.Rollup)
+		return rollupCondition(opU, f.Value, f.Value2, header.Rollup)
 	}
 
 	if header.ParentTableID != "" && !header.SingleSelect {
@@ -1820,7 +1820,7 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 // is one the user may not sort or filter by, so it is left out like a hidden
 // field. Numbers are compared as numbers when both sides are ones; the
 // operators are named as for any other field.
-func rollupCondition(op, value string, r *model.RollupSQL) model.SQLFilter {
+func rollupCondition(op, value, value2 string, r *model.RollupSQL) model.SQLFilter {
 	if r == nil || r.Expr == "" {
 		return model.SQLFilter{}
 	}
@@ -1836,6 +1836,17 @@ func rollupCondition(op, value string, r *model.RollupSQL) model.SQLFilter {
 		return model.SQLFilter{SQL: text + " NOT LIKE ?", Args: []any{like[op]}}
 	case "contains", "starts_with", "ends_with":
 		return model.SQLFilter{SQL: text + " LIKE ?", Args: []any{like[op]}}
+	}
+
+	if op == model.FilterOpBetween {
+		low, high := strings.TrimSpace(value), strings.TrimSpace(value2)
+		_, lowErr := strconv.ParseFloat(low, 64)
+		_, highErr := strconv.ParseFloat(high, 64)
+		if lowErr == nil && highErr == nil && r.Number != "" {
+			return model.SQLFilter{SQL: r.Number + " BETWEEN CAST(? AS DECIMAL(30,6)) AND CAST(? AS DECIMAL(30,6))", Args: []any{low, high}}
+		}
+
+		return model.SQLFilter{SQL: text + " BETWEEN ? AND ?", Args: []any{low, high}}
 	}
 
 	compare := map[string]string{"is": "=", "is_not": "!=", "greater_than": ">", "greater_or_equal": ">=", "less_than": "<", "less_or_equal": "<="}[op]

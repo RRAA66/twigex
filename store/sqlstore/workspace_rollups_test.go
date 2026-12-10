@@ -389,6 +389,10 @@ func TestARollupSortsAndFiltersByTheValueShown(t *testing.T) {
 		{"join contains", "zz_roll_c", join, model.Filter{Operator: "contains", Value: "i4"}, false, []string{"c2"}},
 		{"join does not contain", "zz_roll_c", join, model.Filter{Operator: "not_contains", Value: "i4"}, false, []string{"c3", "c1"}},
 		{"a lookup starts with", "zz_roll_i", lookup, model.Filter{Operator: "starts_with", Value: "customer c2"}, false, []string{"i4"}},
+		{"between two numbers", "zz_roll_c", sum, model.Filter{Operator: "between", Value: "1", Value2: "14.5"}, false, []string{"c1"}},
+		{"between takes both ends", "zz_roll_c", sum, model.Filter{Operator: "between", Value: "0", Value2: "14.5"}, false, []string{"c2", "c3", "c1"}},
+		{"between two days on a date max", "zz_roll_c", max, model.Filter{Operator: "between", Value: "2026-01-01", Value2: "2026-03-01"}, false, []string{"c2"}},
+		{"a lookup between two names", "zz_roll_i", lookup, model.Filter{Operator: "between", Value: "customer c2", Value2: "customer c9"}, false, []string{"i4"}},
 		{"an unknown operator is left out", "zz_roll_c", sum, model.Filter{Operator: "nope", Value: "1"}, false, []string{"c2", "c3", "c1"}},
 	}
 
