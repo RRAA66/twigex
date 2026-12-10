@@ -45,6 +45,7 @@ export function filterKind(header) {
 
         return "calculated";
     }
+
     if (OTHER_USAGES.includes(usage)) return "other";
 
     const type = String(header.header_type || "").toUpperCase();
