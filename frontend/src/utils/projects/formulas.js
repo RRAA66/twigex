@@ -176,7 +176,7 @@ export const optionName = (v) =>
 export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     const spec = header?.formula;
 
-    if (!spec || (!spec.name && spec.type !== "expression")) return "";
+    if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
 
     // A rollup is worked out by the server from the linked rows and comes in
     // the row, under the column's own name.
@@ -478,7 +478,7 @@ export const calculateRowValueForRow = (header, row, allHeaders = []) => {
 
     const spec = normalizeFormulaSpec(header?.formula);
 
-    if (!spec || (!spec.name && spec.type !== "expression")) return "";
+    if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
 
     return evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
 };
@@ -611,7 +611,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
 
     const spec = normalizeFormulaSpec(header?.formula);
 
-    if (!spec || (!spec.name && spec.type !== "expression")) return "";
+    if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
 
     if (spec.type === "rollup") return "";
 

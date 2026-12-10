@@ -882,6 +882,12 @@ describe("a rollup column", () => {
         expect(isComputedCalculations(rollupHeader)).toBe(true);
     });
 
+    it("shows the value when the saved formula has no name", () => {
+        const unnamed = { ...rollupHeader, formula: { type: "rollup", args: [] } };
+
+        expect(calculateRowValueForRow(unnamed, { billed: "14.5" })).toBe("14.5");
+    });
+
     it("leaves its total to the server", () => {
         expect(columnTotal(rollupHeader, [{ billed: "14.5" }, { billed: "3" }])).toBe("");
     });
