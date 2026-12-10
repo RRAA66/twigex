@@ -145,7 +145,9 @@ func (a *App) rollupResult(formula *model.FormulaSpec) string {
 // withRollupSQL gives each rollup header the filters name how the viewer's
 // sort and filter work it out. A rollup is left without SQL, so neither may
 // use it, where the viewer may not read what it reads or a row rule limits
-// the rows it counts: its order would show what the viewer cannot see.
+// the rows it counts: its order would show what the viewer cannot see. A
+// calculation over rollups is stored as everyone's rollups give it, so where
+// any of them is limited it is given no SQL either.
 func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID string, headers []model.WorkspaceHeaders, filters model.FilterPayload) {
 	used := map[string]bool{}
 	for _, s := range filters.Sort {
@@ -162,9 +164,41 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 		}
 	}
 
+	var limited map[string]bool
+	limitedCalcs := func() map[string]bool {
+		if limited != nil {
+			return limited
+		}
+
+		limited = map[string]bool{}
+		engine := a.tableCalculationsOf(ctx, tableID)
+		if engine == nil {
+			return limited
+		}
+
+		differs := slices.ContainsFunc(engine.rollups, func(r tableRollup) bool {
+			return !viewer.sees(r.spec) || a.rollupScope(viewer, r.spec.TableID).SQL != ""
+		})
+		if differs {
+			for _, name := range engine.fromRollups() {
+				limited[name] = true
+			}
+		}
+
+		return limited
+	}
+
 	for i := range headers {
 		h := &headers[i]
-		if h.Formula == nil || h.Formula.Type != model.FormulaRollup || !used[h.Name] {
+		if h.Formula == nil || !used[h.Name] {
+			continue
+		}
+
+		if h.Formula.Type != model.FormulaRollup {
+			if limitedCalcs()[h.Name] {
+				h.Rollup = &model.RollupSQL{}
+			}
+
 			continue
 		}
 
@@ -337,8 +371,9 @@ func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before
 }
 
 // publishRollupParents sends again the rows whose rollups a change affected,
-// each with the values every member may see. A row whose stored lookups the
-// change wrote again sends the rows whose rollups read it too.
+// each with the values every member may see. A row whose stored lookups or
+// calculations over rollups the change wrote again sends the rows whose
+// rollups read it too.
 func (a *App) publishRollupParents(ctx context.Context, workspaceID string, parents ...map[string][]string) {
 	merged := map[string][]string{}
 	add := func(byTable map[string][]string) {
@@ -356,7 +391,7 @@ func (a *App) publishRollupParents(ctx context.Context, workspaceID string, pare
 	}
 
 	for _, tableID := range slices.Sorted(maps.Keys(merged)) {
-		if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && len(engine.lookups()) > 0 {
+		if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && (len(engine.lookups()) > 0 || len(engine.fromRollups()) > 0) {
 			add(a.rollupParentsOf(ctx, tableID, merged[tableID]))
 		}
 	}

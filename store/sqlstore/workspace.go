@@ -1708,7 +1708,7 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 
 	opU := strings.ToLower(f.Operator)
 
-	if header.Formula != nil && header.Formula.Type == model.FormulaRollup {
+	if header.Rollup != nil || (header.Formula != nil && header.Formula.Type == model.FormulaRollup) {
 		return rollupCondition(opU, f.Value, f.Value2, header.Rollup)
 	}
 
@@ -5779,6 +5779,31 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 		return nil, err
 	}
 
+	// The rows whose rollups read these links are found as they stand
+	// before and after the change, as a row a link leaves is found only
+	// before.
+	noteLinkReaders := func() error {
+		if err := doc.noteReaders(ctx, tx, tableID, taskID, []string{field}, false); err != nil {
+			return err
+		}
+
+		if !bothDirections {
+			return nil
+		}
+
+		for _, id := range slices.Concat(add, remove) {
+			if err := doc.noteReaders(ctx, tx, targetTableID, id, nil, true); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	if err := noteLinkReaders(); err != nil {
+		return nil, err
+	}
+
 	current := map[string]bool{}
 	rows, err := tx.QueryContext(ctx, "SELECT parent_table_item_id FROM `"+linkTable+"` WHERE table_id = ? AND table_item_id = ? AND parent_table_id = ?",
 		tableID, taskID, linkTableID)
@@ -5882,6 +5907,10 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 
 	for _, line := range placed {
 		doc.placed[line] = true
+	}
+
+	if err := noteLinkReaders(); err != nil {
+		return nil, err
 	}
 
 	if err := doc.touch(ctx, tx, tableID, taskID, field); err != nil {

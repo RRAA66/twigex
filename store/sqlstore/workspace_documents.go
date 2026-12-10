@@ -140,11 +140,11 @@ type docSave struct {
 	gone    map[string]bool
 	names   map[string]string
 	history map[rowKey]*model.RowChanges
-	// readers are the rows, by table, whose lookups read a value the save
-	// wrote; their lookups are stored again before it ends. lookups are the
-	// lookups that read each table.
+	// readers are the rows, by table, whose lookups or rollups read a value
+	// or link the save wrote; their row formulas are stored again before it
+	// ends. holders are the lookups and rollups that read each table.
 	readers map[string]map[string]bool
-	lookups map[string][]rollupHolder
+	holders map[string][]rollupHolder
 }
 
 type rowKey struct{ tableID, id string }
@@ -161,7 +161,7 @@ func (w *workspaceRepository) newDocSave() *docSave {
 		names:   map[string]string{},
 		history: map[rowKey]*model.RowChanges{},
 		readers: map[string]map[string]bool{},
-		lookups: map[string][]rollupHolder{},
+		holders: map[string][]rollupHolder{},
 	}
 }
 
@@ -393,26 +393,28 @@ func (d *docSave) touch(ctx context.Context, q querier, tableID, rowID string, f
 }
 
 // noteReaders adds to readers the rows whose lookups read one of fields of a
-// row, or any of its fields with all, as the links stand now.
+// row, or whose rollups read one of them or link through it, or that read
+// any of its fields with all, as the links stand now.
 func (d *docSave) noteReaders(ctx context.Context, q querier, tableID, rowID string, fields []string, all bool) error {
 	if len(fields) == 0 && !all {
 		return nil
 	}
 
 	ctx = withTx(ctx, q)
-	lookups, seen := d.lookups[tableID]
+	holders, seen := d.holders[tableID]
 	if !seen {
-		holders, err := d.w.rollupHolders(ctx, tableID)
-		if err != nil {
+		var err error
+		if holders, err = d.w.rollupHolders(ctx, tableID); err != nil {
 			return err
 		}
 
-		lookups = slices.DeleteFunc(holders, func(h rollupHolder) bool { return h.spec.Op != "LOOKUP" })
-		d.lookups[tableID] = lookups
+		d.holders[tableID] = holders
 	}
 
-	for _, h := range lookups {
-		if !all && !slices.Contains(fields, h.spec.SourceField) {
+	for _, h := range holders {
+		// A lookup's link is a field of the row that looks up, not of this one.
+		reads := slices.Contains(fields, h.spec.SourceField) || (h.spec.Op != "LOOKUP" && slices.Contains(fields, h.spec.LinkField))
+		if !all && !reads {
 			continue
 		}
 

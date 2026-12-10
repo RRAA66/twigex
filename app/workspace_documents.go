@@ -42,9 +42,10 @@ func (r documentRules) Total(op string, values []any) string {
 // Calculate works each row's calculated fields out from the row as saved,
 // read as an app's calculation reads its answers: a number as its column
 // stores it and a select field by its option's name. A calculation may read
-// another, so they are worked out twice. Lookups are read as someone who sees
-// every row and field reads them, and given too; reads hide them, and what
-// reads them, from members the looked-up field is hidden from.
+// another, so they are worked out twice. Lookups, and the rollups a
+// calculation reads, are read as someone who sees every row and field reads
+// them; lookups are given too. Reads hide them, and what reads them, from
+// members the field they read is hidden from.
 func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map[string]any) []map[string]string {
 	out := make([]map[string]string, len(rows))
 	for i := range out {
@@ -57,13 +58,16 @@ func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map
 	}
 
 	lookups := engine.lookups()
-	if len(lookups) > 0 {
+	read := slices.DeleteFunc(slices.Clone(engine.rollups), func(t tableRollup) bool {
+		return !t.isLookup() && !engine.read[t.name]
+	})
+	if len(read) > 0 {
 		filled := make([]map[string]any, len(rows))
 		for i, row := range rows {
 			filled[i] = maps.Clone(row)
 		}
 
-		r.a.fillRollups(withEveryRollupRow(ctx), tableID, lookups, filled)
+		r.a.fillRollups(withEveryRollupRow(ctx), tableID, read, filled)
 		rows = filled
 	}
 
@@ -310,10 +314,11 @@ func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID strin
 // StoreRowFormulasOnce stores, once after the update that has every save
 // store them, the row formulas of the rows of every table, which a table
 // without rules never stored before, once more since lookups are among
-// them, and again since they read the row's built-in columns. It runs beside
-// the server; a run cut short runs again at the next start.
+// them, again since they read the row's built-in columns, and again since
+// the calculations over rollups are among them. It runs beside the server; a
+// run cut short runs again at the next start.
 func (a *App) StoreRowFormulasOnce() {
-	a.runMigration("app_row_formulas_stored_with_built_in_columns", func() error {
+	a.runMigration("app_row_formulas_stored_with_rollups", func() error {
 		return a.storeRowFormulas(context.Background())
 	})
 }

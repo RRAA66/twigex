@@ -334,7 +334,8 @@ type WorkspaceHeaders struct {
 	// ReadOnly marks a field the user's role lets them see but not change.
 	ReadOnly bool `json:"read_only,omitempty"`
 	// Rollup is how a rollup field is worked out in SQL for the user asking,
-	// so it can be sorted and filtered by; it never leaves the server.
+	// so it can be sorted and filtered by; it never leaves the server. An
+	// empty one, on a rollup or a calculation over one, is neither.
 	Rollup *RollupSQL `json:"-"`
 	// RollupResult is what a rollup gives: "number", "date" or "text".
 	RollupResult string `json:"rollup_result,omitempty"`

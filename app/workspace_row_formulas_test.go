@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"slices"
 	"testing"
 
@@ -77,11 +79,11 @@ func rowFormulaApp() (*App, *rowFormulaStore) {
 	return a, s
 }
 
-func TestOnlyCalculationsThatReadTheirOwnRowAreStoredBySaves(t *testing.T) {
+func TestOnlyCalculationsThatReadTheirOwnRowAndItsRollupsAreStoredBySaves(t *testing.T) {
 	a, _ := rowFormulaApp()
 
 	got := slices.Sorted(slices.Values(a.rowFormulasOf(context.Background(), "t-orders")))
-	if want := []string{"both", "label", "total", "vat"}; !slices.Equal(got, want) {
+	if want := []string{"both", "label", "left", "leftTwo", "total", "vat"}; !slices.Equal(got, want) {
 		t.Errorf("row formulas = %v, want %v", got, want)
 	}
 }
@@ -96,7 +98,7 @@ func TestATablesRowFormulasAreReadAgainOnlyOnceAFieldChanged(t *testing.T) {
 		t.Fatalf("fields read %d times, want once", s.metaReads)
 	}
 
-	s.meta.Fields["vat"] = model.WorkspaceFieldData{FieldType: "calculations", Formula: expression("[owed] * 0.21")}
+	s.meta.Fields["vat"] = model.WorkspaceFieldData{FieldType: "calculations", Formula: expression("[age] * 0.21")}
 	a.forgetRowFormulas("t-orders")
 
 	if got := a.rowFormulasOf(ctx, "t-orders"); slices.Contains(got, "vat") || s.metaReads != 2 {
@@ -125,8 +127,8 @@ func TestEveryTablesRowFormulasAreStoredInBatches(t *testing.T) {
 		t.Errorf("a table without row formulas was stored again")
 	}
 
-	if got := s.refreshed["t-orders"]; len(got) != 1 || len(got[0]) != 4 || s.batches != 3 {
-		t.Errorf("stored %v in %d batches, want the 4 row formulas in 3", got, s.batches)
+	if got := s.refreshed["t-orders"]; len(got) != 1 || len(got[0]) != 6 || s.batches != 3 {
+		t.Errorf("stored %v in %d batches, want the 6 row formulas in 3", got, s.batches)
 	}
 }
 
@@ -167,7 +169,7 @@ func TestALookupAndTheCalculationsOverItAreStoredBySaves(t *testing.T) {
 	a.Store.Workspace = &fakeDocumentStore{meta: lookupMeta()}
 
 	got := slices.Sorted(slices.Values(a.rowFormulasOf(context.Background(), "t-lines")))
-	if want := []string{"amount", "unit"}; !slices.Equal(got, want) {
+	if want := []string{"amount", "left", "unit"}; !slices.Equal(got, want) {
 		t.Errorf("row formulas = %v, want %v", got, want)
 	}
 }
@@ -176,12 +178,12 @@ func TestASaveWorksACalculationOutFromTheValueItsLookupReads(t *testing.T) {
 	s := &rollupStore{fakeDocumentStore: fakeDocumentStore{meta: lookupMeta()}}
 	a := &App{}
 	a.Store.Workspace = s
-	rows := []map[string]any{{"id": "c1", "qty": "2"}}
+	rows := []map[string]any{{"id": "c1", "qty": "2", "amount": nil, "left": nil}}
 
 	got := documentRules{a}.Calculate(context.Background(), "t-lines", rows)
 
-	if got[0]["unit"] != "14.5" || got[0]["amount"] != "29" {
-		t.Errorf("calculated %v, want unit 14.5 and amount 29", got[0])
+	if got[0]["unit"] != "14.5" || got[0]["amount"] != "29" || got[0]["left"] != "-14.5" {
+		t.Errorf("calculated %v, want unit 14.5, amount 29 and left 14.5 - 29", got[0])
 	}
 
 	if _, has := got[0]["owed"]; has {
@@ -190,12 +192,6 @@ func TestASaveWorksACalculationOutFromTheValueItsLookupReads(t *testing.T) {
 
 	if _, has := rows[0]["unit"]; has {
 		t.Errorf("the saved row was changed: %v", rows[0])
-	}
-
-	for _, r := range s.last.Rollups {
-		if r.Op != "LOOKUP" {
-			t.Errorf("a save read the rollup %+v", r)
-		}
 	}
 }
 
@@ -239,5 +235,91 @@ func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForTheBuiltInColumns(t
 
 	if got := len(s.refreshed["t-orders"]); got != 1 {
 		t.Errorf("the row formulas were stored %d times, want once", got)
+	}
+}
+
+// A server that stored its row formulas before the calculations over
+// rollups were among them stores them once more, so those are filled.
+func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForRollups(t *testing.T) {
+	a, s := rowFormulaApp()
+	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups",
+		"app_row_formulas_stored_with_name", "app_row_formulas_stored_with_built_in_columns"}}
+
+	a.StoreRowFormulasOnce()
+	a.StoreRowFormulasOnce()
+
+	if got := len(s.refreshed["t-orders"]); got != 1 {
+		t.Errorf("the row formulas were stored %d times, want once", got)
+	}
+}
+
+// oneRollupStore gives its rollup's value for the row r1.
+type oneRollupStore struct {
+	fakeDocumentStore
+	value model.RollupValues
+}
+
+func (s *oneRollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	out := make([]model.RollupValues, len(q.Rollups))
+	for i := range out {
+		out[i] = s.value
+	}
+
+	return out, nil
+}
+
+// A save stores a calculation over a rollup as the grid shows it, from the
+// rollup as its cell shows it. The vectors are shared with
+// frontend/src/utils/projects/__tests__/rollupCalcVectors.spec.js.
+func TestAStoredCalculationReadsARollupAsTheGridDoes(t *testing.T) {
+	raw, err := os.ReadFile("testdata/rollup_calc_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []struct {
+		Name   string `json:"name"`
+		Rollup struct {
+			Op      string `json:"op"`
+			Value   string `json:"value"`
+			Numeric bool   `json:"numeric"`
+		} `json:"rollup"`
+		Shown   string            `json:"shown"`
+		Formula model.FormulaSpec `json:"formula"`
+		Row     map[string]any    `json:"row"`
+		Want    string            `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			if got := rollupText(v.Rollup.Op, v.Rollup.Value, v.Rollup.Numeric); got != v.Shown {
+				t.Fatalf("the rollup shows %q, want %q", got, v.Shown)
+			}
+
+			s := &oneRollupStore{fakeDocumentStore: fakeDocumentStore{meta: &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+				"qty":   {FieldType: "decimal"},
+				"total": {FieldType: "calculations", Formula: rollupFormula(v.Rollup.Op)},
+				"out":   {FieldType: "calculations", Formula: &v.Formula},
+			}}}}
+			if v.Rollup.Value != "" {
+				s.value = model.RollupValues{Values: map[string]string{"r1": v.Rollup.Value}, Numeric: v.Rollup.Numeric}
+			}
+
+			a := &App{}
+			a.Store.Workspace = s
+
+			row := map[string]any{"id": "r1", "out": nil}
+			for name, value := range v.Row {
+				row[name] = value
+			}
+
+			got := documentRules{a}.Calculate(context.Background(), "t1", []map[string]any{row})
+			if got[0]["out"] != v.Want {
+				t.Errorf("stored %q, want %q", got[0]["out"], v.Want)
+			}
+		})
 	}
 }

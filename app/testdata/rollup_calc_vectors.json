@@ -1,0 +1,103 @@
+[
+    {
+        "name": "Tax on a SUM of the lines",
+        "rollup": {
+            "op": "SUM",
+            "value": "38.0000",
+            "numeric": true
+        },
+        "shown": "38",
+        "formula": {
+            "type": "expression",
+            "source": "ROUND([total] * 1.21, 2)"
+        },
+        "row": {},
+        "want": "45.98"
+    },
+    {
+        "name": "A SUM of no lines is 0",
+        "rollup": {
+            "op": "SUM",
+            "value": "",
+            "numeric": true
+        },
+        "shown": "0",
+        "formula": {
+            "type": "expression",
+            "source": "ROUND([total] * 1.21, 2)"
+        },
+        "row": {},
+        "want": "0"
+    },
+    {
+        "name": "An AVERAGE is read as the grid shows it, to two decimals",
+        "rollup": {
+            "op": "AVERAGE",
+            "value": "3.456700",
+            "numeric": true
+        },
+        "shown": "3.46",
+        "formula": {
+            "type": "expression",
+            "source": "ROUND([total] * 10, 2)"
+        },
+        "row": {},
+        "want": "34.6"
+    },
+    {
+        "name": "A COUNT picks a text",
+        "rollup": {
+            "op": "COUNT",
+            "value": "3",
+            "numeric": true
+        },
+        "shown": "3",
+        "formula": {
+            "type": "expression",
+            "source": "IF([total] > 2, \"many\", \"few\")"
+        },
+        "row": {},
+        "want": "many"
+    },
+    {
+        "name": "A JOIN of the lines is text",
+        "rollup": {
+            "op": "JOIN",
+            "value": "A, B",
+            "numeric": false
+        },
+        "shown": "A, B",
+        "formula": {
+            "type": "expression",
+            "source": "LEN([total])"
+        },
+        "row": {},
+        "want": "4"
+    },
+    {
+        "name": "A simple PRODUCT of a rollup and a field",
+        "rollup": {
+            "op": "SUM",
+            "value": "12.345",
+            "numeric": true
+        },
+        "shown": "12.35",
+        "formula": {
+            "name": "PRODUCT",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "total"
+                },
+                {
+                    "type": "field",
+                    "value": "qty"
+                }
+            ]
+        },
+        "row": {
+            "qty": "2"
+        },
+        "want": "24.7"
+    }
+]

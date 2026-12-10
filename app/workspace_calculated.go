@@ -205,18 +205,12 @@ func (c *tableCalculations) fromRollups() []string {
 }
 
 // rowFormulas names the lookups and the calculations that read nothing but
-// their own row and its lookups: no rollup, no link but a single select, no
+// their own row, its lookups and its rollups: no link but a single select, no
 // TODAY() or NOW(), and no calculation that does. A save may store them, as
-// they change only with the row or the row it looks up, whose save stores
-// them again.
+// they change only with the row or the rows it looks up or rolls up, whose
+// saves store them again.
 func (c *tableCalculations) rowFormulas() []string {
 	outside := map[string]bool{}
-	for _, r := range c.rollups {
-		if !r.isLookup() {
-			outside[r.name] = true
-		}
-	}
-
 	for name, linkedID := range c.meta.Links {
 		if !c.meta.LinkedTables[linkedID].SingleSelect {
 			outside[name] = true
