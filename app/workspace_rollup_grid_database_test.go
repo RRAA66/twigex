@@ -173,3 +173,32 @@ func TestAMemberCannotSortOrFilterByARollupOfAFieldHiddenFromThem(t *testing.T) 
 		t.Errorf("clerk filtered by the count, which reads nothing hidden: rows = %v, want %v", got, want)
 	}
 }
+
+func TestADateRollupIsFilteredByDay(t *testing.T) {
+	s := newRollupGridScene(t)
+
+	due := s.field(s.lines, "date", "", "Due", nil)
+	for i, day := range []string{"2026-01-05", "2026-02-10", "2026-03-15", "2026-04-20"} {
+		s.set(s.boss, s.lines, s.lineIDs[i], due, day)
+	}
+
+	latest := s.field(s.orders, "calculations", "", "Latest due", rollupOver(s.lines, s.linkBack(s.orders, s.lines), due, "MAX"))
+
+	for _, c := range []struct {
+		filter model.Filter
+		want   []string
+	}{
+		{model.Filter{Operator: "before", Value: "2026-02-10"}, []string{"Order 1"}},
+		{model.Filter{Operator: "on_or_before", Value: "2026-02-10"}, []string{"Order 1", "Order 2"}},
+		{model.Filter{Operator: "after", Value: "2026-02-10"}, []string{"Order 3", "Order 4"}},
+		{model.Filter{Operator: "on_or_after", Value: "2026-03-15"}, []string{"Order 3", "Order 4"}},
+		{model.Filter{Operator: "between", Value: "2026-02-01", Value2: "2026-03-31"}, []string{"Order 2", "Order 3"}},
+		{model.Filter{Operator: "is", Value: "2026-03-15"}, []string{"Order 3"}},
+	} {
+		c.filter.Field = latest
+		got := sortedNames(s.orderNames(s.boss, model.FilterPayload{FlatFilters: []model.Filter{c.filter}}))
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s %s %s: rows = %v, want %v", c.filter.Operator, c.filter.Value, c.filter.Value2, got, c.want)
+		}
+	}
+}

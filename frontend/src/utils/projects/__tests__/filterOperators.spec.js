@@ -13,6 +13,12 @@ describe("filterKind", () => {
         [{ header_type: "BIGINT", header_usage: "default_date" }, "other"],
         [{ header_type: "DATE", header_usage: "default_date" }, "date"],
         [{ header_type: "TEXT", header_usage: "calculations" }, "calculated"],
+        [{ header_type: "TEXT", header_usage: "calculations", rollup_result: "date" }, "date"],
+        [{ header_type: "TEXT", header_usage: "calculations", rollup_result: "text" }, "text"],
+        [
+            { header_type: "TEXT", header_usage: "calculations", rollup_result: "number" },
+            "calculated",
+        ],
         [{ header_type: "TEXT", header_usage: "link", linked_id: "t1" }, "other"],
         [{ header_type: "TEXT", header_usage: "status" }, "other"],
         [{ header_type: "TINYINT", header_usage: "bool" }, "other"],

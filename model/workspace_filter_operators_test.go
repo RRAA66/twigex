@@ -64,3 +64,29 @@ func TestCheckFiltersLooksInGroupsToo(t *testing.T) {
 		t.Error("a condition inside a group was not checked")
 	}
 }
+
+func TestARollupTakesTheOperatorsOfWhatItGives(t *testing.T) {
+	rollup := func(result string) []WorkspaceHeaders {
+		return []WorkspaceHeaders{{Name: "r", HeaderType: "TEXT", HeaderUsage: "calculations", Formula: &FormulaSpec{Type: FormulaRollup}, RollupResult: result}}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		result string
+		filter Filter
+		bad    bool
+	}{
+		{"before on a date rollup", "date", Filter{Field: "r", Operator: "before", Value: "2026-01-10"}, false},
+		{"between on a date rollup", "date", Filter{Field: "r", Operator: "between", Value: "2026-01-01", Value2: "2026-02-01"}, false},
+		{"a word on a date rollup", "date", Filter{Field: "r", Operator: "before", Value: "soon"}, true},
+		{"contains on a text rollup", "text", Filter{Field: "r", Operator: "contains", Value: "x"}, false},
+		{"greater on a text rollup", "text", Filter{Field: "r", Operator: "greater_than", Value: "5"}, true},
+		{"greater on a number rollup", "number", Filter{Field: "r", Operator: "greater_than", Value: "5"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CheckFilterCondition(tc.filter, rollup(tc.result)); (got != nil) != tc.bad {
+				t.Fatalf("got %v, want bad=%v", got, tc.bad)
+			}
+		})
+	}
+}

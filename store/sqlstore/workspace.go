@@ -1856,7 +1856,7 @@ func rollupCondition(op, value, value2 string, r *model.RollupSQL) model.SQLFilt
 		return model.SQLFilter{SQL: text + " BETWEEN ? AND ?", Args: []any{low, high}}
 	}
 
-	compare := map[string]string{"is": "=", "is_not": "!=", "greater_than": ">", "greater_or_equal": ">=", "less_than": "<", "less_or_equal": "<="}[op]
+	compare := map[string]string{"is": "=", "is_not": "!=", "greater_than": ">", "greater_or_equal": ">=", "less_than": "<", "less_or_equal": "<=", "before": "<", "after": ">", "on_or_before": "<=", "on_or_after": ">="}[op]
 	if compare == "" {
 		return model.SQLFilter{}
 	}

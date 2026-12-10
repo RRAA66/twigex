@@ -39,7 +39,13 @@ export function filterKind(header) {
 
     const usage = header.header_usage || "";
 
-    if (usage === "calculations") return "calculated";
+    if (usage === "calculations") {
+        if (header.rollup_result === "date") return "date";
+        if (header.rollup_result === "text") return "text";
+
+        return "calculated";
+    }
+
     if (OTHER_USAGES.includes(usage)) return "other";
 
     const type = String(header.header_type || "").toUpperCase();

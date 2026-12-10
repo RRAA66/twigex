@@ -107,6 +107,41 @@ func (a *App) rollupsDiffer(access interfaces.WorkspaceAccess, userID string, ro
 	return false
 }
 
+// rollupResult tells what a rollup gives, "number", "date" or "text", from the
+// field it reads; it is empty for a field that is not a rollup.
+func (a *App) rollupResult(formula *model.FormulaSpec) string {
+	if formula == nil || formula.Type != model.FormulaRollup {
+		return ""
+	}
+
+	spec, ok := formula.Rollup()
+	if !ok {
+		return ""
+	}
+
+	switch spec.Op {
+	case "COUNT", "COUNTA", "COUNT_DISTINCT":
+		return "number"
+	case "JOIN":
+		return "text"
+	}
+
+	fieldType, err := a.Store.Workspace.GetFieldType(context.Background(), spec.TableID, spec.SourceField)
+	if err != nil {
+		tlog.Errorw("Failed to read the type of a rollup's field", "table_id", spec.TableID, "field", spec.SourceField, "error", err)
+		return ""
+	}
+
+	switch {
+	case slices.Contains([]string{"number", "decimal", "calculations"}, fieldType):
+		return "number"
+	case fieldType == "date" && slices.Contains([]string{"MIN", "MAX", "LOOKUP"}, spec.Op):
+		return "date"
+	}
+
+	return "text"
+}
+
 // withRollupSQL gives each rollup header the filters name how the viewer's
 // sort and filter work it out. A rollup is left without SQL, so neither may
 // use it, where the viewer may not read what it reads or a row rule limits
