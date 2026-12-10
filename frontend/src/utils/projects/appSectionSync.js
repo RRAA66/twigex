@@ -10,6 +10,7 @@ import {
     formatCellValue,
     headerKey,
     normalizeFormulaSpec,
+    roundDecimals,
     stripQuotes,
     toNumber,
 } from "./formulas";
@@ -35,6 +36,8 @@ const columnWidthOf = (f) => f.column_width || f.columnWidthPx;
 const tableColumnOf = (f) => (f.table_column !== undefined ? f.table_column : f.tableColumn);
 const singleSelectOf = (f) => f.single_select || f.singleSelect;
 const parentTableIdOf = (f) => f.parent_table_id || f.parentTableId;
+const tableIdOf = (s) => s.table_id || s.tableId;
+const linesLinkFieldOf = (s) => s.lines_link_field || s.linesLinkField;
 
 const COLUMN_POSITIONS = ["full", "left", "right"];
 
@@ -241,7 +244,12 @@ export function storedNumber(value, type) {
 // and numbers as they will be stored, as the grid then shows them.
 export function recomputeSectionCalcFields(dataStore, sectionId, section) {
     const rows = dataStore[sectionId] || [];
-    const calcFields = (section.fields || []).filter((f) => fieldTypeOf(f) === "calculations");
+    // A rollup or lookup is filled from the linked rows, not from the row,
+    // which may not show it.
+    const calcFields = (section.fields || []).filter(
+        (f) =>
+            fieldTypeOf(f) === "calculations" && normalizeFormulaSpec(f.formula)?.type !== "rollup",
+    );
     const setFields = (section.fields || []).filter(setFormulaOf);
 
     if (!calcFields.length && !setFields.length) return;
@@ -317,6 +325,72 @@ export function syncCrossSectionAggregation(dataStore, sections) {
             formRow[rule.target_field] = String(Math.round(result * 100) / 100);
         }
     }
+}
+
+const NUMERIC_TYPES = ["number", "decimal", "calculations"];
+
+// What a form's rollup of the lines the page adds with it will be once they
+// are saved, as rollupText in app/workspace_rollups.go shows it; null for a
+// rollup the page cannot work out, which then shows after the save.
+function lineRollupOf(field, sections, dataStore) {
+    if (fieldTypeOf(field) !== "calculations") return null;
+    const spec = normalizeFormulaSpec(field.formula);
+
+    if (spec?.type !== "rollup") return null;
+    const arg = (type) => (spec.args || []).find((a) => a.type === type)?.value;
+    const op = arg("op");
+    const lines = sections.find(
+        (s) =>
+            sectionType(s) === "repeating" &&
+            tableIdOf(s) === arg("table") &&
+            (!linesLinkFieldOf(s) || linesLinkFieldOf(s) === arg("link")),
+    );
+
+    if (!lines) return null;
+    const rows = dataStore[lines.id] || [];
+
+    if (op === "COUNT") return String(rows.length);
+    const source = (lines.fields || []).find((f) => headerKey(f) === arg("source"));
+
+    if (!source) return null;
+    const values = rows
+        .map((row) => row[headerKey(source)])
+        .filter((v) => v != null && String(v).trim() !== "");
+
+    if (op === "COUNTA") return String(values.length);
+    if (!["SUM", "AVERAGE", "MIN", "MAX"].includes(op)) return null;
+    if (!NUMERIC_TYPES.includes(fieldTypeOf(source))) return null;
+    const numbers = values.map(toNumber).filter(Number.isFinite);
+
+    if (!numbers.length) return op === "SUM" ? "0" : "";
+
+    return String(roundDecimals(reduceAggregateValues(op, numbers), 2));
+}
+
+// Fills in each form's rollups of the lines the page adds with it, and gives
+// the form sections it filled, whose calculations then read them.
+export function syncLineRollups(dataStore, sections) {
+    const filled = [];
+
+    for (const section of sections) {
+        if (sectionType(section) !== "form") continue;
+        const formRow = (dataStore[section.id] || [])[0];
+
+        if (!formRow) continue;
+        let changed = false;
+
+        for (const field of section.fields || []) {
+            const value = lineRollupOf(field, sections, dataStore);
+
+            if (value === null) continue;
+            formRow[headerKey(field)] = value;
+            changed = true;
+        }
+
+        if (changed) filled.push(section);
+    }
+
+    return filled;
 }
 
 // A linked picker's value is the picked record, so use its name rather than

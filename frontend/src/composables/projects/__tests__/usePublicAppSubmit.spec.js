@@ -108,6 +108,70 @@ describe("usePublicAppSubmit", () => {
 
         expect(sent).toEqual({ name: "Order" });
     });
+
+    it("shows an order's rollups of its lines, and what reads them, while the lines are filled", async () => {
+        const rollup = (op, source) => ({
+            type: "rollup",
+            name: "ROLLUP",
+            args: [
+                { type: "table", value: "t-lines" },
+                { type: "link", value: "order" },
+                ...(source ? [{ type: "source", value: source }] : []),
+                { type: "op", value: op },
+            ],
+        });
+        const calc = (name, formula) => ({
+            header_name: name,
+            label: name,
+            field_type: "calculations",
+            visible: true,
+            formula,
+        });
+        const orders = {
+            id: "s-orders",
+            table_id: "t-orders",
+            section_type: "form",
+            fields: [
+                calc("total", rollup("SUM", "amount")),
+                { ...calc("count", rollup("COUNT")), visible: false },
+                calc("dearest", rollup("MAX", "amount")),
+                calc("tax", { type: "expression", source: "ROUND([total] * 1.21, 2)" }),
+            ],
+        };
+        const lines = {
+            id: "s-lines",
+            table_id: "t-lines",
+            section_type: "repeating",
+            fields: [
+                { header_name: "qty", label: "Qty", field_type: "number", visible: true },
+                { header_name: "unit", label: "Unit", field_type: "decimal", visible: true },
+                calc("amount", { type: "expression", source: "[qty] * [unit]" }),
+            ],
+        };
+        const app = usePublicAppSubmit([orders, lines]);
+
+        app.initFormData([orders, lines]);
+        app.addRow("s-lines", lines);
+        Object.assign(app.formData["s-lines"][0], { qty: "3", unit: "4.25" });
+        Object.assign(app.formData["s-lines"][1], { qty: "2", unit: "10.5" });
+        await nextTick();
+
+        expect(app.formData["s-orders"][0]).toMatchObject({
+            total: "33.75",
+            count: "2",
+            dearest: "21",
+            tax: "40.84",
+        });
+
+        app.removeRow("s-lines", 1);
+        await nextTick();
+
+        expect(app.formData["s-orders"][0]).toMatchObject({
+            total: "12.75",
+            count: "1",
+            tax: "15.43",
+        });
+    });
 });
 
 describe("usePublicAppSubmit defaults", () => {

@@ -15,6 +15,7 @@ import {
     rowFields,
     SYSTEM_FIELDS,
     syncCrossSectionAggregation,
+    syncLineRollups,
     syncNameFill,
 } from "@/utils/projects/appSectionSync";
 
@@ -265,6 +266,10 @@ export function usePublicAppSubmit(sections) {
                     continue;
                 }
 
+                recomputeSectionCalcFields(formData, section.id, section);
+            }
+
+            for (const section of syncLineRollups(formData, all)) {
                 recomputeSectionCalcFields(formData, section.id, section);
             }
 
