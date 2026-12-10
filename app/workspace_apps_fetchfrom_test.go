@@ -79,3 +79,27 @@ func TestFilterKnownColumns_DropsUnknownAndDuplicates(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+// A lookup in the section shows the picked record's field before the save,
+// so the picker gives it with the record, unless the role hides it.
+func TestFetchFromColsForLinkedField_GivesTheFieldsTheSectionsLookupsRead(t *testing.T) {
+	lookup := func(link, source string) map[string]any {
+		return map[string]any{"type": "rollup", "name": "ROLLUP", "args": []any{
+			map[string]any{"type": "table", "value": "t-products"}, map[string]any{"type": "link", "value": link},
+			map[string]any{"type": "source", "value": source}, map[string]any{"type": "op", "value": "LOOKUP"},
+		}}
+	}
+	section := model.WorkspaceAppSection{
+		Fields: []model.WorkspaceAppSectionField{
+			{HeaderName: "product"},
+			{HeaderName: "unit", FieldType: "calculations", Formula: lookup("product", "price")},
+			{HeaderName: "cost", FieldType: "calculations", Formula: lookup("product", "purchase_price")},
+			{HeaderName: "email", FieldType: "calculations", Formula: lookup("supplier", "email")},
+		},
+	}
+
+	got := fetchFromColsForLinkedField(section, "product", map[string]bool{"purchase_price": true})
+	if want := []string{"price"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}

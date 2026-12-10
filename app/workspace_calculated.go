@@ -203,14 +203,17 @@ func (c *tableCalculations) fromRollups() []string {
 	return names
 }
 
-// rowFormulas names the calculations that read nothing but their own row:
-// no rollup or lookup, no link but a single select, no TODAY() or NOW(), and
-// no calculation that does. A save may store them, as they change only with
-// the row.
+// rowFormulas names the lookups and the calculations that read nothing but
+// their own row and its lookups: no rollup, no link but a single select, no
+// TODAY() or NOW(), and no calculation that does. A save may store them, as
+// they change only with the row or the row it looks up, whose save stores
+// them again.
 func (c *tableCalculations) rowFormulas() []string {
 	outside := map[string]bool{}
 	for _, r := range c.rollups {
-		outside[r.name] = true
+		if !r.isLookup() {
+			outside[r.name] = true
+		}
 	}
 
 	for name, linkedID := range c.meta.Links {
@@ -244,6 +247,10 @@ func (c *tableCalculations) rowFormulas() []string {
 	}
 
 	var names []string
+	for _, r := range c.lookups() {
+		names = append(names, r.name)
+	}
+
 	for _, f := range c.calcs {
 		if !outside[f.name] {
 			names = append(names, f.name)
@@ -251,6 +258,21 @@ func (c *tableCalculations) rowFormulas() []string {
 	}
 
 	return names
+}
+
+func (r tableRollup) isLookup() bool {
+	return r.spec.Op == "LOOKUP"
+}
+
+func (c *tableCalculations) lookups() []tableRollup {
+	var lookups []tableRollup
+	for _, r := range c.rollups {
+		if r.isLookup() {
+			lookups = append(lookups, r)
+		}
+	}
+
+	return lookups
 }
 
 func (f tableCalculation) readsTheClock() bool {

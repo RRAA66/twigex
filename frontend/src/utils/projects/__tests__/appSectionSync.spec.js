@@ -585,6 +585,51 @@ for (const [shapeName, s] of Object.entries(shapes)) {
             expect(store.sec1[0].city).toBe("Berlin");
         });
 
+        it("applyLinkedFieldChange shows a lookup of the picked record and what reads it, as the grid does", () => {
+            const lookup = (link, source) => ({
+                ...s.fieldType("calculations"),
+                visible: true,
+                formula: {
+                    type: "rollup",
+                    name: "ROLLUP",
+                    args: [
+                        { type: "table", value: "products" },
+                        { type: "link", value: link },
+                        { type: "source", value: source },
+                        { type: "op", value: "LOOKUP" },
+                    ],
+                },
+            });
+            const productField = s.field("product", { visible: true });
+            const section = {
+                id: "sec1",
+                fields: [
+                    productField,
+                    s.field("qty", { ...s.fieldType("number"), visible: true }),
+                    s.field("unit", lookup("product", "price")),
+                    s.field("other", lookup("supplier", "price")),
+                    s.field("amount", {
+                        ...s.fieldType("calculations"),
+                        visible: true,
+                        formula: { type: "expression", source: "[qty] * [unit]" },
+                    }),
+                ],
+            };
+            const store = { sec1: [{ product: "", qty: "3", unit: "", other: "", amount: "" }] };
+
+            applyLinkedFieldChange(store, section, 0, productField, {
+                id: "p1",
+                name: "Widget",
+                price: "4.25",
+            });
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0]).toMatchObject({ unit: "4.25", other: "", amount: "12.75" });
+
+            applyLinkedFieldChange(store, section, 0, productField, null);
+            recomputeSectionCalcFields(store, "sec1", section);
+            expect(store.sec1[0]).toMatchObject({ unit: "", amount: "0" });
+        });
+
         it("applyLinkedFieldChange also clears a fetch-from sibling field when the picker is cleared", () => {
             const companyField = s.field("company");
             const cityField = s.field("city", s.fetchFrom("company", "city"));

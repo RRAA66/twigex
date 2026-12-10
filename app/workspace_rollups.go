@@ -337,16 +337,27 @@ func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before
 }
 
 // publishRollupParents sends again the rows whose rollups a change affected,
-// each with the values every member may see.
+// each with the values every member may see. A row whose stored lookups the
+// change wrote again sends the rows whose rollups read it too.
 func (a *App) publishRollupParents(ctx context.Context, workspaceID string, parents ...map[string][]string) {
 	merged := map[string][]string{}
-	for _, byTable := range parents {
+	add := func(byTable map[string][]string) {
 		for tableID, ids := range byTable {
 			for _, id := range ids {
 				if !slices.Contains(merged[tableID], id) {
 					merged[tableID] = append(merged[tableID], id)
 				}
 			}
+		}
+	}
+
+	for _, byTable := range parents {
+		add(byTable)
+	}
+
+	for _, tableID := range slices.Sorted(maps.Keys(merged)) {
+		if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && len(engine.lookups()) > 0 {
+			add(a.rollupParentsOf(ctx, tableID, merged[tableID]))
 		}
 	}
 
