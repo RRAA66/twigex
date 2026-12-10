@@ -331,6 +331,9 @@ type WorkspaceHeaders struct {
 	StatusType         string          `json:"status_type,omitempty"`
 	// ReadOnly marks a field the user's role lets them see but not change.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Rollup is how a rollup field is worked out in SQL for the user asking,
+	// so it can be sorted and filtered by; it never leaves the server.
+	Rollup *RollupSQL `json:"-"`
 }
 
 type WorkspaceView struct {

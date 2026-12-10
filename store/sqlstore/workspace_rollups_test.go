@@ -4,7 +4,9 @@
 package sqlstore
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -312,5 +314,107 @@ func TestAJoinRollupStopsAtItsLongestText(t *testing.T) {
 
 	if n := len([]rune(got[0].Values["c3"])); n == 0 || n > rollupJoinLength {
 		t.Errorf("joined text is %d characters, want 1 to %d", n, rollupJoinLength)
+	}
+}
+
+// rollupRows lists the rows of table, by id, that a filter on a rollup keeps,
+// in the order of the rollup and then the id.
+func rollupRows(t *testing.T, w *workspaceRepository, table, tableID string, spec model.RollupSpec, filter model.Filter, desc bool) []string {
+	t.Helper()
+
+	rollup, err := w.GetRollupSQL(context.Background(), tableID, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	header := model.WorkspaceHeaders{Name: "r", Formula: &model.FormulaSpec{Type: model.FormulaRollup}, Rollup: &rollup}
+	filter.Field = "r"
+	where := w.BuildFilterSQLInline(model.FilterPayload{FlatFilters: []model.Filter{filter}}, []model.WorkspaceHeaders{header}, nil, nil)
+	if where.SQL == "" {
+		where.SQL = "1 = 1"
+	}
+
+	dir := "ASC"
+	if desc {
+		dir = "DESC"
+	}
+
+	rows, err := testDB.Query("SELECT main.id FROM "+table+" main WHERE "+where.SQL+" ORDER BY "+cmp.Or(rollup.Number, rollup.Expr)+" "+dir+", main.id", where.Args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+
+		ids = append(ids, id)
+	}
+
+	return ids
+}
+
+func TestARollupSortsAndFiltersByTheValueShown(t *testing.T) {
+	w := setupRollups(t)
+	sum := model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "SUM"}
+	max := model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "issued", Op: "MAX"}
+	join := model.RollupSpec{TableID: "t-i", LinkField: "customer", SourceField: "name", Op: "JOIN"}
+	lookup := model.RollupSpec{TableID: "t-c", LinkField: "customer", SourceField: "name", Op: "LOOKUP"}
+
+	cases := []struct {
+		name   string
+		table  string
+		spec   model.RollupSpec
+		filter model.Filter
+		desc   bool
+		want   []string
+	}{
+		{"a sum of nothing is 0 and a deleted row counts for nothing", "zz_roll_c", sum, model.Filter{}, false, []string{"c2", "c3", "c1"}},
+		{"sum descending", "zz_roll_c", sum, model.Filter{}, true, []string{"c1", "c2", "c3"}},
+		{"is a number", "zz_roll_c", sum, model.Filter{Operator: "is", Value: "14.50"}, false, []string{"c1"}},
+		{"is not keeps the rest", "zz_roll_c", sum, model.Filter{Operator: "is_not", Value: "14.5"}, false, []string{"c2", "c3"}},
+		{"greater than", "zz_roll_c", sum, model.Filter{Operator: ">", Value: "10"}, false, []string{"c1"}},
+		{"at most", "zz_roll_c", sum, model.Filter{Operator: "<=", Value: "0"}, false, []string{"c2", "c3"}},
+		{"a sum is always set", "zz_roll_c", sum, model.Filter{Operator: "is_not_set"}, false, nil},
+		{"a max of nothing is not set", "zz_roll_c", max, model.Filter{Operator: "is_not_set"}, false, []string{"c3"}},
+		{"a date max compares as text", "zz_roll_c", max, model.Filter{Operator: ">=", Value: "2026-03-01"}, false, []string{"c1"}},
+		{"join sorts by its text", "zz_roll_c", join, model.Filter{Operator: "is_set"}, true, []string{"c2", "c1"}},
+		{"join is", "zz_roll_c", join, model.Filter{Operator: "is", Value: "invoice i1, invoice i2"}, false, []string{"c1"}},
+		{"a lookup filters by the row picked", "zz_roll_i", lookup, model.Filter{Operator: "is", Value: "customer c1"}, false, []string{"i1", "i2", "i3"}},
+		{"an unknown operator is left out", "zz_roll_c", sum, model.Filter{Operator: "contains", Value: "1"}, false, []string{"c2", "c3", "c1"}},
+	}
+
+	for _, c := range cases {
+		tableID := "t-c"
+		if c.table == "zz_roll_i" {
+			tableID = "t-i"
+		}
+
+		if got := rollupRows(t, w, c.table, tableID, c.spec, c.filter, c.desc); !slices.Equal(got, c.want) {
+			t.Errorf("%s: rows = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestARollupWithoutSQLIsNotFilteredBy(t *testing.T) {
+	w := setupRollups(t)
+	header := model.WorkspaceHeaders{Name: "r", Formula: &model.FormulaSpec{Type: model.FormulaRollup}}
+
+	for _, rollup := range []*model.RollupSQL{nil, {}} {
+		header.Rollup = rollup
+		filter := w.BuildFilterSQLInline(model.FilterPayload{FlatFilters: []model.Filter{{Field: "r", Operator: "is", Value: "1"}}}, []model.WorkspaceHeaders{header}, nil, nil)
+		if filter.SQL != "" {
+			t.Errorf("rollup %+v filtered by %q, want no condition", rollup, filter.SQL)
+		}
+	}
+
+	gone, err := w.GetRollupSQL(context.Background(), "t-c", model.RollupSpec{TableID: "t-i", LinkField: "nope", Op: "COUNT"})
+	if err != nil || gone.Expr != "" {
+		t.Errorf("a rollup over a missing link = %+v, %v; want no SQL", gone, err)
 	}
 }

@@ -1706,6 +1706,10 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 
 	opU := strings.ToLower(f.Operator)
 
+	if header.Formula != nil && header.Formula.Type == model.FormulaRollup {
+		return rollupCondition(opU, f.Value, header.Rollup)
+	}
+
 	if header.ParentTableID != "" && !header.SingleSelect {
 		linkedTableName := tableNames[header.LinkedID]
 		if linkedTableName == "" {
@@ -1806,6 +1810,43 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 	}
 
 	return equalityCondition(col, f.Operator, f.Value)
+}
+
+// rollupCondition filters by a rollup as it is shown. A rollup with no SQL
+// is one the user may not sort or filter by, so it is left out like a hidden
+// field. Numbers are compared as numbers when both sides are ones.
+func rollupCondition(op, value string, r *model.RollupSQL) model.SQLFilter {
+	if r == nil || r.Expr == "" {
+		return model.SQLFilter{}
+	}
+
+	text := "COALESCE(CAST(" + r.Expr + " AS CHAR), '')"
+	switch op {
+	case "is_set":
+		return model.SQLFilter{SQL: text + " != ''"}
+	case "is_not_set":
+		return model.SQLFilter{SQL: text + " = ''"}
+	}
+
+	compare := map[string]string{"is": "=", "=": "=", "is_not": "!=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<="}[op]
+	if compare == "" {
+		return model.SQLFilter{}
+	}
+
+	number := strings.TrimSpace(value)
+	if _, err := strconv.ParseFloat(number, 64); err == nil && r.Number != "" {
+		if compare == "!=" {
+			return model.SQLFilter{SQL: "NOT (" + r.Number + " <=> CAST(? AS DECIMAL(30,6)))", Args: []any{number}}
+		}
+
+		return model.SQLFilter{SQL: r.Number + " " + compare + " CAST(? AS DECIMAL(30,6))", Args: []any{number}}
+	}
+
+	if compare == "!=" {
+		return model.SQLFilter{SQL: "NOT (" + text + " <=> ?)", Args: []any{value}}
+	}
+
+	return model.SQLFilter{SQL: text + " " + compare + " ?", Args: []any{value}}
 }
 
 func inlineDateBounds(f model.Filter, loc *time.Location) (string, string, bool) {

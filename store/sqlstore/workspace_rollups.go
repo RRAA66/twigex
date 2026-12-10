@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,6 +161,101 @@ func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQ
 	}
 
 	return nil
+}
+
+var junctionIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,36}$`)
+
+// GetRollupSQL gives a rollup of tableID as SQL that works it out for each
+// row of tableID aliased as main, the way GetRollupValues and the grid show
+// it. It is empty when the link the rollup reads is gone.
+func (w *workspaceRepository) GetRollupSQL(ctx context.Context, tableID string, spec model.RollupSpec) (model.RollupSQL, error) {
+	lookup := spec.Op == "LOOKUP"
+
+	owner, key, linked := spec.TableID, "parent_table_item_id", "table_item_id"
+	want := tableID
+	if lookup {
+		owner, key, linked = tableID, "table_item_id", "parent_table_item_id"
+		want = spec.TableID
+	}
+
+	link, err := w.rollupLinkOf(ctx, owner, spec.LinkField)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && link.parentID != want) {
+		return model.RollupSQL{}, nil
+	}
+
+	if err != nil {
+		return model.RollupSQL{}, err
+	}
+
+	// The id is written into the SQL, as a sort takes no arguments.
+	if !junctionIDPattern.MatchString(link.junctionID) {
+		return model.RollupSQL{}, fmt.Errorf("unexpected link table id %q", link.junctionID)
+	}
+
+	var source string
+	err = w.reader(ctx).QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, spec.TableID).Scan(&source)
+	if err != nil {
+		return model.RollupSQL{}, err
+	}
+
+	table, err := quoteIdent(source)
+	if err != nil {
+		return model.RollupSQL{}, err
+	}
+
+	junction, err := quoteIdent(link.junction)
+	if err != nil {
+		return model.RollupSQL{}, err
+	}
+
+	sourceCollation, err := w.rowIDCollation(ctx, source)
+	if err != nil {
+		return model.RollupSQL{}, err
+	}
+
+	var keyCollation string
+	err = w.reader(ctx).QueryRowContext(ctx, `SELECT COLLATION_NAME FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`, link.junction, key).Scan(&keyCollation)
+	if err != nil {
+		return model.RollupSQL{}, err
+	}
+
+	if !identifierPattern.MatchString(keyCollation) {
+		return model.RollupSQL{}, fmt.Errorf("unexpected collation %q", keyCollation)
+	}
+
+	aggregate, numeric, err := w.rollupAggregate(ctx, spec)
+	if err != nil {
+		return model.RollupSQL{}, err
+	}
+
+	expr := "(SELECT " + aggregate + " FROM " + junction + " j JOIN " + table + " s ON s.id = j." + linked + " COLLATE " + sourceCollation +
+		" WHERE j.parent_table_id = '" + link.junctionID + "' AND j." + key + " = main.id COLLATE " + keyCollation +
+		" AND (s.deleted_at IS NULL OR s.deleted_at = 0))"
+
+	switch {
+	case numeric && spec.Op != "AVERAGE" && spec.Op != "MIN" && spec.Op != "MAX":
+		expr = "ROUND(COALESCE(" + expr + ", 0), 2)"
+	case numeric:
+		expr = "ROUND(" + expr + ", 2)"
+	}
+
+	if numeric {
+		return model.RollupSQL{Expr: expr, Number: expr}, nil
+	}
+
+	var fieldType string
+	err = w.reader(ctx).QueryRowContext(ctx, `SELECT field_type FROM workspace_fields WHERE table_id = ? AND field_name = ? AND deleted_at = 0 LIMIT 1`,
+		spec.TableID, spec.SourceField).Scan(&fieldType)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return model.RollupSQL{}, err
+	}
+
+	if lookup && slices.Contains([]string{"number", "decimal", "calculations"}, fieldType) {
+		return model.RollupSQL{Expr: expr, Number: "CAST(NULLIF(" + expr + ", '') AS DECIMAL(30,6))"}, nil
+	}
+
+	return model.RollupSQL{Expr: expr}, nil
 }
 
 // rollupAggregate is the SQL of one rollup over the rows joined as s, and

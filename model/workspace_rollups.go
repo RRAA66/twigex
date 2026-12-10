@@ -62,6 +62,14 @@ type RollupQuery struct {
 	Scope map[string]SQLFilter
 }
 
+// RollupSQL is a rollup worked out for each row of a table aliased as main.
+// Expr gives the value as shown and Number gives it as a number when it is
+// one; Expr is empty when the rollup cannot be sorted or filtered by.
+type RollupSQL struct {
+	Expr   string
+	Number string
+}
+
 // RollupValues is one rollup's value by row id, for the rows that have one,
 // and whether the values are numbers.
 type RollupValues struct {

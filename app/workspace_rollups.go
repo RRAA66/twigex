@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -42,11 +43,13 @@ type rollupViewerKey struct{}
 // under ctx show. Without one they are left empty, so a path that forgets it
 // shows less, not more.
 func (a *App) withRollupViewer(ctx context.Context, user model.User, workspaceID string) context.Context {
-	v := &rollupViewer{userID: user.ID, load: func() interfaces.WorkspaceAccess {
+	return context.WithValue(ctx, rollupViewerKey{}, a.rollupViewerOf(user, workspaceID))
+}
+
+func (a *App) rollupViewerOf(user model.User, workspaceID string) *rollupViewer {
+	return &rollupViewer{userID: user.ID, load: func() interfaces.WorkspaceAccess {
 		return a.resolveAccess(a.buildAccessInput(user, workspaceID))
 	}}
-
-	return context.WithValue(ctx, rollupViewerKey{}, v)
 }
 
 func withRollupAccess(ctx context.Context, access interfaces.WorkspaceAccess, userID string) context.Context {
@@ -102,6 +105,51 @@ func (a *App) rollupsDiffer(access interfaces.WorkspaceAccess, userID string, ro
 	}
 
 	return false
+}
+
+// withRollupSQL gives each rollup header how the viewer's sort and filter
+// work it out. A rollup is left without SQL, so neither may use it, where the
+// viewer may not read what it reads or a row rule limits the rows it counts:
+// its order would show what the viewer cannot see.
+func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID string, headers []model.WorkspaceHeaders) {
+	for i := range headers {
+		h := &headers[i]
+		if h.Formula == nil || h.Formula.Type != model.FormulaRollup {
+			continue
+		}
+
+		h.Rollup = &model.RollupSQL{}
+		spec, ok := h.Formula.Rollup()
+		if !ok || !viewer.sees(spec) || a.rollupScope(viewer, spec.TableID).SQL != "" {
+			continue
+		}
+
+		rollup, err := a.Store.Workspace.GetRollupSQL(ctx, tableID, spec)
+		if err != nil {
+			tlog.Errorw("Failed to build the SQL of a rollup", "table_id", tableID, "field", h.Name, "error", err)
+			continue
+		}
+
+		h.Rollup = &rollup
+	}
+}
+
+// rollupOrder is what buildSortSQL orders each rollup header by: its number,
+// else its text, else nothing.
+func rollupOrder(headers []model.WorkspaceHeaders) map[string]string {
+	order := map[string]string{}
+	for _, h := range headers {
+		if h.Formula == nil || h.Formula.Type != model.FormulaRollup {
+			continue
+		}
+
+		order[h.Name] = ""
+		if h.Rollup != nil {
+			order[h.Name] = cmp.Or(h.Rollup.Number, h.Rollup.Expr)
+		}
+	}
+
+	return order
 }
 
 // fillRollups puts the value of each rollup into rows, which are as the

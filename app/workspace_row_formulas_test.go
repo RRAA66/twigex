@@ -134,7 +134,7 @@ func TestASortByACalculationOrdersItsNumbersByValue(t *testing.T) {
 	known := func(string) bool { return true }
 	calculated := func(name string) bool { return name == "total" }
 
-	got := buildSortSQL([]model.SortParam{{Field: "total", Direction: "desc"}, {Field: "name"}}, known, calculated)
+	got := buildSortSQL([]model.SortParam{{Field: "total", Direction: "desc"}, {Field: "name"}}, known, calculated, nil)
 	want := "ORDER BY CAST(NULLIF(main.`total`, '') AS DECIMAL(30,6)) DESC, main.`total` DESC, main.`name` ASC, main.id ASC"
 	if got != want {
 		t.Errorf("sort = %q\nwant  %q", got, want)
