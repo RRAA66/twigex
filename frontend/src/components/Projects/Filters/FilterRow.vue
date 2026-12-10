@@ -380,7 +380,6 @@ import { useRoute } from "vue-router";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
-import { rollupCompareOperators } from "@/utils/projects/rollupFilter";
 import {
     Combobox,
     ComboboxButton,
@@ -508,7 +507,6 @@ const operators = computed(() => [
     { value: "is_not", label: t.value("projects.filter_row.is_not") },
     { value: "is_set", label: t.value("projects.filter_row.is_set") },
     { value: "is_not_set", label: t.value("projects.filter_row.is_not_set") },
-    ...rollupCompareOperators(filteredHeaders.value.find((h) => h.name === props.filter.field)),
 ]);
 
 const fieldLabel = computed(() => {
