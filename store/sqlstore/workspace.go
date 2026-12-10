@@ -1826,6 +1826,13 @@ func rollupCondition(op, value, value2 string, r *model.RollupSQL) model.SQLFilt
 	}
 
 	text := "COALESCE(CAST(" + r.Expr + " AS CHAR), '')"
+	if r.Number != "" && r.Number == r.Expr {
+		// The grid shows a worked-out number without trailing zeros, so text
+		// operators match 5, not the 5.00 that ROUND gives.
+		shown := "CAST(" + r.Expr + " AS CHAR)"
+		text = "COALESCE(CASE WHEN " + shown + " LIKE '%.%' THEN TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM " + shown + ")) ELSE " + shown + " END, '')"
+	}
+
 	like := map[string]string{"contains": "%" + escapeLike(value) + "%", "not_contains": "%" + escapeLike(value) + "%", "starts_with": escapeLike(value) + "%", "ends_with": "%" + escapeLike(value)}
 	switch op {
 	case "is_set":
