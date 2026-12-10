@@ -97,6 +97,44 @@ SPDX-License-Identifier: AGPL-3.0-only
         <div class="w-1/3">
             <template v-if="hideValue"> </template>
 
+            <template v-else-if="isDayFilter">
+                <div class="flex gap-2">
+                    <input
+                        v-model="filter.value"
+                        type="date"
+                        class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                    />
+                    <input
+                        v-if="needsSecond"
+                        v-model="filter.value2"
+                        type="date"
+                        class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                    />
+                </div>
+            </template>
+
+            <template v-else-if="isNumberFilter">
+                <div class="flex gap-2">
+                    <input
+                        :value="filter.value"
+                        type="number"
+                        @input="filter.value = $event.target.value"
+                        step="any"
+                        class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                        :placeholder="t('projects.filter_row.enter_value')"
+                    />
+                    <input
+                        v-if="needsSecond"
+                        :value="filter.value2"
+                        type="number"
+                        @input="filter.value2 = $event.target.value"
+                        step="any"
+                        class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                        :placeholder="t('projects.filter_row.enter_value')"
+                    />
+                </div>
+            </template>
+
             <template v-else-if="isUserField">
                 <Combobox v-model="filter.value" as="div">
                     <div ref="valueButton" class="relative">
@@ -393,6 +431,13 @@ import {
 } from "@headlessui/vue";
 import { ChevronUpDownIcon, CheckIcon, TrashIcon } from "@heroicons/vue/20/solid";
 import BaseButton from "@/components/BaseButton.vue";
+import {
+    NUMBER_OPERATORS,
+    filterKind,
+    isDayOperator,
+    needsSecondValue,
+    operatorsFor,
+} from "@/utils/projects/filterOperators";
 
 const workspaceStore = useWorkspaceStore();
 const userStore = useUserStore();
@@ -502,12 +547,45 @@ const filteredHeaders = computed(() =>
     ),
 );
 
-const operators = computed(() => [
-    { value: "is", label: t.value("projects.filter_row.is") },
-    { value: "is_not", label: t.value("projects.filter_row.is_not") },
-    { value: "is_set", label: t.value("projects.filter_row.is_set") },
-    { value: "is_not_set", label: t.value("projects.filter_row.is_not_set") },
-]);
+const fieldKind = computed(() =>
+    filterKind((tableHeaders.value || []).find((h) => h.name === props.filter.field)),
+);
+
+const operatorLabels = computed(() => {
+    const labels = {
+        is: t.value("projects.filter_row.is"),
+        is_not: t.value("projects.filter_row.is_not"),
+        is_set: t.value("projects.filter_row.is_set"),
+        is_not_set: t.value("projects.filter_row.is_not_set"),
+        contains: t.value("projects.filter_row.contains"),
+        not_contains: t.value("projects.filter_row.not_contains"),
+        starts_with: t.value("projects.filter_row.starts_with"),
+        ends_with: t.value("projects.filter_row.ends_with"),
+        between: t.value("projects.filter_row.between"),
+        before: t.value("projects.filter_row.before"),
+        after: t.value("projects.filter_row.after"),
+        on_or_before: t.value("projects.filter_row.on_or_before"),
+        on_or_after: t.value("projects.filter_row.on_or_after"),
+        greater_than: ">",
+        greater_or_equal: "≥",
+        less_than: "<",
+        less_or_equal: "≤",
+    };
+
+    if (fieldKind.value === "number") {
+        labels.is = "=";
+        labels.is_not = "≠";
+    }
+
+    return labels;
+});
+
+const operators = computed(() =>
+    operatorsFor(fieldKind.value).map((value) => ({
+        value,
+        label: operatorLabels.value[value],
+    })),
+);
 
 const fieldLabel = computed(() => {
     if (!props.filter.field) return t.value("projects.filter_row.where");
@@ -797,6 +875,35 @@ watch(
 const isDateField = computed(() => ["start_date", "due_date"].includes(props.filter.field));
 
 const hideValue = computed(() => ["is_set", "is_not_set"].includes(props.filter.operator));
+
+const isDayFilter = computed(() => isDayOperator(props.filter.operator, fieldKind.value));
+
+const isNumberFilter = computed(
+    () =>
+        ["number", "calculated"].includes(fieldKind.value) &&
+        (NUMBER_OPERATORS.includes(props.filter.operator) || props.filter.operator === "between"),
+);
+
+const needsSecond = computed(() => needsSecondValue(props.filter.operator));
+
+// A condition whose operator is not one the new field takes goes back to is.
+watch(operators, (list) => {
+    if (!list.some((o) => o.value === props.filter.operator)) props.filter.operator = "is";
+});
+
+// A day typed for before is no preset for is, and the other way round, so the
+// value starts again when the operator moves between them.
+watch(
+    () => props.filter.operator,
+    (now, was) => {
+        if (isDayOperator(now, fieldKind.value) !== isDayOperator(was, fieldKind.value)) {
+            props.filter.value = "";
+            props.filter.date = null;
+        }
+
+        if (!needsSecondValue(now) && props.filter.value2) props.filter.value2 = "";
+    },
+);
 
 const dateOptions = [
     { name: t.value("projects.filter_row.today"), value: "Today" },

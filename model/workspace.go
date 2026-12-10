@@ -476,6 +476,7 @@ type Filter struct {
 	OperatorBetween string   `json:"operatorBetween"`
 	Date            string   `json:"date,omitempty"`   //for Exact/Before/After
 	Date2           string   `json:"date2,omitempty"`  //for Between
+	Value2          string   `json:"value2,omitempty"` //upper end of a between on a number or day
 	Values          []string `json:"values,omitempty"` //for Select/MultipleSelect
 }
 
@@ -485,7 +486,8 @@ func (f *Filter) UnmarshalJSON(data []byte) error {
 	type plain Filter
 	var raw struct {
 		plain
-		Value json.RawMessage `json:"value"`
+		Value  json.RawMessage `json:"value"`
+		Value2 json.RawMessage `json:"value2"`
 	}
 
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -493,6 +495,17 @@ func (f *Filter) UnmarshalJSON(data []byte) error {
 	}
 
 	*f = Filter(raw.plain)
+
+	second := bytes.TrimSpace(raw.Value2)
+	switch {
+	case len(second) == 0 || bytes.Equal(second, []byte("null")):
+	case second[0] == '"':
+		if err := json.Unmarshal(second, &f.Value2); err != nil {
+			return err
+		}
+	default:
+		f.Value2 = string(second)
+	}
 
 	value := bytes.TrimSpace(raw.Value)
 	switch {

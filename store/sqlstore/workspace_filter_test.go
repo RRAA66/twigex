@@ -443,3 +443,115 @@ func TestOwnTasksMatchAndAPickerLimitedToThem(t *testing.T) {
 		t.Errorf("anna's picker = %v, %v; want only her t1", got, err)
 	}
 }
+
+func TestFilterOperatorsRunInSQL(t *testing.T) {
+	w := setupFilterTables(t)
+	mustExec(t, "ALTER TABLE `"+filterTaskTable+"` ADD COLUMN amount DECIMAL(20,2), ADD COLUMN calc TEXT")
+
+	for _, r := range []struct{ id, name, amount, calc, due string }{
+		{"t1", "O'Brien", "10.00", "10", "2026-01-05"},
+		{"t2", `C:\temp\`, "20.50", "3.5", "2026-01-10"},
+		{"t3", "50%_off", "-5.00", "abc", "2026-01-15"},
+		{"t4", "child", "", "", ""},
+	} {
+		mustExec(t, "UPDATE `"+filterTaskTable+"` SET name = ?, amount = NULLIF(?, ''), calc = NULLIF(?, ''), due_date = NULLIF(?, '') WHERE id = ?",
+			r.name, r.amount, r.calc, r.due, r.id)
+	}
+
+	headers := []model.WorkspaceHeaders{
+		{Name: "name", HeaderType: "VARCHAR", HeaderUsage: "text"},
+		{Name: "amount", HeaderType: "DECIMAL", HeaderUsage: "decimal"},
+		{Name: "calc", HeaderType: "TEXT", HeaderUsage: "calculations"},
+		{Name: "due_date", HeaderType: "DATE", HeaderUsage: "default_date"},
+		{Name: "roll", HeaderType: "TEXT", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: model.FormulaRollup}},
+	}
+
+	cond := func(field, op, value, value2 string) model.Filter {
+		return model.Filter{Field: field, Operator: op, Value: value, Value2: value2, OperatorBetween: "AND"}
+	}
+
+	for _, tc := range []struct {
+		name   string
+		filter model.Filter
+		want   []string
+	}{
+		{"contains", cond("name", "contains", "brie", ""), []string{"t1"}},
+		{"contains is not case sensitive", cond("name", "contains", "BRIE", ""), []string{"t1"}},
+		{"contains a percent and an underscore", cond("name", "contains", "%_", ""), []string{"t3"}},
+		{"contains a backslash", cond("name", "contains", `\`, ""), []string{"t2"}},
+		{"does not contain", cond("name", "not_contains", "brie", ""), []string{"t2", "t3", "t4"}},
+		{"starts with", cond("name", "starts_with", "chi", ""), []string{"t4"}},
+		{"ends with", cond("name", "ends_with", "off", ""), []string{"t3"}},
+		{"contains with a quote", cond("name", "contains", "'B", ""), []string{"t1"}},
+		{"greater", cond("amount", "greater_than", "10", ""), []string{"t2"}},
+		{"greater or equal", cond("amount", "greater_or_equal", "10", ""), []string{"t1", "t2"}},
+		{"less", cond("amount", "less_than", "10", ""), []string{"t3"}},
+		{"less or equal", cond("amount", "less_or_equal", "10.00", ""), []string{"t1", "t3"}},
+		{"between", cond("amount", "between", "10", "20.5"), []string{"t1", "t2"}},
+		{"between, ends the wrong way round", cond("amount", "between", "20.5", "10"), []string{"t1", "t2"}},
+		{"old is on a number", cond("amount", "is", "10", ""), []string{"t1"}},
+		{"a word is no number", cond("amount", "greater_than", "1 OR 1=1", ""), []string{}},
+		{"calculated greater", cond("calc", "greater_than", "3.5", ""), []string{"t1"}},
+		{"calculated less leaves out text", cond("calc", "less_than", "100", ""), []string{"t1", "t2"}},
+		{"calculated between", cond("calc", "between", "3", "4"), []string{"t2"}},
+		{"calculated contains", cond("calc", "contains", "ab", ""), []string{"t3"}},
+		{"before a day", cond("due_date", "before", "2026-01-10", ""), []string{"t1"}},
+		{"on or before a day", cond("due_date", "on_or_before", "2026-01-10", ""), []string{"t1", "t2"}},
+		{"after a day", cond("due_date", "after", "2026-01-10", ""), []string{"t3"}},
+		{"on or after a day", cond("due_date", "on_or_after", "2026-01-10", ""), []string{"t2", "t3"}},
+		{"between days", cond("due_date", "between", "2026-01-05", "2026-01-10"), []string{"t1", "t2"}},
+		{"a rollup is left to the rollup code", cond("roll", "greater_than", "1", ""), []string{"t1", "t2", "t3", "t4"}},
+		{"a bad day matches nothing", cond("due_date", "before", "soon", ""), []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := w.GetTableRowsFiltered(context.Background(), filterTaskTable,
+				w.BuildFilterSQLInline(flat(tc.filter), headers, nil, filterTableNames))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := rowIDs(rows); !slices.Equal(got, tc.want) {
+				t.Errorf("rows = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestALinkFieldIsOrderedByTheNameOfTheRecordItLinksTo(t *testing.T) {
+	w := setupFilterTables(t)
+	mustExec(t, "INSERT INTO `"+filterParentTable+"` (id, name, deleted_at) VALUES ('p2', 'Alpha', 0), ('p3', 'Zulu', 0), ('p4', 'Aardvark', 5)")
+	mustExec(t, "INSERT INTO `"+filterLinkTable+"` (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES "+
+		"('l2', 'task-table', 't2', 'parent-table', 'p3'), ('l3', 'task-table', 't3', 'parent-table', 'p2'), ('l4', 'task-table', 't3', 'parent-table', 'p4')")
+
+	order := model.LinkSortSQL(filterLinkTable, filterParentTable)
+	for _, tc := range []struct {
+		dir  string
+		want []string
+	}{
+		{"ASC", []string{"t3", "t1", "t2"}},
+		{"DESC", []string{"t2", "t1", "t3"}},
+	} {
+		rows, _, _, err := w.GetRootTasksPagedWithSubtasks(context.Background(), filterTaskTable, model.SQLFilter{}, model.SQLFilter{},
+			"ORDER BY "+order+" "+tc.dir+", main.id "+tc.dir, 10, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for _, r := range rows {
+			if r["parent_task_id"] == nil || r["parent_task_id"] == "" {
+				got = append(got, r["id"].(string))
+			}
+		}
+
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: roots = %v, want %v", tc.dir, got, tc.want)
+		}
+	}
+}
+
+func TestLinkSortSQLRefusesANameThatIsNotATableName(t *testing.T) {
+	if got := model.LinkSortSQL("a` OR 1=1 --", "parent"); got != "" {
+		t.Errorf("sort = %q, want none", got)
+	}
+}

@@ -11,6 +11,7 @@ export function filterConditionsKey(payload) {
         JSON.stringify(f.values ?? f.value ?? ""),
         f.operatorBetween || "AND",
         f.date || "",
+        f.value2 || "",
     ];
 
     return JSON.stringify({
@@ -40,8 +41,10 @@ export function withoutFilterOptions(payload) {
 
 const VALUELESS_OPERATORS = new Set(["is_set", "is_not_set"]);
 
+const hasValue = (v) => v !== "" && v !== null && v !== undefined;
+
 // The rows of a flat filter that say something: a field, an operator, and a
-// value unless the operator takes none. A row still being filled in is left
+// value unless the operator takes none, and a second one for between. A row still being filled in is left
 // out rather than sent half made.
 export function appliedFlatFilters(flatFilters) {
     return (flatFilters || []).filter(
@@ -49,7 +52,7 @@ export function appliedFlatFilters(flatFilters) {
             f.field &&
             f.operator &&
             (VALUELESS_OPERATORS.has(f.operator) ||
-                (f.value !== "" && f.value !== null && f.value !== undefined)),
+                (hasValue(f.value) && (f.operator !== "between" || hasValue(f.value2)))),
     );
 }
 
