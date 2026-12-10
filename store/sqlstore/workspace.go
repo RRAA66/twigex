@@ -1814,21 +1814,27 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 
 // rollupCondition filters by a rollup as it is shown. A rollup with no SQL
 // is one the user may not sort or filter by, so it is left out like a hidden
-// field. Numbers are compared as numbers when both sides are ones.
+// field. Numbers are compared as numbers when both sides are ones; the
+// operators are named as for any other field.
 func rollupCondition(op, value string, r *model.RollupSQL) model.SQLFilter {
 	if r == nil || r.Expr == "" {
 		return model.SQLFilter{}
 	}
 
 	text := "COALESCE(CAST(" + r.Expr + " AS CHAR), '')"
+	like := map[string]string{"contains": "%" + escapeLike(value) + "%", "not_contains": "%" + escapeLike(value) + "%", "starts_with": escapeLike(value) + "%", "ends_with": "%" + escapeLike(value)}
 	switch op {
 	case "is_set":
 		return model.SQLFilter{SQL: text + " != ''"}
 	case "is_not_set":
 		return model.SQLFilter{SQL: text + " = ''"}
+	case "not_contains":
+		return model.SQLFilter{SQL: text + " NOT LIKE ?", Args: []any{like[op]}}
+	case "contains", "starts_with", "ends_with":
+		return model.SQLFilter{SQL: text + " LIKE ?", Args: []any{like[op]}}
 	}
 
-	compare := map[string]string{"is": "=", "=": "=", "is_not": "!=", "!=": "!=", ">": ">", ">=": ">=", "<": "<", "<=": "<="}[op]
+	compare := map[string]string{"is": "=", "is_not": "!=", "greater_than": ">", "greater_or_equal": ">=", "less_than": "<", "less_or_equal": "<="}[op]
 	if compare == "" {
 		return model.SQLFilter{}
 	}

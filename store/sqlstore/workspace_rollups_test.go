@@ -378,15 +378,18 @@ func TestARollupSortsAndFiltersByTheValueShown(t *testing.T) {
 		{"sum descending", "zz_roll_c", sum, model.Filter{}, true, []string{"c1", "c2", "c3"}},
 		{"is a number", "zz_roll_c", sum, model.Filter{Operator: "is", Value: "14.50"}, false, []string{"c1"}},
 		{"is not keeps the rest", "zz_roll_c", sum, model.Filter{Operator: "is_not", Value: "14.5"}, false, []string{"c2", "c3"}},
-		{"greater than", "zz_roll_c", sum, model.Filter{Operator: ">", Value: "10"}, false, []string{"c1"}},
-		{"at most", "zz_roll_c", sum, model.Filter{Operator: "<=", Value: "0"}, false, []string{"c2", "c3"}},
+		{"greater than", "zz_roll_c", sum, model.Filter{Operator: "greater_than", Value: "10"}, false, []string{"c1"}},
+		{"at most", "zz_roll_c", sum, model.Filter{Operator: "less_or_equal", Value: "0"}, false, []string{"c2", "c3"}},
 		{"a sum is always set", "zz_roll_c", sum, model.Filter{Operator: "is_not_set"}, false, nil},
 		{"a max of nothing is not set", "zz_roll_c", max, model.Filter{Operator: "is_not_set"}, false, []string{"c3"}},
-		{"a date max compares as text", "zz_roll_c", max, model.Filter{Operator: ">=", Value: "2026-03-01"}, false, []string{"c1"}},
+		{"a date max compares as text", "zz_roll_c", max, model.Filter{Operator: "greater_or_equal", Value: "2026-03-01"}, false, []string{"c1"}},
 		{"join sorts by its text", "zz_roll_c", join, model.Filter{Operator: "is_set"}, true, []string{"c2", "c1"}},
 		{"join is", "zz_roll_c", join, model.Filter{Operator: "is", Value: "invoice i1, invoice i2"}, false, []string{"c1"}},
 		{"a lookup filters by the row picked", "zz_roll_i", lookup, model.Filter{Operator: "is", Value: "customer c1"}, false, []string{"i1", "i2", "i3"}},
-		{"an unknown operator is left out", "zz_roll_c", sum, model.Filter{Operator: "contains", Value: "1"}, false, []string{"c2", "c3", "c1"}},
+		{"join contains", "zz_roll_c", join, model.Filter{Operator: "contains", Value: "i4"}, false, []string{"c2"}},
+		{"join does not contain", "zz_roll_c", join, model.Filter{Operator: "not_contains", Value: "i4"}, false, []string{"c3", "c1"}},
+		{"a lookup starts with", "zz_roll_i", lookup, model.Filter{Operator: "starts_with", Value: "customer c2"}, false, []string{"i4"}},
+		{"an unknown operator is left out", "zz_roll_c", sum, model.Filter{Operator: "nope", Value: "1"}, false, []string{"c2", "c3", "c1"}},
 	}
 
 	for _, c := range cases {

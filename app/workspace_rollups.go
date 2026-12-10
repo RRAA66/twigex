@@ -107,14 +107,29 @@ func (a *App) rollupsDiffer(access interfaces.WorkspaceAccess, userID string, ro
 	return false
 }
 
-// withRollupSQL gives each rollup header how the viewer's sort and filter
-// work it out. A rollup is left without SQL, so neither may use it, where the
-// viewer may not read what it reads or a row rule limits the rows it counts:
-// its order would show what the viewer cannot see.
-func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID string, headers []model.WorkspaceHeaders) {
+// withRollupSQL gives each rollup header the filters name how the viewer's
+// sort and filter work it out. A rollup is left without SQL, so neither may
+// use it, where the viewer may not read what it reads or a row rule limits
+// the rows it counts: its order would show what the viewer cannot see.
+func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID string, headers []model.WorkspaceHeaders, filters model.FilterPayload) {
+	used := map[string]bool{}
+	for _, s := range filters.Sort {
+		used[s.Field] = true
+	}
+
+	for _, f := range filters.FlatFilters {
+		used[f.Field] = true
+	}
+
+	for _, g := range filters.Groups {
+		for _, f := range g.Filters {
+			used[f.Field] = true
+		}
+	}
+
 	for i := range headers {
 		h := &headers[i]
-		if h.Formula == nil || h.Formula.Type != model.FormulaRollup {
+		if h.Formula == nil || h.Formula.Type != model.FormulaRollup || !used[h.Name] {
 			continue
 		}
 

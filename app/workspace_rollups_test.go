@@ -378,7 +378,8 @@ func TestARollupIsSortedAndFilteredByOnlyWhereItsViewerSeesAllItReads(t *testing
 		}
 
 		viewer := &rollupViewer{userID: "anna", load: func() interfaces.WorkspaceAccess { return c.access }}
-		a.withRollupSQL(context.Background(), viewer, "t-c", headers)
+		used := model.FilterPayload{Sort: []model.SortParam{{Field: "billed"}}, FlatFilters: []model.Filter{{Field: "invoices", Operator: "is_set"}}}
+		a.withRollupSQL(context.Background(), viewer, "t-c", headers, used)
 
 		order := rollupOrder(headers)
 		if len(order) != 2 || order["billed"] != c.want["billed"] || order["invoices"] != c.want["invoices"] {
@@ -399,5 +400,17 @@ func TestAGridSortsByARollupOrLeavesItOut(t *testing.T) {
 	got = buildSortSQL(sort, known, nil, map[string]string{"billed": ""})
 	if want := "ORDER BY main.`name` ASC, main.id ASC"; got != want {
 		t.Errorf("sort by a rollup the user may not use = %q, want %q", got, want)
+	}
+}
+
+func TestARollupNoSortOrFilterNamesIsNotWorkedOut(t *testing.T) {
+	a, s, _ := rollupFixture()
+	headers := []model.WorkspaceHeaders{{Name: "billed", HeaderUsage: "calculations", Formula: rollupFormula("SUM")}}
+	viewer := &rollupViewer{userID: "anna", load: func() interfaces.WorkspaceAccess { return rollupAccess{} }}
+
+	a.withRollupSQL(context.Background(), viewer, "t-c", headers, model.FilterPayload{Sort: []model.SortParam{{Field: "name"}}})
+
+	if s.asked != 0 || headers[0].Rollup != nil {
+		t.Errorf("a rollup nothing sorts or filters by was worked out: asked %d, %+v", s.asked, headers[0].Rollup)
 	}
 }
