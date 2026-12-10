@@ -3098,7 +3098,13 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		filter = a.filterSQLForHeaders(tableID, headers, filters, a.filterLocation(filters, user))
 	}
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers))
+	var linkedSort map[string]string
+	if len(filters.Sort) > 0 {
+		names, _ := a.Store.Workspace.GetTableNamesByIDs(collectLinkedTableIDs(headers))
+		linkedSort = linkSortExprs(headers, names)
+	}
+
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers), linkedSort)
 	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
@@ -3748,6 +3754,8 @@ type gridQuery struct {
 	isColumn  func(string) bool
 	access    model.SQLFilter
 	filter    model.SQLFilter
+
+	linkedSort map[string]string
 }
 
 // GetFilteredTableData returns one page of a grid, and how many branches the
@@ -3773,7 +3781,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	offset := (page - 1) * limit
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers), calculatedSet(q.headers))
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort)
 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -3907,7 +3915,26 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		isColumn:  columnSet(colTypes),
 		access:    a.rowScope(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
+
+		linkedSort: linkSortExprs(headers, tableNames),
 	}, nil
+}
+
+// linkSortExprs gives, for each link field of the table, what a grid is
+// ordered by to sort on it: the name of the record it links to.
+func linkSortExprs(headers []model.WorkspaceHeaders, tableNames map[string]string) map[string]string {
+	exprs := map[string]string{}
+	for _, h := range headers {
+		if h.ParentTableID == "" || h.SingleSelect {
+			continue
+		}
+
+		if expr := model.LinkSortSQL(tableNames[h.LinkedID], tableNames[h.ParentTableID]); expr != "" {
+			exprs[h.Name] = expr
+		}
+	}
+
+	return exprs
 }
 
 // filterConditionAppError answers a condition the table's field cannot be
@@ -3923,8 +3950,8 @@ func filterConditionAppError(bad *model.FilterConditionError) *model.AppError {
 
 // gridOrder is gridSortSQL, except that a table of lines with no sort chosen
 // shows each parent's lines together, in their places.
-func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known, calculated func(string) bool) string {
-	if buildSortSQL(sort, known, nil) == buildSortSQL(nil, nil, nil) && known("created_at") {
+func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known, calculated func(string) bool, linked map[string]string) string {
+	if buildSortSQL(sort, known, nil, nil) == buildSortSQL(nil, nil, nil, nil) && known("created_at") {
 		if order, err := a.Store.Workspace.LinesOrderSQL(ctx, tableID); err == nil && order != "" {
 			return order
 		} else if err != nil {
@@ -3932,15 +3959,15 @@ func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortPa
 		}
 	}
 
-	return gridSortSQL(sort, known, calculated)
+	return gridSortSQL(sort, known, calculated, linked)
 }
 
 // gridSortSQL orders a grid by the sort asked for or, without one, newest
 // first, so that a task just made is on the first page.
-func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool) string {
-	sortSQL := buildSortSQL(sort, known, calculated)
-	if sortSQL == buildSortSQL(nil, nil, nil) && known("created_at") {
-		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known, nil)
+func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked map[string]string) string {
+	sortSQL := buildSortSQL(sort, known, calculated, linked)
+	if sortSQL == buildSortSQL(nil, nil, nil, nil) && known("created_at") {
+		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known, nil, nil)
 	}
 
 	return sortSQL
@@ -3948,8 +3975,9 @@ func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool) st
 
 // buildSortSQL orders by the fields a request asks for that are among the
 // table's columns, as known tells; any other is left out. A calculated field
-// is stored as text, so one holding numbers is ordered by their value first.
-func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool) string {
+// is stored as text, so one holding numbers is ordered by their value first,
+// and a link field is ordered by the expression linked holds for it.
+func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked map[string]string) string {
 	validField := regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 	parts := make([]string, 0, len(sort))
 	dir := "ASC"
@@ -3961,6 +3989,10 @@ func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool) s
 		dir = "ASC"
 		if strings.EqualFold(s.Direction, "desc") {
 			dir = "DESC"
+		}
+
+		if expr := linked[s.Field]; expr != "" {
+			parts = append(parts, expr+" "+dir)
 		}
 
 		if calculated != nil && calculated(s.Field) {

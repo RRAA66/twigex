@@ -516,3 +516,42 @@ func TestFilterOperatorsRunInSQL(t *testing.T) {
 		})
 	}
 }
+
+func TestALinkFieldIsOrderedByTheNameOfTheRecordItLinksTo(t *testing.T) {
+	w := setupFilterTables(t)
+	mustExec(t, "INSERT INTO `"+filterParentTable+"` (id, name, deleted_at) VALUES ('p2', 'Alpha', 0), ('p3', 'Zulu', 0), ('p4', 'Aardvark', 5)")
+	mustExec(t, "INSERT INTO `"+filterLinkTable+"` (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES "+
+		"('l2', 'task-table', 't2', 'parent-table', 'p3'), ('l3', 'task-table', 't3', 'parent-table', 'p2'), ('l4', 'task-table', 't3', 'parent-table', 'p4')")
+
+	order := model.LinkSortSQL(filterLinkTable, filterParentTable)
+	for _, tc := range []struct {
+		dir  string
+		want []string
+	}{
+		{"ASC", []string{"t3", "t1", "t2"}},
+		{"DESC", []string{"t2", "t1", "t3"}},
+	} {
+		rows, _, _, err := w.GetRootTasksPagedWithSubtasks(context.Background(), filterTaskTable, model.SQLFilter{}, model.SQLFilter{},
+			"ORDER BY "+order+" "+tc.dir+", main.id "+tc.dir, 10, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for _, r := range rows {
+			if r["parent_task_id"] == nil || r["parent_task_id"] == "" {
+				got = append(got, r["id"].(string))
+			}
+		}
+
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: roots = %v, want %v", tc.dir, got, tc.want)
+		}
+	}
+}
+
+func TestLinkSortSQLRefusesANameThatIsNotATableName(t *testing.T) {
+	if got := model.LinkSortSQL("a` OR 1=1 --", "parent"); got != "" {
+		t.Errorf("sort = %q, want none", got)
+	}
+}

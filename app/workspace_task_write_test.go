@@ -527,7 +527,7 @@ func TestASortOnlyOrdersByTheTablesColumns(t *testing.T) {
 		{"a name that is not a name", []model.SortParam{{Field: "due_date` DESC, (SELECT 1) --"}}, "ORDER BY main.id ASC"},
 		{"a mix", []model.SortParam{{Field: "nope"}, {Field: "due_date"}}, "ORDER BY main.`due_date` ASC, main.id ASC"},
 	} {
-		if got := buildSortSQL(tc.sort, known, nil); got != tc.want {
+		if got := buildSortSQL(tc.sort, known, nil, nil); got != tc.want {
 			t.Errorf("%s: buildSortSQL = %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -537,16 +537,16 @@ func TestAGridWithoutASortShowsTheNewestFirst(t *testing.T) {
 	withCreated := func(name string) bool { return name == "created_at" || name == "due_date" }
 	without := func(name string) bool { return name == "due_date" }
 
-	if got, want := gridSortSQL(nil, withCreated, nil), "ORDER BY main.`created_at` DESC, main.id DESC"; got != want {
+	if got, want := gridSortSQL(nil, withCreated, nil, nil), "ORDER BY main.`created_at` DESC, main.id DESC"; got != want {
 		t.Errorf("no sort = %q, want %q", got, want)
 	}
-	if got, want := gridSortSQL([]model.SortParam{{Field: "nope"}}, withCreated, nil), "ORDER BY main.`created_at` DESC, main.id DESC"; got != want {
+	if got, want := gridSortSQL([]model.SortParam{{Field: "nope"}}, withCreated, nil, nil), "ORDER BY main.`created_at` DESC, main.id DESC"; got != want {
 		t.Errorf("only an unknown field = %q, want %q", got, want)
 	}
-	if got, want := gridSortSQL([]model.SortParam{{Field: "due_date"}}, withCreated, nil), "ORDER BY main.`due_date` ASC, main.id ASC"; got != want {
+	if got, want := gridSortSQL([]model.SortParam{{Field: "due_date"}}, withCreated, nil, nil), "ORDER BY main.`due_date` ASC, main.id ASC"; got != want {
 		t.Errorf("a chosen sort = %q, want %q", got, want)
 	}
-	if got, want := gridSortSQL(nil, without, nil), "ORDER BY main.id ASC"; got != want {
+	if got, want := gridSortSQL(nil, without, nil, nil), "ORDER BY main.id ASC"; got != want {
 		t.Errorf("a table without created_at = %q, want %q", got, want)
 	}
 }
@@ -581,5 +581,28 @@ func TestACancelledRequestStillSyncsKanban(t *testing.T) {
 
 	if !store.synced {
 		t.Fatal("the Kanban sync was cut short by the cancelled request, want it to finish once the task exists")
+	}
+}
+
+func TestAGridIsOrderedByTheLinkExpressionOfALinkField(t *testing.T) {
+	known := func(string) bool { return true }
+	headers := []model.WorkspaceHeaders{
+		{Name: "owner", LinkedID: "link", ParentTableID: "people"},
+		{Name: "pick", LinkedID: "opts", ParentTableID: "opts", SingleSelect: true},
+	}
+
+	linked := linkSortExprs(headers, map[string]string{"link": "t_link", "people": "t_people"})
+	if len(linked) != 1 || linked["owner"] == "" {
+		t.Fatalf("linked = %v, want only the link field", linked)
+	}
+
+	got := buildSortSQL([]model.SortParam{{Field: "owner", Direction: "desc"}}, known, nil, linked)
+	want := "ORDER BY " + linked["owner"] + " DESC, main.`owner` DESC, main.id DESC"
+	if got != want {
+		t.Errorf("sort = %q, want %q", got, want)
+	}
+
+	if got := linkSortExprs(headers, nil); len(got) != 0 {
+		t.Errorf("without table names linked = %v, want none", got)
 	}
 }
