@@ -2703,6 +2703,10 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 	}
 
+	if (fieldType == "link" || fieldType == "master link") && value != "" && !validLinkID(value) {
+		return nil, model.NewAppError("workspace.task_link_value_invalid", http.StatusBadRequest)
+	}
+
 	if field == "start_date" || field == "due_date" {
 		day, ok := taskDay(value)
 		if !ok {

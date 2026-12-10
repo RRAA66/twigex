@@ -1744,6 +1744,10 @@
     "translation": "Vērtība darbībai \"{{.Operator}}\" laukam \"{{.Field}}\" nav derīgs skaitlis vai datums."
   },
   {
+    "id": "workspace.task_link_value_invalid",
+    "translation": "Saites lauks pieņem saistāmā ieraksta id, nevis citu tekstu."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Skats vai lauks netika atrasts."
   },

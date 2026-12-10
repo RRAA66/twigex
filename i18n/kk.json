@@ -1744,6 +1744,10 @@
     "translation": "\"{{.Field}}\" өрісіндегі \"{{.Operator}}\" үшін мән жарамды сан немесе күн емес."
   },
   {
+    "id": "workspace.task_link_value_invalid",
+    "translation": "Сілтеме өрісі басқа мәтінді емес, байланыстырылатын жазбаның идентификаторын қабылдайды."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Көрініс немесе өріс табылмады."
   },

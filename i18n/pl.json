@@ -1744,6 +1744,10 @@
     "translation": "Wartość dla \"{{.Operator}}\" w polu \"{{.Field}}\" nie jest prawidłową liczbą ani datą."
   },
   {
+    "id": "workspace.task_link_value_invalid",
+    "translation": "Pole powiązania przyjmuje identyfikator powiązywanego rekordu, a nie inny tekst."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Nie znaleziono widoku ani pola."
   },

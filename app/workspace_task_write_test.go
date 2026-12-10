@@ -142,6 +142,8 @@ func (f *fakeTaskWriteStore) GetFieldType(_ context.Context, _, field string) (s
 	switch field {
 	case "website":
 		return "url", nil
+	case "owner":
+		return "link", nil
 	case "done":
 		return "bool", nil
 	}
@@ -155,7 +157,7 @@ func (f *fakeTaskWriteStore) GetTableMeta(string) (string, bool, error) {
 func taskWriteApp() (*App, *fakeTaskWriteStore) {
 	ws := &fakeTaskWriteStore{
 		columns: map[string]bool{"id": true, "name": true, "assignee": true, "created_by": true, "deleted_at": true, "priority": true, "updated_at": true,
-			"status": true, "start_date": true, "due_date": true, "description": true, "reviewer": true, "website": true, "done": true},
+			"status": true, "start_date": true, "due_date": true, "description": true, "reviewer": true, "website": true, "done": true, "owner": true},
 		members: map[string]bool{"member": true},
 		options: map[string]bool{"high": true, "todo": true},
 	}
@@ -187,6 +189,10 @@ func TestTaskUpdatesWriteOnlyTheTablesOwnFields(t *testing.T) {
 		{"clearing the assignee", "assignee", "", http.StatusOK},
 		{"a person field, to a member", "reviewer", "member", http.StatusOK},
 		{"a person field, to someone who is not a member", "reviewer", "stranger", http.StatusBadRequest},
+		{"a link field, to a record id", "owner", "9f689b4c700b4262809bcc24cd3fe730", http.StatusOK},
+		{"a link field, to text that is no id", "owner", "Alice Smith", http.StatusBadRequest},
+		{"a link field, to something that runs", "owner", "x' OR 1=1 --", http.StatusBadRequest},
+		{"clearing a link field", "owner", "", http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, ws := taskWriteApp()
