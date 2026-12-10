@@ -140,6 +140,11 @@ type docSave struct {
 	gone    map[string]bool
 	names   map[string]string
 	history map[rowKey]*model.RowChanges
+	// readers are the rows, by table, whose lookups read a value the save
+	// wrote; their lookups are stored again before it ends. lookups are the
+	// lookups that read each table.
+	readers map[string]map[string]bool
+	lookups map[string][]rollupHolder
 }
 
 type rowKey struct{ tableID, id string }
@@ -155,6 +160,8 @@ func (w *workspaceRepository) newDocSave() *docSave {
 		gone:    map[string]bool{},
 		names:   map[string]string{},
 		history: map[rowKey]*model.RowChanges{},
+		readers: map[string]map[string]bool{},
+		lookups: map[string][]rollupHolder{},
 	}
 }
 
@@ -361,6 +368,10 @@ func documentStatesTx(ctx context.Context, q querier, ids []string) (map[string]
 // touch records that a row of the table was written, with the fields
 // written; nothing for a table that takes no part in a document.
 func (d *docSave) touch(ctx context.Context, q querier, tableID, rowID string, fields ...string) error {
+	if err := d.noteReaders(ctx, q, tableID, rowID, fields, false); err != nil {
+		return err
+	}
+
 	t, err := d.table(ctx, q, tableID)
 	if err != nil || t == nil {
 		return err
@@ -376,6 +387,83 @@ func (d *docSave) touch(ctx context.Context, q querier, tableID, rowID string, f
 
 	for _, f := range fields {
 		d.rows[tableID][rowID][f] = true
+	}
+
+	return nil
+}
+
+// noteReaders adds to readers the rows whose lookups read one of fields of a
+// row, or any of its fields with all, as the links stand now.
+func (d *docSave) noteReaders(ctx context.Context, q querier, tableID, rowID string, fields []string, all bool) error {
+	if len(fields) == 0 && !all {
+		return nil
+	}
+
+	ctx = withTx(ctx, q)
+	lookups, seen := d.lookups[tableID]
+	if !seen {
+		holders, err := d.w.rollupHolders(ctx, tableID)
+		if err != nil {
+			return err
+		}
+
+		lookups = slices.DeleteFunc(holders, func(h rollupHolder) bool { return h.spec.Op != "LOOKUP" })
+		d.lookups[tableID] = lookups
+	}
+
+	for _, h := range lookups {
+		if !all && !slices.Contains(fields, h.spec.SourceField) {
+			continue
+		}
+
+		ids, err := d.w.holderRows(ctx, tableID, h, []string{rowID})
+		if err != nil {
+			return err
+		}
+
+		for _, id := range ids {
+			if d.readers[h.tableID] == nil {
+				d.readers[h.tableID] = map[string]bool{}
+			}
+
+			d.readers[h.tableID][id] = true
+		}
+	}
+
+	return nil
+}
+
+// storeReadersTx stores again the row formulas of the rows noteReaders
+// found, which include their lookups. Rows of a submitted or cancelled
+// document keep theirs.
+func (d *docSave) storeReadersTx(ctx context.Context, tx *sql.Tx) error {
+	readers := d.readers
+	d.readers = map[string]map[string]bool{}
+	if d.w.documentRules == nil {
+		return nil
+	}
+
+	for _, tableID := range slices.Sorted(maps.Keys(readers)) {
+		fields := d.w.documentRules.RowFormulas(withTx(ctx, tx), tableID)
+		if len(fields) == 0 {
+			continue
+		}
+
+		var name string
+		if err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
+			return err
+		}
+
+		if err := checkIdents(name); err != nil {
+			return err
+		}
+
+		ids := slices.Sorted(maps.Keys(readers[tableID]))
+		for chunk := range slices.Chunk(ids, lineBatch) {
+			if err := d.w.storeAgainTx(ctx, tx, tableID, name, fields, chunk); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
@@ -414,6 +502,10 @@ func (d *docSave) finishTx(ctx context.Context, tx *sql.Tx) error {
 
 	for range model.MaxDocumentDepth {
 		if len(work) == 0 {
+			if err := d.storeReadersTx(ctx, tx); err != nil {
+				return err
+			}
+
 			return d.writeHistoryTx(ctx, tx)
 		}
 
@@ -601,6 +693,9 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 	}
 
 	d.keepChanges(t.id, id, *row, fields, changed)
+	if err := d.noteReaders(ctx, tx, t.id, id, slices.Collect(maps.Keys(changed)), false); err != nil {
+		return err
+	}
 
 	return updateRowTx(ctx, tx, t.name, id, changed)
 }
@@ -1223,21 +1318,39 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 		return "", err
 	}
 
-	d := w.newDocSave()
-	d.skipClosed = true
-	if err := d.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
+	if err := w.storeAgainTx(ctx, tx, tableID, name, fields, ids); err != nil {
 		return "", err
 	}
 
-	rows, err := tx.QueryContext(ctx, "SELECT * FROM `"+name+"` WHERE id IN ("+sqlPlaceholders(len(ids))+") ORDER BY id FOR UPDATE", toInterfaceSlice(ids)...)
-	if err != nil {
+	if err := tx.Commit(); err != nil {
 		return "", err
+	}
+
+	return ids[len(ids)-1], nil
+}
+
+// storeAgainTx works the calculated fields named in fields out again for
+// the live rows of ids, a batch of the table name, and writes the values
+// that changed, but in rows of a submitted or cancelled document.
+func (w *workspaceRepository) storeAgainTx(ctx context.Context, tx *sql.Tx, tableID, name string, fields, ids []string) error {
+	rules := w.documentRules
+	ctx = withTx(ctx, tx)
+	d := w.newDocSave()
+	d.skipClosed = true
+	if err := d.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
+		return err
+	}
+
+	rows, err := tx.QueryContext(ctx, "SELECT * FROM `"+name+"` WHERE id IN ("+sqlPlaceholders(len(ids))+") AND (deleted_at IS NULL OR deleted_at = 0) ORDER BY id FOR UPDATE",
+		toInterfaceSlice(ids)...)
+	if err != nil {
+		return err
 	}
 
 	stored, err := scanRowsToMaps(rows)
 	rows.Close()
 	if err != nil {
-		return "", err
+		return err
 	}
 
 	calculated := rules.Calculate(ctx, tableID, stored)
@@ -1286,26 +1399,28 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 		}
 	}
 
-	changed := map[string]bool{}
+	changed := map[string][]string{}
 	for _, field := range slices.Sorted(maps.Keys(changes)) {
 		if err := updateColumnTx(ctx, tx, name, field, changes[field]); err != nil {
-			return "", err
+			return err
 		}
 
 		for id := range changes[field] {
-			changed[id] = true
+			changed[id] = append(changed[id], field)
+		}
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(changed)) {
+		if err := d.noteReaders(ctx, tx, tableID, id, changed[id], false); err != nil {
+			return err
 		}
 	}
 
 	if err := d.saveParentsTx(ctx, tx, tableID, slices.Sorted(maps.Keys(changed))); err != nil {
-		return "", err
+		return err
 	}
 
-	if err := tx.Commit(); err != nil {
-		return "", err
-	}
-
-	return ids[len(ids)-1], nil
+	return d.storeReadersTx(ctx, tx)
 }
 
 // GetCalculatedTableIDs lists the live tables that have a calculated field.

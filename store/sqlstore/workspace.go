@@ -270,6 +270,8 @@ func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, 
 		if result, err = w.SelectTaskByIDTx(tx, doc.tables[tableID].name, taskID); err != nil {
 			return nil, err
 		}
+	} else if err = doc.storeReadersTx(ctx, tx); err != nil {
+		return nil, err
 	}
 
 	if isKanbanField {
@@ -4233,6 +4235,10 @@ func (w *workspaceRepository) DeleteTaskTx(tableID, tableName, by string, isSing
 	}
 
 	for _, taskID := range taskIDs {
+		if err := doc.noteReaders(ctx, tx, tableID, taskID, nil, true); err != nil {
+			return false, err
+		}
+
 		if err := deleteTaskTx(tx, table, isSingleSelect, taskID, cascades); err != nil {
 			return false, err
 		}

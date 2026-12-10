@@ -309,7 +309,7 @@ type rollupHolder struct {
 
 // rollupHolders lists the rollups and lookups that read sourceTableID.
 func (w *workspaceRepository) rollupHolders(ctx context.Context, sourceTableID string) ([]rollupHolder, error) {
-	found, err := w.Db.QueryContext(ctx, `SELECT table_id, formula FROM workspace_fields
+	found, err := w.reader(ctx).QueryContext(ctx, `SELECT table_id, formula FROM workspace_fields
 		WHERE field_type = 'calculations' AND deleted_at = 0 AND formula LIKE '%"rollup"%' AND formula LIKE ?`, "%"+sourceTableID+"%")
 	if err != nil {
 		return nil, err
@@ -387,52 +387,47 @@ func (w *workspaceRepository) rollupParents(ctx context.Context, sourceTableID s
 			continue
 		}
 
-		// A rollup reads rows that link to the owner; a lookup reads the row
-		// the owner links to.
-		owner, key, linked := sourceTableID, "parent_table_item_id", "table_item_id"
-		if h.spec.Op == "LOOKUP" {
-			owner, key, linked = h.tableID, "table_item_id", "parent_table_item_id"
-		}
-
-		link, err := w.rollupLinkOf(ctx, owner, h.spec.LinkField)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-
+		ids, err := w.holderRows(ctx, sourceTableID, h, rowIDs)
 		if err != nil {
 			return nil, err
 		}
 
-		junction, err := quoteIdent(link.junction)
-		if err != nil {
-			return nil, err
-		}
-
-		rows, err := w.Db.QueryContext(ctx, "SELECT DISTINCT "+key+" FROM "+junction+" WHERE parent_table_id = ? AND "+linked+" IN ("+sqlPlaceholders(len(rowIDs))+")",
-			append([]any{link.junctionID}, toInterfaceSlice(rowIDs)...)...)
-		if err != nil {
-			return nil, err
-		}
-
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
-
+		for _, id := range ids {
 			if !slices.Contains(parents[h.tableID], id) {
 				parents[h.tableID] = append(parents[h.tableID], id)
 			}
 		}
-
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
 	}
 
 	return parents, nil
+}
+
+// holderRows gives the rows of h's table whose rollup or lookup reads one of
+// rowIDs of sourceTableID; none when its link is gone.
+func (w *workspaceRepository) holderRows(ctx context.Context, sourceTableID string, h rollupHolder, rowIDs []string) ([]string, error) {
+	// A rollup reads rows that link to the owner; a lookup reads the row
+	// the owner links to.
+	owner, key, linked := sourceTableID, "parent_table_item_id", "table_item_id"
+	if h.spec.Op == "LOOKUP" {
+		owner, key, linked = h.tableID, "table_item_id", "parent_table_item_id"
+	}
+
+	link, err := w.rollupLinkOf(ctx, owner, h.spec.LinkField)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	junction, err := quoteIdent(link.junction)
+	if err != nil {
+		return nil, err
+	}
+
+	return queryIDsTx(ctx, w.reader(ctx), "SELECT DISTINCT "+key+" FROM "+junction+" WHERE parent_table_id = ? AND "+linked+" IN ("+sqlPlaceholders(len(rowIDs))+")",
+		append([]any{link.junctionID}, toInterfaceSlice(rowIDs)...)...)
 }
 
 // GetRollupSources lists the tables a rollup on the table can be built from.

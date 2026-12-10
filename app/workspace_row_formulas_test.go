@@ -140,3 +140,90 @@ func TestASortByACalculationOrdersItsNumbersByValue(t *testing.T) {
 		t.Errorf("sort = %q\nwant  %q", got, want)
 	}
 }
+
+func lookupFormula() *model.FormulaSpec {
+	return &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: "t-products"}, {Type: "link", Value: "product"}, {Type: "source", Value: "price"}, {Type: "op", Value: "LOOKUP"},
+	}}
+}
+
+func lookupMeta() *model.TableHeaderMeta {
+	return &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"qty":     {FieldType: "number"},
+			"product": {FieldType: "link"},
+			"unit":    {FieldType: "calculations", Formula: lookupFormula()},
+			"amount":  {FieldType: "calculations", Formula: expression("[qty] * [unit]")},
+			"owed":    {FieldType: "calculations", Formula: rollupFormula("SUM")},
+			"left":    {FieldType: "calculations", Formula: expression("[owed] - [amount]")},
+		},
+		Links:        map[string]string{"product": "t-products"},
+		LinkedTables: map[string]model.LinkedTableMeta{"t-products": {}},
+	}
+}
+
+func TestALookupAndTheCalculationsOverItAreStoredBySaves(t *testing.T) {
+	a := &App{}
+	a.Store.Workspace = &fakeDocumentStore{meta: lookupMeta()}
+
+	got := slices.Sorted(slices.Values(a.rowFormulasOf(context.Background(), "t-lines")))
+	if want := []string{"amount", "unit"}; !slices.Equal(got, want) {
+		t.Errorf("row formulas = %v, want %v", got, want)
+	}
+}
+
+func TestASaveWorksACalculationOutFromTheValueItsLookupReads(t *testing.T) {
+	s := &rollupStore{fakeDocumentStore: fakeDocumentStore{meta: lookupMeta()}}
+	a := &App{}
+	a.Store.Workspace = s
+	rows := []map[string]any{{"id": "c1", "qty": "2"}}
+
+	got := documentRules{a}.Calculate(context.Background(), "t-lines", rows)
+
+	if got[0]["unit"] != "14.5" || got[0]["amount"] != "29" {
+		t.Errorf("calculated %v, want unit 14.5 and amount 29", got[0])
+	}
+
+	if _, has := got[0]["owed"]; has {
+		t.Errorf("a save stored the rollup owed: %v", got[0])
+	}
+
+	if _, has := rows[0]["unit"]; has {
+		t.Errorf("the saved row was changed: %v", rows[0])
+	}
+
+	for _, r := range s.last.Rollups {
+		if r.Op != "LOOKUP" {
+			t.Errorf("a save read the rollup %+v", r)
+		}
+	}
+}
+
+// doneMigrations has run the named jobs and records the ones run since.
+type doneMigrations struct {
+	done []string
+}
+
+func (m *doneMigrations) Create(name string) error {
+	m.done = append(m.done, name)
+	return nil
+}
+
+func (m *doneMigrations) IsMigrated(name string) (bool, error) {
+	return slices.Contains(m.done, name), nil
+}
+
+// A server that stored its row formulas before lookups were among them
+// stores them once more, so the lookups and what reads them are filled.
+func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForLookups(t *testing.T) {
+	a, s := rowFormulaApp()
+	migrations := &doneMigrations{done: []string{"app_row_formulas_stored"}}
+	a.Store.Migrations = migrations
+
+	a.StoreRowFormulasOnce()
+	a.StoreRowFormulasOnce()
+
+	if got := len(s.refreshed["t-orders"]); got != 1 {
+		t.Errorf("the row formulas were stored %d times, want once", got)
+	}
+}

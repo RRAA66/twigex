@@ -885,3 +885,26 @@ func TestEveryGridMatchesAReloadAfterALineJoinsAnOrderItsLinesLookUp(t *testing.
 		t.Errorf("the first line looks up the order's units as %s, want 7.00", got)
 	}
 }
+
+// A product's new price stores again what its lines work out from the price
+// they look up, and the orders' rollups of that follow.
+func TestEveryGridMatchesAReloadAfterAPriceTheLinesWorkOutFromChanges(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	products := s.addProducts("Widget")
+	listed := s.shown[s.lines][len(s.shown[s.lines])-1]
+
+	worth := s.field(s.lines, "calculations", "", "Worth", &model.FormulaSpec{Type: "expression", Source: "[" + s.qty + "] * [" + listed + "]"})
+	worths := s.field(s.orders, "calculations", "", "Worths", rollupOver(s.lines, s.linkBack(s.orders, s.lines), worth, "SUM"))
+	s.shown[s.lines] = append(s.shown[s.lines], worth)
+	s.shown[s.orders] = append(s.shown[s.orders], worths)
+
+	s.set(s.boss, s.products, products[0], s.listPrice, "3")
+	open := s.open()
+
+	s.set(s.boss, s.products, products[0], s.listPrice, "7")
+	s.settle("boss prices the product the lines work their worth out from", open)
+
+	if got := fmt.Sprint(open[s.boss.ID][s.orders][s.orderIDs[0]][worths]); got != "28" {
+		t.Errorf("the first order's worths are %s, want 28 for 2 lines of 2 at 7", got)
+	}
+}
