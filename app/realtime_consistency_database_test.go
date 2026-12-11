@@ -908,3 +908,191 @@ func TestEveryGridMatchesAReloadAfterAPriceTheLinesWorkOutFromChanges(t *testing
 		t.Errorf("the first order's worths are %s, want 28 for 2 lines of 2 at 7", got)
 	}
 }
+
+// newLinesShop makes orders and lines, linked both ways, with no table marked
+// as lines yet.
+func newLinesShop(t *testing.T) *realtimeScene {
+	t.Helper()
+
+	database := openMigratedDatabase(t)
+	a := realTaskApp(t, database)
+	a.Store.Auth = countingAuth{}
+
+	s := &realtimeScene{t: t, a: a, db: database}
+	s.boss = createRealUser(t, a, "boss", model.SystemAdminRoleId)
+
+	workspace, appErr := a.CreateProjectWorkspace(s.boss.ID, "Shop", "")
+	if appErr != nil {
+		t.Fatalf("workspace: %v", appErr)
+	}
+
+	s.ws = workspace.ID
+	s.orders = s.table("Orders")
+	s.lines = s.table("Lines")
+	s.order = s.field(s.lines, "link", s.orders, "Order", nil)
+
+	return s
+}
+
+// orderApp is an app with a section of orders and one of lines.
+type orderApp struct {
+	app           *model.WorkspaceApp
+	orders, lines model.WorkspaceAppSection
+}
+
+func (s *realtimeScene) saveOrderApp(ordersType, linesType string) *orderApp {
+	s.t.Helper()
+
+	section := func(tableID, sectionType string) model.WorkspaceAppSection {
+		return model.WorkspaceAppSection{ID: model.NewID(), WorkspaceID: s.ws, TableID: tableID, Name: sectionType, SectionType: sectionType, AllowCreate: true,
+			Fields: []model.WorkspaceAppSectionField{{ID: model.NewID(), HeaderName: "name", Label: "Name", Visible: true, FieldType: "text"}}}
+	}
+
+	o := &orderApp{orders: section(s.orders, ordersType), lines: section(s.lines, linesType)}
+	app, appErr := s.a.CreateWorkspaceApp(context.Background(), s.ws, model.WorkspaceApp{Name: "Orders", Sections: []model.WorkspaceAppSection{o.orders, o.lines}}, s.boss)
+	if appErr != nil {
+		s.t.Fatalf("app: %v", appErr)
+	}
+
+	o.app = app
+
+	return o
+}
+
+// retype saves the app again with its sections of the given types.
+func (s *realtimeScene) retype(o *orderApp, ordersType, linesType string) {
+	s.t.Helper()
+
+	o.orders.SectionType, o.lines.SectionType = ordersType, linesType
+	o.app.Sections = []model.WorkspaceAppSection{o.orders, o.lines}
+	if _, appErr := s.a.UpdateWorkspaceApp(context.Background(), o.app.ID, s.ws, *o.app, s.boss); appErr != nil {
+		s.t.Fatalf("save the app: %v", appErr)
+	}
+}
+
+func (s *realtimeScene) submitOrder(o *orderApp, lines int) *model.AppError {
+	sections := []model.AppSectionSubmit{{SectionID: o.orders.ID, TableID: s.orders, WorkspaceID: s.ws, Fields: map[string]any{"name": "Order A"}}}
+	for i := range lines {
+		sections = append(sections, model.AppSectionSubmit{SectionID: o.lines.ID, TableID: s.lines, WorkspaceID: s.ws, Fields: map[string]any{"name": fmt.Sprint("Line ", i+1)}})
+	}
+
+	_, appErr := s.a.SubmitPublicApp(context.Background(), o.app.PublicToken, model.AppSubmitRequest{Sections: sections}, &s.boss, "")
+
+	return appErr
+}
+
+// linesOf is the table tableID is marked as the lines of, or "".
+func (s *realtimeScene) linesOf(tableID string) string {
+	s.t.Helper()
+
+	rules, err := s.a.Store.Workspace.GetTableRules(context.Background(), []string{tableID})
+	if err != nil {
+		s.t.Fatalf("rules of %s: %v", tableID, err)
+	}
+
+	for _, r := range rules {
+		if r.TableID == tableID {
+			return r.LinesOfTableID
+		}
+	}
+
+	return ""
+}
+
+func (s *realtimeScene) placedLines() int {
+	s.t.Helper()
+
+	var n int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM workspace_line_positions WHERE table_id = ?", s.lines).Scan(&n); err != nil {
+		s.t.Fatalf("places: %v", err)
+	}
+
+	return n
+}
+
+func TestAnAppSavesItsLinesAsLinesOfItsFormAndSubmitsSeveral(t *testing.T) {
+	s := newLinesShop(t)
+	o := s.saveOrderApp("form", "repeating")
+
+	if got := s.linesOf(s.lines); got != s.orders {
+		t.Fatalf("lines are the lines of %q, want orders", got)
+	}
+
+	for _, n := range []int{2, 3} {
+		before := s.placedLines()
+		if appErr := s.submitOrder(o, n); appErr != nil {
+			t.Fatalf("submit an order with %d lines: %v", n, appErr)
+		}
+
+		if got := s.placedLines() - before; got != n {
+			t.Errorf("%d lines placed, want %d", got, n)
+		}
+	}
+}
+
+// The builder saves an app as it is built, so a save may briefly have the
+// form and the repeating section the wrong way round.
+func TestAnAppSavedWithItsSectionsSwappedOnceStillSubmitsAnOrderWithTwoLines(t *testing.T) {
+	s := newLinesShop(t)
+	for i := range 2 {
+		order := s.task(s.orders, fmt.Sprint("Order ", i+1))
+		for j := range 2 {
+			s.link(s.boss, s.task(s.lines, fmt.Sprintf("Line %d.%d", i+1, j+1)), order)
+		}
+	}
+
+	o := s.saveOrderApp("repeating", "form")
+	if got := s.linesOf(s.orders); got != "" {
+		t.Fatalf("orders, each with two lines, were marked as the lines of %q", got)
+	}
+
+	s.retype(o, "form", "repeating")
+	if got := s.linesOf(s.lines); got != s.orders {
+		t.Fatalf("lines are the lines of %q, want orders", got)
+	}
+
+	if appErr := s.submitOrder(o, 2); appErr != nil {
+		t.Fatalf("app submit: %v", appErr)
+	}
+}
+
+func TestAnAppSavedWithItsSectionsSwappedDoesNotMarkTheParentOfItsLines(t *testing.T) {
+	s := newLinesShop(t)
+	o := s.saveOrderApp("form", "repeating")
+	s.retype(o, "repeating", "form")
+
+	if got := s.linesOf(s.orders); got != "" {
+		t.Fatalf("orders were marked as the lines of %q, their own lines", got)
+	}
+
+	if got := s.linesOf(s.lines); got != s.orders {
+		t.Errorf("lines are the lines of %q, want orders still", got)
+	}
+}
+
+func TestAnAppSaveDoesNotMarkATableWhoseRowsHaveTwoParents(t *testing.T) {
+	s := newLinesShop(t)
+	first, second := s.task(s.orders, "Order 1"), s.task(s.orders, "Order 2")
+	shared, own := s.task(s.lines, "Shared"), s.task(s.lines, "Own")
+	s.link(s.boss, shared, first)
+	s.link(s.boss, shared, second)
+	s.link(s.boss, own, first)
+
+	s.saveOrderApp("form", "repeating")
+	if got := s.linesOf(s.lines); got != "" {
+		t.Fatalf("lines, one with two orders, were marked as the lines of %q", got)
+	}
+
+	if _, appErr := s.a.DeleteWorkspaceTask(context.Background(), s.ws, s.orders, first, s.boss); appErr != nil {
+		t.Fatalf("delete the first order: %v", appErr)
+	}
+
+	left := s.load(s.boss, s.lines)
+	if _, ok := left[shared]; !ok {
+		t.Errorf("the line of two orders went with the first")
+	}
+
+	if _, ok := left[own]; !ok {
+		t.Errorf("the first order's own line went with it")
+	}
+}

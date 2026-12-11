@@ -966,13 +966,18 @@ func (a *App) convertAppLines(ctx context.Context, appID string) error {
 }
 
 func (a *App) convertLinesOnce(ctx context.Context, p model.AppLinePair) error {
-	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{p.TableID})
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{p.TableID, p.ParentTableID})
 	if err != nil {
 		return err
 	}
 
 	for _, r := range rules {
 		if r.TableID == p.TableID && (r.LinesOfTableID != "" || r.ConvertedAt > 0) {
+			return nil
+		}
+
+		if r.TableID == p.ParentTableID && r.LinesOfTableID == p.TableID {
+			tlog.Warnw("Left a table as it is: its parent table is already marked as its lines", "table_id", p.TableID, "parent_table_id", p.ParentTableID)
 			return nil
 		}
 	}
@@ -998,6 +1003,14 @@ func (a *App) convertLinesOnce(ctx context.Context, p model.AppLinePair) error {
 	c, appErr := a.linesConversionFor(ctx, p.WorkspaceID, p.TableID, model.LinesConvertRequest{LinesOfTableID: p.ParentTableID, LinkField: links[0]})
 	if appErr != nil {
 		tlog.Warnw("Left a table as it is: its conversion to lines could not be worked out", "table_id", p.TableID, "error", appErr.ID)
+		return nil
+	}
+
+	// A row linked to two parents is no line: once its table is marked, the
+	// links that made it so are refused, and a save that writes them fails.
+	if c.preview.TwoParentsCount > 0 {
+		tlog.Warnw("Left a table as it is: some of its rows link to more than one row of its parent table",
+			"table_id", p.TableID, "parent_table_id", p.ParentTableID, "two_parents", c.preview.TwoParentsCount)
 		return nil
 	}
 
