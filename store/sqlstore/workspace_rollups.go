@@ -167,8 +167,10 @@ var junctionIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,36}$`)
 
 // GetRollupSQL gives a rollup of tableID as SQL that works it out for each
 // row of tableID aliased as main, the way GetRollupValues and the grid show
-// it. It is empty when the link the rollup reads is gone.
-func (w *workspaceRepository) GetRollupSQL(ctx context.Context, tableID string, spec model.RollupSpec) (model.RollupSQL, error) {
+// it. A sourceScope, SQL with no arguments written against the read table
+// as main, counts only the rows it matches. It is empty when the link the
+// rollup reads is gone.
+func (w *workspaceRepository) GetRollupSQL(ctx context.Context, tableID string, spec model.RollupSpec, sourceScope string) (model.RollupSQL, error) {
 	lookup := spec.Op == "LOOKUP"
 
 	owner, key, linked := spec.TableID, "parent_table_item_id", "table_item_id"
@@ -231,7 +233,7 @@ func (w *workspaceRepository) GetRollupSQL(ctx context.Context, tableID string, 
 
 	expr := "(SELECT " + aggregate + " FROM " + junction + " j JOIN " + table + " s ON s.id = j." + linked + " COLLATE " + sourceCollation +
 		" WHERE j.parent_table_id = '" + link.junctionID + "' AND j." + key + " = main.id COLLATE " + keyCollation +
-		" AND (s.deleted_at IS NULL OR s.deleted_at = 0))"
+		" AND (s.deleted_at IS NULL OR s.deleted_at = 0)" + scopedTo(table, sourceScope) + ")"
 
 	switch {
 	case numeric && spec.Op != "AVERAGE" && spec.Op != "MIN" && spec.Op != "MAX":
@@ -256,6 +258,16 @@ func (w *workspaceRepository) GetRollupSQL(ctx context.Context, tableID string, 
 	}
 
 	return model.RollupSQL{Expr: expr}, nil
+}
+
+// scopedTo limits the rows joined as s to those scope matches. The scope is
+// written against main, so it reads the row under that name.
+func scopedTo(table, scope string) string {
+	if scope == "" {
+		return ""
+	}
+
+	return " AND EXISTS (SELECT 1 FROM " + table + " AS main WHERE main.id = s.id AND (" + scope + "))"
 }
 
 // rollupAggregate is the SQL of one rollup over the rows joined as s, and

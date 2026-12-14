@@ -349,3 +349,38 @@ func TestAFooterWithNothingToTotalAnswers(t *testing.T) {
 		t.Errorf("footer = %v, want no totals", footer)
 	}
 }
+
+// A clerk whose lines are scoped through their orders filters a rollup of
+// the lines by the value they see, their own lines' total, not everyone's.
+func TestAScopedRollupFiltersByTheViewersOwnValue(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	s.a.WorkspaceRoles = orderRuleRoles{inner: s.a.WorkspaceRoles.(*limitedRoles), orders: s.orders, shown: "Order 1"}
+	products := s.addProducts("Widget", "Gadget")
+	sold := s.shown[s.products][2]
+
+	for _, tc := range []struct {
+		user  model.User
+		value string
+		want  []string
+	}{
+		{s.boss, "3", products[:1]},
+		{s.boss, "5", products[:1]},
+		{s.clerk, "3", products[:1]},
+		{s.clerk, "5", nil},
+	} {
+		filter := model.FilterPayload{Limit: 50, FlatFilters: []model.Filter{{Field: sold, Operator: "greater_than", Value: tc.value, OperatorBetween: "AND"}}}
+		table, appErr := s.a.GetFilteredTableData(context.Background(), s.ws, s.products, "", filter, tc.user, false)
+		if appErr != nil {
+			t.Fatal(appErr)
+		}
+
+		var got []string
+		for _, row := range table.DataBase {
+			got = append(got, fmt.Sprint(row["id"]))
+		}
+
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: sold > %s = %v, want %v", tc.user.Username, tc.value, got, tc.want)
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -143,11 +144,13 @@ func (a *App) rollupResult(formula *model.FormulaSpec) string {
 }
 
 // withRollupSQL gives each rollup header the filters name how the viewer's
-// sort and filter work it out. A rollup is left without SQL, so neither may
-// use it, where the viewer may not read what it reads or a row rule limits
-// the rows it counts: its order would show what the viewer cannot see. A
-// calculation over rollups is stored as everyone's rollups give it, so where
-// any of them is limited it is given no SQL either.
+// sort and filter work it out. Where a row rule limits the rows it counts,
+// it counts only those the viewer sees, as their grid shows it. A rollup is
+// left without SQL, so neither may use it, where the viewer may not read
+// what it reads, or their scope cannot be written into it: its order would
+// show what the viewer cannot see. A calculation over rollups is stored as
+// everyone's rollups give it, so where any of them is limited it is given no
+// SQL either.
 func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID string, headers []model.WorkspaceHeaders, filters model.FilterPayload) {
 	used := map[string]bool{}
 	for _, s := range filters.Sort {
@@ -204,11 +207,16 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 
 		h.Rollup = &model.RollupSQL{}
 		spec, ok := h.Formula.Rollup()
-		if !ok || !viewer.sees(spec) || a.rollupScope(viewer, spec.TableID).SQL != "" {
+		if !ok || !viewer.sees(spec) {
 			continue
 		}
 
-		rollup, err := a.Store.Workspace.GetRollupSQL(ctx, tableID, spec)
+		scope, ok := inlineScope(a.rollupScope(viewer, spec.TableID))
+		if !ok {
+			continue
+		}
+
+		rollup, err := a.Store.Workspace.GetRollupSQL(ctx, tableID, spec, scope)
 		if err != nil {
 			tlog.Errorw("Failed to build the SQL of a rollup", "table_id", tableID, "field", h.Name, "error", err)
 			continue
@@ -216,6 +224,36 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 
 		h.Rollup = &rollup
 	}
+}
+
+var inlineScopeArg = regexp.MustCompile(`^[A-Za-z0-9 _.:@-]{0,100}$`)
+
+// inlineScope writes a row scope's arguments into its SQL, as a rollup's SQL
+// is also an order, which takes none. Only text that cannot end a quoted
+// string, such as an id, is written so; any other scope reports false.
+func inlineScope(scope model.SQLFilter) (string, bool) {
+	if strings.Count(scope.SQL, "?") != len(scope.Args) {
+		return "", false
+	}
+
+	var b strings.Builder
+	i := 0
+	for _, r := range scope.SQL {
+		if r != '?' {
+			b.WriteRune(r)
+			continue
+		}
+
+		arg, ok := scope.Args[i].(string)
+		if !ok || !inlineScopeArg.MatchString(arg) {
+			return "", false
+		}
+
+		b.WriteString("'" + arg + "'")
+		i++
+	}
+
+	return b.String(), true
 }
 
 // rollupOrder is what buildSortSQL orders each rollup header by: its number,

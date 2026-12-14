@@ -39,10 +39,14 @@ func (s *rollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([
 	return out, nil
 }
 
-func (s *rollupStore) GetRollupSQL(_ context.Context, _ string, spec model.RollupSpec) (model.RollupSQL, error) {
+func (s *rollupStore) GetRollupSQL(_ context.Context, _ string, spec model.RollupSpec, scope string) (model.RollupSQL, error) {
 	s.asked++
 
-	return model.RollupSQL{Expr: "text_" + spec.Op, Number: "number_" + spec.Op}, nil
+	if scope != "" {
+		scope = " within " + scope
+	}
+
+	return model.RollupSQL{Expr: "text_" + spec.Op + scope, Number: "number_" + spec.Op + scope}, nil
 }
 
 func rollupFormula(op string) *model.FormulaSpec {
@@ -357,6 +361,8 @@ func TestAChangeToALinkedRowSendsTheRowsWhoseRollupsReadIt(t *testing.T) {
 	}
 }
 
+// A rollup whose rows a row rule limits is sorted and filtered by what the
+// viewer's own rows give.
 func TestARollupIsSortedAndFilteredByOnlyWhereItsViewerSeesAllItReads(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -364,7 +370,9 @@ func TestARollupIsSortedAndFilteredByOnlyWhereItsViewerSeesAllItReads(t *testing
 		want   map[string]string
 	}{
 		{"sees every row", rollupAccess{}, map[string]string{"billed": "number_SUM", "invoices": "number_COUNT"}},
-		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, map[string]string{"billed": "", "invoices": ""}},
+		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, map[string]string{
+			"billed": "number_SUM within `created_by` = 'anna'", "invoices": "number_COUNT within `created_by` = 'anna'",
+		}},
 		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, map[string]string{"billed": "", "invoices": "number_COUNT"}},
 		{"unreadable table", rollupAccess{unreadable: true}, map[string]string{"billed": "", "invoices": ""}},
 	}
@@ -384,6 +392,26 @@ func TestARollupIsSortedAndFilteredByOnlyWhereItsViewerSeesAllItReads(t *testing
 		order := rollupOrder(headers)
 		if len(order) != 2 || order["billed"] != c.want["billed"] || order["invoices"] != c.want["invoices"] {
 			t.Errorf("%s: order = %v, want %v", c.name, order, c.want)
+		}
+	}
+}
+
+func TestAScopeIsWrittenIntoARollupOnlyWhenItsArgumentsAreSafe(t *testing.T) {
+	for _, c := range []struct {
+		scope model.SQLFilter
+		want  string
+		ok    bool
+	}{
+		{model.SQLFilter{}, "", true},
+		{model.SQLFilter{SQL: "main.id IN (?,?)", Args: []any{"a1-b2", "Order 1"}}, "main.id IN ('a1-b2','Order 1')", true},
+		{model.SQLFilter{SQL: "main.name = ?", Args: []any{"it's"}}, "", false},
+		{model.SQLFilter{SQL: "main.name = ?", Args: []any{`a\`}}, "", false},
+		{model.SQLFilter{SQL: "main.n = ?", Args: []any{5}}, "", false},
+		{model.SQLFilter{SQL: "main.n = ? AND ?", Args: []any{"a"}}, "", false},
+	} {
+		got, ok := inlineScope(c.scope)
+		if got != c.want || ok != c.ok {
+			t.Errorf("inlineScope(%v) = %q, %v; want %q, %v", c.scope, got, ok, c.want, c.ok)
 		}
 	}
 }

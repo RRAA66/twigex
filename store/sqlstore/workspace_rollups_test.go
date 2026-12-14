@@ -322,7 +322,7 @@ func TestAJoinRollupStopsAtItsLongestText(t *testing.T) {
 func rollupRows(t *testing.T, w *workspaceRepository, table, tableID string, spec model.RollupSpec, filter model.Filter, desc bool) []string {
 	t.Helper()
 
-	rollup, err := w.GetRollupSQL(context.Background(), tableID, spec)
+	rollup, err := w.GetRollupSQL(context.Background(), tableID, spec, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestARollupWithoutSQLIsNotFilteredBy(t *testing.T) {
 		}
 	}
 
-	gone, err := w.GetRollupSQL(context.Background(), "t-c", model.RollupSpec{TableID: "t-i", LinkField: "nope", Op: "COUNT"})
+	gone, err := w.GetRollupSQL(context.Background(), "t-c", model.RollupSpec{TableID: "t-i", LinkField: "nope", Op: "COUNT"}, "")
 	if err != nil || gone.Expr != "" {
 		t.Errorf("a rollup over a missing link = %+v, %v; want no SQL", gone, err)
 	}
