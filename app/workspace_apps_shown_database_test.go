@@ -332,3 +332,20 @@ func TestTheLinesADeleteTakesAreCounted(t *testing.T) {
 		}
 	}
 }
+
+// A footer whose every column has nothing to total, such as a calculation
+// left without a formula, answers with no totals rather than failing.
+func TestAFooterWithNothingToTotalAnswers(t *testing.T) {
+	s := newLinesShop(t)
+	s.field(s.orders, "calculations", "", "Blank", nil)
+	s.task(s.orders, "Order A")
+
+	footer, appErr := s.a.GetFilteredTableFooter(context.Background(), s.ws, s.orders, "", model.FilterPayload{}, s.boss)
+	if appErr != nil {
+		t.Fatalf("footer: %v", appErr)
+	}
+
+	if len(footer) != 0 {
+		t.Errorf("footer = %v, want no totals", footer)
+	}
+}

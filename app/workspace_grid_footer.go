@@ -101,6 +101,12 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 		return map[string]any{}, nil
 	}
 
+	// A footer whose columns read nothing, such as a calculation without a
+	// formula, still walks the rows, and a query must select something.
+	if len(columns) == 0 {
+		columns = []string{"id"}
+	}
+
 	stream := func(fn func(map[string]any) error) error {
 		return a.Store.Workspace.StreamBranchRows(dbCtx, q.tableName, q.access, q.filter, columns, fn)
 	}
