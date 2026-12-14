@@ -5331,6 +5331,10 @@ func stripHiddenValues(rows []map[string]interface{}, hidden map[string]bool) {
 		for field := range hidden {
 			delete(row, field)
 		}
+
+		if locked, ok := row["locked_fields"].([]string); ok {
+			row["locked_fields"] = slices.DeleteFunc(slices.Clone(locked), func(field string) bool { return hidden[field] })
+		}
 	}
 }
 

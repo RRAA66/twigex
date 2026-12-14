@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -105,5 +106,89 @@ func TestMySubmissionsShowOnlyTheFieldsTheAppShows(t *testing.T) {
 		if rows == 0 {
 			t.Errorf("%s sees none of the rows they sent", user.Username)
 		}
+	}
+}
+
+// mentions reports where v names one of hidden, as a key or a value, at any
+// depth.
+func mentions(v any, hidden []string, at string) []string {
+	var found []string
+	switch val := v.(type) {
+	case map[string]any:
+		for k, inner := range val {
+			if slices.Contains(hidden, k) {
+				found = append(found, at+"."+k)
+			}
+
+			found = append(found, mentions(inner, hidden, at+"."+k)...)
+		}
+	case []map[string]any:
+		for i, inner := range val {
+			found = append(found, mentions(inner, hidden, fmt.Sprintf("%s[%d]", at, i))...)
+		}
+	case []any:
+		for i, inner := range val {
+			found = append(found, mentions(inner, hidden, fmt.Sprintf("%s[%d]", at, i))...)
+		}
+	case []string:
+		for i, inner := range val {
+			found = append(found, mentions(inner, hidden, fmt.Sprintf("%s[%d]", at, i))...)
+		}
+	case string:
+		if slices.Contains(hidden, val) {
+			found = append(found, at)
+		}
+	}
+
+	return found
+}
+
+// A row the clerk reads, from the grid, one task, or a change sent to them,
+// names none of the fields their role hides, not even in the list of the
+// fields an app submission locked.
+func TestARowNamesNoFieldTheRoleHides(t *testing.T) {
+	s := newRealtimeScene(t, 1, 1, false)
+	s.heard(s.clerk)
+	s.submitLine(s.orderIDs[0], "4", "5")
+	hidden := []string{s.price, s.amount, s.doubled}
+
+	changes := s.heard(s.clerk)
+	if len(changes) == 0 {
+		t.Fatal("the clerk heard nothing of the new line")
+	}
+
+	for i, change := range changes {
+		for _, at := range mentions(map[string]any(change), hidden, fmt.Sprintf("change %d", i)) {
+			t.Errorf("the clerk was sent a hidden field at %s", at)
+		}
+	}
+
+	table, appErr := s.a.GetFilteredTableData(context.Background(), s.ws, s.lines, "", model.FilterPayload{Limit: 500}, s.clerk, false)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	locked := 0
+	for i, row := range table.DataBase {
+		if l, _ := row["locked_fields"].([]string); len(l) > 0 {
+			locked++
+		}
+
+		for _, at := range mentions(row, hidden, fmt.Sprintf("grid row %d", i)) {
+			t.Errorf("the clerk's grid names a hidden field at %s", at)
+		}
+
+		item, _, appErr := s.a.GetItemForTableByID(context.Background(), s.ws, s.lines, fmt.Sprint(row["id"]), s.clerk)
+		if appErr != nil {
+			t.Fatal(appErr)
+		}
+
+		for _, at := range mentions(item, hidden, fmt.Sprintf("task %v", row["name"])) {
+			t.Errorf("the clerk's task names a hidden field at %s", at)
+		}
+	}
+
+	if locked == 0 {
+		t.Error("no row the clerk sees has locked fields, so the test shows nothing")
 	}
 }
