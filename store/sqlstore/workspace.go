@@ -1772,7 +1772,7 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 	}
 
 	if f.Operator == "is_set" || f.Operator == "is_not_set" {
-		if header.HeaderType == "DATE" || header.Name == "start_date" || header.Name == "due_date" {
+		if header.HeaderType == "DATE" || header.Name == "start_date" || header.Name == "due_date" || header.FilterKind() == model.FilterKindNumber {
 			return nullCondition(col, f.Operator)
 		}
 

@@ -555,3 +555,55 @@ func TestLinkSortSQLRefusesANameThatIsNotATableName(t *testing.T) {
 		t.Errorf("sort = %q, want none", got)
 	}
 }
+
+func TestZeroIsASetValueForNumbersCalculationsAndRollups(t *testing.T) {
+	w := setupFilterTables(t)
+	mustExec(t, "ALTER TABLE `"+filterTaskTable+"` ADD COLUMN amount DECIMAL(20,2), ADD COLUMN qty INT, ADD COLUMN calc TEXT, ADD COLUMN note TEXT")
+
+	for _, r := range []struct{ id, amount, qty, calc, note string }{
+		{"t1", "0", "0", "0", ""},
+		{"t2", "4.50", "3", "2", "x"},
+		{"t3", "", "", "", ""},
+	} {
+		mustExec(t, "UPDATE `"+filterTaskTable+"` SET amount = NULLIF(?, ''), qty = NULLIF(?, ''), calc = NULLIF(?, ''), note = ? WHERE id = ?",
+			r.amount, r.qty, r.calc, r.note, r.id)
+	}
+
+	roll := &model.RollupSQL{Expr: "main.qty", Number: "main.qty"}
+	headers := []model.WorkspaceHeaders{
+		{Name: "amount", HeaderType: "DECIMAL", HeaderUsage: "decimal"},
+		{Name: "qty", HeaderType: "INT", HeaderUsage: "number"},
+		{Name: "calc", HeaderType: "TEXT", HeaderUsage: "calculations"},
+		{Name: "note", HeaderType: "TEXT", HeaderUsage: "text"},
+		{Name: "roll", HeaderType: "TEXT", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: model.FormulaRollup}, Rollup: roll},
+	}
+
+	for _, tc := range []struct {
+		field, op string
+		want      []string
+	}{
+		{"amount", "is_set", []string{"t1", "t2"}},
+		{"amount", "is_not_set", []string{"t3", "t4"}},
+		{"qty", "is_set", []string{"t1", "t2"}},
+		{"qty", "is_not_set", []string{"t3", "t4"}},
+		{"calc", "is_set", []string{"t1", "t2"}},
+		{"calc", "is_not_set", []string{"t3", "t4"}},
+		{"roll", "is_set", []string{"t1", "t2"}},
+		{"roll", "is_not_set", []string{"t3", "t4"}},
+		{"note", "is_set", []string{"t2"}},
+		{"note", "is_not_set", []string{"t1", "t3", "t4"}},
+	} {
+		t.Run(tc.field+" "+tc.op, func(t *testing.T) {
+			f := model.Filter{Field: tc.field, Operator: tc.op, OperatorBetween: "AND"}
+			rows, err := w.GetTableRowsFiltered(context.Background(), filterTaskTable,
+				w.BuildFilterSQLInline(flat(f), headers, nil, filterTableNames))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := rowIDs(rows); !slices.Equal(got, tc.want) {
+				t.Errorf("rows = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
