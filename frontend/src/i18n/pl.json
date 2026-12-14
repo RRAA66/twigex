@@ -1848,6 +1848,7 @@
     "projects.grid_view.show_parent_task": "Pokaż zadanie nadrzędne",
     "projects.grid_view.delete_confirmantion": "Potwierdzenie usunięcia",
     "projects.grid_view.delete_confirmation_description": "Czy na pewno chcesz usunąć ten element? Tej operacji nie można cofnąć.",
+    "projects.grid_view.delete_lines_too": "one Zostanie też usunięty {count} wiersz. | few Zostaną też usunięte {count} wiersze. | many Zostanie też usuniętych {count} wierszy. | other Zostanie też usunięte {count} wiersza.",
     "projects.grid_view.failed_to_delete_item": "Nie udało się usunąć elementu",
     "projects.grid_view.no_permission_edit_fields": "Nie masz uprawnień, aby edytować pola",
     "projects.grid_view.no_permission_view_table": "Nie masz uprawnień, aby wyświetlić tę tabelę",

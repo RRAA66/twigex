@@ -2789,6 +2789,7 @@ func (a *API) initWorkspaceApps() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/preview", a.requireWorkspaceRoles(a.previewLinesConversion)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/convert", a.requireWorkspaceRoles(a.convertLines)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/unmark", a.requireWorkspaceRoles(a.unmarkLines)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/count", a.requireWorkspaceRoles(a.countLinesDeletedWith)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document", a.requireWorkspaceRoles(a.getDocumentState)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document/amend", a.requireWorkspaceRoles(a.amendDocument)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document/{move}", a.requireWorkspaceRoles(a.moveDocument)).Methods("POST")
@@ -2931,6 +2932,30 @@ func (a *API) previewLinesConversion(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) convertLines(w http.ResponseWriter, r *http.Request) {
 	a.linesConversion(w, r, a.app.ConvertLines)
+}
+
+func (a *API) countLinesDeletedWith(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+	count, appErr := a.app.CountLinesDeletedWith(r.Context(), params["id"], params["tid"], req.IDs, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]int{"count": count})
 }
 
 type linesConversionFunc func(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, user model.User) (*model.LinesConvertPreview, *model.AppError)

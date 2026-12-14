@@ -1848,6 +1848,7 @@
     "projects.grid_view.show_parent_task": "Rādīt vecāka uzdevumu",
     "projects.grid_view.delete_confirmantion": "Dzēšanas apstiprinājums",
     "projects.grid_view.delete_confirmation_description": "Vai tiešām vēlaties dzēst šo vienumu? Šo darbību nevar atsaukt.",
+    "projects.grid_view.delete_lines_too": "zero Tiks dzēstas arī {count} rindas. | one Tiks dzēsta arī {count} rinda. | other Tiks dzēstas arī {count} rindas.",
     "projects.grid_view.failed_to_delete_item": "Neizdevās dzēst vienumu",
     "projects.grid_view.no_permission_edit_fields": "Jums nav atļaujas rediģēt laukus",
     "projects.grid_view.no_permission_view_table": "Jums nav atļaujas skatīt šo tabulu",

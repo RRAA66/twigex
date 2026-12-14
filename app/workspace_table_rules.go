@@ -904,6 +904,59 @@ func (a *App) linesDeletedWith(ctx context.Context, user model.User, workspaceID
 	return lines, nil
 }
 
+// maxLinesCountRows bounds the rows one count of lines may name.
+const maxLinesCountRows = 1000
+
+// CountLinesDeletedWith is how many lines would go with the rows, and their
+// subtasks, if the user deleted them, for the delete dialog to say so.
+func (a *App) CountLinesDeletedWith(ctx context.Context, workspaceID, tableID string, taskIDs []string, user model.User) (int, *model.AppError) {
+	if len(taskIDs) > maxLinesCountRows {
+		return 0, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
+	if !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionDeleteTask, model.PermissionDeleteTask) {
+		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	tableName, isSingleSelect, err := a.Store.Workspace.GetTableMeta(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to get the table of a lines count", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		return 0, model.NewAppError("workspace.item_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	if isSingleSelect {
+		return 0, nil
+	}
+
+	all := slices.Clone(taskIDs)
+	for _, id := range taskIDs {
+		if appErr := a.requireTaskAccess(user, workspaceID, tableID, id); appErr != nil {
+			return 0, appErr
+		}
+
+		subtasks, err := a.Store.Workspace.GetSubtaskIDs(ctx, tableName, id, nil, model.SQLFilter{})
+		if err != nil {
+			tlog.Errorw("Failed to find the subtasks of a lines count", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+			return 0, model.NewAppError("workspace.item_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		all = append(all, subtasks...)
+	}
+
+	lines, err := a.Store.Workspace.GetLinesOf(ctx, tableID, all)
+	if err != nil {
+		tlog.Errorw("Failed to count the lines of rows", "workspace_id", workspaceID, "table_id", tableID, "error", err)
+		return 0, model.NewAppError("workspace.item_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	count := 0
+	for _, l := range lines {
+		count += len(l.TaskIDs)
+	}
+
+	return count, nil
+}
+
 // BackfillLinePositionDates dates the places that came before their parent's
 // date was kept with them, which lets a grid of lines read its page from an
 // index. It runs beside the server, and does nothing when none is left; until

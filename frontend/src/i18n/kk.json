@@ -1848,6 +1848,7 @@
     "projects.grid_view.show_parent_task": "Аталық тапсырманы көрсету",
     "projects.grid_view.delete_confirmantion": "Жоюды растау",
     "projects.grid_view.delete_confirmation_description": "Осы элементті жойғыңыз келетініне сенімдісіз бе? Бұл әрекетті кері қайтаруға болмайды.",
+    "projects.grid_view.delete_lines_too": "one Сонымен бірге {count} жол жойылады. | other Сонымен бірге {count} жол жойылады.",
     "projects.grid_view.failed_to_delete_item": "Элементті жою сәтсіз аяқталды",
     "projects.grid_view.no_permission_edit_fields": "Сізде өрістерді өңдеу рұқсаты жоқ",
     "projects.grid_view.no_permission_view_table": "Сізде осы кестені көру рұқсаты жоқ",

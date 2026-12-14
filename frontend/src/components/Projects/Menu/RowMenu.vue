@@ -15,9 +15,12 @@ SPDX-License-Identifier: AGPL-3.0-only
         :open="confirming"
         :title="t('projects.popover_menu.delete_title_item')"
         :message="
-            hasSubtasks
-                ? t('projects.popover_menu.delete_message_item_with_subtasks')
-                : t('projects.popover_menu.delete_message_item')
+            withLinesNote(
+                hasSubtasks
+                    ? t('projects.popover_menu.delete_message_item_with_subtasks')
+                    : t('projects.popover_menu.delete_message_item'),
+                linesNote,
+            )
         "
         :confirm-label="t('common.button.delete')"
         @confirm="deleteTask"
@@ -47,6 +50,7 @@ import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { withoutTask } from "@/utils/projects/rows";
+import { linesDeletedNote, withLinesNote } from "@/utils/projects/linesDeletedNote";
 
 // The menu of a task, a grid row or a board card: rename it or delete it.
 const props = defineProps({
@@ -64,6 +68,7 @@ const rolesStore = useWorkspaceRolesStore();
 const renaming = ref(false);
 const confirming = ref(false);
 const hasSubtasks = ref(false);
+const linesNote = ref("");
 const name = ref("");
 const target = ref(null);
 
@@ -114,6 +119,7 @@ async function openDelete() {
         hasSubtasks.value = false;
     }
 
+    linesNote.value = await linesDeletedNote(route.params.id, route.params.tid, [target.value.id]);
     confirming.value = true;
 }
 

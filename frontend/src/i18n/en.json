@@ -1848,6 +1848,7 @@
     "projects.grid_view.show_parent_task": "Show parent task",
     "projects.grid_view.delete_confirmantion": "Delete Confirmation",
     "projects.grid_view.delete_confirmation_description": "Are you sure you want to delete this item? This action cannot be undone.",
+    "projects.grid_view.delete_lines_too": "one This also deletes {count} line. | other This also deletes {count} lines.",
     "projects.grid_view.failed_to_delete_item": "Failed to delete item",
     "projects.grid_view.no_permission_edit_fields": "You don't have permission to edit fields",
     "projects.grid_view.no_permission_view_table": "You don't have permission to view this table",

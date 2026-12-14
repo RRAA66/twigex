@@ -1209,6 +1209,7 @@ import { useColumnResize } from "@/composables/projects/useColumnResize";
 import { useProgressiveRender } from "@/composables/useProgressiveRender";
 import { useLatestRequest } from "@/composables/useLatestRequest";
 import { flattenTaskTree } from "@/utils/projects/tree";
+import { linesDeletedNote, withLinesNote } from "@/utils/projects/linesDeletedNote";
 import { PRESET_LABELS } from "@/composables/projects/useTaskReportFilters";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { getStatusDisplayName, getStatusStyle } from "@/utils/projects/cells";
@@ -1227,7 +1228,7 @@ const showConfirm = ref(false);
 const deleteTitle = ref("");
 const deleteMessage = ref("");
 const deleteID = ref(null);
-const openDeleteConfirm = (itemId) => {
+const openDeleteConfirm = async (itemId) => {
     deleteID.value = itemId;
     deleteTitle.value = t.value("projects.grid_view.delete_confirmantion");
     const hasSubtasks = tableData.value.some(
@@ -1236,9 +1237,15 @@ const openDeleteConfirm = (itemId) => {
             String(row.id) !== String(itemId),
     );
 
-    deleteMessage.value = hasSubtasks
+    const message = hasSubtasks
         ? t.value("projects.popover_menu.delete_message_item_with_subtasks")
         : t.value("projects.grid_view.delete_confirmation_description");
+    const tableId = props.isDialog ? dialogTableID.value : route.params.tid;
+
+    deleteMessage.value = withLinesNote(
+        message,
+        await linesDeletedNote(route.params.id, tableId, [itemId]),
+    );
     showConfirm.value = true;
 };
 

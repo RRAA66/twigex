@@ -307,3 +307,28 @@ func TestARowRuleThatHidesAnOrderHidesItsLines(t *testing.T) {
 		}
 	}
 }
+
+// The delete dialog says how many lines go with the rows it deletes: those
+// of each order, none for a row that is no order, nor for an order with none.
+func TestTheLinesADeleteTakesAreCounted(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	ctx := context.Background()
+	empty := s.task(s.orders, "Empty order")
+
+	for _, tc := range []struct {
+		name    string
+		tableID string
+		ids     []string
+		want    int
+	}{
+		{"one order", s.orders, s.orderIDs[:1], 2},
+		{"both orders", s.orders, s.orderIDs, 4},
+		{"an order with no lines", s.orders, []string{empty}, 0},
+		{"a line", s.lines, s.lineIDs[:1], 0},
+	} {
+		got, appErr := s.a.CountLinesDeletedWith(ctx, s.ws, tc.tableID, tc.ids, s.boss)
+		if appErr != nil || got != tc.want {
+			t.Errorf("%s: %d lines, %v; want %d", tc.name, got, appErr, tc.want)
+		}
+	}
+}
