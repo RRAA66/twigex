@@ -1436,7 +1436,7 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 
 	r := a.mySubmissionsReader(ctx, *user, app)
 
-	return a.buildSessionDetail(ctx, *user, r.app, sessionID, r.scope, r.hidden)
+	return a.buildSessionDetail(ctx, *user, r.app, sessionID, r.scope, r.hidden, true)
 }
 
 // mySubmissionsReader reads the user's own submissions: the sections they
@@ -1517,7 +1517,7 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 		return nil, appErr
 	}
 
-	return a.buildSessionDetail(ctx, user, view.app, sessionID, view.rows, view.hidden)
+	return a.buildSessionDetail(ctx, user, view.app, sessionID, view.rows, view.hidden, false)
 }
 
 // Grid's row scope per app section, worked out once however many sessions
@@ -1535,13 +1535,17 @@ func (a *App) ownRowsOnly(user model.User) func(sec model.WorkspaceAppSection) m
 	}
 }
 
-func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool) (*model.SessionDetail, *model.AppError) {
+// buildSessionDetail reads one session; with appShown, only the fields the
+// app's fill page shows are listed and sent, as the user's own submissions
+// show them.
+func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *model.WorkspaceApp, sessionID string, ownRowsOnly func(sec model.WorkspaceAppSection) model.SQLFilter, hiddenBySection map[string]map[string]bool, appShown bool) (*model.SessionDetail, *model.AppError) {
 	loc, err := time.LoadLocation(a.resolveUserTimezone(user.ID))
 	if err != nil {
 		loc = time.UTC
 	}
 
 	r := a.newAppSessionReader(user, app, ownRowsOnly, hiddenBySection, loc)
+	r.appShown = appShown
 	ids, err := r.rowIDs(ctx, []string{sessionID})
 	if err != nil {
 		tlog.Errorw("Failed to get session rows", "session_id", sessionID, "error", err)
@@ -1557,14 +1561,15 @@ func (a *App) buildSessionDetail(ctx context.Context, user model.User, app *mode
 // the row as it is now, in loc, and the fields their role hides left out.
 // Each section's rows are read once for all the sessions.
 type appSessionReader struct {
-	a      *App
-	user   model.User
-	app    *model.WorkspaceApp
-	scope  func(sec model.WorkspaceAppSection) model.SQLFilter
-	hidden map[string]map[string]bool
-	loc    *time.Location
-	now    time.Time
-	tables map[string]*appSectionTable
+	a        *App
+	user     model.User
+	app      *model.WorkspaceApp
+	scope    func(sec model.WorkspaceAppSection) model.SQLFilter
+	hidden   map[string]map[string]bool
+	appShown bool
+	loc      *time.Location
+	now      time.Time
+	tables   map[string]*appSectionTable
 }
 
 // appSectionTable is a section's table, looked up once per reader; headers
@@ -1675,6 +1680,12 @@ func (r *appSessionReader) details(ctx context.Context, sessionIDs []string, ids
 		}
 
 		rows := r.sectionRows(ctx, sec, all)
+		headers := submissionFields(sec)
+		if r.appShown {
+			headers = appShownFields(sec)
+			keepOnlyFields(rows, headers)
+		}
+
 		for _, id := range sessionIDs {
 			sd := model.SessionDetailSection{
 				SectionID:   sec.ID,
@@ -1682,7 +1693,7 @@ func (r *appSessionReader) details(ctx context.Context, sessionIDs []string, ids
 				SectionType: sec.SectionType,
 				WorkspaceID: sec.WorkspaceID,
 				TableID:     sec.TableID,
-				Headers:     submissionFields(sec),
+				Headers:     headers,
 			}
 
 			for _, rowID := range ids.of(id, sec.ID) {
@@ -1716,6 +1727,38 @@ func submissionFields(sec model.WorkspaceAppSection) []model.WorkspaceAppSection
 	}
 
 	return fields
+}
+
+// appShownFields are the fields the app's fill page shows: those the builder
+// shows, and a section's totals, which its repeating section's footer shows.
+func appShownFields(sec model.WorkspaceAppSection) []model.WorkspaceAppSectionField {
+	totals := make(map[string]bool, len(sec.AggregationRules))
+	for _, rule := range sec.AggregationRules {
+		totals[rule.TargetField] = true
+	}
+
+	var fields []model.WorkspaceAppSectionField
+	for _, f := range sec.Fields {
+		if f.Visible || totals[f.HeaderName] {
+			f.Visible = true
+			fields = append(fields, f)
+		}
+	}
+
+	return fields
+}
+
+// keepOnlyFields drops from each row every value but its id and those of
+// fields.
+func keepOnlyFields(rows map[string]map[string]interface{}, fields []model.WorkspaceAppSectionField) {
+	keep := map[string]bool{"id": true}
+	for _, f := range fields {
+		keep[f.HeaderName] = true
+	}
+
+	for _, row := range rows {
+		maps.DeleteFunc(row, func(k string, _ interface{}) bool { return !keep[k] })
+	}
 }
 
 func (r *appSessionReader) table(sec model.WorkspaceAppSection) *appSectionTable {
