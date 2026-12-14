@@ -265,7 +265,7 @@ func (a *App) taskInScope(ctx context.Context, change projectChange, access inte
 // assignedOnly reports whether the user sees only the tasks assigned to them,
 // with no rule or record limit beside.
 func assignedOnly(scopes []model.RowScope) bool {
-	return len(scopes) == 1 && scopes[0].OwnerColumn == "assignee" && len(scopes[0].Conditions) == 0 && len(scopes[0].RecordLimits) == 0
+	return len(scopes) == 1 && scopes[0].OwnerColumn == "assignee" && len(scopes[0].Conditions) == 0 && len(scopes[0].RecordLimits) == 0 && scopes[0].LinesOf == ""
 }
 
 // linksToOwnTasksOnly reports whether a link field among headers leads to a

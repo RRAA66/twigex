@@ -6,9 +6,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store/sqlstore"
 )
@@ -190,5 +192,118 @@ func TestARowNamesNoFieldTheRoleHides(t *testing.T) {
 
 	if locked == 0 {
 		t.Error("no row the clerk sees has locked fields, so the test shows nothing")
+	}
+}
+
+// orderRuleRoles gives the clerk and the viewer a row rule on the orders,
+// showing only the one named shown, and no rule on the lines.
+type orderRuleRoles struct {
+	inner  *limitedRoles
+	orders string
+	shown  string
+}
+
+func (r orderRuleRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	access := r.inner.Resolve(in)
+	if slices.ContainsFunc(in.Roles, func(role model.ProjectWorkspaceRole) bool { return role.Name == "clerk" || role.Name == "user" }) {
+		return orderRuleAccess{WorkspaceAccess: access, orders: r.orders, shown: r.shown}
+	}
+
+	return access
+}
+
+type orderRuleAccess struct {
+	interfaces.WorkspaceAccess
+	orders string
+	shown  string
+}
+
+func (o orderRuleAccess) RowScopes(tableID string) []model.RowScope {
+	if tableID != o.orders {
+		return nil
+	}
+
+	return []model.RowScope{{Conditions: []model.RowCondition{{Field: "name", RecordIDs: []string{o.shown}}}}}
+}
+
+// A row rule that hides an order hides its lines too, wherever the clerk
+// reads them: the grid, one row, the changes sent, a footer and a rollup, and the
+// viewer, under the same rule, in their own submissions. Lines of the orders they see, and a line with no order, stay.
+func TestARowRuleThatHidesAnOrderHidesItsLines(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	preferences, err := sqlstore.NewPreferencesRepository(s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.Store.Preferences = preferences
+	s.a.WorkspaceRoles = orderRuleRoles{inner: s.a.WorkspaceRoles.(*limitedRoles), orders: s.orders, shown: "Order 1"}
+	ctx := context.Background()
+	copied := s.field(s.lines, "calculations", "", "Qty copy", &model.FormulaSpec{Type: "expression", Source: "[" + s.qty + "]"})
+	loose := s.task(s.lines, "Loose line")
+	s.set(s.boss, s.lines, loose, s.qty, "1")
+
+	seen, hiddenLine := s.lineIDs[:2], s.lineIDs[2]
+	want := append(slices.Clone(seen), loose)
+	slices.Sort(want)
+
+	grid := s.load(s.clerk, s.lines)
+	if got := slices.Sorted(maps.Keys(grid)); !slices.Equal(got, want) {
+		t.Errorf("the clerk's grid of lines = %v, want the first order's %v and the loose line", got, seen)
+	}
+
+	if _, _, appErr := s.a.GetItemForTableByID(ctx, s.ws, s.lines, hiddenLine, s.clerk); appErr == nil {
+		t.Error("the clerk read a line of an order the rule hides")
+	}
+
+	footer, appErr := s.a.GetFilteredTableFooter(ctx, s.ws, s.lines, "", model.FilterPayload{}, s.clerk)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if got := fmt.Sprint(footer[copied]); got != "5" {
+		t.Errorf("the clerk's footer of the qty copy = %s, want 5 for the 3 lines they see (%v)", got, footer)
+	}
+
+	product := s.addProducts("Widget")[0]
+	sold := s.shown[s.products][2]
+	if got := fmt.Sprint(s.load(s.clerk, s.products)[product][sold]); got != "4" {
+		t.Errorf("the clerk's rollup of the product's qty = %s, want 4 for the 2 lines they see", got)
+	}
+
+	s.heard(s.clerk)
+	s.set(s.boss, s.lines, hiddenLine, s.qty, "7")
+	for _, change := range s.heard(s.clerk) {
+		task, _ := change["task"].(map[string]any)
+		if fmt.Sprint(task["id"]) == hiddenLine || fmt.Sprint(change["task_id"]) == hiddenLine {
+			t.Errorf("the clerk was sent a change to a line of a hidden order: %v", change)
+		}
+	}
+
+	app, orders, lines := s.shownOrderApp()
+	s.submitShown(app, orders, lines, s.boss)
+	sessions, appErr := s.a.GetMyAppSubmissions(ctx, app.PublicToken, &s.boss)
+	if appErr != nil || len(sessions) != 1 {
+		t.Fatalf("boss's sessions = %v, %v", sessions, appErr)
+	}
+
+	_, err = s.db.Exec("UPDATE workspace_app_sessions SET submitted_by = ? WHERE id = ?", s.viewer.ID, sessions[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	detail, appErr := s.a.GetMyAppSubmission(ctx, app.PublicToken, sessions[0].ID, &s.viewer)
+	if appErr != nil {
+		t.Fatalf("the viewer's submission: %v", appErr)
+	}
+
+	if len(detail.Sections) == 0 {
+		t.Fatal("the viewer's submission has no sections, so the test shows nothing")
+	}
+
+	for _, sec := range detail.Sections {
+		if len(sec.Tasks) > 0 {
+			t.Errorf("the viewer's submission shows %s %v of an order the rule hides", sec.SectionName, sec.Tasks)
+		}
 	}
 }

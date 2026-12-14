@@ -563,7 +563,7 @@ func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID 
 
 	var filters []model.SQLFilter
 	for _, scope := range scopes {
-		filter := a.oneScopeFilter(scope, userID, tableID)
+		filter := a.oneScopeFilter(access, scope, userID, tableID)
 		if filter.SQL == "" {
 			return model.SQLFilter{}
 		}
@@ -585,7 +585,7 @@ func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID 
 	return model.SQLFilter{SQL: "(" + strings.Join(parts, " OR ") + ")", Args: args}
 }
 
-func (a *App) oneScopeFilter(scope model.RowScope, userID, tableID string) model.SQLFilter {
+func (a *App) oneScopeFilter(access interfaces.WorkspaceAccess, scope model.RowScope, userID, tableID string) model.SQLFilter {
 	var filter model.SQLFilter
 	if scope.OwnerColumn == "assignee" || scope.OwnerColumn == "created_by" {
 		filter = model.SQLFilter{SQL: "`" + scope.OwnerColumn + "` = ?", Args: []any{userID}}
@@ -602,6 +602,10 @@ func (a *App) oneScopeFilter(scope model.RowScope, userID, tableID string) model
 
 	if len(limits) > 0 {
 		filter = filter.And(a.recordLimitFilter(tableID, limits))
+	}
+
+	if scope.LinesOf != "" {
+		filter = filter.And(a.lineParentFilter(access, userID, tableID, scope.LinesOf, scope.LinesLink))
 	}
 
 	return filter
@@ -7208,7 +7212,7 @@ func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAcces
 	}
 
 	if a.WorkspaceRoles != nil {
-		return a.withRevealingFields(in, a.WorkspaceRoles.Resolve(in))
+		return a.withLineParents(a.withRevealingFields(in, a.WorkspaceRoles.Resolve(in)))
 	}
 
 	return newBasicAccess(in)

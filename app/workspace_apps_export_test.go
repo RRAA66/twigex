@@ -69,6 +69,10 @@ func (f *fakeAppExportStore) IsMember(string, string) (bool, error) {
 	return !f.notMember, nil
 }
 
+func (f *fakeAppExportStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return nil, nil
+}
+
 func (f *fakeAppExportStore) UserHasAnyGroupAccess(string, string) (bool, error) {
 	return false, nil
 }

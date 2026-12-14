@@ -260,6 +260,10 @@ func (f *fakeAppSubmitStore) IsMember(workspaceID string, userID string) (bool, 
 	return f.workspaceMembers[userID], nil
 }
 
+func (f *fakeAppSubmitStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return nil, nil
+}
+
 func (f *fakeAppSubmitStore) IsAppMember(_ context.Context, _ string, userID string) (bool, int, error) {
 	level, ok := f.appMembers[userID]
 	return ok, level, nil

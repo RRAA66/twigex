@@ -86,6 +86,10 @@ type RowScope struct {
 	OwnerColumn  string
 	Conditions   []RowCondition
 	RecordLimits map[string][]string
+	// LinesOf is the table a lines table is marked as the lines of, and
+	// LinesLink its link to it: a line shows only when its parent does.
+	LinesOf   string
+	LinesLink string
 }
 
 const (
