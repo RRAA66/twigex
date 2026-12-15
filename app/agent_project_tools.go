@@ -214,7 +214,7 @@ func (a *App) listMyProjectsTool() agentFuncTool {
 					Tables:      []agentTable{},
 				}
 
-				tables, appErr := a.GetWorkspaceTables(workspace.ID, user, "nav", 0, 0)
+				tables, appErr := a.GetWorkspaceTables(ctx, workspace.ID, user, "nav", 0, 0)
 				if appErr == nil {
 					for _, table := range tables {
 						// A select column keeps its options in a table of

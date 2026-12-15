@@ -680,7 +680,7 @@ func (n *agentApprovalNames) tableName(tableID string) (string, bool) {
 		return tableID, true
 	}
 
-	tables, appErr := n.app.GetWorkspaceTables(projectID, n.user, "nav", 0, 0)
+	tables, appErr := n.app.GetWorkspaceTables(n.ctx, projectID, n.user, "nav", 0, 0)
 	if appErr != nil {
 		return tableID, true
 	}
