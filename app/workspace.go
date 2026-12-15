@@ -4887,11 +4887,9 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 	a.publishProjectChange(ctx, projectChange{kind: "field_formula_updated", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_name": fieldName, "formula": formula}})
 
-	if _, rollup := formula.Rollup(); !rollup {
-		if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && engine.has(fieldName) {
-			fields := engine.readers(fieldName)
-			a.refreshStoredValues(ctx, workspaceID, tableID, append(fields, a.setFieldsReading(ctx, tableID, fields)...))
-		}
+	if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && (engine.has(fieldName) || engine.rollupOf(fieldName) != nil) {
+		fields := engine.readers(fieldName)
+		a.refreshStoredValues(ctx, workspaceID, tableID, append(fields, a.setFieldsReading(ctx, tableID, fields)...))
 	}
 
 	return nil

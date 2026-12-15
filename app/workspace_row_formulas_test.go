@@ -253,6 +253,21 @@ func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForRollups(t *testing.
 	}
 }
 
+// A server whose lookups or rollups changed formula without storing what
+// reads them again stores its row formulas once more, so those are right.
+func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreAfterLookupAndRollupChanges(t *testing.T) {
+	a, s := rowFormulaApp()
+	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups",
+		"app_row_formulas_stored_with_name", "app_row_formulas_stored_with_built_in_columns", "app_row_formulas_stored_with_rollups"}}
+
+	a.StoreRowFormulasOnce()
+	a.StoreRowFormulasOnce()
+
+	if got := len(s.refreshed["t-orders"]); got != 1 {
+		t.Errorf("the row formulas were stored %d times, want once", got)
+	}
+}
+
 // oneRollupStore gives its rollup's value for the row r1.
 type oneRollupStore struct {
 	fakeDocumentStore
