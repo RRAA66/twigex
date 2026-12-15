@@ -25,7 +25,7 @@ func clientConfigApp(knowledgeGraph bool) *App {
 func TestClientConfigSendsFeatureFlagsToSignedInUsers(t *testing.T) {
 	a := clientConfigApp(true)
 
-	clientConfig := a.GetClientConfig(true)
+	clientConfig := a.GetClientConfig(&model.User{ID: "user-a"})
 
 	flags, ok := clientConfig["FeatureFlags"].(map[string]bool)
 	if !ok {
@@ -40,7 +40,7 @@ func TestClientConfigSendsFeatureFlagsToSignedInUsers(t *testing.T) {
 func TestClientConfigHidesFeatureFlagsFromAnonymousUsers(t *testing.T) {
 	a := clientConfigApp(true)
 
-	clientConfig := a.GetClientConfig(false)
+	clientConfig := a.GetClientConfig(nil)
 
 	if _, ok := clientConfig["FeatureFlags"]; ok {
 		t.Fatalf("want no FeatureFlags for anonymous users, got %v", clientConfig["FeatureFlags"])
@@ -50,17 +50,17 @@ func TestClientConfigHidesFeatureFlagsFromAnonymousUsers(t *testing.T) {
 func TestClientConfigSaysWhetherTheEnterpriseModuleIsPresent(t *testing.T) {
 	a := clientConfigApp(false)
 
-	if got := a.GetClientConfig(true)["EnterpriseModule"]; got != false {
+	if got := a.GetClientConfig(&model.User{ID: "user-a"})["EnterpriseModule"]; got != false {
 		t.Fatalf("want EnterpriseModule false without the module, got %v", got)
 	}
 
-	if _, ok := a.GetClientConfig(false)["EnterpriseModule"]; ok {
+	if _, ok := a.GetClientConfig(nil)["EnterpriseModule"]; ok {
 		t.Fatal("want no EnterpriseModule for anonymous users")
 	}
 
 	a.WorkspaceRoles = enterpriseRoles{}
 
-	if got := a.GetClientConfig(true)["EnterpriseModule"]; got != true {
+	if got := a.GetClientConfig(&model.User{ID: "user-a"})["EnterpriseModule"]; got != true {
 		t.Fatalf("want EnterpriseModule true with the module, got %v", got)
 	}
 }
