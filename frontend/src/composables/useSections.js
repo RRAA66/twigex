@@ -64,10 +64,6 @@ export function useSections() {
     const permissionsStore = usePermissionsStore();
 
     function show(item) {
-        if (item.name === "collimato" && settingsStore.collimatoStatus != true) {
-            return false;
-        }
-
         if (item.name === "graph" && !settingsStore.isFeatureEnabled("KnowledgeGraph")) {
             return false;
         }
@@ -92,6 +88,10 @@ export function useSections() {
     });
 
     function isActive(item) {
+        if (route.meta.section === item.name) {
+            return true;
+        }
+
         return route.matched[1]?.name == item.name;
     }
 
