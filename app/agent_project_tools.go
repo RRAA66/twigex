@@ -55,15 +55,16 @@ func (a *App) agentProjectTools() []agentTool {
 		{tool: a.createTaskTool(), onByDefault: false, changesData: true},
 		{tool: a.updateTaskTool(), onByDefault: false, changesData: true},
 		{tool: a.commentOnTaskTool(), onByDefault: false, changesData: true},
+		{tool: a.addProjectMembersTool(), onByDefault: false, changesData: true},
 	}
 }
 
-func agentTimeFromNumber(value int64) string {
+func agentTimeFromNumber(value int64, location *time.Location) string {
 	if value > agentMillisecondsAfter {
-		return agentTimeFromMilliseconds(value)
+		return agentTimeFromMilliseconds(value, location)
 	}
 
-	return agentTimeFromSeconds(value)
+	return agentTimeFromSeconds(value, location)
 }
 
 // The task fields that hold a person's id, and those that hold a moment as
@@ -78,7 +79,7 @@ var (
 // People are named next to their id, options such as the status by their
 // name, and dates and moments are written as dates, so the model does not
 // have to look them up or work them out.
-func agentTaskFields(row map[string]interface{}, people map[string]string) map[string]any {
+func agentTaskFields(row map[string]interface{}, people map[string]string, location *time.Location) map[string]any {
 	fields := map[string]any{}
 
 	for name, value := range row {
@@ -100,7 +101,7 @@ func agentTaskFields(row map[string]interface{}, people map[string]string) map[s
 		if slices.Contains(agentTaskMomentFields, name) {
 			seconds, err := strconv.ParseInt(fmt.Sprint(value), 10, 64)
 			if err == nil && seconds > 0 {
-				fields[name] = agentTimeFromNumber(seconds)
+				fields[name] = agentTimeFromNumber(seconds, location)
 			}
 
 			continue
@@ -112,7 +113,7 @@ func agentTaskFields(row map[string]interface{}, people map[string]string) map[s
 			continue
 
 		case time.Time:
-			fields[name] = agentTaskTime(typed)
+			fields[name] = agentTaskTime(typed, location)
 			continue
 
 		case string:
@@ -155,7 +156,7 @@ func agentOptionName(field string, option *model.TaskOrderField) string {
 }
 
 // agentTaskTime writes a day, such as a due date, as the day alone.
-func agentTaskTime(moment time.Time) string {
+func agentTaskTime(moment time.Time, location *time.Location) string {
 	utc := moment.UTC()
 
 	isDay := utc.Hour() == 0 && utc.Minute() == 0 && utc.Second() == 0 && utc.Nanosecond() == 0
@@ -163,7 +164,7 @@ func agentTaskTime(moment time.Time) string {
 		return utc.Format(time.DateOnly)
 	}
 
-	return utc.Format(time.RFC3339)
+	return moment.In(location).Format(agentTimeLayout)
 }
 
 // agentTaskPeople names the people the tasks are assigned to or made by.
@@ -216,6 +217,16 @@ func (a *App) listMyProjectsTool() agentFuncTool {
 				tables, appErr := a.GetWorkspaceTables(ctx, workspace.ID, user, "nav", 0, 0)
 				if appErr == nil {
 					for _, table := range tables {
+						// A select column keeps its options in a table of
+						// its own, and a link column its links; neither
+						// holds tasks.
+						isOptionTable := table.SingleSelect
+						isLinkTable := table.Linked && table.DisplayName.String == ""
+
+						if isOptionTable || isLinkTable {
+							continue
+						}
+
 						projectTable := agentTable{
 							ID:   table.ID,
 							Name: agentTableName(table),
@@ -285,10 +296,12 @@ func (a *App) listTasksTool() agentFuncTool {
 			}
 
 			people := a.agentTaskPeople(rows)
+			titles := a.agentColumnTitles(ctx, user, projectID, tableID)
 			tasks := []map[string]any{}
 
 			for _, row := range rows {
-				tasks = append(tasks, agentTaskFields(row, people))
+				fields := agentTaskFields(row, people, agentClockOf(ctx, user).location)
+				tasks = append(tasks, agentFieldsByTitle(fields, titles))
 			}
 
 			tasksOutput, err := toolOutput(tasks)
@@ -301,7 +314,7 @@ func (a *App) listTasksTool() agentFuncTool {
 			}
 
 			names := a.agentTaskNames(ctx, user, projectID, tableID, people)
-			today := time.Now().In(agentUserLocation(user))
+			today := time.Now().In(agentClockOf(ctx, user).location)
 			rowsCut := len(table.DataBase) > len(rows)
 			tasksLeft := table.RootTotal > topLevelTaskCount(table.DataBase)
 			maybeMore := rowsCut || tasksLeft
@@ -409,10 +422,12 @@ func (a *App) getTaskTool() agentFuncTool {
 			}
 
 			people := a.agentTaskPeople(append([]map[string]any{task}, subtaskRows...))
+			titles := a.agentColumnTitles(ctx, user, projectID, tableID)
 			subtasks := []map[string]any{}
 
 			for _, row := range subtaskRows {
-				subtasks = append(subtasks, agentTaskFields(row, people))
+				fields := agentTaskFields(row, people, agentClockOf(ctx, user).location)
+				subtasks = append(subtasks, agentFieldsByTitle(fields, titles))
 			}
 
 			comments, appErr := a.GetTaskComments(ctx, projectID, tableID, taskID, user)
@@ -420,10 +435,12 @@ func (a *App) getTaskTool() agentFuncTool {
 				comments = []model.TaskComment{}
 			}
 
+			taskFields := agentTaskFields(task, people, agentClockOf(ctx, user).location)
+
 			result := map[string]any{
-				"task":     agentTaskFields(task, people),
+				"task":     agentFieldsByTitle(taskFields, titles),
 				"subtasks": subtasks,
-				"comments": a.agentTaskComments(comments),
+				"comments": a.agentTaskComments(comments, agentClockOf(ctx, user).location),
 			}
 
 			return toolOutput(result)
@@ -431,9 +448,14 @@ func (a *App) getTaskTool() agentFuncTool {
 	)
 }
 
-func (a *App) agentTaskComments(comments []model.TaskComment) []agentTaskComment {
+// agentTaskComments leaves out the activity lines the task page shows among
+// the comments, such as "task_created", which say nothing a person wrote.
+func (a *App) agentTaskComments(comments []model.TaskComment, location *time.Location) []agentTaskComment {
 	comments = slices.DeleteFunc(slices.Clone(comments), func(comment model.TaskComment) bool {
-		return strings.TrimSpace(comment.Content) == ""
+		isActivity := comment.ActivityType != ""
+		isEmpty := strings.TrimSpace(comment.Content) == ""
+
+		return isActivity || isEmpty
 	})
 
 	slices.SortFunc(comments, func(first model.TaskComment, second model.TaskComment) int {
@@ -456,7 +478,7 @@ func (a *App) agentTaskComments(comments []model.TaskComment) []agentTaskComment
 	for _, comment := range comments {
 		agentComment := agentTaskComment{
 			Author: names[comment.UserID],
-			Time:   agentTimeFromNumber(comment.CreatedAt),
+			Time:   agentTimeFromNumber(comment.CreatedAt, location),
 			Text:   shortenForAgent(comment.Content),
 		}
 
@@ -495,7 +517,7 @@ func (a *App) listMyTasksTool() agentFuncTool {
 				tasks := []map[string]any{}
 
 				for _, row := range section.Tasks {
-					tasks = append(tasks, agentTaskFields(row, people))
+					tasks = append(tasks, agentTaskFields(row, people, agentClockOf(ctx, user).location))
 				}
 
 				agentSection := map[string]any{
@@ -668,8 +690,10 @@ func (a *App) createTaskTool() agentFuncTool {
 				return "", err
 			}
 
+			assigneeID := strings.TrimSpace(values.AssigneeID)
+
 			fields := model.NewTaskFields{
-				Assignee:    strings.TrimSpace(values.AssigneeID),
+				Assignee:    assigneeID,
 				DueDate:     model.TaskDay(strings.TrimSpace(values.DueDate)),
 				Description: strings.TrimSpace(values.Description),
 			}
@@ -678,7 +702,7 @@ func (a *App) createTaskTool() agentFuncTool {
 
 			task, appErr := a.CreateWorkspaceTask(ctx, projectID, tableID, name, "", "", fields, user, parentTaskID)
 			if appErr != nil {
-				return "", agentToolError(appErr)
+				return "", a.agentAssigneeError(ctx, projectID, assigneeID, appErr)
 			}
 
 			people := a.agentTaskPeople([]map[string]any{*task})
@@ -689,7 +713,7 @@ func (a *App) createTaskTool() agentFuncTool {
 				return "", fmt.Errorf("the task %s was created, but its columns were not all set (set: %s): %w", taskID, strings.Join(set, ", "), err)
 			}
 
-			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task, people), "columns_set": set})
+			return toolOutput(map[string]any{"result": "created", "task": agentTaskFields(*task, people, agentClockOf(ctx, user).location), "columns_set": set})
 		},
 	)
 }
@@ -803,6 +827,11 @@ func (a *App) updateTaskTool() agentFuncTool {
 
 			for _, change := range changes {
 				_, appErr := a.UpdateWorkspaceTask(ctx, projectID, tableID, taskID, change.field, change.value, user, "", false)
+				if appErr != nil && change.field == "assignee" {
+					reason := a.agentAssigneeError(ctx, projectID, change.value, appErr)
+					return "", agentTaskChangeError(change.field, changed, reason)
+				}
+
 				if appErr != nil {
 					return "", agentTaskUpdateError(change.field, changed, appErr)
 				}
@@ -822,6 +851,27 @@ func (a *App) updateTaskTool() agentFuncTool {
 	)
 }
 
+// agentAssigneeError explains a refusal the task code gives only as
+// "request.invalid" when the person is not a project member, so the model is
+// told the reason instead of guessing it. The task code checks the user's own
+// access first, so this never tells who is in a project the user cannot open.
+func (a *App) agentAssigneeError(ctx context.Context, projectID string, personID string, appErr *model.AppError) error {
+	isInvalid := appErr.ID == "request.invalid"
+	if !isInvalid || personID == "" {
+		return agentToolError(appErr)
+	}
+
+	members, err := a.Store.Workspace.GetMemberUserIDs(ctx, projectID, []string{personID})
+	if err != nil || len(members) > 0 {
+		return agentToolError(appErr)
+	}
+
+	names := a.agentUserNames([]string{personID})
+	name := nameOrID(names, personID)
+
+	return fmt.Errorf("%s is not a member of this project, and only members can be assigned", name)
+}
+
 func agentTaskColumnsField() map[string]any {
 	return map[string]any{
 		"type":        "object",
@@ -832,13 +882,15 @@ func agentTaskColumnsField() map[string]any {
 // Each field is saved on its own, so when one fails the model is told which
 // ones were already changed and need no second try.
 func agentTaskUpdateError(field string, changed []string, appErr *model.AppError) error {
-	reason := agentToolError(appErr).Error()
+	return agentTaskChangeError(field, changed, agentToolError(appErr))
+}
 
+func agentTaskChangeError(field string, changed []string, reason error) error {
 	if len(changed) == 0 {
-		return fmt.Errorf("%s was not changed: %s", field, reason)
+		return fmt.Errorf("%s was not changed: %w", field, reason)
 	}
 
-	return fmt.Errorf("%s was not changed: %s. Already changed: %s", field, reason, strings.Join(changed, ", "))
+	return fmt.Errorf("%s was not changed: %w. Already changed: %s", field, reason, strings.Join(changed, ", "))
 }
 
 func (a *App) agentTaskStatusID(ctx context.Context, user model.User, projectID string, tableID string, wanted string) (string, error) {
@@ -920,6 +972,100 @@ func (a *App) commentOnTaskTool() agentFuncTool {
 			}
 
 			return toolOutput(map[string]string{"result": "commented"})
+		},
+	)
+}
+
+func (a *App) addProjectMembersTool() agentFuncTool {
+	type input struct {
+		ProjectID string   `json:"project_id"`
+		PersonIDs []string `json:"person_ids"`
+	}
+
+	return newAgentTool(
+		"add_project_members",
+		"Adds people to a project, so tasks can be assigned to them. The user must be allowed to add members to that project. Only when the user asks to add them; if an assignment fails because someone is not a member, ask the user first.",
+		objectSchema(map[string]any{
+			"project_id": textField("The project id from list_my_projects."),
+			"person_ids": textListField("The ids of the people to add, from find_people."),
+		}, "project_id", "person_ids"),
+		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
+			err := a.requireAgentPermission(user, model.ProjectSectionPermissions.PermissionViewProjects)
+			if err != nil {
+				return "", err
+			}
+
+			values := input{}
+
+			err = readToolInput(inputJSON, &values)
+			if err != nil {
+				return "", err
+			}
+
+			projectID, err := requireToolText(values.ProjectID, "project_id")
+			if err != nil {
+				return "", err
+			}
+
+			personIDs := uniqueValues(values.PersonIDs)
+			if len(personIDs) == 0 {
+				return "", errors.New("person_ids is required")
+			}
+
+			// Checked before anything is read, so the reply never tells who
+			// is in a project the user may not add members to.
+			canAdd := a.ProjectWorkspaceHasPermission(user, projectID, model.PermissionAddMemberToWorkspace)
+			if !canAdd {
+				return "", errAgentToolNotFound
+			}
+
+			names := a.agentUserNames(personIDs)
+
+			for _, personID := range personIDs {
+				if names[personID] == "" {
+					return "", fmt.Errorf("there is no person with the id %s; find them with find_people", personID)
+				}
+			}
+
+			members, storeErr := a.Store.Workspace.GetMemberUserIDs(ctx, projectID, personIDs)
+			if storeErr != nil {
+				return "", errors.New("could not check the project's members")
+			}
+
+			newIDs := []string{}
+
+			for _, personID := range personIDs {
+				if !slices.Contains(members, personID) {
+					newIDs = append(newIDs, personID)
+				}
+			}
+
+			if len(newIDs) > 0 {
+				_, appErr := a.AddMemberToWorkspace(projectID, newIDs, user)
+				if appErr != nil {
+					return "", agentToolError(appErr)
+				}
+			}
+
+			added := []string{}
+
+			for _, personID := range newIDs {
+				added = append(added, names[personID])
+			}
+
+			alreadyMembers := []string{}
+
+			for _, personID := range members {
+				alreadyMembers = append(alreadyMembers, names[personID])
+			}
+
+			result := map[string]any{
+				"result":          "added",
+				"added":           added,
+				"already_members": alreadyMembers,
+			}
+
+			return toolOutput(result)
 		},
 	)
 }
