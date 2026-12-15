@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/twigex/twigex/model"
@@ -123,7 +124,7 @@ func (a *App) listGraphTypesTool() agentFuncTool {
 func (a *App) listGraphDatasetsTool() agentFuncTool {
 	return newAgentTool(
 		"list_graph_datasets",
-		"Lists the datasets an entity type can be made from, with the ids of their fields. Use query_dataset first to check that a key field is unique enough, for example by comparing a count with a count of distinct values.",
+		"Lists the datasets an entity type can be made from, with their workspace, the connection each reads and the ids of their fields. Use query_dataset first to check that a key field is unique enough, for example by comparing a count with a count of distinct values.",
 		objectSchema(map[string]any{}),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			choices, appErr := a.GetGraphDatasetChoices(ctx, user)
@@ -131,9 +132,33 @@ func (a *App) listGraphDatasetsTool() agentFuncTool {
 				return "", agentToolError(appErr)
 			}
 
-			return toolOutput(choices)
+			connectionsByWorkspace := map[string]map[string]string{}
+			datasets := []agentGraphDataset{}
+
+			for _, choice := range choices {
+				connections, read := connectionsByWorkspace[choice.WorkspaceID]
+				if !read {
+					connections = a.agentDatasetConnections(user, choice.WorkspaceID)
+					connectionsByWorkspace[choice.WorkspaceID] = connections
+				}
+
+				dataset := agentGraphDataset{
+					GraphDatasetChoice: choice,
+					Connection:         connections[choice.Name],
+				}
+
+				datasets = append(datasets, dataset)
+			}
+
+			return toolOutput(datasets)
 		},
 	)
+}
+
+type agentGraphDataset struct {
+	model.GraphDatasetChoice
+
+	Connection string `json:"connection,omitempty"`
 }
 
 func (a *App) searchGraphEntitiesTool() agentFuncTool {
@@ -249,7 +274,7 @@ func (a *App) createGraphEntityTypeTool() agentFuncTool {
 
 	return newAgentTool(
 		"create_graph_entity_type",
-		"Creates a knowledge graph entity type from a dataset: rows with the same key field value are one entity, named by the title field. Only when the user asks about the knowledge graph; it does not change projects or their tables.",
+		"Creates a knowledge graph entity type from a dataset: rows with the same key field value are one entity, named by the title field. Only when the user asks about the knowledge graph; it does not change projects or their tables. The key must be unique per row, such as the table's id: a name or email merges different rows and cannot be linked from other tables' id columns. A dataset's id is often hidden as its primary key and then missing from list_graph_datasets; show it first with edit_dataset show_fields, which the user approves, and say that it then also shows in charts.",
 		objectSchema(properties, "key", "name", "dataset_id", "key_field_id", "title_field_id"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -384,6 +409,24 @@ func (a *App) updateGraphEntityTypeTool() agentFuncTool {
 			typeID, err := requireToolText(values.TypeID, "type_id")
 			if err != nil {
 				return "", err
+			}
+
+			changes := []string{
+				values.Name,
+				values.PluralName,
+				values.TitleFieldID,
+				values.Color,
+				values.Icon,
+				values.Description,
+				values.Status,
+			}
+
+			hasChange := slices.ContainsFunc(changes, func(value string) bool {
+				return strings.TrimSpace(value) != ""
+			})
+
+			if !hasChange {
+				return "", errors.New("give at least one field to change")
 			}
 
 			current, err := a.agentGraphEntityType(ctx, user, typeID)
