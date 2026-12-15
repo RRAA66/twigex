@@ -2753,7 +2753,7 @@
     "projects.create_role.per_table.action.edit_locked_fields": "Rediģēt bloķētos laukus",
     "projects.create_role.per_table.action.created_only": "Rādīt tikai pašu izveidotos uzdevumus",
     "projects.create_role.apps.title": "Piekļuve lietotnēm",
-    "projects.create_role.apps.description": "Pēc noklusējuma šī loma var atvērt visas lietotnes. Pārslēdziet uz Pielāgots, lai izvēlētos, kuras lietotnes tā redz, un augstāko sadaļu līmeni, ko tā redz. Iesniegšana seko lomas tabulu atļaujām: sadaļu var iesniegt, ja loma var veidot uzdevumus šajā tabulā. Ikviens, kas Režģī redz lietotnes tabulas, redz arī tās iesniegumus — tikai tās rindas un laukus, ko Režģis viņam rāda —, arī tad, ja lietotne šeit nav atzīmēta.",
+    "projects.create_role.apps.description": "Pēc noklusējuma šī loma var atvērt visas lietotnes. Pārslēdziet uz Pielāgots, lai izvēlētos, kuras lietotnes tā redz. Iesniegšana seko lomas tabulu atļaujām: sadaļu var iesniegt, ja loma var veidot uzdevumus šajā tabulā. Ikviens, kas Režģī redz lietotnes tabulas, redz arī tās iesniegumus — tikai tās rindas un laukus, ko Režģis viņam rāda —, arī tad, ja lietotne šeit nav atzīmēta.",
     "projects.create_role.apps.all_apps": "Visas lietotnes",
     "projects.create_role.apps.custom": "Pielāgots",
     "projects.create_role.apps.app_header": "Lietotne",
