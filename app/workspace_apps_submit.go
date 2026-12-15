@@ -301,6 +301,10 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 		fields := maps.Clone(sec.Fields)
 		maps.DeleteFunc(fields, func(col string, _ interface{}) bool { return section.fillsParentLink(col, parentTables) })
 
+		if section.SectionType == "repeating" && section.blankLine(fields) {
+			continue
+		}
+
 		row := &appSubmitRow{section: section, fields: fields}
 		if row.fields == nil {
 			row.fields = map[string]interface{}{}
@@ -463,6 +467,19 @@ func (a *App) checkAppRowValues(ctx context.Context, user model.User, section *a
 	}
 
 	return nil
+}
+
+// blankLine is a repeating row nothing was typed in; the submission leaves it
+// out. What a calculation gave the client does not count.
+func (s *appSubmitSection) blankLine(sent map[string]interface{}) bool {
+	typed := make(map[string]interface{}, len(sent))
+	for name, value := range sent {
+		if s.fieldTypes[name] != "calculations" {
+			typed[name] = value
+		}
+	}
+
+	return !hasAnswers([]model.AppSectionSubmit{{Fields: typed}})
 }
 
 // answers keeps what the submitter may answer and the app shows them, with

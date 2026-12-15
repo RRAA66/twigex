@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
     <div class="space-y-4">
         <div v-for="(row, rowIdx) in rows" :key="rowIdx" class="space-y-4">
-            <div v-if="rowIdx > 0" class="flex items-center gap-x-2">
+            <div class="flex items-center gap-x-2">
                 <div class="flex-1 border-t border-dashed border-gray-200" />
                 <button
                     type="button"

@@ -2537,3 +2537,35 @@ func TestSubmitPublicApp_AcceptsANameOrANameRule(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmitPublicApp_LeavesOutABlankRepeatingRow(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
+		},
+	}
+	ws := &fakeAppSubmitStore{app: app}
+	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
+
+	req := model.AppSubmitRequest{
+		Sections: []model.AppSectionSubmit{
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+			{SectionID: "sec-rep", TableID: "t-items", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": " ", "note": nil}},
+		},
+	}
+	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	for _, row := range ws.rows {
+		if row["_table"] == "t-items" {
+			t.Errorf("a blank repeating row was inserted: %v", row)
+		}
+	}
+
+	if len(ws.rows) != 1 {
+		t.Errorf("inserted %d rows, want the order only", len(ws.rows))
+	}
+}

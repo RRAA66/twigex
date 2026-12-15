@@ -240,6 +240,59 @@ describe("usePublicAppSubmit", () => {
     });
 });
 
+describe("usePublicAppSubmit lines", () => {
+    const orders = {
+        id: "o1",
+        table_id: "t1",
+        section_type: "form",
+        fields: [{ header_name: "name", label: "Name", field_type: "text", visible: true }],
+    };
+    const lines = {
+        id: "l1",
+        table_id: "t2",
+        section_type: "repeating",
+        fields: [
+            { header_name: "name", label: "Name", field_type: "text", visible: true },
+            { header_name: "due", label: "Due", field_type: "date", visible: true },
+            { header_name: "total", label: "Total", field_type: "calculations", visible: true },
+        ],
+    };
+
+    beforeEach(() => vi.clearAllMocks());
+
+    it("sends an order without lines, whether the first row was removed or left blank", async () => {
+        appService.submitPublicApp.mockResolvedValue({ data: {} });
+        const app = usePublicAppSubmit([orders, lines]);
+
+        app.initFormData([orders, lines]);
+        app.formData.o1[0].name = "Order 1";
+        app.formData.l1[0].total = "0.00";
+
+        expect(await app.submitApp("tok", [orders, lines])).toBe(true);
+        expect(
+            appService.submitPublicApp.mock.calls[0][1].sections.map((s) => s.section_id),
+        ).toEqual(["o1"]);
+
+        app.removeRow("l1", 0);
+
+        expect(await app.submitApp("tok", [orders, lines])).toBe(true);
+        expect(
+            appService.submitPublicApp.mock.calls[1][1].sections.map((s) => s.section_id),
+        ).toEqual(["o1"]);
+    });
+
+    it("still asks for the Name of a line something was typed in", async () => {
+        const app = usePublicAppSubmit([orders, lines]);
+
+        app.initFormData([orders, lines]);
+        app.formData.o1[0].name = "Order 1";
+        app.formData.l1[0].due = "2026-12-20";
+
+        expect(await app.submitApp("tok", [orders, lines])).toBe(false);
+        expect(app.fieldErrors["l1.0.name"]).toBeTruthy();
+    });
+});
+
 describe("usePublicAppSubmit defaults", () => {
     it("starts a date that defaults to today on the user's today", () => {
         vi.useFakeTimers();

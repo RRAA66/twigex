@@ -250,14 +250,14 @@ describe("AppRepeatingTable", () => {
 describe("AppRepeatingSection", () => {
     beforeEach(() => setActivePinia(createPinia()));
 
-    it("draws every row's fields and removes any row but the first", async () => {
+    it("draws every row's fields and removes any row, the first too", async () => {
         const w = mount(AppRepeatingSection, {
             props: { section, rows, accentColor: "#123456" },
             attachTo: document.body,
         });
 
         expect(w.findAll("label").filter((l) => l.text().startsWith("Item"))).toHaveLength(2);
-        expect(w.findAll("button[aria-label^='Remove row']")).toHaveLength(1);
+        expect(w.findAll("button[aria-label^='Remove row']")).toHaveLength(2);
 
         await w.find("button[aria-label='Remove row 2']").trigger("click");
         await w

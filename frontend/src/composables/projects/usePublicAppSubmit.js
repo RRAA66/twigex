@@ -112,6 +112,21 @@ export function usePublicAppSubmit(sections) {
         );
     }
 
+    // A repeating row nothing was typed in: a field left at its starting
+    // value, an unticked box and what a calculation gave do not count.
+    function isBlankLine(section, row) {
+        if (section.section_type !== "repeating") return false;
+        const start = makeEmptyRow(section);
+
+        return section.fields
+            .filter((f) => f.visible && !f.read_only && appFieldType(f) !== "calculated")
+            .every((f) => {
+                const val = row[f.header_name];
+
+                return isEmpty(val) || val === false || val === start[f.header_name];
+            });
+    }
+
     function isUnsafeLink(val) {
         return !isEmpty(val) && safeHref(val) === null;
     }
@@ -148,6 +163,8 @@ export function usePublicAppSubmit(sections) {
             const rows = formData[section.id] || [];
 
             for (const [rowIdx, row] of rows.entries()) {
+                if (isBlankLine(section, row)) continue;
+
                 for (const field of section.fields.filter(
                     (f) =>
                         f.visible &&
@@ -217,12 +234,14 @@ export function usePublicAppSubmit(sections) {
                 ];
             }
 
-            return (formData[s.id] || []).map((row) => ({
-                section_id: s.id,
-                table_id: s.table_id,
-                workspace_id: s.workspace_id || "",
-                fields: normalizeRow(s, row),
-            }));
+            return (formData[s.id] || [])
+                .filter((row) => !isBlankLine(s, row))
+                .map((row) => ({
+                    section_id: s.id,
+                    table_id: s.table_id,
+                    workspace_id: s.workspace_id || "",
+                    fields: normalizeRow(s, row),
+                }));
         });
     }
 
