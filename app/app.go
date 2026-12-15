@@ -19,6 +19,7 @@ import (
 	"github.com/twigex/twigex/model"
 
 	lksdk "github.com/livekit/server-sdk-go"
+	"github.com/twigex/twigex/internal/agents"
 	"github.com/twigex/twigex/internal/filestore"
 	"github.com/twigex/twigex/internal/i18n"
 	"github.com/twigex/twigex/internal/klipy"
@@ -43,6 +44,12 @@ type App struct {
 	LiveKit            *liveKitRooms
 	directCalls        directCallRegistry
 	QueryEngine        QueryEngine
+	agentReplies       agentReplyRegistry
+	testAgentProvider  agents.Provider
+	testAgentTools     []agentTool
+	agentContextSizes  agentContextSizes
+
+	testAgentContextTokens int
 }
 
 func (a *App) dbCtx(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -91,11 +98,9 @@ func NewApp() *App {
 		Store:       *st,
 	}
 
-	a.QueryEngine = &cubeEngine{
-		client:    cubeHTTPClient,
-		apiURL:    func() string { return *a.ConfigStore.Config.CollimatoSettings.CubeAPIURL },
-		mintToken: a.GenerateToken,
-	}
+	engine := newEngineAdapter(a.Store.Collimato, a.decryptConnectionPassword, engineConnector)
+	engine.twigexData = appTwigexData{app: a}
+	a.QueryEngine = engine
 
 	if err := a.LoadSystemSettings(); err != nil {
 		tlog.Errorw("Failed to load system settings", "error", err)
