@@ -1090,7 +1090,7 @@ func (f *fakeFormSubmitStore) GetMainViewByTableID(workspaceID, tableID string) 
 }
 
 func TestPublicFormNamesTheGridItOpens(t *testing.T) {
-	a, ws, _ := submitApp(textField("name", true))
+	a, ws, _ := submitApp(formTextField("name", true))
 	ws.forms["form-1"].AfterSubmit = model.FormAfterSubmitGrid
 
 	form, appErr := a.GetPublicForm(context.Background(), "token-1", submitter)
