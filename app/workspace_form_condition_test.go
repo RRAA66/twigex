@@ -22,15 +22,15 @@ func TestSaveFormRefusesAnInvalidCondition(t *testing.T) {
 		name   string
 		fields []model.WorkspaceFormField
 	}{
-		{"watches itself", []model.WorkspaceFormField{shownWhen(textField("name", false), "name", "is_empty", "")}},
-		{"watches a field not on the form", []model.WorkspaceFormField{textField("name", false), shownWhen(textField("notes", false), "budget", "is_empty", "")}},
-		{"unknown operator", []model.WorkspaceFormField{textField("name", false), shownWhen(textField("notes", false), "name", "greater_than", "1")}},
-		{"no value", []model.WorkspaceFormField{textField("name", false), shownWhen(textField("notes", false), "name", "equals", "")}},
-		{"value too long", []model.WorkspaceFormField{textField("name", false), shownWhen(textField("notes", false), "name", "equals", strings.Repeat("a", 256))}},
+		{"watches itself", []model.WorkspaceFormField{shownWhen(formTextField("name", false), "name", "is_empty", "")}},
+		{"watches a field not on the form", []model.WorkspaceFormField{formTextField("name", false), shownWhen(formTextField("notes", false), "budget", "is_empty", "")}},
+		{"unknown operator", []model.WorkspaceFormField{formTextField("name", false), shownWhen(formTextField("notes", false), "name", "greater_than", "1")}},
+		{"no value", []model.WorkspaceFormField{formTextField("name", false), shownWhen(formTextField("notes", false), "name", "equals", "")}},
+		{"value too long", []model.WorkspaceFormField{formTextField("name", false), shownWhen(formTextField("notes", false), "name", "equals", strings.Repeat("a", 256))}},
 		{"loop", []model.WorkspaceFormField{
-			shownWhen(textField("name", false), "notes", "is_empty", ""),
-			shownWhen(textField("notes", false), "budget", "is_empty", ""),
-			shownWhen(textField("budget", false), "name", "is_empty", ""),
+			shownWhen(formTextField("name", false), "notes", "is_empty", ""),
+			shownWhen(formTextField("notes", false), "budget", "is_empty", ""),
+			shownWhen(formTextField("budget", false), "name", "is_empty", ""),
 		}},
 	}
 
@@ -59,9 +59,9 @@ func TestSaveFormKeepsAValidCondition(t *testing.T) {
 	a, ws := formApp(workspaceAdminAccess(), true)
 
 	fields := []model.WorkspaceFormField{
-		textField("name", false),
-		shownWhen(textField("notes", false), "name", "is_not_empty", "left over"),
-		shownWhen(textField("budget", false), "notes", "equals", "big"),
+		formTextField("name", false),
+		shownWhen(formTextField("notes", false), "name", "is_not_empty", "left over"),
+		shownWhen(formTextField("budget", false), "notes", "equals", "big"),
 	}
 	if _, appErr := a.UpdateForm(context.Background(), wsID, tbl1, "form-1", model.WorkspaceForm{Name: "Intake"}, fields, workspaceAdmin); appErr != nil {
 		t.Fatalf("UpdateForm: %v", appErr)
@@ -77,10 +77,10 @@ func TestSaveFormKeepsAValidCondition(t *testing.T) {
 }
 
 func TestSubmitFormRequiresAConditionalFieldOnlyWhileShown(t *testing.T) {
-	kind := textField("kind", false)
-	reason := shownWhen(textField("reason", true), "kind", "equals", "refund")
+	kind := formTextField("kind", false)
+	reason := shownWhen(formTextField("reason", true), "kind", "equals", "refund")
 
-	a, ws, _ := submitApp(textField("name", false), kind, reason)
+	a, ws, _ := submitApp(formTextField("name", false), kind, reason)
 	if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "kind", Value: "question"}); appErr != nil {
 		t.Fatalf("SubmitForm with the field hidden: %v", appErr)
 	}
@@ -88,7 +88,7 @@ func TestSubmitFormRequiresAConditionalFieldOnlyWhileShown(t *testing.T) {
 		t.Fatalf("created %d rows, want 1", len(ws.created))
 	}
 
-	a, ws, _ = submitApp(textField("name", false), kind, reason)
+	a, ws, _ = submitApp(formTextField("name", false), kind, reason)
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "kind", Value: "refund"})
 	if appErr == nil || appErr.Status != http.StatusBadRequest {
 		t.Fatalf("SubmitForm with the field shown: want 400, got %v", appErr)
@@ -100,10 +100,10 @@ func TestSubmitFormRequiresAConditionalFieldOnlyWhileShown(t *testing.T) {
 
 func TestSubmitFormDropsTheValueOfAHiddenField(t *testing.T) {
 	a, ws, _ := submitApp(
-		textField("name", false),
+		formTextField("name", false),
 		model.WorkspaceFormField{HeaderName: "urgent", FieldType: "checkbox", Visible: true},
-		shownWhen(textField("deadline_note", false), "urgent", "equals", "true"),
-		shownWhen(textField("escalate_to", false), "deadline_note", "is_empty", ""),
+		shownWhen(formTextField("deadline_note", false), "urgent", "equals", "true"),
+		shownWhen(formTextField("escalate_to", false), "deadline_note", "is_empty", ""),
 	)
 
 	_, appErr := submit(a, submitter,
@@ -135,16 +135,16 @@ func TestSubmitFormComparesLinksByID(t *testing.T) {
 		status    string
 		wantNote  bool
 	}{
-		{"one of the linked rows", shownWhen(textField("note", false), "customers", "equals", "row-2"), "row-1, row-2", "", true},
-		{"none of the linked rows", shownWhen(textField("note", false), "customers", "equals", "row-3"), "row-1,row-2", "", false},
-		{"not a linked row", shownWhen(textField("note", false), "customers", "not_equals", "row-3"), "row-1", "", true},
-		{"the chosen option", shownWhen(textField("note", false), "status", "equals", "opt-done"), "", "opt-done", true},
-		{"another option", shownWhen(textField("note", false), "status", "equals", "opt-done"), "", "opt-open", false},
+		{"one of the linked rows", shownWhen(formTextField("note", false), "customers", "equals", "row-2"), "row-1, row-2", "", true},
+		{"none of the linked rows", shownWhen(formTextField("note", false), "customers", "equals", "row-3"), "row-1,row-2", "", false},
+		{"not a linked row", shownWhen(formTextField("note", false), "customers", "not_equals", "row-3"), "row-1", "", true},
+		{"the chosen option", shownWhen(formTextField("note", false), "status", "equals", "opt-done"), "", "opt-done", true},
+		{"another option", shownWhen(formTextField("note", false), "status", "equals", "opt-done"), "", "opt-open", false},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			a, ws, _ := submitApp(textField("name", false), customers, status, c.field)
+			a, ws, _ := submitApp(formTextField("name", false), customers, status, c.field)
 			ws.options = []string{"opt-done", "opt-open"}
 
 			_, appErr := submit(a, submitter,
