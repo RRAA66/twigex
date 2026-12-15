@@ -1872,6 +1872,7 @@
     "projects.grid_view.failed_to_add_new_item": "Жаңа элемент қосу сәтсіз аяқталды",
     "projects.grid_view.load_failed": "Жүктеу сәтсіз аяқталды",
     "projects.grid_view.pick_formula_alert": "Өрісті жасамас бұрын формуланы және оның аргументтерін таңдаңыз.",
+    "projects.grid_view.field_name_required": "Өріс атауын енгізіңіз.",
     "projects.grid_view.failed_to_add_field": "Жаңа өрісті қосу сәтсіз аяқталды",
     "projects.grid_view.not_set": "Орнатылмаған",
     "projects.grid_view.id": "ID",

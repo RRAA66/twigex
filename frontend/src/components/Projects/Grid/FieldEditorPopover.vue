@@ -559,7 +559,11 @@ function createNewField() {
     // field has one.
     const linkedTableID = selected.value.value === "link" ? selectedTable.value?.id || null : null;
     const formulaSpec = isCalculations ? getFormulaPayload() : null;
-    const problem = isCalculations ? formulaProblem(formulaSpec) : "";
+    let problem = isCalculations ? formulaProblem(formulaSpec) : "";
+
+    if (!(newField.value || "").trim()) {
+        problem = t.value("projects.grid_view.field_name_required");
+    }
 
     if (problem) {
         useAlertStore().showError(problem);

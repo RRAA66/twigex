@@ -1872,6 +1872,7 @@
     "projects.grid_view.failed_to_add_new_item": "Neizdevās pievienot jaunu vienumu",
     "projects.grid_view.load_failed": "Ielāde neizdevās",
     "projects.grid_view.pick_formula_alert": "Pirms lauka izveides izvēlieties formulu un tās argumentus.",
+    "projects.grid_view.field_name_required": "Ievadiet lauka nosaukumu.",
     "projects.grid_view.failed_to_add_field": "Neizdevās pievienot jaunu lauku",
     "projects.grid_view.not_set": "Nav iestatīts",
     "projects.grid_view.id": "ID",

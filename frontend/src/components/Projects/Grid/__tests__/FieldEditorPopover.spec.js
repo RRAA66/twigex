@@ -17,6 +17,7 @@ vi.mock("@/services/workspaceService", () => ({
         setFieldSingleLink: vi.fn(),
         updateFieldFormula: vi.fn(),
         updateDisplayName: vi.fn(),
+        createNewField: vi.fn(),
     },
 }));
 
@@ -244,6 +245,20 @@ describe("FieldEditorPopover", () => {
         await edit(w, qty);
 
         expect(document.body.querySelector("div.z-\\[60\\]").style.maxWidth).toBe("250px");
+        w.unmount();
+    });
+
+    it("does not create a field without a name", async () => {
+        const w = await mountPopover();
+        const showError = vi.spyOn(useAlertStore(), "showError");
+
+        await w.vm.toggle({ currentTarget: document.body });
+        await flushPromises();
+        bodyButton("Create").click();
+        await flushPromises();
+
+        expect(workspaceService.createNewField).not.toHaveBeenCalled();
+        expect(showError).toHaveBeenCalledWith("Type a name for the field.");
         w.unmount();
     });
 });

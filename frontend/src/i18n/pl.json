@@ -1872,6 +1872,7 @@
     "projects.grid_view.failed_to_add_new_item": "Nie udało się dodać nowego elementu",
     "projects.grid_view.load_failed": "Ładowanie nie powiodło się",
     "projects.grid_view.pick_formula_alert": "Wybierz formułę i jej argumenty przed utworzeniem pola.",
+    "projects.grid_view.field_name_required": "Wpisz nazwę pola.",
     "projects.grid_view.failed_to_add_field": "Nie udało się dodać nowego pola",
     "projects.grid_view.not_set": "Nie ustawiono",
     "projects.grid_view.id": "ID",

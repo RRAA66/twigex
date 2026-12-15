@@ -1872,6 +1872,7 @@
     "projects.grid_view.failed_to_add_new_item": "Failed to add new item",
     "projects.grid_view.load_failed": "Load failed",
     "projects.grid_view.pick_formula_alert": "Pick a formula and its arguments before creating the field.",
+    "projects.grid_view.field_name_required": "Type a name for the field.",
     "projects.grid_view.failed_to_add_field": "Failed to add new field",
     "projects.grid_view.not_set": "Not set",
     "projects.grid_view.id": "ID",
