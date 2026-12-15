@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	agentMeetingTimeLayout      = "2006-01-02 15:04"
 	agentMeetingListLimit       = 50
 	agentMeetingMaxDuration     = 24 * 60
 	agentMeetingDefaultDuration = 60
@@ -29,59 +28,16 @@ func (a *App) agentMeetingTools() []agentTool {
 	}
 }
 
-func agentUserTimezone(user model.User) string {
-	useAutomatic := false
-
-	switch flag := user.Timezone["useAutomaticTimezone"].(type) {
-	case bool:
-		useAutomatic = flag
-	case string:
-		useAutomatic = flag == "true"
-	}
-
-	key := "manualTimezone"
-	if useAutomatic {
-		key = "automaticTimezone"
-	}
-
-	name, _ := user.Timezone[key].(string)
-
-	return strings.TrimSpace(name)
-}
-
-func agentUserLocation(user model.User) *time.Location {
-	name := agentUserTimezone(user)
-	if name == "" {
-		return time.UTC
-	}
-
-	location, err := time.LoadLocation(name)
-	if err != nil {
-		return time.UTC
-	}
-
-	return location
-}
-
-// The model has no clock of its own, so without this it cannot work out
-// "tomorrow" or "last week".
-func agentCurrentTimeNote(user model.User, now time.Time) string {
-	location := agentUserLocation(user)
-	local := now.In(location)
-
-	return "The current date and time for the user is " + local.Format("Monday 2 January 2006, 15:04") + " (" + location.String() + ")."
-}
-
 func agentMeetingTime(seconds *int64, location *time.Location) string {
 	if seconds == nil {
 		return ""
 	}
 
-	return time.Unix(*seconds, 0).In(location).Format(agentMeetingTimeLayout)
+	return time.Unix(*seconds, 0).In(location).Format(agentTimeLayout)
 }
 
 func readAgentMeetingStart(text string, location *time.Location, now time.Time) (int64, error) {
-	start, err := time.ParseInLocation(agentMeetingTimeLayout, strings.TrimSpace(text), location)
+	start, err := time.ParseInLocation(agentTimeLayout, strings.TrimSpace(text), location)
 	if err != nil {
 		return 0, errors.New("start must be a date and time as YYYY-MM-DD HH:MM in the user's time zone")
 	}
@@ -177,7 +133,7 @@ func (a *App) listMyMeetingsTool() agentFuncTool {
 				open = open[:agentMeetingListLimit]
 			}
 
-			location := agentUserLocation(user)
+			location := agentClockOf(ctx, user).location
 			rows := []map[string]any{}
 
 			for _, meeting := range open {
@@ -215,7 +171,7 @@ func (a *App) scheduleMeetingTool() agentFuncTool {
 
 	return newAgentTool(
 		"schedule_meeting",
-		"Schedules a video meeting in a channel the user is a member of. Everyone invited gets an invitation. Without person_ids the meeting is open to the whole channel.",
+		"Schedules a video meeting in a channel the user is a member of. Everyone invited gets an invitation. Without person_ids the meeting is open to the whole channel. Not in a direct message, where people start a call instead: for a meeting with one person, use a channel you are both in and invite only them.",
 		objectSchema(map[string]any{
 			"channel_id":       textField("The channel id from list_my_channels."),
 			"title":            textField("The meeting title."),
@@ -246,7 +202,12 @@ func (a *App) scheduleMeetingTool() agentFuncTool {
 				return "", err
 			}
 
-			location := agentUserLocation(user)
+			err = a.refuseDirectMessageMeeting(channelID)
+			if err != nil {
+				return "", err
+			}
+
+			location := agentClockOf(ctx, user).location
 
 			start, err := readAgentMeetingStart(values.Start, location, time.Now())
 			if err != nil {
@@ -271,6 +232,21 @@ func (a *App) scheduleMeetingTool() agentFuncTool {
 			})
 		},
 	)
+}
+
+// Direct messages offer only a call, and the meetings list leaves their
+// meetings out, so a meeting made there could not be found, moved or cancelled.
+func (a *App) refuseDirectMessageMeeting(channelID string) error {
+	channel, err := a.Store.Channels.Get(channelID)
+	if err != nil || channel == nil {
+		return nil
+	}
+
+	if channel.Type == model.ChannelTypeDirect {
+		return errors.New("meetings cannot be scheduled in a direct message; use a channel both people are in and invite only them, or ask the user")
+	}
+
+	return nil
 }
 
 func (a *App) updateMeetingTool() agentFuncTool {
@@ -328,7 +304,7 @@ func (a *App) updateMeetingTool() agentFuncTool {
 				return "", errors.New("only a meeting that has not started yet can be changed")
 			}
 
-			location := agentUserLocation(user)
+			location := agentClockOf(ctx, user).location
 
 			title := meeting.Title
 			if changesTitle {
