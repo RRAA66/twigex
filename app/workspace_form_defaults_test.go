@@ -204,7 +204,7 @@ func TestPublicFormLeavesOutAHiddenFieldsDefault(t *testing.T) {
 
 func TestSubmitFormLeavesACalculationToItsFormula(t *testing.T) {
 	total := model.WorkspaceFormField{HeaderName: "budget", FieldType: "calculations", Visible: true}
-	a, ws, _ := submitApp(textField("name", true), total)
+	a, ws, _ := submitApp(formTextField("name", true), total)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "budget", Value: "999"})
 	if appErr != nil {
