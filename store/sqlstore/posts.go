@@ -670,3 +670,66 @@ func (p *postRepository) DeleteBatch(ctx context.Context, postIDs []string) erro
 
 	return tx.Commit()
 }
+
+// postSearchFrom picks messages containing text, by authorID when it is set,
+// only in channels the user is a member of. The membership join is the access
+// check, so the caller never sees a message from a channel it could not open.
+func postSearchFrom(userID string, text string, authorID string) (string, []any) {
+	from := ` FROM posts p
+		 JOIN channel_members m ON m.channel_id = p.channel_id AND m.user_id = ?
+		 JOIN channels c ON c.id = p.channel_id AND c.deleted_at = 0
+		 WHERE p.deleted_at = 0`
+	args := []any{userID}
+
+	if text != "" {
+		from += " AND p.message LIKE ?"
+		args = append(args, "%"+escapeLike(text)+"%")
+	}
+
+	if authorID != "" {
+		from += " AND p.user_id = ?"
+		args = append(args, authorID)
+	}
+
+	return from, args
+}
+
+func (p *postRepository) CountSearchForUser(ctx context.Context, userID string, text string, authorID string) (int, error) {
+	from, args := postSearchFrom(userID, text, authorID)
+
+	total := 0
+
+	err := p.Db.QueryRowContext(ctx, "SELECT COUNT(*)"+from, args...).Scan(&total)
+
+	return total, err
+}
+
+func (p *postRepository) SearchForUser(ctx context.Context, userID string, text string, authorID string, limit int) ([]model.Post, error) {
+	from, args := postSearchFrom(userID, text, authorID)
+
+	query := "SELECT p.id, p.user_id, p.channel_id, p.reply_id, p.message, p.type, p.created_at, p.updated_at, p.deleted_at" +
+		from +
+		" ORDER BY p.created_at DESC LIMIT ?"
+	args = append(args, limit)
+
+	rows, err := p.Db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	posts := []model.Post{}
+
+	for rows.Next() {
+		post := model.Post{}
+
+		err := scanPost(rows, &post)
+		if err != nil {
+			return nil, err
+		}
+
+		posts = append(posts, post)
+	}
+
+	return posts, rows.Err()
+}
