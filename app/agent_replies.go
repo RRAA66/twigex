@@ -570,7 +570,9 @@ func (a *App) startAgentReply(ctx context.Context, user model.User, thread model
 		return nil, model.NewAppError("agents.agent_unavailable", http.StatusConflict)
 	}
 
-	replyCtx, cancelReply := context.WithCancel(a.lifetimeContext())
+	clock := agentClockOf(ctx, user)
+	replyContext := withAgentClock(a.lifetimeContext(), clock)
+	replyCtx, cancelReply := context.WithCancel(replyContext)
 
 	started := a.agentReplies.start(thread.ID, cancelReply)
 	if !started {
@@ -737,9 +739,12 @@ func agentLowerLimit(own int, admin int) int {
 
 // agentWorkRules come before every agent's own instructions. Without them a
 // model fills gaps by changing things in other apps that only sound related,
-// such as knowledge graph relations for "linked tables".
+// such as knowledge graph relations for "linked tables", changes real data to
+// find out why a tool refused, and keeps searching after it has the answer.
 const agentWorkRules = `Do only what the user asks. Do not create or change anything they did not ask for, in any app: no charts, dashboards, data models or knowledge graph entries unless they asked for them.
-If the tools cannot do what the user asks, or the request is unclear, say so and ask, rather than using a tool that only sounds related.`
+If the tools cannot do what the user asks, or the request is unclear, say so and ask, rather than using a tool that only sounds related.
+Never make a change to test something or to find out why a tool refused, not even one you undo afterwards. When a tool refuses, tell the user what failed and why, and ask how to go on.
+Stop using tools once you have what the answer needs. Do not keep searching to confirm an answer you already found, and read only the channels, projects or files the question is about.`
 
 func agentInstructions(own string) string {
 	return strings.TrimSpace(agentWorkRules + "\n\n" + strings.TrimSpace(own))
@@ -803,7 +808,7 @@ func (a *App) runAgentReply(ctx context.Context, job agentReplyJob) (agents.Repl
 		instructions = strings.TrimSpace(instructions + "\n\n" + agentHistoryTrimmedNote)
 	}
 
-	timeNote := agentCurrentTimeNote(job.user, time.Now())
+	timeNote := agentCurrentTimeNote(agentClockOf(ctx, job.user), time.Now())
 
 	request := agents.ReplyRequest{
 		ThreadID:     job.thread.ID,
