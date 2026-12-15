@@ -584,7 +584,7 @@
         },
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -1964,7 +1964,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -5862,7 +5862,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -5873,7 +5873,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -5884,7 +5884,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -6112,7 +6112,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -6341,7 +6341,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -6589,7 +6589,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -6897,7 +6897,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -7115,7 +7115,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -7399,7 +7399,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -7410,7 +7410,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -7541,7 +7541,7 @@
         ],
         "ok": true,
         "want": {
-            "error": "#VALUE!"
+            "blank": true
         }
     },
     {
@@ -8395,5 +8395,111 @@
         },
         "ok": true,
         "want": true
+    },
+    {
+        "name": "empty date in WORKDAY([a], 3)",
+        "source": "WORKDAY([a], 3)",
+        "fields": {
+            "b": "2026-03-10"
+        },
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "empty date in NETWORKDAYS([a], [b])",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "b": "2026-03-10"
+        },
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "empty date in NETWORKDAYS([b], [a])",
+        "source": "NETWORKDAYS([b], [a])",
+        "fields": {
+            "b": "2026-03-10"
+        },
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "empty date in DATEADD([a], 1, \"day\")",
+        "source": "DATEADD([a], 1, \"day\")",
+        "fields": {
+            "b": "2026-03-10"
+        },
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "empty date in DATEDIF([a], [b], \"D\")",
+        "source": "DATEDIF([a], [b], \"D\")",
+        "fields": {
+            "b": "2026-03-10"
+        },
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "empty date in IS_SAME([a], [b], \"day\")",
+        "source": "IS_SAME([a], [b], \"day\")",
+        "fields": {
+            "b": "2026-03-10"
+        },
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "empty date in IS_BEFORE([a], [b])",
+        "source": "IS_BEFORE([a], [b])",
+        "fields": {
+            "b": "2026-03-10"
+        },
+        "unset": [
+            "a"
+        ],
+        "ok": true,
+        "want": {
+            "blank": true
+        }
+    },
+    {
+        "name": "invalid date is still #VALUE!",
+        "source": "WORKDAY(\"abc\", 3)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
     }
 ]

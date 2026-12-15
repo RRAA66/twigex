@@ -32,6 +32,39 @@ func init() {
 	})
 }
 
+// exprDateArgs are the places of the date arguments of the functions that
+// give nothing, not #VALUE!, where one of those dates is blank.
+var exprDateArgs = map[string][]int{
+	"DATEADD": {0}, "WORKDAY": {0}, "NETWORKDAYS": {0, 1}, "DATEDIF": {0, 1},
+	"YEAR": {0}, "MONTH": {0}, "DAY": {0}, "WEEKDAY": {0},
+	"HOUR": {0}, "MINUTE": {0}, "SECOND": {0}, "WEEKNUM": {0},
+	"EOMONTH": {0}, "EDATE": {0}, "DATETIME_DIFF": {0, 1},
+	"DATETIME_FORMAT": {0}, "IS_BEFORE": {0, 1}, "IS_AFTER": {0, 1}, "IS_SAME": {0, 1},
+}
+
+// exprBlankDateArg is true where a blank date is the only thing wrong: an
+// error in any argument still comes through.
+func exprBlankDateArg(name string, args []interface{}) bool {
+	places, ok := exprDateArgs[name]
+	if !ok {
+		return false
+	}
+
+	for _, arg := range args {
+		if _, failed := arg.(exprError); failed {
+			return false
+		}
+	}
+
+	for _, place := range places {
+		if place < len(args) && args[place] == nil {
+			return true
+		}
+	}
+
+	return false
+}
+
 // exprUnit is a unit word in full: D, W, M and Y stand for days, weeks,
 // months and years.
 func exprUnit(unit string) string {

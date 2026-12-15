@@ -754,6 +754,10 @@ func evalExpressionNode(node *exprNode, lookup func(string) (interface{}, bool))
 		args[i] = evalExpressionNode(a, lookup)
 	}
 
+	if exprBlankDateArg(node.name, args) {
+		return nil
+	}
+
 	result := exprFunctions[node.name](args, node.args)
 	if n, ok := result.(float64); ok {
 		return exprFinite(n)

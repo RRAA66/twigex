@@ -316,10 +316,10 @@ func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID strin
 // without rules never stored before, once more since lookups are among
 // them, again since they read the row's built-in columns, again since the
 // calculations over rollups are among them, and again since changing a
-// lookup's or rollup's formula left what reads it as it was. It runs beside
-// the server; a run cut short runs again at the next start.
+// lookup's or rollup's formula left what reads it as it was, and again since
+// a blank date gives a blank, not #VALUE!. It runs beside the server; a run cut short runs again at the next start.
 func (a *App) StoreRowFormulasOnce() {
-	a.runMigration("app_row_formulas_stored_after_rollup_changes", func() error {
+	a.runMigration("app_row_formulas_stored_with_blank_dates", func() error {
 		return a.storeRowFormulas(context.Background())
 	})
 }

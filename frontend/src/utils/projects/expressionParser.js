@@ -59,6 +59,34 @@ const unitName = (unit) => {
     return SHORT_UNITS[name] || name;
 };
 
+// The places of the date arguments of the functions that give nothing, not
+// #VALUE!, where one of those dates is blank.
+const DATE_ARGS = {
+    DATEADD: [0],
+    WORKDAY: [0],
+    NETWORKDAYS: [0, 1],
+    DATEDIF: [0, 1],
+    YEAR: [0],
+    MONTH: [0],
+    DAY: [0],
+    WEEKDAY: [0],
+    HOUR: [0],
+    MINUTE: [0],
+    SECOND: [0],
+    WEEKNUM: [0],
+    EOMONTH: [0],
+    EDATE: [0],
+    DATETIME_DIFF: [0, 1],
+    DATETIME_FORMAT: [0],
+    IS_BEFORE: [0, 1],
+    IS_AFTER: [0, 1],
+    IS_SAME: [0, 1],
+};
+
+// An error in any argument still comes through.
+const hasBlankDate = (name, args) =>
+    !args.some(isFormulaError) && (DATE_ARGS[name] || []).some((place) => isBlank(args[place]));
+
 const firstError = (values) => values.find(isFormulaError);
 
 // A number result; -0 is 0, and what is not finite is #NUM!.
@@ -2014,10 +2042,10 @@ function evaluateNode(node, resolveField) {
             const fn = BUILTIN_FUNCTIONS[node.name];
 
             if (!fn) throw new ParseError("unknown_function", { name: node.name });
-            const result = fn(
-                node.args.map((a) => evaluateNode(a, resolveField)),
-                node.args,
-            );
+            const args = node.args.map((a) => evaluateNode(a, resolveField));
+
+            if (hasBlankDate(node.name, args)) return null;
+            const result = fn(args, node.args);
 
             return typeof result === "number" ? finite(result) : result;
         }
