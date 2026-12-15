@@ -145,13 +145,15 @@ describe("map configuration", () => {
 
 describe("layer config and coordinates", () => {
     function layerSetup() {
-        const loadData = vi.fn(() => Promise.resolve({ data: { data: [{ row: 1 }] } }));
+        const loadData = vi.fn(() =>
+            Promise.resolve({ data: { columns: [], rows: [{ row: 1 }], dateRanges: [] } }),
+        );
         const builder = useChartBuilder("map", { loadData });
 
         builder.dataModels.value = [
             {
                 table: "earthquakes",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [{ name: "earthquakes.latitude" }, { name: "earthquakes.longitude" }],
             },
@@ -261,13 +263,15 @@ describe("layer lifecycle", () => {
     const HEATMAP = "heatmap";
 
     function lifecycleSetup() {
-        const loadData = vi.fn(() => Promise.resolve({ data: { data: [{ row: 1 }] } }));
+        const loadData = vi.fn(() =>
+            Promise.resolve({ data: { columns: [], rows: [{ row: 1 }], dateRanges: [] } }),
+        );
         const builder = useChartBuilder("map", { loadData });
 
         builder.dataModels.value = [
             {
                 table: "earthquakes",
-                join: 0,
+                reaches: [],
                 measures: [],
                 dimensions: [
                     { name: "earthquakes.latitude" },
@@ -275,7 +279,7 @@ describe("layer lifecycle", () => {
                     { name: "earthquakes.magnitude" },
                 ],
             },
-            { table: "orders", join: 0, measures: [], dimensions: [] },
+            { table: "orders", reaches: [], measures: [], dimensions: [] },
         ];
 
         return { builder, loadData };
