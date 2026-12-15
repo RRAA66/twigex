@@ -261,7 +261,7 @@ func TestSubmitFormRequiresARequiredFileField(t *testing.T) {
 func TestSubmitFormSkipsARequiredFileFieldItsConditionHides(t *testing.T) {
 	docs := fileField("docs", true)
 	docs.VisibilityRule = &model.VisibilityRule{TriggerField: "kind", Operator: "equals", Value: "claim"}
-	a, ws, _ := submitApp(textField("name", false), textField("kind", false), docs)
+	a, ws, _ := submitApp(formTextField("name", false), formTextField("kind", false), docs)
 	useLocalProjectFiles(t, a)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "kind", Value: "question"})
