@@ -25,7 +25,7 @@ func defaultsMeta(fieldType string) *model.TableHeaderMeta {
 
 func TestSubmitFormAnswersAHiddenFieldsDefault(t *testing.T) {
 	budget := model.WorkspaceFormField{HeaderName: "budget", FieldType: "number", DefaultValue: "42"}
-	a, ws, _ := submitApp(textField("name", true), budget)
+	a, ws, _ := submitApp(formTextField("name", true), budget)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "budget", Value: "1"})
 	if appErr != nil {
@@ -39,7 +39,7 @@ func TestSubmitFormAnswersAHiddenFieldsDefault(t *testing.T) {
 
 func TestSubmitFormAnswersAReadOnlyFieldsDefault(t *testing.T) {
 	source := model.WorkspaceFormField{HeaderName: "description", FieldType: "text", Visible: true, ReadOnly: true, DefaultValue: "Website"}
-	a, ws, _ := submitApp(textField("name", true), source)
+	a, ws, _ := submitApp(formTextField("name", true), source)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "description", Value: "Changed"})
 	if appErr != nil {
@@ -59,7 +59,7 @@ func TestSubmitFormAnswersAMasterLinkDefaultOnATableTheSubmitterDoesNotSee(t *te
 
 	for name, source := range cases {
 		t.Run(name, func(t *testing.T) {
-			a, ws, _ := submitApp(textField("name", true), source)
+			a, ws, _ := submitApp(formTextField("name", true), source)
 			a.WorkspaceRoles = formRoles{hiddenTable: "table-4"}
 
 			_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"})
@@ -84,7 +84,7 @@ func TestSubmitFormLeavesOutADefaultThatNoLongerHolds(t *testing.T) {
 
 	for name, stale := range cases {
 		t.Run(name, func(t *testing.T) {
-			a, ws, _ := submitApp(textField("name", true), stale)
+			a, ws, _ := submitApp(formTextField("name", true), stale)
 
 			_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"})
 			if appErr != nil {
@@ -101,7 +101,7 @@ func TestSubmitFormLeavesOutADefaultThatNoLongerHolds(t *testing.T) {
 
 func TestSubmitFormKeepsADefaultsRowsThatStillExist(t *testing.T) {
 	client := model.WorkspaceFormField{HeaderName: "client", LinkedID: tbl2, DefaultValue: "row-1,row-gone"}
-	a, ws, _ := submitApp(textField("name", true), client)
+	a, ws, _ := submitApp(formTextField("name", true), client)
 	ws.linkedRows = 1
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"})
@@ -116,7 +116,7 @@ func TestSubmitFormKeepsADefaultsRowsThatStillExist(t *testing.T) {
 
 func TestSubmitFormTakesAnAnswerOverAVisibleDefault(t *testing.T) {
 	note := model.WorkspaceFormField{HeaderName: "description", FieldType: "text", Visible: true, DefaultValue: "Website"}
-	a, ws, _ := submitApp(textField("name", true), note)
+	a, ws, _ := submitApp(formTextField("name", true), note)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "description", Value: "Phone"})
 	if appErr != nil {
@@ -204,7 +204,7 @@ func TestPublicFormLeavesOutAHiddenFieldsDefault(t *testing.T) {
 
 func TestSubmitFormLeavesACalculationToItsFormula(t *testing.T) {
 	total := model.WorkspaceFormField{HeaderName: "budget", FieldType: "calculations", Visible: true}
-	a, ws, _ := submitApp(textField("name", true), total)
+	a, ws, _ := submitApp(formTextField("name", true), total)
 
 	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "budget", Value: "999"})
 	if appErr != nil {
