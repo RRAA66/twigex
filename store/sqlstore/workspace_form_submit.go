@@ -204,9 +204,9 @@ func (w *workspaceRepository) submissionsWhere(ctx context.Context, formID strin
 	return where, args, nil
 }
 
-// A row table takes the database's collation and the submissions table its
-// charset's default, which differ on some servers. Comparing in the row
-// table's collation keeps its primary key usable.
+// A row table can still differ from the submissions table's collation, as
+// when the users table is not utf8mb4 and row tables take the database's.
+// Comparing in the row table's collation keeps its primary key usable.
 func (w *workspaceRepository) rowIDCollation(ctx context.Context, tableName string) (string, error) {
 	if known, ok := w.rowIDCollations.Load(tableName); ok {
 		return known.(string), nil
