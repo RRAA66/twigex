@@ -42,7 +42,7 @@ func TestBackfillAdminAppPermissionsCoversEveryAdminRole(t *testing.T) {
 		mustExec(t, `INSERT INTO workspace_roles (id, workspace_id, name, permissions) VALUES (?, 'w1', ?, ?)`, r.id, r.name, r.permissions)
 	}
 
-	runMigrationFile(t, "113_add_app_permissions_to_admin.up.sql")
+	runMigrationFile(t, "116_add_app_permissions_to_admin.up.sql")
 
 	for id, want := range map[string]string{
 		"r-spaced": "views_grid update_task create_app update_app delete_app",
