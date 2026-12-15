@@ -96,7 +96,7 @@ func TestTableRulesThatWriteNonsenseAreRefusedByKindAndField(t *testing.T) {
 		{"a total into the numbered field", "t-inv", model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "number", Padding: 4}, Totals: []model.TableTotalRule{total("number", "amount")}}, "workspace.table_rules_two_on_field", "number"},
 	} {
 		_, appErr := a.SaveTableRules(context.Background(), "ws", c.table, c.rules, workspaceAdmin)
-		if appErr == nil || appErr.ID != c.want || appErr.Params["field"] != c.field {
+		if appErr == nil || appErr.ID != c.want || appErr.Values["field"] != c.field {
 			t.Errorf("%s: %+v, want %s on %q", c.name, appErr, c.want, c.field)
 		}
 	}

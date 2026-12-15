@@ -7,7 +7,6 @@ export const useSettingsStore = defineStore("settings", {
     state: () => {
         return {
             metadata: [],
-            collimatoStatus: "false",
             chatSettings: {},
             config: null,
             license: null,
@@ -48,15 +47,17 @@ export const useSettingsStore = defineStore("settings", {
                 state.config?.EnterpriseModule === true
             );
         },
+        canUseAgents(state) {
+            return state.config?.AgentAccess?.can_use === true;
+        },
+        canCreateAgents(state) {
+            return state.config?.AgentAccess?.can_create === true;
+        },
     },
 
     actions: {
         setMetadata(metadata) {
             this.metadata = metadata;
-        },
-
-        setCollimatoStatus(status) {
-            this.collimatoStatus = status;
         },
 
         setChatSettings(settings) {
