@@ -8302,5 +8302,98 @@
         "source": "ISERROR(DATETIME_DIFF(\"2026-01-01\", \"2026-01-02\", \"x\"))",
         "ok": true,
         "want": true
+    },
+    {
+        "name": "dateadd unit D",
+        "source": "DATEADD([a], 2, \"D\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-12"
+        }
+    },
+    {
+        "name": "dateadd unit d",
+        "source": "DATEADD([a], 2, \"d\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-03-12"
+        }
+    },
+    {
+        "name": "dateadd unit M",
+        "source": "DATEADD([a], 2, \"M\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-05-10"
+        }
+    },
+    {
+        "name": "dateadd unit Y",
+        "source": "DATEADD([a], 2, \"Y\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2028-03-10"
+        }
+    },
+    {
+        "name": "dateadd unit y",
+        "source": "DATEADD([a], 2, \"y\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "date": "2028-03-10"
+        }
+    },
+    {
+        "name": "dateadd bad unit",
+        "source": "DATEADD([a], 2, \"Q\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": {
+            "error": "#NUM!"
+        }
+    },
+    {
+        "name": "datetime_diff short days",
+        "source": "DATETIME_DIFF(\"2026-03-12\", [a], \"D\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "datetime_diff short months",
+        "source": "DATETIME_DIFF(\"2026-05-10\", [a], \"M\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": 2
+    },
+    {
+        "name": "is_same short year",
+        "source": "IS_SAME(\"2026-12-12\", [a], \"Y\")",
+        "fields": {
+            "a": "2026-03-10"
+        },
+        "ok": true,
+        "want": true
     }
 ]

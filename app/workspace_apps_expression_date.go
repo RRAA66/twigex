@@ -32,6 +32,25 @@ func init() {
 	})
 }
 
+// exprUnit is a unit word in full: D, W, M and Y stand for days, weeks,
+// months and years.
+func exprUnit(unit string) string {
+	unit = strings.ToLower(strings.TrimSpace(unit))
+
+	switch unit {
+	case "d":
+		return "days"
+	case "w":
+		return "weeks"
+	case "m":
+		return "months"
+	case "y":
+		return "years"
+	}
+
+	return unit
+}
+
 // exprWallMillis is a date's wall clock as milliseconds, as if it were UTC.
 func exprWallMillis(t time.Time) int64 {
 	t = t.In(time.Local)
@@ -155,7 +174,7 @@ func exprDatetimeDiff(args []interface{}, _ []*exprNode) interface{} {
 		sign = -1
 	}
 
-	switch strings.ToLower(strings.TrimSpace(unit)) {
+	switch exprUnit(unit) {
 	case "milliseconds", "millisecond":
 		return span
 	case "seconds", "second":
@@ -208,7 +227,7 @@ func exprIsSame(args []interface{}, _ []*exprNode) interface{} {
 
 	a, b = a.In(time.Local), b.In(time.Local)
 	wallA, wallB := float64(exprWallMillis(a)), float64(exprWallMillis(b))
-	switch strings.ToLower(strings.TrimSpace(unit)) {
+	switch exprUnit(unit) {
 	case "milliseconds", "millisecond":
 		return wallA == wallB
 	case "seconds", "second":

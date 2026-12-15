@@ -50,6 +50,15 @@ export const isFormulaError = (v) => v instanceof FormulaError;
 
 const isBlank = (v) => v === null || v === undefined;
 
+// D, W, M and Y stand for days, weeks, months and years.
+const SHORT_UNITS = { d: "days", w: "weeks", m: "months", y: "years" };
+
+const unitName = (unit) => {
+    const name = unit.trim().toLowerCase();
+
+    return SHORT_UNITS[name] || name;
+};
+
 const firstError = (values) => values.find(isFormulaError);
 
 // A number result; -0 is 0, and what is not finite is #NUM!.
@@ -594,7 +603,7 @@ const BUILTIN_FUNCTIONS = {
 
         if (err) return err;
 
-        switch (unit.trim().toLowerCase()) {
+        switch (unitName(unit)) {
             case "days":
             case "day":
                 return addDays(d, n);
@@ -1460,7 +1469,7 @@ Object.assign(BUILTIN_FUNCTIONS, {
         const span = wallMillis(a) - wallMillis(b);
         const sign = span < 0 ? -1 : 1;
 
-        switch (unit.trim().toLowerCase()) {
+        switch (unitName(unit)) {
             case "milliseconds":
             case "millisecond":
                 return span;
@@ -1537,7 +1546,7 @@ Object.assign(BUILTIN_FUNCTIONS, {
         const [wallA, wallB] = [wallMillis(a), wallMillis(b)];
         const sameBy = (size) => Math.floor(wallA / size) === Math.floor(wallB / size);
 
-        switch (unit.trim().toLowerCase()) {
+        switch (unitName(unit)) {
             case "milliseconds":
             case "millisecond":
                 return wallA === wallB;

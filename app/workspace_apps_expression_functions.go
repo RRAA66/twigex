@@ -171,7 +171,7 @@ func exprDateAdd(args []interface{}, _ []*exprNode) interface{} {
 		return err
 	}
 
-	switch strings.ToLower(strings.TrimSpace(unit)) {
+	switch exprUnit(unit) {
 	case "days", "day":
 		return exprAddDays(d, n)
 	case "months", "month":
