@@ -222,7 +222,7 @@ func TestMigration117CarriesTheHighestSectionCounterOver(t *testing.T) {
 		mustExec(t, "INSERT INTO workspace_app_sequences (section_id, current_val) VALUES (?, ?)", s.id, s.current)
 	}
 
-	migration, err := fs.ReadFile(db.FS, "mysql/117_create_workspace_field_sequences.up.sql")
+	migration, err := fs.ReadFile(db.FS, "mysql/120_create_workspace_field_sequences.up.sql")
 	if err != nil {
 		t.Fatalf("read migration: %v", err)
 	}
