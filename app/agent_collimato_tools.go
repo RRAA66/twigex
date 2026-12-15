@@ -5,18 +5,22 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/twigex/twigex/collimato"
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
 )
 
 type agentDataset struct {
 	Name       string   `json:"name"`
 	Title      string   `json:"title,omitempty"`
+	View       bool     `json:"view,omitempty"`
 	Folder     string   `json:"folder,omitempty"`
+	Connection string   `json:"connection,omitempty"`
 	Fields     []string `json:"fields"`
 	TimeFields []string `json:"time_fields"`
 	Measures   []string `json:"measures"`
@@ -27,7 +31,9 @@ type agentDataset struct {
 type agentDatasetName struct {
 	Name       string `json:"name"`
 	Title      string `json:"title,omitempty"`
+	View       bool   `json:"view,omitempty"`
 	Folder     string `json:"folder,omitempty"`
+	Connection string `json:"connection,omitempty"`
 	Fields     int    `json:"fields"`
 	TimeFields int    `json:"time_fields"`
 	Measures   int    `json:"measures"`
@@ -40,10 +46,14 @@ func (a *App) agentCollimatoTools() []agentTool {
 	return []agentTool{
 		{tool: a.listCollimatoWorkspacesTool(), onByDefault: true},
 		{tool: a.listDashboardsTool(), onByDefault: true},
+		{tool: a.listChartsTool(), onByDefault: true},
 		{tool: a.listDatasetsTool(), onByDefault: true},
 		{tool: a.queryDatasetTool(), onByDefault: true},
 		{tool: a.createDashboardTool(), onByDefault: false, changesData: true},
+		{tool: a.editDashboardTool(), onByDefault: false, changesData: true},
 		{tool: a.createChartTool(), onByDefault: false, changesData: true},
+		{tool: a.getChartTool(), onByDefault: true},
+		{tool: a.editChartTool(), onByDefault: false, changesData: true},
 		{tool: a.listDatabaseTablesTool(), onByDefault: true},
 		{tool: a.createDatasetsFromTablesTool(), onByDefault: false, changesData: true},
 		{tool: a.editDatasetTool(), onByDefault: false, changesData: true},
@@ -136,7 +146,7 @@ func (a *App) listDatasetsTool() agentFuncTool {
 
 	return newAgentTool(
 		"list_datasets",
-		"Lists the datasets in a Collimato workspace with the fields, time fields and measures the user is allowed to see. When they are too many to list at once, it lists their names; then ask for one dataset by name.",
+		"Lists the datasets and views (marked view) in a Collimato workspace with the connection each reads, and the fields, time fields and measures the user is allowed to see. When they are too many to list at once, it lists their names; then ask for one dataset by name.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
 			"dataset":      textField("Optional. Part of a dataset's name, title or folder, to list only those datasets with their fields."),
@@ -165,6 +175,7 @@ func (a *App) listDatasetsTool() agentFuncTool {
 			}
 
 			paths := folderPaths(folders)
+			connections := a.agentDatasetConnections(user, workspaceID)
 
 			search := strings.ToLower(strings.TrimSpace(values.Dataset))
 			datasets := []agentDataset{}
@@ -182,7 +193,9 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				dataset := agentDataset{
 					Name:       datasetFields.Name,
 					Title:      datasetFields.Title,
+					View:       datasetFields.IsView,
 					Folder:     folder,
+					Connection: connections[datasetFields.Name],
 					Fields:     []string{},
 					TimeFields: []string{},
 					Measures:   []string{},
@@ -221,7 +234,9 @@ func (a *App) listDatasetsTool() agentFuncTool {
 				name := agentDatasetName{
 					Name:       dataset.Name,
 					Title:      dataset.Title,
+					View:       dataset.View,
 					Folder:     dataset.Folder,
+					Connection: dataset.Connection,
 					Fields:     len(dataset.Fields),
 					TimeFields: len(dataset.TimeFields),
 					Measures:   len(dataset.Measures),
@@ -328,18 +343,20 @@ func (a *App) queryDatasetTool() agentFuncTool {
 
 func (a *App) createDashboardTool() agentFuncTool {
 	type input struct {
-		WorkspaceID string `json:"workspace_id"`
-		Title       string `json:"title"`
-		Description string `json:"description"`
+		WorkspaceID string   `json:"workspace_id"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		ChartIDs    []string `json:"chart_ids"`
 	}
 
 	return newAgentTool(
 		"create_dashboard",
-		"Creates an empty dashboard in a Collimato workspace. Only when the user asks for a dashboard.",
+		"Creates a dashboard in a Collimato workspace, with the charts given. Only when the user asks for a dashboard. Make missing charts with create_chart first; add charts later with edit_dashboard.",
 		objectSchema(map[string]any{
 			"workspace_id": textField("The workspace id from list_collimato_workspaces."),
 			"title":        textField("The dashboard title."),
 			"description":  textField("Optional. What the dashboard shows."),
+			"chart_ids":    textListField("Optional. The ids of charts to put on it, from list_charts or create_chart."),
 		}, "workspace_id", "title"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -359,6 +376,20 @@ func (a *App) createDashboardTool() agentFuncTool {
 				return "", err
 			}
 
+			chartIDs := uniqueValues(values.ChartIDs)
+
+			// Placing charts needs the right to edit dashboards; checked first,
+			// so a user without it is not left with an empty dashboard.
+			canPlaceCharts := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionEditDashboards)
+			if len(chartIDs) > 0 && !canPlaceCharts {
+				return "", errors.New("you may create dashboards here but not put charts on them; create it without charts or ask the user")
+			}
+
+			err = a.requireAgentCharts(user, workspaceID, chartIDs)
+			if err != nil {
+				return "", err
+			}
+
 			newDashboard := model.Dashboard{
 				Title:       title,
 				Description: strings.TrimSpace(values.Description),
@@ -367,6 +398,11 @@ func (a *App) createDashboardTool() agentFuncTool {
 			dashboard, appErr := a.CreateDashboard(user, workspaceID, newDashboard)
 			if appErr != nil {
 				return "", agentToolError(appErr)
+			}
+
+			_, err = a.addAgentDashboardCharts(user, workspaceID, dashboard.ID, chartIDs)
+			if err != nil {
+				return "", fmt.Errorf("the dashboard %s was created, but its charts were not added: %w", dashboard.ID, err)
 			}
 
 			created := map[string]string{
@@ -384,9 +420,10 @@ func (a *App) createDashboardTool() agentFuncTool {
 func (a *App) createChartTool() agentFuncTool {
 	type input struct {
 		agentQueryInput
-		Name      string `json:"name"`
-		ChartType string `json:"chart_type"`
-		Dataset   string `json:"dataset"`
+		Name      string            `json:"name"`
+		ChartType string            `json:"chart_type"`
+		Dataset   string            `json:"dataset"`
+		Display   agentChartDisplay `json:"display"`
 	}
 
 	schema := agentQuerySchemaFields()
@@ -397,10 +434,11 @@ func (a *App) createChartTool() agentFuncTool {
 		"description": "big_number shows one total; time_bar needs a time_field, and only line and time_bar take one; pie takes exactly one measure.",
 	}
 	schema["dataset"] = textField("The name of the main dataset from list_datasets.")
+	schema["display"] = agentChartDisplayField()
 
 	return newAgentTool(
 		"create_chart",
-		"Creates a chart in a Collimato workspace from a query on a dataset. Only when the user asks for a chart. It does not add the chart to any dashboard. The query is tried first, so a wrong field fails before anything is saved.",
+		"Creates a chart in a Collimato workspace from a query on a dataset. Only when the user asks for a chart. To put it on a dashboard, use create_dashboard or edit_dashboard with its id. The query is tried first, so a wrong field fails before anything is saved.",
 		objectSchema(schema, "workspace_id", "name", "chart_type", "dataset"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
@@ -442,6 +480,11 @@ func (a *App) createChartTool() agentFuncTool {
 				return "", err
 			}
 
+			configuration, err := agentChartConfiguration(chartType, nil, values.Display, query.Dimensions)
+			if err != nil {
+				return "", err
+			}
+
 			_, err = a.runAgentQuery(ctx, user, workspaceID, query)
 			if err != nil {
 				return "", err
@@ -453,7 +496,7 @@ func (a *App) createChartTool() agentFuncTool {
 				Name:          name,
 				Query:         query,
 				ChartType:     chartType,
-				Configuration: map[string]interface{}{},
+				Configuration: configuration,
 				Model:         dataset,
 			}
 
@@ -489,4 +532,55 @@ func (a *App) requireAgentDataset(ctx context.Context, user model.User, workspac
 	}
 
 	return model.NewAppError("collimato.not_found", http.StatusNotFound)
+}
+
+func (a *App) agentConnectionNames(workspaceID string) map[string]string {
+	names := map[string]string{
+		model.TwigexDataConnectionID: twigexDataConnection.DisplayName,
+	}
+
+	connections, err := a.Store.Collimato.GetConnections(workspaceID)
+	if err != nil {
+		tlog.Warnw("Failed to read connection names for an agent", "workspace_id", workspaceID, "error", err)
+		return names
+	}
+
+	for _, connection := range connections {
+		names[connection.ID] = connection.DisplayName + " (" + connection.Database + ")"
+	}
+
+	return names
+}
+
+// As in approvals, only those who may make or change data models see
+// connection names; for anyone else it is empty.
+func (a *App) agentDatasetConnections(user model.User, workspaceID string) map[string]string {
+	byDataset := map[string]string{}
+
+	canCreate := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionCreateDataModels)
+	canEdit := a.CollimatoWorkspaceHasPermission(user, workspaceID, model.CollimatoPermissions.PermissionEditDataModels)
+
+	if !canCreate && !canEdit {
+		return byDataset
+	}
+
+	files, err := a.Store.Collimato.GetWorkspaceFiles(workspaceID, model.CollimatoFileTypeDataset)
+	if err != nil {
+		tlog.Warnw("Failed to read datasets' connections for an agent", "workspace_id", workspaceID, "error", err)
+		return byDataset
+	}
+
+	models, _ := collimato.EngineModels(files)
+	names := a.agentConnectionNames(workspaceID)
+
+	for _, dataset := range models.Datasets {
+		name, known := names[dataset.ConnectionID]
+		if !known {
+			name = dataset.ConnectionID
+		}
+
+		byDataset[dataset.Name] = name
+	}
+
+	return byDataset
 }
