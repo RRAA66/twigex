@@ -53,6 +53,8 @@ var agentApprovalFieldOrder = []string{
 	"task_id",
 	"parent_folder_id",
 	"workspace_id",
+	"dashboard_id",
+	"chart_ids",
 	"connection_id",
 	"tables",
 	"chart_type",
@@ -191,7 +193,9 @@ func (a *App) decideAgentToolCall(ctx context.Context, user model.User, threadID
 		return model.NewAppError("agents.agent_unavailable", http.StatusConflict)
 	}
 
-	replyCtx, cancelReply := context.WithCancel(a.lifetimeContext())
+	clock := agentClockOf(ctx, user)
+	replyContext := withAgentClock(a.lifetimeContext(), clock)
+	replyCtx, cancelReply := context.WithCancel(replyContext)
 
 	started := a.agentReplies.start(threadID, cancelReply)
 	if !started {
@@ -578,6 +582,8 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 		return n.tableName(value)
 	case "workspace_id":
 		return n.collimatoWorkspaceName(value)
+	case "dashboard_id":
+		return n.dashboardTitle(value)
 	case "task_id", "parent_task_id":
 		return n.taskName(value)
 	case "reply_to_message_id":
@@ -586,6 +592,8 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 		return n.meetingTitle(value)
 	case "connection_id":
 		return n.connectionName(value)
+	case "chart_id":
+		return n.chartName(value)
 	case "dataset_id":
 		return n.graphDatasetName(value)
 	case "key_field_id", "title_field_id", "field_id", "from_field_id":
@@ -598,6 +606,10 @@ func (n *agentApprovalNames) describe(field string, value string) (string, bool)
 }
 
 func (n *agentApprovalNames) describeList(field string, ids []string) (string, bool) {
+	if field == "chart_ids" {
+		return n.chartNames(ids)
+	}
+
 	if field != "person_ids" && field != "person_id" && field != "assignee_id" {
 		return strings.Join(ids, ", "), false
 	}
@@ -709,7 +721,7 @@ func (n *agentApprovalNames) meetingTitle(meetingID string) (string, bool) {
 		return meetingID, true
 	}
 
-	location := agentUserLocation(n.user)
+	location := agentClockOf(n.ctx, n.user).location
 	start := agentMeetingTime(meeting.ScheduledAt, location)
 
 	if start == "" {
@@ -870,6 +882,60 @@ func (n *agentApprovalNames) collimatoWorkspaceName(workspaceID string) (string,
 	}
 
 	return workspaceID, true
+}
+
+func (n *agentApprovalNames) dashboardTitle(dashboardID string) (string, bool) {
+	workspaceID := n.inputText("workspace_id")
+
+	dashboard, appErr := n.app.GetDashboardByID(n.user, workspaceID, dashboardID)
+	if appErr != nil {
+		return dashboardID, true
+	}
+
+	return dashboard.Title, false
+}
+
+func (n *agentApprovalNames) chartNames(chartIDs []string) (string, bool) {
+	workspaceID := n.inputText("workspace_id")
+
+	charts, appErr := n.app.GetCharts(n.user, workspaceID)
+	if appErr != nil {
+		return strings.Join(chartIDs, ", "), true
+	}
+
+	shown := []string{}
+	notFound := false
+
+	for _, chartID := range chartIDs {
+		name := chartID
+		found := false
+
+		for _, chart := range charts {
+			if chart.ID == chartID {
+				name = chart.Name
+				found = true
+			}
+		}
+
+		if !found {
+			notFound = true
+		}
+
+		shown = append(shown, name)
+	}
+
+	return strings.Join(shown, ", "), notFound
+}
+
+func (n *agentApprovalNames) chartName(chartID string) (string, bool) {
+	workspaceID := n.inputText("workspace_id")
+
+	chart, appErr := n.app.GetChartByID(n.user, workspaceID, chartID)
+	if appErr != nil {
+		return chartID, true
+	}
+
+	return chart.Name, false
 }
 
 func describeFilters(filters []any) string {
