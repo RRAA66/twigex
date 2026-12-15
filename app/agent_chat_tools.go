@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/twigex/twigex/model"
@@ -139,7 +140,7 @@ func directChannelName(channel model.Channel, currentUserID string, names map[st
 	return strings.Join(otherNames, ", ")
 }
 
-func (a *App) agentChatMessages(posts []model.Post, channelNames map[string]string) []agentChatMessage {
+func (a *App) agentChatMessages(posts []model.Post, channelNames map[string]string, location *time.Location) []agentChatMessage {
 	authorIDs := []string{}
 
 	for _, post := range posts {
@@ -157,7 +158,7 @@ func (a *App) agentChatMessages(posts []model.Post, channelNames map[string]stri
 		message := agentChatMessage{
 			ID:      post.ID,
 			Author:  names[post.UserID],
-			Time:    agentTimeFromMilliseconds(post.CreatedAt),
+			Time:    agentTimeFromMilliseconds(post.CreatedAt, location),
 			Text:    shortenForAgent(post.Message),
 			ReplyTo: post.ReplyID,
 		}
@@ -238,22 +239,24 @@ func (a *App) readChannelMessagesTool() agentFuncTool {
 			posts := slices.Clone(response.Posts)
 			slices.Reverse(posts)
 
-			return toolOutput(a.agentChatMessages(posts, nil))
+			return toolOutput(a.agentChatMessages(posts, nil, agentClockOf(ctx, user).location))
 		},
 	)
 }
 
 func (a *App) searchMessagesTool() agentFuncTool {
 	type input struct {
-		Text string `json:"text"`
+		Text     string `json:"text"`
+		AuthorID string `json:"author_id"`
 	}
 
 	return newAgentTool(
 		"search_messages",
-		"Searches chat messages for a word or phrase, only in channels the user is a member of. Returns up to 25 matches, newest first.",
+		"Searches chat messages for a word or phrase, by a person, or both, only in channels the user is a member of. Returns how many match in total and up to 25 of them, newest first, so use it to count messages too. With neither, it covers every message the user can see.",
 		objectSchema(map[string]any{
-			"text": textField("The word or phrase to look for. Matching ignores letter case."),
-		}, "text"),
+			"text":      textField("The word or phrase to look for. Matching ignores letter case."),
+			"author_id": textField(`Only messages by this person: an id from find_people, or "me" for the user.`),
+		}),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			err := a.requireAgentPermission(user, model.ChatPermissions.PermissionViewChannels)
 			if err != nil {
@@ -268,19 +271,36 @@ func (a *App) searchMessagesTool() agentFuncTool {
 			}
 
 			text := strings.TrimSpace(values.Text)
+			authorID := strings.TrimSpace(values.AuthorID)
+
 			textLength := utf8.RuneCountInString(text)
 
-			if textLength < agentToolSearchMinLength || textLength > agentToolSearchMaxLength {
+			if text != "" && (textLength < agentToolSearchMinLength || textLength > agentToolSearchMaxLength) {
 				return "", errors.New("text must be 2 to 200 characters long")
+			}
+
+			if authorID == "me" {
+				authorID = user.ID
 			}
 
 			dbCtx, cancel := a.dbCtx(ctx)
 			defer cancel()
 
-			posts, err := a.Store.Posts.SearchForUser(dbCtx, user.ID, text, agentToolSearchLimit)
+			posts, err := a.Store.Posts.SearchForUser(dbCtx, user.ID, text, authorID, agentToolSearchLimit)
 			if err != nil {
 				tlog.Errorw("Agent message search failed", "user_id", user.ID, "error", err)
 				return "", errAgentToolFailed
+			}
+
+			total := len(posts)
+
+			// Only a full page can have more matches than it shows.
+			if total == agentToolSearchLimit {
+				total, err = a.Store.Posts.CountSearchForUser(dbCtx, user.ID, text, authorID)
+				if err != nil {
+					tlog.Errorw("Agent message count failed", "user_id", user.ID, "error", err)
+					return "", errAgentToolFailed
+				}
 			}
 
 			channels, err := a.agentChannelsFor(user)
@@ -294,7 +314,9 @@ func (a *App) searchMessagesTool() agentFuncTool {
 				channelNames[channel.ID] = channel.Name
 			}
 
-			return toolOutput(a.agentChatMessages(posts, channelNames))
+			messages := a.agentChatMessages(posts, channelNames, agentClockOf(ctx, user).location)
+
+			return toolOutput(map[string]any{"total": total, "messages": messages})
 		},
 	)
 }
@@ -359,7 +381,7 @@ func (a *App) findPeopleTool() agentFuncTool {
 		"find_people",
 		"Finds people in the company by name, username or email, with their ids. Use it before messaging, adding or assigning someone.",
 		objectSchema(map[string]any{
-			"text": textField("Part of the person's name, username or email."),
+			"text": textField("The person's name or full name, username or email, or part of one."),
 		}, "text"),
 		func(ctx context.Context, user model.User, inputJSON string) (string, error) {
 			values := input{}
