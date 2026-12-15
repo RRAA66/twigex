@@ -18,7 +18,7 @@ import (
 
 func TestCheckAppUploadIsRateLimited(t *testing.T) {
 	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
-	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, &fakeAuthCounter{})
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
 
 	var appErr *model.AppError
 	for range 31 {
@@ -61,7 +61,7 @@ func fileFieldApp() (*App, *fakeAppFileStore) {
 			},
 		},
 	}
-	ws := &fakeAppFileStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}}
+	ws := &fakeAppFileStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app}}
 	a := newSubmitAppTestApp(ws.fakeAppSubmitStore, &fakeAuthCounter{})
 	a.Store.Workspace = ws
 

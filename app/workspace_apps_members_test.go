@@ -50,8 +50,7 @@ func (f *fakeAppMemberStore) RemoveUserFromWorkspaceApps(_ context.Context, _, u
 func appMemberApp() (*App, *fakeAppMemberStore) {
 	ws := &fakeAppMemberStore{
 		fakeAppExportStore: &fakeAppExportStore{
-			app:        &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"},
-			appMembers: map[string]int{"gone": 0},
+			app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"},
 		},
 		workspaceMembers: map[string]bool{},
 	}
@@ -109,7 +108,6 @@ func TestAppSubmissionsRefusedToAnAppMemberWithoutGrid(t *testing.T) {
 	ws := &fakeAppExportStore{
 		app:        &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"},
 		memberRole: noGridRole,
-		appMembers: map[string]int{"u2": 0},
 	}
 	a := exportAppTestApp(ws)
 	user := model.User{ID: "u2"}

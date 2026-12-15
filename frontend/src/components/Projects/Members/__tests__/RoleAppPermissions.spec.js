@@ -21,13 +21,11 @@ describe("RoleAppPermissions", () => {
         await custom.trigger("click");
 
         expect(w.emitted("update:custom")).toEqual([[true]]);
-        expect(w.emitted("update:modelValue")).toEqual([
-            [[{ app_id: "a1", action: "view", level: 0 }]],
-        ]);
+        expect(w.emitted("update:modelValue")).toEqual([[[{ app_id: "a1", action: "view" }]]]);
     });
 
     it("switches back to all apps by clearing the ticks", async () => {
-        const w = mountPerms([{ app_id: "a1", action: "view", level: 0 }]);
+        const w = mountPerms([{ app_id: "a1", action: "view" }]);
         const [all] = w.findAll("button");
 
         await all.trigger("click");
@@ -45,17 +43,14 @@ describe("RoleAppPermissions", () => {
         expect(w.find("input[aria-label='View: Invoices']").element.checked).toBe(false);
     });
 
-    it("names each app's controls and sends their changes", async () => {
-        const w = mountPerms([{ app_id: "a1", action: "view", level: 0 }]);
+    it("names each app's view box and sends its change, with no level control", async () => {
+        const w = mountPerms([{ app_id: "a1", action: "view" }]);
         const view = w.find("input[aria-label='View: Invoices']");
-        const level = w.find("select[aria-label='Level: Invoices']");
 
-        await level.setValue("2");
+        expect(w.find("select").exists()).toBe(false);
+
         await view.setValue(false);
 
-        expect(w.emitted("update:modelValue")).toEqual([
-            [[{ app_id: "a1", action: "view", level: 2 }]],
-            [[{ app_id: "a1", action: "hidden", level: 0 }]],
-        ]);
+        expect(w.emitted("update:modelValue")).toEqual([[[{ app_id: "a1", action: "hidden" }]]]);
     });
 });

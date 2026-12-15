@@ -185,7 +185,7 @@ func TestSubmitPublicApp_LinkOutsideTheRecordRuleIsRefused(t *testing.T) {
 		}},
 	}
 	submit := func(client string) (*fakeAppSubmitStore, *model.AppError) {
-		fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+		fake := &fakeAppSubmitStore{app: app}
 		a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 		a.WorkspaceRoles = recordLimitAccess{limits: map[string][]string{"t-clients": {"acme"}}}
 		req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{

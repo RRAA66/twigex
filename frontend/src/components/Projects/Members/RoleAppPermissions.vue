@@ -79,27 +79,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
                             />
                         </td>
-                        <td class="px-3 py-2 text-center">
-                            <select
-                                :aria-label="controlLabel(columns[1].label, app)"
-                                :value="appPermLevel(modelValue, app.id)"
-                                :disabled="!hasAppPerm(modelValue, app.id, 'view')"
-                                @change="
-                                    update(
-                                        setAppPermLevel(
-                                            modelValue,
-                                            app.id,
-                                            Number($event.target.value),
-                                        ),
-                                    )
-                                "
-                                class="rounded-md border-gray-300 py-1 pl-2 pr-7 text-sm focus:border-indigo-600 focus:ring-indigo-600 disabled:opacity-30"
-                            >
-                                <option v-for="level in levels" :key="level" :value="level">
-                                    {{ level }}
-                                </option>
-                            </select>
-                        </td>
                     </tr>
                 </tbody>
                 <tbody v-if="apps.length === 0">
@@ -120,14 +99,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { computed } from "vue";
 import { t } from "@/i18n/index.js";
-import {
-    MAX_APP_PERM_LEVEL,
-    appPermLevel,
-    customAppPerms,
-    hasAppPerm,
-    setAppPermLevel,
-    setAppView,
-} from "@/utils/projects/roleAppPermissions";
+import { customAppPerms, hasAppPerm, setAppView } from "@/utils/projects/roleAppPermissions";
 
 const props = defineProps({
     apps: { type: Array, required: true },
@@ -137,11 +109,8 @@ const props = defineProps({
 
 const emit = defineEmits(["update:modelValue", "update:custom"]);
 
-const levels = Array.from({ length: MAX_APP_PERM_LEVEL + 1 }, (_, i) => i);
-
 const columns = computed(() => [
     { key: "view", label: t.value("projects.create_role.apps.action.view") },
-    { key: "level", label: t.value("projects.create_role.apps.action.level") },
 ]);
 
 function controlLabel(action, app) {

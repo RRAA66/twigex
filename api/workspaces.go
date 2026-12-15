@@ -572,7 +572,6 @@ func (a *API) updateRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
 	var items []struct {
 		AppID  string `json:"app_id"`
 		Action string `json:"action"`
-		Level  int    `json:"level"`
 	}
 
 	if !decodeBody(w, r, &items) {
@@ -591,7 +590,6 @@ func (a *API) updateRoleAppPermissions(w http.ResponseWriter, r *http.Request) {
 			ID:     model.NewID(),
 			AppID:  item.AppID,
 			Action: item.Action,
-			Level:  item.Level,
 		}
 	}
 

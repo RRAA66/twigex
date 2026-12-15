@@ -70,11 +70,10 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 	}
 	// Not best effort: without this row nobody can open the new app.
 	owner := &model.WorkspaceAppMember{
-		ID:           model.NewID(),
-		AppID:        req.ID,
-		UserID:       user.ID,
-		MaxPermLevel: 127,
-		CreatedAt:    time.Now().Unix(),
+		ID:        model.NewID(),
+		AppID:     req.ID,
+		UserID:    user.ID,
+		CreatedAt: time.Now().Unix(),
 	}
 
 	if err := a.Store.Workspace.AddAppMember(ctx, owner); err != nil {
@@ -145,19 +144,7 @@ func (a *App) GetWorkspaceApp(ctx context.Context, appID, workspaceID string, us
 
 	// Without the right to change the app, it is only what filling it in
 	// needs, as its link gives it.
-	level, appErr := a.enforceAppAccessAndLevel(ctx, app, &user)
-	if appErr != nil {
-		return nil, appErr
-	}
-
-	visible := app.Sections[:0]
-	for _, s := range app.Sections {
-		if s.PermLevel <= level {
-			visible = append(visible, s)
-		}
-	}
-
-	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, &user, app, visible)
+	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, &user, app, app.Sections)
 	return app, nil
 }
 
@@ -667,22 +654,26 @@ func (a *App) GetAllTablesForUser(ctx context.Context, workspaceID string, user 
 	return result, nil
 }
 
-func (a *App) enforceAppAccessAndLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
-	level, appErr := a.appMemberLevel(ctx, app, user)
-	if appErr != nil || user == nil {
-		return level, appErr
+// Who may use an app is set on workspace roles.
+func (a *App) enforceAppAccess(ctx context.Context, app *model.WorkspaceApp, user *model.User) *model.AppError {
+	if user == nil {
+		return model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
+	}
+
+	if !a.IsWorkspaceMemberOrGroupMember(app.WorkspaceID, user.ID) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
 	access, appErr := a.appAccess(ctx, *user, app.WorkspaceID)
 	if appErr != nil {
-		return 0, appErr
+		return appErr
 	}
 
 	if !access.AppVisible(app.ID) {
-		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	return max(level, access.AppLevel(app.ID)), nil
+	return nil
 }
 
 // App entries are read only here, so table checks elsewhere don't pay for
@@ -707,26 +698,6 @@ func (a *App) appAccessFromInput(ctx context.Context, in interfaces.AccessInput,
 	return a.resolveAccess(in), nil
 }
 
-// Who may use an app is set on workspace roles; an app_members row can only
-// raise the section level.
-func (a *App) appMemberLevel(ctx context.Context, app *model.WorkspaceApp, user *model.User) (int, *model.AppError) {
-	if user == nil {
-		return 0, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
-	}
-
-	if !a.IsWorkspaceMemberOrGroupMember(app.WorkspaceID, user.ID) {
-		return 0, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-	}
-
-	_, level, _ := a.Store.Workspace.IsAppMember(ctx, app.ID, user.ID)
-	return level, nil
-}
-
-func (a *App) enforceAppAccess(ctx context.Context, app *model.WorkspaceApp, user *model.User) *model.AppError {
-	_, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
-	return appErr
-}
-
 // appSubmissions is what a viewer reads of an app's submissions: the
 // sections whose table they see in Grid, without the fields their roles hide,
 // and the rows Grid shows them.
@@ -740,9 +711,8 @@ type appSubmissions struct {
 }
 
 // loadAppSubmissions lets in whoever edits apps, and whoever may open the app
-// and sees one of its tables in Grid, as forms do. A section above their
-// level in the app is not theirs to read. Someone who may only add to the
-// app's tables sees only their own submissions, on the app page.
+// and sees one of its tables in Grid, as forms do. Someone who may only add
+// to the app's tables sees only their own submissions, on the app page.
 func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string, user model.User) (*appSubmissions, *model.AppError) {
 	editor := a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp)
 	if !editor && !a.canUseAppWorkspace(user, workspaceID) {
@@ -754,15 +724,13 @@ func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string,
 		return nil, appErr
 	}
 
-	level := math.MaxInt
 	if !editor {
-		if level, appErr = a.enforceAppAccessAndLevel(ctx, app, &user); appErr != nil {
+		if appErr = a.enforceAppAccess(ctx, app, &user); appErr != nil {
 			return nil, appErr
 		}
 	}
 
 	sections, hidden := a.readableAppSections(user, app)
-	sections = slices.DeleteFunc(sections, func(s model.WorkspaceAppSection) bool { return s.PermLevel > level })
 	if !editor && len(sections) == 0 {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -935,19 +903,11 @@ func (a *App) GetPublicApp(ctx context.Context, token string, user *model.User) 
 		return nil, appErr
 	}
 
-	userLevel, appErr2 := a.enforceAppAccessAndLevel(ctx, app, user)
-	if appErr2 != nil {
-		return nil, appErr2
+	if appErr := a.enforceAppAccess(ctx, app, user); appErr != nil {
+		return nil, appErr
 	}
 
-	visible := app.Sections[:0]
-	for _, s := range app.Sections {
-		if s.PermLevel <= userLevel {
-			visible = append(visible, s)
-		}
-	}
-
-	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, user, app, visible)
+	app.Sections, app.AccessIncomplete = a.sectionsForUser(ctx, user, app, app.Sections)
 	for i, s := range app.Sections {
 		if addsRowsWithStatus(s) {
 			app.Sections[i].NewRowStatuses = a.newRowStatuses(*user, s.WorkspaceID, s.TableID)
@@ -1088,15 +1048,14 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 		return nil, appErr
 	}
 
-	userLevel, appErr2 := a.enforceAppAccessAndLevel(ctx, app, user)
-	if appErr2 != nil {
-		return nil, appErr2
+	if appErr := a.enforceAppAccess(ctx, app, user); appErr != nil {
+		return nil, appErr
 	}
 
 	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
 	var section *model.WorkspaceAppSection
 	for i := range sections {
-		if sections[i].ID == sectionID && sections[i].SectionType == "list" && sections[i].PermLevel <= userLevel {
+		if sections[i].ID == sectionID && sections[i].SectionType == "list" {
 			section = &sections[i]
 			break
 		}
@@ -1153,8 +1112,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 		return nil, appErr
 	}
 
-	userLevel, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
-	if appErr != nil {
+	if appErr := a.enforceAppAccess(ctx, app, user); appErr != nil {
 		return nil, appErr
 	}
 	// linkedTableID must be referenced by a field in a section the user can
@@ -1163,10 +1121,6 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	var extraCols []string
 	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
 	for _, s := range sections {
-		if s.PermLevel > userLevel {
-			continue
-		}
-
 		for _, f := range s.Fields {
 			if f.Visible && (f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID) {
 				workspaceID = s.WorkspaceID
@@ -1361,7 +1315,7 @@ func (a *App) GetMyAppSubmissions(ctx context.Context, token string, user *model
 		return nil, appErr
 	}
 
-	if _, appErr := a.enforceAppAccessAndLevel(ctx, app, user); appErr != nil {
+	if appErr := a.enforceAppAccess(ctx, app, user); appErr != nil {
 		return nil, appErr
 	}
 
@@ -1415,7 +1369,7 @@ func (a *App) GetMyAppSubmission(ctx context.Context, token, sessionID string, u
 		return nil, appErr
 	}
 
-	if _, appErr := a.enforceAppAccessAndLevel(ctx, app, user); appErr != nil {
+	if appErr := a.enforceAppAccess(ctx, app, user); appErr != nil {
 		return nil, appErr
 	}
 
@@ -2326,7 +2280,7 @@ func (a *App) UpdateRoleAppPermissions(ctx context.Context, user model.User, wor
 	}
 
 	for _, p := range perms {
-		if !inWorkspace[p.AppID] || !validAppAction(p.Action) || p.Level < 0 || p.Level > model.MaxAppPermLevel {
+		if !inWorkspace[p.AppID] || !validAppAction(p.Action) {
 			return model.NewAppError("workspace.app_permissions_invalid", http.StatusBadRequest)
 		}
 	}

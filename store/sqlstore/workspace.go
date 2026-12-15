@@ -8461,7 +8461,7 @@ func scanAppPermissions(rows *sql.Rows) ([]model.AppPermission, error) {
 	perms := make([]model.AppPermission, 0)
 	for rows.Next() {
 		var p model.AppPermission
-		if err := rows.Scan(&p.ID, &p.RoleID, &p.WorkspaceID, &p.AppID, &p.Action, &p.Level, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.RoleID, &p.WorkspaceID, &p.AppID, &p.Action, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
 
@@ -8473,7 +8473,7 @@ func scanAppPermissions(rows *sql.Rows) ([]model.AppPermission, error) {
 
 func (w *workspaceRepository) GetAppPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.AppPermission, error) {
 	rows, err := w.Db.QueryContext(ctx, `
-		SELECT id, role_id, workspace_id, app_id, action, level, created_at, updated_at
+		SELECT id, role_id, workspace_id, app_id, action, created_at, updated_at
 		FROM workspace_app_permissions
 		WHERE role_id = ? AND workspace_id = ?
 	`, roleID, workspaceID)
@@ -8503,9 +8503,9 @@ func (w *workspaceRepository) UpdateAppPermissionsForRole(ctx context.Context, r
 	now := time.Now().Unix()
 	for _, p := range perms {
 		if _, err = tx.ExecContext(ctx, `
-			INSERT INTO workspace_app_permissions (id, role_id, workspace_id, app_id, action, level, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		`, p.ID, roleID, workspaceID, p.AppID, p.Action, p.Level, now, now); err != nil {
+			INSERT INTO workspace_app_permissions (id, role_id, workspace_id, app_id, action, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, p.ID, roleID, workspaceID, p.AppID, p.Action, now, now); err != nil {
 			return err
 		}
 	}
@@ -8525,7 +8525,7 @@ func (w *workspaceRepository) GetAppPermissionsForRoles(ctx context.Context, rol
 
 	args[len(roleIDs)] = workspaceID
 
-	stmt := `SELECT id, role_id, workspace_id, app_id, action, level, created_at, updated_at
+	stmt := `SELECT id, role_id, workspace_id, app_id, action, created_at, updated_at
 	         FROM workspace_app_permissions
 	         WHERE role_id IN (?` + strings.Repeat(",?", len(roleIDs)-1) + `) AND workspace_id = ?`
 
@@ -8986,10 +8986,10 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 		s.AppID = appID
 		s.CreatedAt = time.Now().Unix()
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, perm_level, created_at, display_mode)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, created_at, display_mode)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			s.ID, s.AppID, s.WorkspaceID, s.TableID, s.Name, s.SectionType, s.SortOrder,
-			s.AllowCreate, s.AllowEdit, s.AllowDelete, s.Columns, s.PermLevel, s.CreatedAt, s.DisplayMode,
+			s.AllowCreate, s.AllowEdit, s.AllowDelete, s.Columns, s.CreatedAt, s.DisplayMode,
 		); err != nil {
 			return err
 		}
@@ -9118,7 +9118,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT s.id, s.app_id, COALESCE(s.workspace_id,''), s.table_id,
 		        COALESCE(wt.display_name,''),
-		        s.name, s.section_type, s.sort_order, s.allow_create, s.allow_edit, s.allow_delete, s.columns, COALESCE(s.perm_level,0), s.created_at,
+		        s.name, s.section_type, s.sort_order, s.allow_create, s.allow_edit, s.allow_delete, s.columns, s.created_at,
 		        COALESCE(s.display_mode,'vertical'),
 		        EXISTS(
 		            SELECT 1 FROM workspace_app_submissions sub WHERE sub.section_id = s.id
@@ -9137,7 +9137,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 	for rows.Next() {
 		var s model.WorkspaceAppSection
 		if err := rows.Scan(&s.ID, &s.AppID, &s.WorkspaceID, &s.TableID, &s.TableDisplayName, &s.Name, &s.SectionType, &s.SortOrder,
-			&s.AllowCreate, &s.AllowEdit, &s.AllowDelete, &s.Columns, &s.PermLevel, &s.CreatedAt, &s.DisplayMode,
+			&s.AllowCreate, &s.AllowEdit, &s.AllowDelete, &s.Columns, &s.CreatedAt, &s.DisplayMode,
 			&s.HasSubmissions); err != nil {
 			return nil, err
 		}
@@ -9485,27 +9485,11 @@ func (w *workspaceRepository) GetAppLinkedTableInfo(ctx context.Context, linkedT
 
 func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
 	_, err := w.Db.ExecContext(ctx, `
-		INSERT INTO workspace_app_members (id, app_id, user_id, max_perm_level, created_at)
-		VALUES (?, ?, ?, ?, ?)
-		ON DUPLICATE KEY UPDATE max_perm_level=VALUES(max_perm_level)`,
-		m.ID, m.AppID, m.UserID, m.MaxPermLevel, m.CreatedAt)
+		INSERT INTO workspace_app_members (id, app_id, user_id, created_at)
+		VALUES (?, ?, ?, ?)
+		ON DUPLICATE KEY UPDATE user_id = user_id`,
+		m.ID, m.AppID, m.UserID, m.CreatedAt)
 	return err
-}
-
-func (w *workspaceRepository) IsAppMember(ctx context.Context, appID, userID string) (bool, int, error) {
-	var level int
-	err := w.Db.QueryRowContext(ctx,
-		`SELECT max_perm_level FROM workspace_app_members WHERE app_id=? AND user_id=?`, appID, userID,
-	).Scan(&level)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, 0, nil
-	}
-
-	if err != nil {
-		return false, 0, err
-	}
-
-	return true, level, nil
 }
 
 func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error) {

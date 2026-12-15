@@ -33,7 +33,6 @@ type fakeAppExportStore struct {
 	rows        map[string]map[string]interface{} // taskID -> row
 	// memberRole defaults to "admin", which holds PermissionUpdateApp.
 	memberRole   string
-	appMembers   map[string]int
 	appPerms     []model.AppPermission
 	perTableRole bool
 	notMember    bool
@@ -115,11 +114,6 @@ func (f *fakeAppExportStore) GetTablePermissionsForRoles([]string, string) ([]mo
 
 func (f *fakeAppExportStore) GetAppPermissionsForRoles(context.Context, []string, string) ([]model.AppPermission, error) {
 	return f.appPerms, nil
-}
-
-func (f *fakeAppExportStore) IsAppMember(_ context.Context, _ string, userID string) (bool, int, error) {
-	level, ok := f.appMembers[userID]
-	return ok, level, nil
 }
 
 // Only a viewer's own scope limits the rows; none of the fake's are deleted.
@@ -535,7 +529,7 @@ func TestAppSessionAccess_FollowsTheGrid(t *testing.T) {
 	})
 
 	t.Run("a per-table member who sees none of its tables is refused, app member or not", func(t *testing.T) {
-		ws := &fakeAppExportStore{app: app, memberRole: "member", perTableRole: true, appMembers: map[string]int{"u1": 0}}
+		ws := &fakeAppExportStore{app: app, memberRole: "member", perTableRole: true}
 		if appErr := sessions(ws); appErr == nil || appErr.Status != http.StatusForbidden {
 			t.Fatalf("got %+v, want 403", appErr)
 		}
@@ -543,7 +537,7 @@ func TestAppSessionAccess_FollowsTheGrid(t *testing.T) {
 
 	t.Run("an app without sections is only for those who edit apps", func(t *testing.T) {
 		empty := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
-		if appErr := sessions(&fakeAppExportStore{app: empty, memberRole: "member", appMembers: map[string]int{"u1": 0}}); appErr == nil || appErr.Status != http.StatusForbidden {
+		if appErr := sessions(&fakeAppExportStore{app: empty, memberRole: "member"}); appErr == nil || appErr.Status != http.StatusForbidden {
 			t.Fatalf("member: got %+v, want 403", appErr)
 		}
 		if appErr := sessions(&fakeAppExportStore{app: empty}); appErr != nil {
@@ -556,40 +550,6 @@ func TestAppSessionAccess_FollowsTheGrid(t *testing.T) {
 			t.Fatalf("got %+v, want 403", appErr)
 		}
 	})
-}
-
-// A section above the member's level in the app stays out of its
-// submissions, as it does on the app page.
-func TestAppSessionAccess_LeavesOutSectionsAboveTheMembersLevel(t *testing.T) {
-	sections := func() []model.WorkspaceAppSection {
-		return []model.WorkspaceAppSection{
-			{ID: "sec-form", Name: "Order", TableID: "t-order", SectionType: "form"},
-			{ID: "sec-secret", Name: "Clients", TableID: "t-clients", SectionType: "list", PermLevel: 1},
-		}
-	}
-	ws := &fakeAppExportStore{memberRole: "member", app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: sections()},
-		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-secret", TaskID: "client-1"}},
-		rows:        map[string]map[string]interface{}{"client-1": {"id": "client-1"}},
-	}
-	a := exportAppTestApp(ws)
-
-	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", model.User{ID: "u1"}, 50, 0, 0, 0); appErr != nil {
-		t.Fatalf("sessions: %+v", appErr)
-	}
-	if len(ws.visible) != 1 || ws.visible[0].SectionID != "sec-form" {
-		t.Errorf("listed through %+v, want only the order section", ws.visible)
-	}
-
-	ws.app.Sections = sections()
-	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
-	if appErr != nil {
-		t.Fatalf("detail: %+v", appErr)
-	}
-	for _, sec := range detail.Sections {
-		if sec.SectionID == "sec-secret" {
-			t.Error("the detail shows the section above the member's level")
-		}
-	}
 }
 
 func exportSingleOrder(t *testing.T, fields []model.WorkspaceAppSectionField, row map[string]interface{}) [][]string {
@@ -759,9 +719,6 @@ func TestExportAppSessionsCSV_HeadsOnlyTheColumnsTheRoleSees(t *testing.T) {
 				{HeaderName: "name", Label: "Name", Visible: true},
 				{HeaderName: "margin", Label: "Margin", Visible: true},
 				{HeaderName: "note", Label: "Note", Visible: false},
-			}},
-			{ID: "sec-secret", Name: "Clients", TableID: "t-clients", SectionType: "list", PermLevel: 1, Fields: []model.WorkspaceAppSectionField{
-				{HeaderName: "name", Label: "Name", Visible: true},
 			}},
 		}},
 	}

@@ -53,7 +53,7 @@ func TestSubmitPublicApp_LimitedFieldIsNeitherTakenNorRequired(t *testing.T) {
 			},
 		}},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"discount": "read_only"}}
 

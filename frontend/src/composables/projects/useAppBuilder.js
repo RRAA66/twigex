@@ -56,7 +56,6 @@ function mapSectionFromApi(s) {
     return {
         ...s,
         sectionType: s.section_type || "form",
-        permLevel: s.perm_level || 0,
         tableId: s.table_id,
         workspaceId: s.workspace_id || "",
         tableName: s.table_display_name || s.name,
@@ -181,7 +180,6 @@ function appPayload(app, workspaceId) {
             workspace_id: s.workspaceId || workspaceId,
             name: sectionTitle(s),
             section_type: s.sectionType,
-            perm_level: s.permLevel || 0,
             sort_order: si,
             allow_create: true,
             allow_edit: false,
@@ -485,7 +483,6 @@ export function useAppBuilder(workspaceId, appId) {
             tableName: table.displayName || table.name,
             title: table.displayName || table.name,
             sectionType: "form",
-            permLevel: 0,
             views: table.views || [],
             fields: table.headers.map((h) => ({
                 headerId: h.id || h.name,

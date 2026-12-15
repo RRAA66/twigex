@@ -28,16 +28,6 @@
                 {{ section.workspaceName }}
             </span>
             <BaseSelect
-                class="w-36 shrink-0"
-                :model-value="section.permLevel || 0"
-                :label="t('projects.app_builder.section.perm_label')"
-                hide-label
-                :options="permLevelOptions"
-                @update:model-value="
-                    emit('updateSection', section.id, { permLevel: Number($event) })
-                "
-            />
-            <BaseSelect
                 class="w-32 shrink-0"
                 :model-value="section.sectionType"
                 :label="t('projects.app_builder.section.type_label')"
@@ -184,16 +174,6 @@ const renamed = computed(() => {
 
     return title !== "" && title !== props.section.tableName;
 });
-
-const permLevelOptions = computed(() => [
-    { value: 0, label: t.value("projects.app_builder.perm.everyone") },
-    { value: 1, label: t.value("projects.app_builder.perm.restricted") },
-    { value: 2, label: t.value("projects.app_builder.perm.confidential") },
-    ...[3, 4, 5].map((n) => ({
-        value: n,
-        label: t.value("projects.app_builder.perm.level_n", { n }),
-    })),
-]);
 
 const sectionTypeOptions = computed(() =>
     ["form", "repeating", "list"].map((type) => ({

@@ -687,7 +687,7 @@ function formState() {
         statusMoves: statusMoves.value
             .map((m) => `${m.table_id}:${m.from_status}:${m.to_status}:${!!m.locks_row}`)
             .sort(),
-        appPerms: appPerms.value.map((p) => `${p.app_id}:${p.action}:${p.level ?? ""}`).sort(),
+        appPerms: appPerms.value.map((p) => `${p.app_id}:${p.action}`).sort(),
         appsCustom: appsCustom.value,
     });
 }
@@ -1240,10 +1240,9 @@ onMounted(async () => {
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
-                appPerms.value = (appPermsRes.data || []).map(({ app_id, action, level }) => ({
+                appPerms.value = (appPermsRes.data || []).map(({ app_id, action }) => ({
                     app_id,
                     action,
-                    level,
                 }));
                 appPermsLoaded.value = appPermsAsked;
                 roleRulesLoaded.value = rulesAsked;

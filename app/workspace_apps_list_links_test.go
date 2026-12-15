@@ -45,7 +45,7 @@ func TestAListPickBecomesTheOrdersClientLink(t *testing.T) {
 			{ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list"},
 		},
 	}
-	base := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}, headerMeta: clientLinkMeta(map[string]string{"client": "t-clients", "vendor": "t-vendors"})}
+	base := &fakeAppSubmitStore{app: app, headerMeta: clientLinkMeta(map[string]string{"client": "t-clients", "vendor": "t-vendors"})}
 	ws := &fakePickedRecordStore{fakeAppSubmitStore: base, visible: map[string]bool{"c1": true, "c2": true}}
 	a := newSubmitAppTestApp(base, &fakeAuthCounter{})
 	a.Store.Workspace = ws

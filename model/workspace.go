@@ -900,14 +900,13 @@ type WorkspaceApp struct {
 }
 
 type WorkspaceAppMember struct {
-	ID           string `json:"id"`
-	AppID        string `json:"app_id"`
-	UserID       string `json:"user_id"`
-	MaxPermLevel int    `json:"max_perm_level"`
-	CreatedAt    int64  `json:"created_at"`
-	Name         string `json:"name,omitempty"`
-	LastName     string `json:"lastname,omitempty"`
-	Photo        string `json:"photo,omitempty"`
+	ID        string `json:"id"`
+	AppID     string `json:"app_id"`
+	UserID    string `json:"user_id"`
+	CreatedAt int64  `json:"created_at"`
+	Name      string `json:"name,omitempty"`
+	LastName  string `json:"lastname,omitempty"`
+	Photo     string `json:"photo,omitempty"`
 }
 
 type TableFieldInfo struct {
@@ -942,7 +941,6 @@ type WorkspaceAppSection struct {
 	AutoNumberPadding int                        `json:"auto_number_padding,omitempty"`
 	DisplayMode       string                     `json:"display_mode,omitempty"`
 	SectionType       string                     `json:"section_type"`
-	PermLevel         int                        `json:"perm_level"`
 	SortOrder         int                        `json:"sort_order"`
 	AllowCreate       bool                       `json:"allow_create"`
 	AllowEdit         bool                       `json:"allow_edit"`

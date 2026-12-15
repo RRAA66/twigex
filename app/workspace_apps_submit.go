@@ -75,12 +75,11 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		return "", appErr
 	}
 
-	level, appErr := a.enforceAppAccessAndLevel(ctx, app, user)
-	if appErr != nil {
+	if appErr := a.enforceAppAccess(ctx, app, user); appErr != nil {
 		return "", appErr
 	}
 
-	sections, appErr := a.appSubmitSections(ctx, *user, app, level)
+	sections, appErr := a.appSubmitSections(ctx, *user, app)
 	if appErr != nil {
 		return "", appErr
 	}
@@ -143,21 +142,14 @@ func hasAnswers(sections []model.AppSectionSubmit) bool {
 	return false
 }
 
-func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model.WorkspaceApp, level int) (map[string]*appSubmitSection, *model.AppError) {
-	reachable := make([]model.WorkspaceAppSection, 0, len(app.Sections))
-	for _, s := range app.Sections {
-		if s.PermLevel <= level {
-			reachable = append(reachable, s)
-		}
-	}
-
-	if _, incomplete := a.sectionsForUser(ctx, &user, app, reachable); incomplete {
+func (a *App) appSubmitSections(ctx context.Context, user model.User, app *model.WorkspaceApp) (map[string]*appSubmitSection, *model.AppError) {
+	if _, incomplete := a.sectionsForUser(ctx, &user, app, app.Sections); incomplete {
 		return nil, model.NewAppError("workspace.app_submit_incomplete_access", http.StatusForbidden)
 	}
 
 	optionName := a.appOptionNames(ctx)
-	sections := make(map[string]*appSubmitSection, len(reachable))
-	for _, s := range sectionsWithWorkspace(app, reachable) {
+	sections := make(map[string]*appSubmitSection, len(app.Sections))
+	for _, s := range sectionsWithWorkspace(app, app.Sections) {
 		sections[s.ID] = newAppSubmitSection(s, a.restrictedFieldsFor(user, s.WorkspaceID, s.TableID), a.unseenLinkFields(ctx, user, s))
 		sections[s.ID].optionName = optionName
 	}

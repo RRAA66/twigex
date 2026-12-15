@@ -35,7 +35,6 @@ type fakeAppSubmitStore struct {
 	// noNameRule leaves the tables without the name rule the fake gives them.
 	noNameRule       bool
 	workspaceMembers map[string]bool
-	appMembers       map[string]int
 	mainScopes       []model.AppSessionScope
 	rows             []map[string]interface{}
 	submissions      []*model.WorkspaceAppSubmission
@@ -264,11 +263,6 @@ func (f *fakeAppSubmitStore) GetTableRules(context.Context, []string) ([]model.W
 	return nil, nil
 }
 
-func (f *fakeAppSubmitStore) IsAppMember(_ context.Context, _ string, userID string) (bool, int, error) {
-	level, ok := f.appMembers[userID]
-	return ok, level, nil
-}
-
 type fakeAuthCounter struct {
 	store.AuthStore
 	counts map[string]int64
@@ -315,7 +309,7 @@ func TestSubmitPublicApp_CreateDisabledSection(t *testing.T) {
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: false},
 		},
 	}
-	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, &fakeAuthCounter{})
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
@@ -336,11 +330,12 @@ func TestSubmitPublicApp_RestrictedSectionWritesNothing(t *testing.T) {
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
-			{ID: "sec-lines", AppID: "app1", TableID: "t-line", SectionType: "repeating", AllowCreate: true, PermLevel: 1},
+			{ID: "sec-lines", AppID: "app1", TableID: "t-line", SectionType: "repeating", AllowCreate: true},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{noCreateIn: "t-line"}}
 
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
@@ -349,8 +344,8 @@ func TestSubmitPublicApp_RestrictedSectionWritesNothing(t *testing.T) {
 		},
 	}
 	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
-	if appErr == nil || appErr.ID != "workspace.app_submit_invalid" {
-		t.Fatalf("got %v, want workspace.app_submit_invalid", appErr)
+	if appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("got %v, want 403", appErr)
 	}
 	if len(fake.rows) != 0 {
 		t.Errorf("expected no row to be created, got %d", len(fake.rows))
@@ -364,7 +359,7 @@ func TestSubmitPublicApp_HoneypotFilledIsSilentlyDropped(t *testing.T) {
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -404,7 +399,7 @@ func TestSubmitPublicApp_LeavesTheNumberToTheTablesRule(t *testing.T) {
 		}},
 		TableRules: numberedOrders("number"),
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{
@@ -436,7 +431,7 @@ func TestSubmitPublicApp_RequiredFieldMissing(t *testing.T) {
 			},
 		},
 	}
-	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, &fakeAuthCounter{})
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
@@ -621,7 +616,7 @@ func TestSubmitPublicApp_ConditionallyRequiredField(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	t.Run("not required when the condition is false", func(t *testing.T) {
@@ -675,7 +670,7 @@ func TestSubmitPublicApp_ParentTaskIDLinking(t *testing.T) {
 
 	t.Run("single form section sets the repeating row's parent", func(t *testing.T) {
 		app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: oneFormSection}
-		ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+		ws := &fakeAppSubmitStore{app: app}
 		a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 		req := model.AppSubmitRequest{
@@ -707,7 +702,7 @@ func TestSubmitPublicApp_ParentTaskIDLinking(t *testing.T) {
 
 	t.Run("two form sections leave the repeating row's parent empty", func(t *testing.T) {
 		app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: twoFormSections}
-		ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+		ws := &fakeAppSubmitStore{app: app}
 		a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 		req := model.AppSubmitRequest{
@@ -744,7 +739,7 @@ func TestSubmitPublicApp_AutoLinksRepeatingRowToParent(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -798,7 +793,7 @@ func TestSubmitPublicApp_AutoLinksHiddenField(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -844,7 +839,7 @@ func TestSubmitPublicApp_RequiredParentLinkIsFilledNotAsked(t *testing.T) {
 	}
 	for name, fields := range cases {
 		t.Run(name, func(t *testing.T) {
-			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			ws := &fakeAppSubmitStore{app: app}
 			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 			req := model.AppSubmitRequest{
@@ -893,7 +888,7 @@ func TestSubmitPublicApp_RequiredLinkStandsWithTwoForms(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -926,7 +921,7 @@ func TestSubmitPublicApp_ParentLinkWithSeveralForms(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -977,7 +972,7 @@ func TestSubmitPublicApp_DoesNotAutoLinkUnrelatedField(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1014,7 +1009,7 @@ func TestSubmitPublicApp_WritesLinkForSingleLinkConstrainedField(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1053,7 +1048,7 @@ func TestSubmitPublicApp_DoesNotWriteLinkForStatusField(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1093,7 +1088,7 @@ func TestSubmitPublicApp_LeavesTheStatusOutOfTheLocks(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1125,7 +1120,7 @@ func TestSubmitPublicApp_RepeatingRowsOverFiftyRejected(t *testing.T) {
 			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	var sections []model.AppSectionSubmit
@@ -1155,7 +1150,7 @@ func TestSubmitPublicApp_RepeatingRowsAtFiftyAccepted(t *testing.T) {
 			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	var sections []model.AppSectionSubmit
@@ -1183,7 +1178,7 @@ func TestSubmitPublicApp_RepeatingRowsAtFiftyAccepted(t *testing.T) {
 
 func TestSubmitPublicApp_RateLimited(t *testing.T) {
 	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
-	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, &fakeAuthCounter{})
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
 
 	var lastErr *model.AppError
 	for i := 0; i < 21; i++ {
@@ -1197,40 +1192,33 @@ func TestSubmitPublicApp_RateLimited(t *testing.T) {
 	}
 }
 
-func TestEnforceAppAccessAndLevel(t *testing.T) {
+func TestEnforceAppAccess(t *testing.T) {
 	user := &model.User{ID: "u1"}
 	cases := []struct {
-		name        string
-		user        *model.User
-		isWSMember  bool
-		isAppMember bool
-		appLevel    int
-		wantLevel   int
-		wantErrID   string
-		wantStatus  int
+		name       string
+		user       *model.User
+		isWSMember bool
+		wantErrID  string
+		wantStatus int
 	}{
 		{name: "anonymous", wantErrID: "workspace.forbidden", wantStatus: http.StatusUnauthorized},
 		{name: "logged-in outsider", user: user, wantErrID: "workspace.forbidden", wantStatus: http.StatusForbidden},
-		{name: "workspace member not on the app list", user: user, isWSMember: true, wantLevel: 0},
-		{name: "workspace member with elevated app level", user: user, isWSMember: true, isAppMember: true, appLevel: 5, wantLevel: 5},
+		{name: "workspace member not on the app list", user: user, isWSMember: true},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ws := &fakeAppSubmitStore{workspaceMembers: map[string]bool{}, appMembers: map[string]int{}}
+			ws := &fakeAppSubmitStore{workspaceMembers: map[string]bool{}}
 			if c.isWSMember {
 				ws.workspaceMembers[user.ID] = true
-			}
-			if c.isAppMember {
-				ws.appMembers[user.ID] = c.appLevel
 			}
 			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 			app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 
-			level, appErr := a.enforceAppAccessAndLevel(context.Background(), app, c.user)
+			appErr := a.enforceAppAccess(context.Background(), app, c.user)
 			if c.wantErrID != "" {
 				if appErr == nil {
-					t.Fatalf("expected error %q, got none (level=%d)", c.wantErrID, level)
+					t.Fatalf("expected error %q, got none", c.wantErrID)
 				}
 				if appErr.ID != c.wantErrID || appErr.Status != c.wantStatus {
 					t.Errorf("got %q/%d, want %q/%d", appErr.ID, appErr.Status, c.wantErrID, c.wantStatus)
@@ -1239,9 +1227,6 @@ func TestEnforceAppAccessAndLevel(t *testing.T) {
 			}
 			if appErr != nil {
 				t.Fatalf("unexpected error: %+v", appErr)
-			}
-			if level != c.wantLevel {
-				t.Errorf("got level %d, want %d", level, c.wantLevel)
 			}
 		})
 	}
@@ -1259,7 +1244,7 @@ func TestSubmitPublicApp_CheckboxFieldCoercedToZeroOrOne(t *testing.T) {
 			},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1286,7 +1271,7 @@ func TestSubmitPublicApp_RowsRecordSubmitterAsCreator(t *testing.T) {
 			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1316,7 +1301,7 @@ func TestSubmitPublicApp_FailedWriteLeavesNothing(t *testing.T) {
 			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}, insertErrTable: "t-items"}
+	fake := &fakeAppSubmitStore{app: app, insertErrTable: "t-items"}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1341,7 +1326,7 @@ func TestSubmitPublicApp_RejectedSubmissionCreatesNoSession(t *testing.T) {
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1369,7 +1354,7 @@ func TestSubmitPublicApp_StartDateKeptAsDateString(t *testing.T) {
 			},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1413,7 +1398,7 @@ func TestSubmitPublicApp_RequiredMultiSelectCannotBeSatisfiedByEmptyArray(t *tes
 			},
 		},
 	}
-	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, &fakeAuthCounter{})
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
@@ -1452,7 +1437,7 @@ func TestSubmitPublicApp_LeavesOutLinksTheRoleRestricts(t *testing.T) {
 	}
 	for _, access := range []string{model.FieldAccessHidden, model.FieldAccessReadOnly} {
 		t.Run(access, func(t *testing.T) {
-			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			ws := &fakeAppSubmitStore{app: app}
 			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 			a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"order": access, "vendor": access}}}
 
@@ -1480,7 +1465,7 @@ func TestSubmitPublicApp_AnswersTheSessionID(t *testing.T) {
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
 		},
 	}
-	fake := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	fake := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: "sec-form", Fields: map[string]interface{}{"name": "x"}}}}
@@ -1501,7 +1486,7 @@ func ruleApp(fields ...model.WorkspaceAppSectionField) (*App, *fakeAppSubmitStor
 			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true, Fields: fields},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 
 	return newSubmitAppTestApp(ws, &fakeAuthCounter{}), ws
 }
@@ -1649,7 +1634,7 @@ func TestSubmitPublicApp_LeavesTotalsToTheTablesRule(t *testing.T) {
 				},
 				TableRules: orderLines("grand_total", "qty"),
 			}
-			ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+			ws := &fakeAppSubmitStore{app: app}
 			a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 			a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"grand_total": access}}}
 
@@ -1743,7 +1728,7 @@ func TestSubmitPublicApp_WorksOutTheLinesCalculations(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1777,7 +1762,7 @@ func TestSubmitPublicApp_WorksOutTheLinesAdvancedFormulas(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{
@@ -1902,7 +1887,7 @@ func TestSubmitPublicApp_KeepsOnlyPickedRecordsTheUserMaySee(t *testing.T) {
 		ID: "app1", WorkspaceID: "ws1",
 		Sections: []model.WorkspaceAppSection{{ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list"}},
 	}
-	ws := &fakePickedRecordStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, visible: map[string]bool{"mine": true}}
+	ws := &fakePickedRecordStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app}, visible: map[string]bool{"mine": true}}
 	a := newSubmitAppTestApp(ws.fakeAppSubmitStore, &fakeAuthCounter{})
 	a.Store.Workspace = ws
 
@@ -2118,7 +2103,7 @@ func TestSubmitPublicApp_TotalsNeverWriteAServerKeptColumn(t *testing.T) {
 			{ID: "sec-rep", AppID: "app1", TableID: "t-items", SectionType: "repeating", AllowCreate: true},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 
 	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
@@ -2310,7 +2295,7 @@ func autoNumberApp(field string) (*App, *fakeAppSubmitStore) {
 		}},
 		TableRules: numberedOrders(field),
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 
 	return newSubmitAppTestApp(ws, &fakeAuthCounter{}), ws
 }
@@ -2343,7 +2328,7 @@ func TestSubmitPublicApp_DoesNotNumberAColumnTheServerKeeps(t *testing.T) {
 func TestSubmitPublicApp_RateLimitCountsPerUserAndApp(t *testing.T) {
 	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 	auth := &fakeAuthCounter{}
-	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app, appMembers: map[string]int{}}, auth)
+	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, auth)
 
 	var lastErr *model.AppError
 	for i := range 21 {
@@ -2387,7 +2372,7 @@ func TestSubmitPublicApp_RecordsEachRowCreatedAsTheGridDoes(t *testing.T) {
 			},
 		},
 	}
-	ws := &fakeAppSubmitStore{app: app, appMembers: map[string]int{}}
+	ws := &fakeAppSubmitStore{app: app}
 	a := newSubmitAppTestApp(ws, &fakeAuthCounter{})
 	activity := a.Store.Activity.(*fakeFormActivityStore)
 
@@ -2506,7 +2491,7 @@ func submitNameApp(rules []model.WorkspaceTableRules) *fakeAppSubmitStore {
 		}},
 	}
 
-	return &fakeAppSubmitStore{app: app, appMembers: map[string]int{}, noNameRule: true}
+	return &fakeAppSubmitStore{app: app, noNameRule: true}
 }
 
 func TestSubmitPublicApp_RefusesARowWithoutANameNoRuleFills(t *testing.T) {

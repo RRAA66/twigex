@@ -6,26 +6,18 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
-// fakeAppExportStore's IsAppMember keys only on userID; GetWorkspaceApps
-// must tell several apps' membership apart.
 type fakeAppVisibilityStore struct {
 	fakeAppExportStore
 	apps []model.WorkspaceApp
-	// appID -> userID -> level; absence means not a member.
-	membership map[string]map[string]int
 	// userID -> workspace membership.
 	workspaceMembers map[string]bool
-}
-
-func (f *fakeAppVisibilityStore) IsAppMember(_ context.Context, appID, userID string) (bool, int, error) {
-	level, ok := f.membership[appID][userID]
-	return ok, level, nil
 }
 
 func (f *fakeAppVisibilityStore) IsMember(_, userID string) (bool, error) {
@@ -50,14 +42,9 @@ func (f *fakeAppVisibilityStore) GetRolesByName(names []string, workspaceID stri
 	return roles, err
 }
 
-func noAppMembers() map[string]map[string]int {
-	return map[string]map[string]int{}
-}
-
 func TestGetWorkspaceApp_HiddenFromNonWorkspaceMember(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
-		membership:         noAppMembers(),
 	}
 	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
@@ -77,7 +64,6 @@ func TestGetWorkspaceApp_HiddenFromNonWorkspaceMember(t *testing.T) {
 func TestGetWorkspaceApp_MembersOnlyAppVisibleToWorkspaceMember(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
-		membership:         noAppMembers(),
 		workspaceMembers:   map[string]bool{"u1": true},
 	}
 	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
@@ -109,7 +95,6 @@ func TestGetWorkspaceApps_DropsAppsHiddenByRoles(t *testing.T) {
 			{ID: "app-shown", WorkspaceID: "ws1"},
 			{ID: "app-hidden", WorkspaceID: "ws1"},
 		},
-		membership:       noAppMembers(),
 		workspaceMembers: map[string]bool{"u1": true},
 	}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
@@ -132,7 +117,6 @@ func (h hideOneAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAcc
 func TestGetWorkspaceApp_VisibleToWorkspaceMemberWithoutAppMembership(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
-		membership:         map[string]map[string]int{},
 		workspaceMembers:   map[string]bool{"u1": true},
 	}
 	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
@@ -155,7 +139,6 @@ func TestGetWorkspaceApps_IncludesEveryAppForNonAppMember(t *testing.T) {
 			{ID: "app-workspace", WorkspaceID: "ws1"},
 			{ID: "app-members-only", WorkspaceID: "ws1"},
 		},
-		membership:       map[string]map[string]int{},
 		workspaceMembers: map[string]bool{"u1": true},
 	}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
@@ -198,7 +181,6 @@ func TestGetWorkspaceApps_ReadsAccessOnceForAllApps(t *testing.T) {
 	ws := &countingAppListStore{fakeAppVisibilityStore: &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
 		apps:               apps,
-		membership:         noAppMembers(),
 		workspaceMembers:   map[string]bool{"u1": true},
 	}}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
@@ -217,17 +199,16 @@ func TestGetWorkspaceApps_ReadsAccessOnceForAllApps(t *testing.T) {
 	}
 }
 
-// Without update_app the builder's app is only what filling it in needs, as
-// its link gives it: no section above the user's level.
-func TestGetWorkspaceApp_WithoutUpdateAppGivesOnlyWhatFillingNeeds(t *testing.T) {
+// Without update_app a member who may open the app gets the sections filling
+// it in needs.
+func TestGetWorkspaceApp_WithoutUpdateAppGivesWhatFillingNeeds(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
-		membership:         noAppMembers(),
 		workspaceMembers:   map[string]bool{"u1": true},
 	}
 	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
 		{ID: "open", TableID: "t1", SectionType: "list"},
-		{ID: "restricted", TableID: "t1", SectionType: "list", PermLevel: 1},
+		{ID: "also-open", TableID: "t1", SectionType: "list"},
 	}}
 	a := exportAppTestApp(&ws.fakeAppExportStore)
 	a.Store.Workspace = ws
@@ -236,7 +217,7 @@ func TestGetWorkspaceApp_WithoutUpdateAppGivesOnlyWhatFillingNeeds(t *testing.T)
 	if appErr != nil {
 		t.Fatalf("GetWorkspaceApp: %v", appErr)
 	}
-	if len(app.Sections) != 1 || app.Sections[0].ID != "open" {
-		t.Fatalf("sections = %+v, want only the open one", app.Sections)
+	if got := sectionIDs(app); !slices.Equal(got, []string{"open", "also-open"}) {
+		t.Fatalf("sections = %v, want both", got)
 	}
 }

@@ -68,12 +68,12 @@ describe("AppSectionCard", () => {
         expect(w.findComponent(draggable).vm.$attrs["force-fallback"]).toBe(true);
     });
 
-    it("names its access and type selects", () => {
+    it("names its type select and offers no access level", () => {
         const w = mountCard();
-        const [perm, type] = w.findAllComponents(BaseSelect);
+        const labels = w.findAllComponents(BaseSelect).map((s) => s.props("label"));
 
-        expect(perm.props("label")).toBe("Access level");
-        expect(type.props("label")).toBe("Section type");
+        expect(labels[0]).toBe("Section type");
+        expect(labels).not.toContain("Access level");
     });
 
     it("moves and removes through labelled buttons", async () => {
@@ -102,7 +102,7 @@ describe("AppSectionCard", () => {
 
     it("keeps a section with submissions", () => {
         const w = mountCard({ section: { ...invoices, hasSubmissions: true } });
-        const typeSelect = w.findAllComponents(BaseSelect)[1];
+        const typeSelect = w.findAllComponents(BaseSelect)[0];
 
         expect(iconButton(w, "Remove section").exists()).toBe(false);
         expect(w.text()).toContain("This section has submissions and cannot be removed.");
@@ -112,7 +112,7 @@ describe("AppSectionCard", () => {
     it("asks for a type change instead of making it", () => {
         const w = mountCard();
 
-        w.findAllComponents(BaseSelect)[1].vm.$emit("update:modelValue", "list");
+        w.findAllComponents(BaseSelect)[0].vm.$emit("update:modelValue", "list");
 
         expect(w.emitted("changeType")).toEqual([["s1", "list"]]);
         expect(w.emitted("updateSection")).toBeUndefined();
@@ -122,10 +122,10 @@ describe("AppSectionCard", () => {
         const section = { ...invoices };
         const w = mountCard({ section });
 
-        w.findAllComponents(BaseSelect)[0].vm.$emit("update:modelValue", "2");
+        await w.find("input[aria-label='Section title']").setValue("Bill");
 
-        expect(w.emitted("updateSection")).toEqual([["s1", { permLevel: 2 }]]);
-        expect(section.permLevel).toBeUndefined();
+        expect(w.emitted("updateSection")).toEqual([["s1", { title: "Bill" }]]);
+        expect(section.title).toBe(invoices.title);
     });
 
     it("shows the table's numbering without a way to change it here", () => {

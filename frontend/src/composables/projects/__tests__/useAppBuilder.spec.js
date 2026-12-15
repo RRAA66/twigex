@@ -173,6 +173,33 @@ describe("useAppBuilder", () => {
         expect(payload.sections[0].workspace_id).toBe("other");
     });
 
+    it("saves sections without an access level", async () => {
+        const saved = {
+            id: "a1",
+            name: "App",
+            sections: [
+                {
+                    id: "s1",
+                    table_id: "t1",
+                    perm_level: 2,
+                    fields: [{ header_name: "name", visible: true }],
+                },
+            ],
+        };
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: saved });
+        appService.updateWorkspaceApp.mockResolvedValue({ data: saved });
+
+        const { builder } = setup();
+
+        await flushPromises();
+        await builder.saveApp();
+
+        const payload = appService.updateWorkspaceApp.mock.calls[0][2];
+
+        expect(payload.sections[0]).not.toHaveProperty("perm_level");
+    });
+
     it("keeps a section's own title, and falls back to its table's name when emptied", async () => {
         const saved = {
             id: "a1",

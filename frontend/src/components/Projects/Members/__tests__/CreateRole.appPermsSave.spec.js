@@ -94,13 +94,13 @@ describe("CreateRole saving app permissions", () => {
         wrapper.unmount();
     });
 
-    it("saves the app access it loaded", async () => {
+    it("saves the app access it loaded, without a level", async () => {
         const { wrapper } = await editRole(true);
 
         await save(wrapper);
 
         expect(workspaceService.updateRoleAppPermissions).toHaveBeenCalledWith("w1", "r1", [
-            { app_id: "a1", action: "view", level: 3 },
+            { app_id: "a1", action: "view" },
         ]);
         wrapper.unmount();
     });

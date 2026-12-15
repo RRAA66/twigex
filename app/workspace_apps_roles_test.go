@@ -23,7 +23,6 @@ type stubAppAccess struct {
 	hiddenTable string
 	ownOnly     string
 	noCreateIn  string
-	roleLevel   int
 }
 
 func (s stubAppAccess) RowScopes(tableID string) []model.RowScope {
@@ -34,7 +33,6 @@ func (s stubAppAccess) RowScopes(tableID string) []model.RowScope {
 }
 
 func (s stubAppAccess) AppVisible(string) bool { return !s.hidden }
-func (s stubAppAccess) AppLevel(string) int    { return s.roleLevel }
 
 func (s stubAppAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
 	visible := make([]model.WorkspaceTable, 0, len(tables))
@@ -66,32 +64,14 @@ func roleTestApp() *model.WorkspaceApp {
 	}
 }
 
-func TestEnforceAppAccessAndLevel_RoleHidesApp(t *testing.T) {
+func TestEnforceAppAccess_RoleHidesApp(t *testing.T) {
 	fake := &fakeAppSubmitStore{app: roleTestApp(), workspaceMembers: map[string]bool{"u1": true}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
 
-	_, appErr := a.enforceAppAccessAndLevel(context.Background(), fake.app, testAppUser)
+	appErr := a.enforceAppAccess(context.Background(), fake.app, testAppUser)
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("got %+v, want 403 when the user's roles hide the app", appErr)
-	}
-}
-
-func TestEnforceAppAccessAndLevel_RoleRaisesLevel(t *testing.T) {
-	fake := &fakeAppSubmitStore{
-		app:              roleTestApp(),
-		workspaceMembers: map[string]bool{"u1": true},
-		appMembers:       map[string]int{"u1": 1},
-	}
-	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
-	a.WorkspaceRoles = stubAppRoles{stubAppAccess{roleLevel: 3}}
-
-	level, appErr := a.enforceAppAccessAndLevel(context.Background(), fake.app, testAppUser)
-	if appErr != nil {
-		t.Fatalf("unexpected error: %+v", appErr)
-	}
-	if level != 3 {
-		t.Errorf("level = %d, want 3, the higher of the member level and the role level", level)
 	}
 }
 
@@ -227,11 +207,11 @@ func TestUpdateRoleAppPermissions_Validates(t *testing.T) {
 		perm model.AppPermission
 		ok   bool
 	}{
-		{"view with level", model.AppPermission{AppID: "app1", Action: "view", Level: 5}, true},
+		{"view", model.AppPermission{AppID: "app1", Action: "view"}, true},
 		{"app from another workspace", model.AppPermission{AppID: "other", Action: "view"}, false},
 		{"unknown action", model.AppPermission{AppID: "app1", Action: "delete_app"}, false},
-		{"level above 5", model.AppPermission{AppID: "app1", Action: "view", Level: 6}, false},
-		{"negative level", model.AppPermission{AppID: "app1", Action: "view", Level: -1}, false},
+		{"a sent level is ignored", model.AppPermission{AppID: "app1", Action: "view", Level: 6}, true},
+		{"a negative level is ignored", model.AppPermission{AppID: "app1", Action: "view", Level: -1}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -258,7 +238,7 @@ func TestUpdateRoleAppPermissions_CannotEditOwnRole(t *testing.T) {
 	a := exportAppTestApp(nil)
 	a.Store.Workspace = ws
 
-	perms := []model.AppPermission{{AppID: "app1", Action: "view", Level: 5}}
+	perms := []model.AppPermission{{AppID: "app1", Action: "view"}}
 	appErr := a.UpdateRoleAppPermissions(context.Background(), model.User{ID: "u1"}, "ws1", "r-editor", perms)
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("got %+v, want 403 for a non-admin editing a role they hold", appErr)
