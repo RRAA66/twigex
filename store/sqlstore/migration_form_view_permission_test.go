@@ -10,14 +10,14 @@ import (
 
 func TestFormViewPermissionMigrationKeepsARolesOtherPermissions(t *testing.T) {
 	requireDB(t)
-	t.Cleanup(func() { _, _ = testDB.Exec("DELETE FROM workspace_roles WHERE workspace_id = 'zz-mig100'") })
+	t.Cleanup(func() { _, _ = testDB.Exec("DELETE FROM workspace_roles WHERE workspace_id = 'zz-mig104'") })
 	mustExec(t, `INSERT INTO workspace_roles (id, workspace_id, name, permissions) VALUES
-		('zz-user', 'zz-mig100', 'user', 'create_task update_task views_grid'),
-		('zz-admin', 'zz-mig100', 'admin', 'create_task views_form delete_task'),
-		('zz-empty', 'zz-mig100', 'user', NULL),
-		('zz-custom', 'zz-mig100', 'sales', 'create_task')`)
+		('zz-user', 'zz-mig104', 'user', 'create_task update_task views_grid'),
+		('zz-admin', 'zz-mig104', 'admin', 'create_task views_form delete_task'),
+		('zz-empty', 'zz-mig104', 'user', NULL),
+		('zz-custom', 'zz-mig104', 'sales', 'create_task')`)
 
-	sql, err := os.ReadFile("../../db/mysql/101_add_form_view_permission.up.sql")
+	sql, err := os.ReadFile("../../db/mysql/104_add_form_view_permission.up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
