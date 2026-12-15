@@ -186,6 +186,26 @@ describe("AppBuilder", () => {
         w.unmount();
     });
 
+    it("keeps the name typed for a new app in its settings once saved", async () => {
+        appService.createWorkspaceApp.mockResolvedValue({ data: { id: "a9" } });
+        appService.updateWorkspaceApp.mockImplementation((_ws, id, payload) =>
+            Promise.resolve({ data: { ...savedApp, ...payload, id } }),
+        );
+
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        await button(w, "Settings").trigger("click");
+        await w.find("input[placeholder]").setValue("Order entry");
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+
+        expect(appService.createWorkspaceApp.mock.calls[0][1].name).toBe("Order entry");
+        expect(appService.updateWorkspaceApp.mock.calls[0][2].name).toBe("Order entry");
+        expect(w.text()).toContain("Order entry");
+        expect(w.text()).not.toContain("Untitled app");
+        w.unmount();
+    });
+
     it("explains a missing permission instead of showing an error", async () => {
         appService.getWorkspaceApp.mockRejectedValue({ response: { status: 403 } });
         appService.getAppSessions.mockRejectedValue({ response: { status: 403 } });
