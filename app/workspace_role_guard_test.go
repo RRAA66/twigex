@@ -17,6 +17,7 @@ type fakeProjectRoleGuardStore struct {
 	members map[string]string
 	groups  []model.WorkspaceGroup
 	changed []string
+	saved   *model.ProjectWorkspaceRole
 }
 
 func (f *fakeProjectRoleGuardStore) GetUserByUserID(userID, _ string) (*model.WorkspaceMember, error) {
@@ -43,6 +44,18 @@ func (f *fakeProjectRoleGuardStore) GetGroups(context.Context, string) ([]model.
 
 func (f *fakeProjectRoleGuardStore) GetRoleByID(_, roleID string) (*model.ProjectWorkspaceRole, error) {
 	return &model.ProjectWorkspaceRole{ID: roleID, Name: roleID}, nil
+}
+
+func (f *fakeProjectRoleGuardStore) CreateRole(role model.ProjectWorkspaceRole) (*model.ProjectWorkspaceRole, error) {
+	f.saved = &role
+
+	return &role, nil
+}
+
+func (f *fakeProjectRoleGuardStore) UpdateRole(_ string, role *model.ProjectWorkspaceRole) error {
+	f.saved = role
+
+	return nil
 }
 
 func (f *fakeProjectRoleGuardStore) UpdateMemberRole(_, memberID, _ string, _ model.User) (bool, error) {
@@ -336,5 +349,34 @@ func TestARoleLeavingPerTableModeKeepsItsTableRules(t *testing.T) {
 
 	if len(ws.changed) != 0 {
 		t.Errorf("changed the role's %v, want them kept", ws.changed)
+	}
+}
+
+func TestProjectRoleNamesGetUnderscoresOnCreateAndEdit(t *testing.T) {
+	a, ws := projectRoleGuardApp()
+
+	created, appErr := a.CreateProjectWorkspaceRole(projectBoss, "w1", model.ProjectWorkspaceRole{Name: "Order taker", DisplayName: "Order taker"})
+	if appErr != nil {
+		t.Fatalf("create: %v", appErr)
+	}
+
+	if created.Name != "Order_taker" || created.DisplayName != "Order_taker" {
+		t.Errorf("create: got name %q, display name %q", created.Name, created.DisplayName)
+	}
+
+	appErr = a.checkProjectRoleNameFree("w1", "manager")
+	if appErr == nil {
+		t.Error("an existing name must stay taken")
+	}
+
+	displayName := "Order taker 2"
+
+	_, appErr = a.UpdateProjectWorkspaceRole(projectBoss, "w1", "editor", model.ProjectWorkspaceRolePatch{DisplayName: &displayName})
+	if appErr != nil {
+		t.Fatalf("update: %v", appErr)
+	}
+
+	if ws.saved.DisplayName != "Order_taker_2" {
+		t.Errorf("update: got display name %q", ws.saved.DisplayName)
 	}
 }

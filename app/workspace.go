@@ -117,6 +117,11 @@ func (a *App) UpdateProjectWorkspaceRole(user model.User, workspaceID, roleID st
 		return nil, model.NewAppError("workspace.role_retrieval_failed", http.StatusInternalServerError)
 	}
 
+	if patch.DisplayName != nil {
+		displayName := strings.ReplaceAll(*patch.DisplayName, " ", "_")
+		patch.DisplayName = &displayName
+	}
+
 	role.Patch(&patch)
 
 	if err = a.Store.Workspace.UpdateRole(workspaceID, role); err != nil {
@@ -143,6 +148,7 @@ func (a *App) CreateProjectWorkspaceRole(user model.User, workspaceID string, ro
 	role.ID = model.NewID()
 	role.WorkspaceID = workspaceID
 	role.Name = strings.ReplaceAll(role.Name, " ", "_")
+	role.DisplayName = strings.ReplaceAll(role.DisplayName, " ", "_")
 
 	if appErr := a.checkProjectRoleNameFree(workspaceID, role.Name); appErr != nil {
 		return nil, appErr
