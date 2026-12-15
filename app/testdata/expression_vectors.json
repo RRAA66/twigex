@@ -2725,6 +2725,60 @@
         "want": 261
     },
     {
+        "name": "workday 2026-12-19 Sat +3 as Excel and Numbers",
+        "source": "WORKDAY([d], 3)",
+        "fields": {
+            "d": "2026-12-19"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-12-23"
+        }
+    },
+    {
+        "name": "workday 2026-12-20 Sun +3 as Excel and Numbers",
+        "source": "WORKDAY([d], 3)",
+        "fields": {
+            "d": "2026-12-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-12-23"
+        }
+    },
+    {
+        "name": "workday 2026-12-19 Sat -1 as Excel and Numbers",
+        "source": "WORKDAY([d], -1)",
+        "fields": {
+            "d": "2026-12-19"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-12-18"
+        }
+    },
+    {
+        "name": "workday 2026-12-20 Sun -3 as Excel and Numbers",
+        "source": "WORKDAY([d], -3)",
+        "fields": {
+            "d": "2026-12-20"
+        },
+        "ok": true,
+        "want": {
+            "date": "2026-12-16"
+        }
+    },
+    {
+        "name": "networkdays 2026-12-19 Sat to 2026-12-27 Sun as Excel and Numbers",
+        "source": "NETWORKDAYS([a], [b])",
+        "fields": {
+            "a": "2026-12-19",
+            "b": "2026-12-27"
+        },
+        "ok": true,
+        "want": 5
+    },
+    {
         "name": "networkdays of no date",
         "source": "NETWORKDAYS(\"abc\", [b])",
         "fields": {
