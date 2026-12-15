@@ -9,21 +9,41 @@ SPDX-License-Identifier: AGPL-3.0-only
         <div v-if="!mini" class="flex grow flex-col gap-y-5 overflow-y-auto bg-white pb-4">
             <nav class="flex flex-1 flex-col pt-2" aria-label="Sidebar">
                 <ul role="list" class="flex flex-1 flex-col gap-y-7">
-                    <li v-if="meetingsStore.myMeetings.length">
-                        <ChatNavigationMeetings />
-                    </li>
                     <li>
-                        <ChatNavigationChannels
-                            @rename="openRenameDialog"
-                            @archive="archiveChannel"
-                            @leave="leaveChannel"
-                        />
+                        <!-- Only needed to tell team chat apart from the agents below it. -->
+                        <h2
+                            v-if="settingsStore.canUseAgents"
+                            class="px-2 text-xs font-semibold uppercase tracking-wide text-gray-500"
+                        >
+                            {{ t("channels.navigation.team_chat") }}
+                        </h2>
+                        <ul
+                            role="list"
+                            :class="[
+                                settingsStore.canUseAgents ? 'mt-3' : '',
+                                'flex flex-col gap-y-7',
+                            ]"
+                        >
+                            <li v-if="meetingsStore.myMeetings.length">
+                                <ChatNavigationMeetings />
+                            </li>
+                            <li>
+                                <ChatNavigationChannels
+                                    @rename="openRenameDialog"
+                                    @archive="archiveChannel"
+                                    @leave="leaveChannel"
+                                />
+                            </li>
+                            <li>
+                                <ChatNavigationDirectMessages />
+                            </li>
+                            <li v-if="archivedChannels.length">
+                                <ChatNavigationArchived />
+                            </li>
+                        </ul>
                     </li>
-                    <li>
-                        <ChatNavigationDirectMessages />
-                    </li>
-                    <li v-if="archivedChannels.length">
-                        <ChatNavigationArchived />
+                    <li v-if="settingsStore.canUseAgents" class="border-t border-gray-200 pt-5">
+                        <ChatNavigationAgents />
                     </li>
                 </ul>
             </nav>
@@ -59,10 +79,13 @@ import ChatNavigationChannels from "@/components/Chat/Navigation/ChatNavigationC
 import ChatNavigationDirectMessages from "@/components/Chat/Navigation/ChatNavigationDirectMessages.vue";
 import ChatNavigationMini from "@/components/Chat/Navigation/ChatNavigationMini.vue";
 import ChatNavigationArchived from "@/components/Chat/Navigation/ChatNavigationArchived.vue";
+import ChatNavigationAgents from "@/components/Chat/Navigation/ChatNavigationAgents.vue";
+import { t } from "@/i18n";
 import { useChatNavigation } from "@/composables/chat/useChatNavigation";
 import { useUsers } from "@/composables/useUser";
 import { useChannelsStore } from "@/store/channels";
 import { useMeetingsStore } from "@/store/meetings";
+import { useSettingsStore } from "@/store/settings";
 import { useChannelManagement } from "@/composables/chat/useChannelManagement";
 
 defineProps({
@@ -82,6 +105,7 @@ useUsers(() =>
         .flatMap((c) => (c.channel_members ?? []).map((m) => m.user_id)),
 );
 const meetingsStore = useMeetingsStore();
+const settingsStore = useSettingsStore();
 const {
     channelRenameDialog,
     channelToRename,
