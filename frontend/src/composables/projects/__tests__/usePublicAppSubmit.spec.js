@@ -172,6 +172,72 @@ describe("usePublicAppSubmit", () => {
             tax: "15.43",
         });
     });
+
+    it("totals lines whose amount reads a looked-up price, shown or hidden, while they are filled", async () => {
+        const rollup = (table, link, source, op) => ({
+            type: "rollup",
+            name: "ROLLUP",
+            args: [
+                { type: "table", value: table },
+                { type: "link", value: link },
+                { type: "source", value: source },
+                { type: "op", value: op },
+            ],
+        });
+        const calc = (name, formula, visible = true) => ({
+            header_name: name,
+            label: name,
+            field_type: "calculations",
+            visible,
+            formula,
+        });
+        const product = {
+            header_name: "product",
+            label: "Product",
+            field_type: "link",
+            linked_id: "t-products",
+            visible: true,
+        };
+        const widget = { id: "p1", name: "Widget", price: "10" };
+        const gadget = { id: "p2", name: "Gadget", price: "25" };
+
+        for (const priceShown of [true, false]) {
+            const orders = {
+                id: "s-orders",
+                table_id: "t-orders",
+                section_type: "form",
+                fields: [
+                    calc("total", rollup("t-lines", "order", "amount", "SUM")),
+                    calc("tax", { type: "expression", source: "[total] * 1.21" }),
+                ],
+            };
+            const lines = {
+                id: "s-lines",
+                table_id: "t-lines",
+                section_type: "repeating",
+                fields: [
+                    { header_name: "qty", label: "Qty", field_type: "number", visible: true },
+                    product,
+                    calc("unit", rollup("t-products", "product", "price", "LOOKUP"), priceShown),
+                    calc("amount", { type: "expression", source: "[qty] * [unit]" }, false),
+                ],
+            };
+            const app = usePublicAppSubmit([orders, lines]);
+
+            app.initFormData([orders, lines]);
+            app.addRow("s-lines", lines);
+            app.setField(lines, 0, product, [widget]);
+            app.formData["s-lines"][0].qty = "2";
+            app.setField(lines, 1, product, [gadget]);
+            app.formData["s-lines"][1].qty = "3";
+            await nextTick();
+
+            expect(app.formData["s-orders"][0], `price shown: ${priceShown}`).toMatchObject({
+                total: "95",
+                tax: "114.95",
+            });
+        }
+    });
 });
 
 describe("usePublicAppSubmit defaults", () => {

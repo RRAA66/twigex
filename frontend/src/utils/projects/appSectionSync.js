@@ -278,10 +278,14 @@ export function recomputeSectionCalcFields(dataStore, sectionId, section) {
 }
 
 function shownRowOf(section, row) {
-    // A hidden field fetched from a picked record is still saved, so
-    // the calculation reads it as the server does.
+    // A hidden field fetched from a picked record is still saved, and a
+    // hidden lookup still read, so the calculation reads it as the server
+    // does.
     const fetched = (section.fields || []).filter(
-        (f) => !f.visible && fetchFromFieldOf(f) && !SYSTEM_FIELDS.includes(headerKey(f)),
+        (f) =>
+            !f.visible &&
+            (fetchFromFieldOf(f) || isLookup(f)) &&
+            !SYSTEM_FIELDS.includes(headerKey(f)),
     );
     const shown = [...rowFields(section, row), ...fetched];
 
@@ -618,6 +622,16 @@ export function isFieldVisible(field, row, fields = []) {
     }
 
     return conditionMet(triggerFieldOf(rule), rule.operator, rule.value, row, fields);
+}
+
+function isLookup(field) {
+    if (fieldTypeOf(field) !== "calculations") return false;
+    const spec = normalizeFormulaSpec(field.formula);
+
+    return (
+        spec?.type === "rollup" &&
+        (spec.args || []).some((a) => a.type === "op" && a.value === "LOOKUP")
+    );
 }
 
 // The field of the picked record a lookup of the section shows, when it
