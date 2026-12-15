@@ -4052,13 +4052,18 @@ func (w *workspaceRepository) createLinkTableDDLTx(tx *sql.Tx, tableName string)
 		return err
 	}
 
+	options, err := projectTableOptions(tx)
+	if err != nil {
+		return err
+	}
+
 	_, err = tx.Exec(`CREATE TABLE IF NOT EXISTS ` + table + ` (
 		id VARCHAR(36) NOT NULL PRIMARY KEY,
 		table_id VARCHAR(36) NOT NULL,
 		table_item_id VARCHAR(36) NOT NULL,
 		parent_table_id VARCHAR(36) NOT NULL,
 		parent_table_item_id VARCHAR(36) NOT NULL
-	);`)
+	)` + options)
 	if err != nil {
 		return err
 	}
@@ -4068,6 +4073,11 @@ func (w *workspaceRepository) createLinkTableDDLTx(tx *sql.Tx, tableName string)
 
 func (w *workspaceRepository) createTaskTableDDLTx(tx *sql.Tx, tableName string) error {
 	table, err := quoteIdent(tableName)
+	if err != nil {
+		return err
+	}
+
+	options, err := projectTableOptions(tx)
 	if err != nil {
 		return err
 	}
@@ -4085,7 +4095,7 @@ func (w *workspaceRepository) createTaskTableDDLTx(tx *sql.Tx, tableName string)
 		deleted_at BIGINT,
 		created_by VARCHAR(255),
 		parent_task_id VARCHAR(36) DEFAULT NULL
-	);`)
+	)` + options)
 	if err != nil {
 		return err
 	}
@@ -4212,11 +4222,16 @@ func (w *workspaceRepository) createSingleSelectTableTx(tx *sql.Tx, workspaceID,
 		return err
 	}
 
+	options, err := projectTableOptions(tx)
+	if err != nil {
+		return err
+	}
+
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS ` + table + ` (
 		id VARCHAR(36) NOT NULL PRIMARY KEY,
 		name VARCHAR(255),
 		color VARCHAR(255)
-	);`); err != nil {
+	)` + options); err != nil {
 		return err
 	}
 
