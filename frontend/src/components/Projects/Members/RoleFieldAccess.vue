@@ -85,6 +85,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         v-model="editor.access[field.name]"
                         :aria-label="field.display_name"
                         class="rounded-md border-gray-300 py-1 pl-2 pr-7 text-sm focus:border-indigo-600 focus:ring-indigo-600"
+                        @change="applyEditor"
                     >
                         <option v-for="option in accessOptions" :key="option" :value="option">
                             {{ accessLabel(option) }}
@@ -97,7 +98,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <button
                     type="button"
                     class="text-sm font-semibold text-gray-900"
-                    @click="editor = null"
+                    @click="cancelEditor"
                 >
                     {{ t("projects.create_role.row_rules.cancel") }}
                 </button>
@@ -193,7 +194,22 @@ async function openEditor(tableId) {
 
     if (tableId && !fieldsByTable[tableId]) return;
 
-    editor.value = { tableId, access: accessFor(tableId) };
+    editor.value = { tableId, access: accessFor(tableId), original: props.modelValue };
+}
+
+// Limits count at once, so a role saved before Done keeps them.
+function applyEditor() {
+    const { tableId, access } = editor.value;
+
+    if (!fieldsByTable[tableId]) return;
+
+    update(setTableFieldAccess(props.modelValue, tableId, access));
+}
+
+function cancelEditor() {
+    if (editor.value.original !== props.modelValue) update(editor.value.original);
+
+    editor.value = null;
 }
 
 async function onTableChange() {

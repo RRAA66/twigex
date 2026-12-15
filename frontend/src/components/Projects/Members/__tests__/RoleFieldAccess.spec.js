@@ -80,4 +80,34 @@ describe("RoleFieldAccess", () => {
 
         expect(w.findAll("select")[1].attributes("aria-label")).toBe("Total");
     });
+
+    it("keeps the limits set when the same table is picked again and when Done is not clicked", async () => {
+        workspaceService.getTableFieldsForRoleEditor.mockResolvedValue({
+            data: [
+                { name: "cost", display_name: "Cost" },
+                { name: "total", display_name: "Total" },
+            ],
+        });
+
+        const w = mount(RoleFieldAccess, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Invoices" }],
+                modelValue: [],
+                "onUpdate:modelValue": (value) => w.setProps({ modelValue: value }),
+            },
+        });
+
+        await buttonLabelled(w, "projects.create_role.field_access.add").trigger("click");
+        await flushPromises();
+
+        await w.findAll("select")[1].setValue("hidden");
+        await w.findAll("select")[0].setValue("t1");
+        await flushPromises();
+
+        expect(w.findAll("select")[1].element.value).toBe("hidden");
+        expect(w.props("modelValue")).toEqual([
+            { table_id: "t1", field_name: "cost", access: "hidden" },
+        ]);
+    });
 });
