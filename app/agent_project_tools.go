@@ -826,7 +826,7 @@ func (a *App) updateTaskTool() agentFuncTool {
 			changed := []string{}
 
 			for _, change := range changes {
-				_, appErr := a.UpdateWorkspaceTask(ctx, projectID, tableID, taskID, change.field, change.value, user, "")
+				_, appErr := a.UpdateWorkspaceTask(ctx, projectID, tableID, taskID, change.field, change.value, user, "", false)
 				if appErr != nil && change.field == "assignee" {
 					reason := a.agentAssigneeError(ctx, projectID, change.value, appErr)
 					return "", agentTaskChangeError(change.field, changed, reason)

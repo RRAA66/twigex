@@ -348,7 +348,7 @@ func (a *App) setAgentTaskColumn(ctx context.Context, user model.User, projectID
 			return errors.New(agentColumnTitle(header) + " takes a list of task ids")
 		}
 
-		_, appErr := a.ChangeTaskLinks(ctx, projectID, tableID, taskID, header.Name, taskIDs, nil, user)
+		_, appErr := a.ChangeTaskLinks(ctx, projectID, tableID, taskID, header.Name, taskIDs, nil, user, false)
 		if appErr != nil {
 			return agentToolError(appErr)
 		}
@@ -367,7 +367,7 @@ func (a *App) setAgentTaskColumn(ctx context.Context, user model.User, projectID
 		text = optionID
 	}
 
-	_, appErr := a.UpdateWorkspaceTask(ctx, projectID, tableID, taskID, header.Name, text, user, header.ID)
+	_, appErr := a.UpdateWorkspaceTask(ctx, projectID, tableID, taskID, header.Name, text, user, header.ID, false)
 	if appErr != nil && columnType == "person" {
 		return a.agentAssigneeError(ctx, projectID, text, appErr)
 	}
