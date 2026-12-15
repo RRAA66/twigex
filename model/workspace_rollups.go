@@ -85,6 +85,7 @@ type RollupSource struct {
 	LinkField   string        `json:"link_field"`
 	LinkDisplay string        `json:"link_display"`
 	Lookup      bool          `json:"lookup"`
+	PairKey     string        `json:"pair_key"`
 	Fields      []RollupField `json:"fields"`
 }
 

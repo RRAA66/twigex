@@ -444,13 +444,13 @@ func (w *workspaceRepository) holderRows(ctx context.Context, sourceTableID stri
 
 // GetRollupSources lists the tables a rollup on the table can be built from.
 func (w *workspaceRepository) GetRollupSources(ctx context.Context, tableID string) ([]model.RollupSource, error) {
-	rows, err := w.Db.QueryContext(ctx, `SELECT r.table_id, COALESCE(NULLIF(t.display_name, ''), t.name), r.table_name, 0
+	rows, err := w.Db.QueryContext(ctx, `SELECT r.table_id, COALESCE(NULLIF(t.display_name, ''), t.name), r.table_name, 0, CASE WHEN l.both_direction_link = 1 AND l.second_table_id NOT IN ('', 'not-set') THEN LEAST(l.id, l.second_table_id) ELSE l.id END
 		FROM workspace_relationships r
 		JOIN workspace_tables l ON l.id = r.linked_table_id AND l.single_select = 0 AND l.parent_table_id = ?
 		JOIN workspace_tables t ON t.id = r.table_id AND t.deleted_at = 0
 		WHERE r.deleted_at = 0
 		UNION ALL
-		SELECT l.parent_table_id, COALESCE(NULLIF(t.display_name, ''), t.name), r.table_name, 1
+		SELECT l.parent_table_id, COALESCE(NULLIF(t.display_name, ''), t.name), r.table_name, 1, CASE WHEN l.both_direction_link = 1 AND l.second_table_id NOT IN ('', 'not-set') THEN LEAST(l.id, l.second_table_id) ELSE l.id END
 		FROM workspace_relationships r
 		JOIN workspace_tables l ON l.id = r.linked_table_id AND l.single_select = 0
 		JOIN workspace_tables t ON t.id = l.parent_table_id AND t.deleted_at = 0
@@ -462,7 +462,7 @@ func (w *workspaceRepository) GetRollupSources(ctx context.Context, tableID stri
 	var sources []model.RollupSource
 	for rows.Next() {
 		var s model.RollupSource
-		if err := rows.Scan(&s.TableID, &s.TableName, &s.LinkField, &s.Lookup); err != nil {
+		if err := rows.Scan(&s.TableID, &s.TableName, &s.LinkField, &s.Lookup, &s.PairKey); err != nil {
 			rows.Close()
 			return nil, err
 		}

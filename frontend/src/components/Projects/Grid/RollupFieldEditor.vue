@@ -11,20 +11,21 @@ SPDX-License-Identifier: AGPL-3.0-only
         </p>
         <template v-else>
             <BaseSelect
-                :model-value="sourceKey"
+                :model-value="entryKey"
                 :label="t('projects.grid_view.rollup_source')"
                 :placeholder="t('projects.grid_view.rollup_source')"
-                :options="sourceOptions"
-                @update:model-value="pickSource"
+                :options="entryOptions"
+                @update:model-value="pickEntry"
             />
             <BaseSelect
-                v-if="source && !source.lookup"
-                v-model="rollup.op"
+                v-if="entry"
+                :model-value="rollup.op"
                 :label="t('projects.grid_view.rollup_op')"
                 :options="opOptions"
+                @update:model-value="pickOp"
             />
             <BaseSelect
-                v-if="source && rollup.op !== 'COUNT'"
+                v-if="entry && rollup.op !== 'COUNT'"
                 v-model="rollup.field"
                 :label="t('projects.grid_view.rollup_field')"
                 :placeholder="t('projects.grid_view.rollup_field')"
@@ -53,43 +54,85 @@ const route = useRoute();
 const sources = ref([]);
 const loaded = ref(false);
 
-const keyOf = (s) => `${s.table_id}|${s.link_field}|${s.lookup ? 1 : 0}`;
-const sourceKey = computed(() => {
-    const found = sources.value.find(
-        (s) => s.table_id === rollup.value.table_id && s.link_field === rollup.value.link_field,
+const ROW_OPS = ["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "COUNT_DISTINCT", "JOIN"];
+
+const entries = computed(() => {
+    const byKey = new Map();
+
+    for (const s of sources.value) {
+        const entry = byKey.get(s.pair_key) || { key: s.pair_key, source: s };
+
+        entry[s.lookup ? "lookup" : "rows"] = s;
+        byKey.set(s.pair_key, entry);
+    }
+
+    return [...byKey.values()];
+});
+const entryKey = computed(() => {
+    const found = entries.value.find((e) =>
+        [e.lookup, e.rows].some(
+            (s) =>
+                s?.table_id === rollup.value.table_id && s?.link_field === rollup.value.link_field,
+        ),
     );
 
-    return found ? keyOf(found) : "";
+    return found ? found.key : "";
 });
-const source = computed(() => sources.value.find((s) => keyOf(s) === sourceKey.value));
-const sourceOptions = computed(() =>
-    sources.value.map((s) => ({
-        value: keyOf(s),
-        label: t.value(
-            s.lookup ? "projects.grid_view.rollup_lookup_of" : "projects.grid_view.rollup_rows_of",
-            { table: s.table_name, link: s.link_display || s.link_field },
-        ),
-    })),
+const entry = computed(() => entries.value.find((e) => e.key === entryKey.value));
+const entryOptions = computed(() =>
+    entries.value.map((e) => {
+        const sameTable = entries.value.filter((o) => o.source.table_id === e.source.table_id);
+        const via = e.lookup || e.rows;
+
+        return {
+            value: e.key,
+            label:
+                sameTable.length > 1
+                    ? t.value("projects.grid_view.rollup_table_via", {
+                          table: via.table_name,
+                          link: via.link_display || via.link_field,
+                      })
+                    : via.table_name,
+        };
+    }),
 );
-const opOptions = computed(() =>
-    ["SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "COUNT_DISTINCT", "JOIN"].map((op) => ({
+const opOptions = computed(() => {
+    const ops = [...(entry.value?.lookup ? ["LOOKUP"] : []), ...(entry.value?.rows ? ROW_OPS : [])];
+
+    return ops.map((op) => ({
         value: op,
         label: t.value(`projects.grid_view.rollup_op_${op.toLowerCase()}`),
+    }));
+});
+const fieldOptions = computed(() =>
+    (entry.value?.source.fields || []).map((f) => ({
+        value: f.name,
+        label: f.display_name || f.name,
     })),
 );
-const fieldOptions = computed(() =>
-    (source.value?.fields || []).map((f) => ({ value: f.name, label: f.display_name || f.name })),
-);
 
-function pickSource(key) {
-    const s = sources.value.find((x) => keyOf(x) === key);
+function apply(e, op) {
+    const side = op === "LOOKUP" ? e.lookup : e.rows;
 
-    if (!s) return;
+    rollup.value.table_id = side.table_id;
+    rollup.value.link_field = side.link_field;
+    rollup.value.op = op;
+}
 
-    rollup.value.table_id = s.table_id;
-    rollup.value.link_field = s.link_field;
+function pickOp(op) {
+    apply(entry.value, op);
+}
+
+function pickEntry(key) {
+    const e = entries.value.find((x) => x.key === key);
+
+    if (!e) return;
+
+    const supported = rollup.value.op === "LOOKUP" ? e.lookup : e.rows;
+    const keep = entry.value && supported;
+
     rollup.value.field = "";
-    rollup.value.op = s.lookup ? "LOOKUP" : rollup.value.op === "LOOKUP" ? "SUM" : rollup.value.op;
+    apply(e, keep ? rollup.value.op : e.lookup ? "LOOKUP" : "SUM");
 }
 
 onMounted(async () => {

@@ -156,6 +156,69 @@ func TestRollupSourcesListTheTablesThatLinkHereAndTheOnesLinkedTo(t *testing.T) 
 	}
 }
 
+func TestRollupSourcesPairTheTwoSidesOfOneLink(t *testing.T) {
+	w := setupRollups(t)
+
+	for _, tbl := range []struct{ id, name, parent, both, second string }{
+		{"pa", "zz_pair_a", "", "0", ""},
+		{"pb", "zz_pair_b", "", "0", ""},
+		{"pc", "zz_pair_c", "", "0", ""},
+		{"pd", "zz_pair_d", "", "0", ""},
+		{"j-ab", "zz_pair_ab", "pb", "1", "j-ba"},
+		{"j-ba", "zz_pair_ba", "pa", "1", "j-ab"},
+		{"j-ac1", "zz_pair_ac1", "pc", "0", "not-set"},
+		{"j-ac2", "zz_pair_ac2", "pc", "0", "not-set"},
+		{"j-da", "zz_pair_da", "pa", "0", "not-set"},
+	} {
+		mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+			VALUES (?, 'ws', ?, '', 0, 0, ?, ?, ?, '', 0)`, tbl.id, tbl.name, tbl.parent, tbl.both, tbl.second)
+	}
+
+	for _, rel := range []struct{ id, table, junction, field string }{
+		{"pr1", "pa", "j-ab", "bs"},
+		{"pr2", "pb", "j-ba", "as"},
+		{"pr3", "pa", "j-ac1", "first_c"},
+		{"pr4", "pa", "j-ac2", "second_c"},
+		{"pr5", "pd", "j-da", "to_a"},
+	} {
+		mustExec(t, `INSERT INTO workspace_relationships (id, workspace_id, table_id, linked_table_id, table_name, created_at, deleted_at)
+			VALUES (?, 'ws', ?, ?, ?, 1, 0)`, rel.id, rel.table, rel.junction, rel.field)
+	}
+
+	sources, err := w.GetRollupSources(context.Background(), "pa")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, s := range sources {
+		if s.PairKey == "" {
+			t.Errorf("%s through %s has no pair_key", s.TableID, s.LinkField)
+		}
+	}
+
+	if len(sources) != 5 {
+		t.Fatalf("sources = %+v; want 5", sources)
+	}
+
+	byField := map[string]string{}
+	for _, s := range sources {
+		byField[s.LinkField] = s.PairKey
+	}
+
+	if byField["bs"] != byField["as"] {
+		t.Errorf("mirrored sides have keys %q and %q; want the same", byField["bs"], byField["as"])
+	}
+
+	seen := map[string]string{}
+	for _, field := range []string{"bs", "first_c", "second_c", "to_a"} {
+		if other, dup := seen[byField[field]]; dup {
+			t.Errorf("%s and %s share the key %q; want different", field, other, byField[field])
+		}
+
+		seen[byField[field]] = field
+	}
+}
+
 func TestRollupsOverTheSameLinkAreReadTogetherInTheOrderAsked(t *testing.T) {
 	w := setupRollups(t)
 	link := model.RollupSpec{TableID: "t-i", LinkField: "customer"}
