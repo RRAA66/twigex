@@ -135,6 +135,7 @@ describe("usePublicAppSubmit", () => {
                 calc("total", rollup("SUM", "amount")),
                 { ...calc("count", rollup("COUNT")), visible: false },
                 calc("dearest", rollup("MAX", "amount")),
+                calc("cheapest", rollup("MIN", "amount")),
                 calc("tax", { type: "expression", source: "ROUND([total] * 1.21, 2)" }),
             ],
         };
@@ -160,9 +161,20 @@ describe("usePublicAppSubmit", () => {
             total: "33.75",
             count: "2",
             dearest: "21",
+            cheapest: "12.75",
             tax: "40.84",
         });
 
+        app.addRow("s-lines", lines);
+        await nextTick();
+
+        expect(app.formData["s-orders"][0]).toMatchObject({
+            total: "33.75",
+            count: "2",
+            cheapest: "12.75",
+        });
+
+        app.removeRow("s-lines", 2);
         app.removeRow("s-lines", 1);
         await nextTick();
 

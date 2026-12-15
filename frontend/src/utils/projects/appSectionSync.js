@@ -313,7 +313,7 @@ export function reduceAggregateValues(op, values) {
     return values.reduce((a, b) => a + b, 0);
 }
 
-export function syncCrossSectionAggregation(dataStore, sections) {
+export function syncCrossSectionAggregation(dataStore, sections, keepRow = () => true) {
     for (const section of sections) {
         const rules = aggregationRules(section);
 
@@ -322,7 +322,10 @@ export function syncCrossSectionAggregation(dataStore, sections) {
 
         if (!formRow) continue;
         for (const rule of rules) {
-            const srcRows = dataStore[rule.source_section_id] || [];
+            const srcSection = sections.find((s) => s.id === rule.source_section_id);
+            const srcRows = (dataStore[rule.source_section_id] || []).filter(
+                (row) => !srcSection || keepRow(srcSection, row),
+            );
             const values = srcRows.map((row) => toNumber(row[rule.source_field]) || 0);
             const result = reduceAggregateValues(rule.op, values);
 
@@ -336,7 +339,7 @@ const NUMERIC_TYPES = ["number", "decimal", "calculations"];
 // What a form's rollup of the lines the page adds with it will be once they
 // are saved, as rollupText in app/workspace_rollups.go shows it; null for a
 // rollup the page cannot work out, which then shows after the save.
-function lineRollupOf(field, sections, dataStore) {
+function lineRollupOf(field, sections, dataStore, keepRow) {
     if (fieldTypeOf(field) !== "calculations") return null;
     const spec = normalizeFormulaSpec(field.formula);
 
@@ -351,7 +354,7 @@ function lineRollupOf(field, sections, dataStore) {
     );
 
     if (!lines) return null;
-    const rows = dataStore[lines.id] || [];
+    const rows = (dataStore[lines.id] || []).filter((row) => keepRow(lines, row));
 
     if (op === "COUNT") return String(rows.length);
     const source = (lines.fields || []).find((f) => headerKey(f) === arg("source"));
@@ -373,7 +376,7 @@ function lineRollupOf(field, sections, dataStore) {
 
 // Fills in each form's rollups of the lines the page adds with it, and gives
 // the form sections it filled, whose calculations then read them.
-export function syncLineRollups(dataStore, sections) {
+export function syncLineRollups(dataStore, sections, keepRow = () => true) {
     const filled = [];
 
     for (const section of sections) {
@@ -384,7 +387,7 @@ export function syncLineRollups(dataStore, sections) {
         let changed = false;
 
         for (const field of section.fields || []) {
-            const value = lineRollupOf(field, sections, dataStore);
+            const value = lineRollupOf(field, sections, dataStore, keepRow);
 
             if (value === null) continue;
             formRow[headerKey(field)] = value;

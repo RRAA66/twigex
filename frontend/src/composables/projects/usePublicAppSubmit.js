@@ -288,11 +288,13 @@ export function usePublicAppSubmit(sections) {
                 recomputeSectionCalcFields(formData, section.id, section);
             }
 
-            for (const section of syncLineRollups(formData, all)) {
+            const isLine = (section, row) => !isBlankLine(section, row);
+
+            for (const section of syncLineRollups(formData, all, isLine)) {
                 recomputeSectionCalcFields(formData, section.id, section);
             }
 
-            syncCrossSectionAggregation(formData, all);
+            syncCrossSectionAggregation(formData, all, isLine);
             syncNameFill(formData, all);
             clearFilledErrors();
             submitError.value = "";
