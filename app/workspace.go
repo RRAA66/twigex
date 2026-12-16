@@ -5709,10 +5709,13 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		a.publishProjectChange(ctx, change)
 	}
 
+	// The row is gone, so the scope check of the deletion above leaves out
+	// the users who saw it under a row rule. They are told here, with only
+	// its id, so that other tables' links to it drop it too.
 	for table, viewers := range scopedBefore {
 		for id, users := range viewers {
-			a.publishProjectChange(ctx, projectChange{kind: "task_unassigned", workspaceID: workspaceID, tableID: table,
-				data: map[string]any{"task_id": id}, onlyUsers: users})
+			a.publishProjectChange(ctx, projectChange{kind: "task_deleted", workspaceID: workspaceID, tableID: table,
+				data: map[string]any{"task": map[string]any{"id": id}}, onlyUsers: users})
 		}
 	}
 

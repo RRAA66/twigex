@@ -336,8 +336,15 @@ func (s *realtimeScene) load(user model.User, tableID string) grid {
 		s.t.Fatalf("load %s for %s: %v", tableID, user.Username, appErr)
 	}
 
+	// The rows as the browser holds them, read from JSON.
+	var data []map[string]any
+	raw, _ := json.Marshal(table.DataBase)
+	if err := json.Unmarshal(raw, &data); err != nil {
+		s.t.Fatalf("rows of %s: %v", tableID, err)
+	}
+
 	rows := grid{}
-	for _, row := range table.DataBase {
+	for _, row := range data {
 		rows[fmt.Sprint(row["id"])] = row
 	}
 
@@ -377,10 +384,28 @@ func (s *realtimeScene) apply(user model.User, grids map[string]grid, changes []
 		case "task_deleted":
 			task, _ := change["task"].(map[string]any)
 			delete(rows, fmt.Sprint(task["id"]))
+			clearReferences(grids, fmt.Sprint(task["id"]))
 		case "task_unassigned":
 			delete(rows, fmt.Sprint(change["task_id"]))
 		case "stored_values_refreshed":
 			grids[tableID] = s.load(user, tableID)
+		}
+	}
+}
+
+// clearReferences takes a deleted row out of the link cells of every grid,
+// as the browser does.
+func clearReferences(grids map[string]grid, id string) {
+	for _, rows := range grids {
+		for _, row := range rows {
+			for field, value := range row {
+				if links, ok := value.([]any); ok {
+					row[field] = slices.DeleteFunc(slices.Clone(links), func(l any) bool {
+						link, _ := l.(map[string]any)
+						return fmt.Sprint(link["id"]) == id
+					})
+				}
+			}
 		}
 	}
 }
@@ -761,6 +786,39 @@ func TestEveryGridMatchesAReloadAfterALineIsDeleted(t *testing.T) {
 			s.settle("boss deletes the first order with its lines", open)
 		})
 	}
+}
+
+// Shelves read no rollup of the lines, so only the deletion itself tells a
+// shelf's link cell its line is gone.
+func TestEveryGridMatchesAReloadAfterALineOnAShelfIsDeleted(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	shelves := s.table("Shelves")
+	shelfLink := s.field(s.lines, "link", shelves, "Shelf", nil)
+	shelf := s.task(shelves, "Top shelf")
+	for _, line := range []string{s.lineIDs[0], s.lineIDs[2]} {
+		if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.lines, line, shelfLink, []string{shelf}, nil, s.boss, false); appErr != nil {
+			t.Fatalf("shelf link: %v", appErr)
+		}
+	}
+
+	s.shown[shelves] = []string{"name"}
+	table, appErr := s.a.GetFilteredTableData(context.Background(), s.ws, shelves, "", model.FilterPayload{Limit: 1}, s.boss, false)
+	if appErr != nil {
+		t.Fatalf("shelves: %v", appErr)
+	}
+
+	for _, h := range table.Headers {
+		if h.LinkedID != "" && !h.SingleSelect {
+			s.shown[shelves] = append(s.shown[shelves], h.Name)
+		}
+	}
+
+	open := s.open()
+	open[s.clerk.ID][shelves] = s.load(s.clerk, shelves)
+	open[s.boss.ID][shelves] = s.load(s.boss, shelves)
+
+	s.deleteLine(s.lineIDs[0])
+	s.settle("boss deletes a line the clerk sees on a shelf", open)
 }
 
 // A line stays with its order, so a move is between products.
