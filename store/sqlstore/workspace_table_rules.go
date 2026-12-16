@@ -816,10 +816,35 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 		return err
 	}
 
+	skipped := map[string]bool{}
 	lines := slices.Sorted(maps.Keys(c.NewLinks))
 	for batch := range slices.Chunk(lines, lineBatch) {
 		err := w.inTx(ctx, func(tx *sql.Tx) error {
-			if err := insertLinksTx(ctx, tx, q.LinkTableName, batch, func(line string) []any {
+			parents := make([]string, 0, len(batch))
+			for _, line := range batch {
+				parents = append(parents, c.NewLinks[line])
+			}
+
+			closed, err := w.closedParentsTx(ctx, tx, q.ParentTableID, parents)
+			if err != nil {
+				return err
+			}
+
+			var open []string
+			for _, line := range batch {
+				if closed[c.NewLinks[line]] {
+					skipped[line] = true
+					continue
+				}
+
+				open = append(open, line)
+			}
+
+			if len(open) == 0 {
+				return nil
+			}
+
+			if err := insertLinksTx(ctx, tx, q.LinkTableName, open, func(line string) []any {
 				return []any{q.TableID, line, q.LinkTableID, c.NewLinks[line]}
 			}); err != nil {
 				return err
@@ -829,7 +854,7 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 				return nil
 			}
 
-			return insertLinksTx(ctx, tx, reverse.name, batch, func(line string) []any {
+			return insertLinksTx(ctx, tx, reverse.name, open, func(line string) []any {
 				return []any{q.ParentTableID, c.NewLinks[line], reverse.id, line}
 			})
 		})
@@ -838,7 +863,8 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 		}
 	}
 
-	for batch := range slices.Chunk(c.Positions, lineBatch) {
+	positions := slices.DeleteFunc(slices.Clone(c.Positions), func(p model.LinePosition) bool { return skipped[p.RowID] })
+	for batch := range slices.Chunk(positions, lineBatch) {
 		args := make([]any, 0, len(batch)*4)
 		for _, p := range batch {
 			args = append(args, p.RowID, p.TableID, p.ParentID, p.Position)
@@ -853,7 +879,7 @@ func (w *workspaceRepository) ApplyLinesConversion(ctx context.Context, c model.
 
 	parents := slices.Sorted(maps.Keys(c.Totals))
 	for batch := range slices.Chunk(parents, totalBatch) {
-		if err := w.writeTotals(ctx, q.ParentTableName, batch, c.Totals); err != nil {
+		if err := w.writeTotals(ctx, q.ParentTableID, q.ParentTableName, batch, c.Totals); err != nil {
 			return err
 		}
 	}
@@ -908,16 +934,24 @@ func insertLinksTx(ctx context.Context, tx *sql.Tx, junction string, lines []str
 	return err
 }
 
-// writeTotals sets each parent's totals with one statement per field.
-func (w *workspaceRepository) writeTotals(ctx context.Context, parentTable string, parents []string, totals map[string]map[string]string) error {
-	fields := map[string]bool{}
-	for _, id := range parents {
-		for f := range totals[id] {
-			fields[f] = true
-		}
-	}
-
+// writeTotals sets each parent's totals with one statement per field, but
+// a closed document's.
+func (w *workspaceRepository) writeTotals(ctx context.Context, parentTableID, parentTable string, parents []string, totals map[string]map[string]string) error {
 	return w.inTx(ctx, func(tx *sql.Tx) error {
+		closed, err := w.closedParentsTx(ctx, tx, parentTableID, parents)
+		if err != nil {
+			return err
+		}
+
+		parents = slices.DeleteFunc(slices.Clone(parents), func(id string) bool { return closed[id] })
+
+		fields := map[string]bool{}
+		for _, id := range parents {
+			for f := range totals[id] {
+				fields[f] = true
+			}
+		}
+
 		for _, f := range slices.Sorted(maps.Keys(fields)) {
 			column, err := quoteIdent(f)
 			if err != nil {
@@ -943,6 +977,19 @@ func (w *workspaceRepository) writeTotals(ctx context.Context, parentTable strin
 
 		return nil
 	})
+}
+
+// closedParentsTx locks the documents of the parent rows and gives the rows
+// that are, or belong to, a submitted or cancelled document: a conversion
+// leaves them as they are, as it would refuse a save of their lines.
+func (w *workspaceRepository) closedParentsTx(ctx context.Context, tx *sql.Tx, parentTableID string, ids []string) (map[string]bool, error) {
+	d := w.newDocSave()
+	d.skipClosed = true
+	if err := d.lockTx(ctx, tx, rowRef{parentTableID, ids}); err != nil {
+		return nil, err
+	}
+
+	return d.closed, nil
 }
 
 func (w *workspaceRepository) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {

@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -414,6 +415,58 @@ func TestAConversionPlacesLinksAndTotalsAndIsSafeToRunAgain(t *testing.T) {
 	rules, err := w.GetTableRules(context.Background(), []string{"t-inv"})
 	if err != nil || len(rules) != 1 || rules[0].LinesOfTableID != "t-inv" {
 		t.Errorf("rules %+v, %v; want items marked as lines of invoices", rules, err)
+	}
+}
+
+func TestAConversionLeavesSubmittedAndCancelledDocumentsAsTheyAre(t *testing.T) {
+	w := setupInvoiceLines(t, false)
+	cleanTables(t, "workspace_document_states")
+	t.Cleanup(func() { cleanTables(t, "workspace_document_states") })
+	createDynamicTable(t, "zz_pay", createTaskTable)
+	mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES ('t-a-pay', 'ws', 'zz_pay', '', 0, 0, '', 0, '', '', 0)`)
+	mustExec(t, `INSERT INTO workspace_table_rules (table_id, workspace_id, lines_of_table_id) VALUES ('t-a-pay', 'ws', 't-inv')`)
+	mustExec(t, "INSERT INTO zz_inv (id, name, created_at, deleted_at) VALUES ('p3', 'Invoice p3', 1, 0)")
+	mustExec(t, `INSERT INTO workspace_document_states (row_id, table_id, state, changed_by, changed_at)
+		VALUES ('p1', 't-inv', 'submitted', 'u1', 1), ('p3', 't-inv', 'cancelled', 'u1', 1)`)
+
+	q := model.LinesQuery{
+		TableID: "t-items", TableName: "zz_items", ParentTableID: "t-inv", ParentTableName: "zz_inv",
+		LinkTableID: "l-items-inv", LinkTableName: "zz_items_inv", SourceFields: []string{"amount"}, TargetFields: []string{"net"},
+	}
+
+	write := model.LinesConversionWrite{
+		Query: q,
+		Positions: []model.LinePosition{
+			{RowID: "l1", TableID: "t-items", ParentID: "p1", Position: 1},
+			{RowID: "l2", TableID: "t-items", ParentID: "p2", Position: 1},
+			{RowID: "l3", TableID: "t-items", ParentID: "p3", Position: 1},
+		},
+		NewLinks: map[string]string{"l1": "p1", "l2": "p2", "l3": "p3"},
+		Totals:   map[string]map[string]string{"p1": {"net": "10"}, "p2": {"net": "20"}, "p3": {"net": "30"}},
+		Rules:    []model.WorkspaceTableRules{{TableID: "t-items", WorkspaceID: "ws", LinesOfTableID: "t-inv", LinesLinkField: "invoice"}},
+	}
+
+	if err := w.ApplyLinesConversion(context.Background(), write); err != nil {
+		t.Fatalf("ApplyLinesConversion: %v", err)
+	}
+
+	for _, closed := range []string{"p1", "p3"} {
+		var net sql.NullString
+		mustScan(t, "SELECT net FROM zz_inv WHERE id = '"+closed+"'", &net)
+		if net.Valid || len(placesOf(t, closed)) > 0 {
+			t.Errorf("closed document %s got net %q and lines %v, want neither", closed, net.String, placesOf(t, closed))
+		}
+	}
+
+	if got := linksOfLine(t, "l1"); len(got) > 0 {
+		t.Errorf("l1 links %v, want none to a submitted document", got)
+	}
+
+	var net string
+	mustScan(t, "SELECT net FROM zz_inv WHERE id = 'p2'", &net)
+	if got := placesOf(t, "p2"); net != "20" || !slices.Equal(got, []string{"l2@1"}) {
+		t.Errorf("draft p2 net %q places %v, want 20 and l2@1", net, got)
 	}
 }
 
