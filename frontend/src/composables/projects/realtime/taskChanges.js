@@ -248,26 +248,37 @@ export function taskChanges(ctx) {
 
     // This tab's own save answers with the fields it changed, but a lookup or
     // rollup through a link it picked is only worked out for the event. Only
-    // calculations are taken from it, as nobody types into them.
+    // calculations are taken from it, as nobody types into them. The panel may
+    // show a record of a linked table, and a calculation over a calculation
+    // there is only right once the server has worked it out.
     function applyOwnCalculations(tableId, task) {
-        if (String(tableId) !== String(route.params.tid)) return;
-        const names = tableHeaders.value
-            .filter((h) => h.header_usage === "calculations" && h.name in task)
-            .map((h) => h.name);
+        const calculationsOf = (headers) =>
+            Object.fromEntries(
+                (headers || [])
+                    .filter((h) => h.header_usage === "calculations" && h.name in task)
+                    .map((h) => [h.name, task[h.name]]),
+            );
 
-        if (!names.length) return;
-        const patch = Object.fromEntries(names.map((name) => [name, task[name]]));
-        const row = tableData.value.find((t) => String(t.id) === String(task.id));
+        const shownHere = String(tableId) === String(route.params.tid);
 
-        // In place: the grid's save still holds this row and writes the typed
-        // value into it when the save answers, which may be after this event.
-        if (row) Object.assign(row, patch);
+        if (shownHere) {
+            const row = tableData.value.find((t) => String(t.id) === String(task.id));
+
+            // In place: the grid's save still holds this row and writes the typed
+            // value into it when the save answers, which may be after this event.
+            if (row) Object.assign(row, calculationsOf(tableHeaders.value));
+        }
 
         const selected = getSelectedItem.value;
+        const panelTableId = workspaceStore.getTableID || route.params.tid;
 
-        if (selected && String(selected.id) === String(task.id)) {
-            workspaceStore.setSelectedItem({ ...selected, ...patch });
-        }
+        if (!selected || String(selected.id) !== String(task.id)) return;
+        if (!shownHere && String(panelTableId) !== String(tableId)) return;
+        const patch = calculationsOf(
+            shownHere ? tableHeaders.value : workspaceStore.getFullViewHeaders,
+        );
+
+        if (Object.keys(patch).length) workspaceStore.setSelectedItem({ ...selected, ...patch });
     }
 
     const shownFilter = useShownFilter();

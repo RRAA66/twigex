@@ -152,6 +152,37 @@ describe("useProjectRealtime", () => {
         expect(store.getTableData[0]).toEqual({ id: "a", qty: 5, amount: 50 });
     });
 
+    it("shows every calculation of its own change in a pane opened from a linked record", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([{ name: "invoices", header_usage: "link" }]);
+        store.setTableData([{ id: "c1", invoices: [{ id: "i9" }] }]);
+        store.setTableID("t2");
+        store.setFullViewHeaders([
+            { name: "qty", header_usage: "number" },
+            { name: "amount", header_usage: "calculations" },
+            { name: "vat", header_usage: "calculations" },
+            { name: "total", header_usage: "calculations" },
+        ]);
+        store.setSelectedItem({ id: "i9", qty: 8, amount: 106.05, vat: 22.27, total: 128.32 });
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "t2",
+                origin_client_id: "tab-1",
+                task: { id: "i9", qty: 8, amount: 121.2, vat: 25.45, total: 146.65 },
+            }),
+        );
+
+        expect(store.getSelectedItem).toEqual({
+            id: "i9",
+            qty: 8,
+            amount: 121.2,
+            vat: 25.45,
+            total: 146.65,
+        });
+        expect(store.getTableData[0]).toEqual({ id: "c1", invoices: [{ id: "i9" }] });
+    });
+
     it("does not recount for a task in another table", () => {
         deliver(change({ type: "task_deleted", table_id: "t2", task: { id: "a" } }));
 
