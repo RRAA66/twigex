@@ -183,6 +183,14 @@ describe("useProjectRealtime", () => {
         expect(store.getTableData[0]).toEqual({ id: "c1", invoices: [{ id: "i9" }] });
     });
 
+    it("recounts the grid when a task leaves what this user may see", () => {
+        store.setTableData([{ id: "a" }, { id: "b" }]);
+        deliver(change({ type: "task_unassigned", table_id: "t1", task_id: "a" }));
+
+        expect(store.getTableData.map((r) => r.id)).toEqual(["b"]);
+        expect(store.getGridCountToken).toBe(1);
+    });
+
     it("does not recount for a task in another table", () => {
         deliver(change({ type: "task_deleted", table_id: "t2", task: { id: "a" } }));
 

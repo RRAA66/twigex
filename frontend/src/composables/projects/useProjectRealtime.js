@@ -249,6 +249,7 @@ export function useProjectRealtime() {
                         (t) => String(t.id) !== String(change.task_id),
                     );
                     removeKanbanCard(change.task_id);
+                    workspaceStore.bumpGridCountToken();
                 }
 
                 break;
