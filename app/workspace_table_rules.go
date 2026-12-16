@@ -573,19 +573,23 @@ func (a *App) ConvertLines(ctx context.Context, workspaceID, tableID string, req
 }
 
 func (a *App) workOutLinesConversion(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, user model.User) (*linesConversion, *model.AppError) {
-	if appErr := a.checkTableRulesAccess(ctx, user, workspaceID, tableID); appErr != nil {
-		return nil, appErr
-	}
-
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
-		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-	}
-
-	if appErr := a.CheckTableInWorkspace(ctx, workspaceID, req.LinesOfTableID); appErr != nil {
+	if appErr := a.checkLinesConversionAccess(ctx, user, workspaceID, tableID, req.LinesOfTableID); appErr != nil {
 		return nil, appErr
 	}
 
 	return a.linesConversionFor(ctx, workspaceID, tableID, req)
+}
+
+func (a *App) checkLinesConversionAccess(ctx context.Context, user model.User, workspaceID, tableID, linesOfTableID string) *model.AppError {
+	if appErr := a.checkTableRulesAccess(ctx, user, workspaceID, tableID); appErr != nil {
+		return appErr
+	}
+
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	return a.CheckTableInWorkspace(ctx, workspaceID, linesOfTableID)
 }
 
 // linesConversionFor works out a conversion, with the totals the parent
@@ -980,10 +984,11 @@ func (a *App) BackfillLinePositionDates() {
 }
 
 // convertSavedAppLines converts the tables a saved app adds lines to, as the
-// first start after the update did for the apps it found. The app is saved
-// whatever happens, so a failure is only logged.
-func (a *App) convertSavedAppLines(ctx context.Context, appID string) {
-	if err := a.convertAppLines(ctx, appID); err != nil {
+// first start after the update did for the apps it found, where the user who
+// saved it may convert them by hand. The app is saved whatever happens, so a
+// failure is only logged.
+func (a *App) convertSavedAppLines(ctx context.Context, appID string, user model.User) {
+	if err := a.convertAppLines(ctx, appID, &user); err != nil {
 		tlog.Errorw("Failed to make an app's tables lines of their parent", "app_id", appID, "error", err)
 	}
 }
@@ -993,7 +998,7 @@ func (a *App) convertSavedAppLines(ctx context.Context, appID string) {
 // of several tables' forms, that an app also fills as a form of its own, or
 // that links to its parent through more than one field, is left as it is
 // and logged: deleting a parent would delete rows that may not be lines.
-func (a *App) convertAppLines(ctx context.Context, appID string) error {
+func (a *App) convertAppLines(ctx context.Context, appID string, user *model.User) error {
 	pairs, err := a.Store.Workspace.GetAppLinePairs(ctx, appID)
 	if err != nil {
 		return err
@@ -1020,6 +1025,14 @@ func (a *App) convertAppLines(ctx context.Context, appID string) error {
 		if parents[tableID][0].FilledAsForm {
 			tlog.Warnw("Left a table as it is: an app also fills it as a form of its own", "table_id", tableID)
 			continue
+		}
+
+		if user != nil {
+			p := parents[tableID][0]
+			if appErr := a.checkLinesConversionAccess(ctx, *user, p.WorkspaceID, p.TableID, p.ParentTableID); appErr != nil {
+				tlog.Infow("Left a table as it is: the user who saved the app may not convert it to lines", "table_id", tableID, "user_id", user.ID)
+				continue
+			}
 		}
 
 		if err := a.convertLinesOnce(ctx, parents[tableID][0]); err != nil {

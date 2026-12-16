@@ -106,7 +106,7 @@ func (a *App) moveSectionRules(ctx context.Context, batch int) error {
 		}
 	}
 
-	if err := a.convertAppLines(ctx, ""); err != nil {
+	if err := a.convertAppLines(ctx, "", nil); err != nil {
 		return err
 	}
 

@@ -81,7 +81,7 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
 	}
 
-	a.convertSavedAppLines(ctx, req.ID)
+	a.convertSavedAppLines(ctx, req.ID, user)
 
 	return &req, nil
 }
@@ -514,7 +514,7 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		return nil, model.NewAppError("workspace.app_update_failed", http.StatusInternalServerError)
 	}
 
-	a.convertSavedAppLines(ctx, appID)
+	a.convertSavedAppLines(ctx, appID, user)
 
 	updated, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID)
 	if err != nil {

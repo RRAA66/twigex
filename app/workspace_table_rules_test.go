@@ -277,7 +277,7 @@ func TestASavedAppsLinesAreConvertedOnceAndNotAgainOnceUnmarked(t *testing.T) {
 	a.Store.Workspace = ws
 
 	for range 2 {
-		if err := a.convertAppLines(context.Background(), ""); err != nil {
+		if err := a.convertAppLines(context.Background(), "", nil); err != nil {
 			t.Fatalf("convertAppLines: %v", err)
 		}
 	}
@@ -293,8 +293,38 @@ func TestASavedAppsLinesAreConvertedOnceAndNotAgainOnceUnmarked(t *testing.T) {
 
 	items.LinesOfTableID, items.LinesLinkField = "", ""
 	ws.rules["t-items"] = items
-	if err := a.convertAppLines(context.Background(), ""); err != nil || len(ws.applied) != 1 {
+	if err := a.convertAppLines(context.Background(), "", nil); err != nil || len(ws.applied) != 1 {
 		t.Errorf("a table an admin unmarked was converted again (%d, %v)", len(ws.applied), err)
+	}
+}
+
+func (f *fakeLinesStore) GetTableWorkspaceID(context.Context, string) (string, error) {
+	return "ws", nil
+}
+
+func (f *fakeLinesStore) GetRolesByName(names []string, workspaceID string) ([]model.ProjectWorkspaceRole, error) {
+	if f.memberRole != "table-admin" {
+		return f.fakeAppExportStore.GetRolesByName(names, workspaceID)
+	}
+
+	return []model.ProjectWorkspaceRole{{ID: "r-table-admin", Name: "table-admin", Permissions: []string{model.PermissionUpdateApp, model.PermissionUpdateWorkspaceTable}}}, nil
+}
+
+func TestASavedAppConvertsItsLinesOnlyForAUserWhoMayConvertThemByHand(t *testing.T) {
+	ws := &fakeLinesStore{fakeAppExportStore: &fakeAppExportStore{}, rules: map[string]model.WorkspaceTableRules{}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	builder := model.User{ID: "builder", Role: model.SystemUserRoleId}
+
+	a.convertSavedAppLines(context.Background(), "a1", builder)
+	if len(ws.applied) != 0 {
+		t.Fatalf("converted %d times for an app builder without table settings rights, want none", len(ws.applied))
+	}
+
+	ws.memberRole = "table-admin"
+	a.convertSavedAppLines(context.Background(), "a1", builder)
+	if len(ws.applied) != 1 || ws.rules["t-items"].LinesOfTableID != "t-inv" {
+		t.Errorf("converted %d times for a table admin, want items made lines of invoices once", len(ws.applied))
 	}
 }
 
