@@ -5666,7 +5666,29 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		scopedBefore[l.TableID] = a.scopedViewers(ctx, workspaceID, l.TableID, l.TaskIDs)
 	}
 
-	rollupsBefore := a.rollupParentsOf(ctx, tableID, taskIDs)
+	// The lines' own rollup parents change too, but the rows deleted with
+	// them are no parents to tell.
+	gone := map[string]bool{}
+	for _, id := range taskIDs {
+		gone[tableID+"/"+id] = true
+	}
+
+	for _, l := range lines {
+		for _, id := range l.TaskIDs {
+			gone[l.TableID+"/"+id] = true
+		}
+	}
+
+	rollupsBefore := []map[string][]string{a.rollupParentsOf(ctx, tableID, taskIDs)}
+	for _, l := range lines {
+		parents := a.rollupParentsOf(ctx, l.TableID, l.TaskIDs)
+		for table, ids := range parents {
+			parents[table] = slices.DeleteFunc(ids, func(id string) bool { return gone[table+"/"+id] })
+		}
+
+		rollupsBefore = append(rollupsBefore, parents)
+	}
+
 	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
 	if errors.Is(err, model.ErrDocumentClosed) {
 		return false, model.NewAppError("workspace.document_closed", http.StatusConflict)
@@ -5695,7 +5717,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
-	a.publishRollupParents(ctx, workspaceID, rollupsBefore)
+	a.publishRollupParents(ctx, workspaceID, rollupsBefore...)
 
 	workspaceTaskName, err := a.Store.Workspace.GetTaskNameByID(workspaceID, tableID, taskID)
 	if err != nil {

@@ -778,6 +778,18 @@ func TestEveryGridMatchesAReloadAfterALineMovesToAnotherProduct(t *testing.T) {
 	}
 }
 
+func TestEveryGridMatchesAReloadAfterAnOrderGoesWithTheLinesItsProductsTotal(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	s.addProducts("Widget", "Gadget")
+	open := s.open()
+
+	if _, appErr := s.a.DeleteWorkspaceTask(context.Background(), s.ws, s.orders, s.orderIDs[0], s.boss); appErr != nil {
+		t.Fatalf("delete the order: %v", appErr)
+	}
+
+	s.settle("boss deletes an order whose lines a product totals", open)
+}
+
 func TestEveryGridMatchesAReloadAsAnOrderIsSubmittedCancelledAndAmended(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	s.a.Store.Storage = noStorages{}
