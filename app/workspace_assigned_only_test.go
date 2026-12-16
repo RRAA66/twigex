@@ -374,3 +374,26 @@ func TestAttachmentChangesNeedTheUpdateTaskPermission(t *testing.T) {
 		t.Errorf("deleted %v, want nothing deleted", ws.deleted)
 	}
 }
+
+func TestGanttAndCalendarRefuseATableTheRolesHide(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	a.WorkspaceRoles = onlyTableRoles{table: "t-open"}
+	ctx := context.Background()
+
+	if _, appErr := a.GetTasksByDateRange(ctx, "ws-a", "t-mine", "2026-10-01", "2026-10-31", model.FilterPayload{}, anna); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("gantt of a hidden table: %v, want 403", appErr)
+	}
+
+	if _, appErr := a.GetTasksByCalendarRange(ctx, "ws-a", "t-mine", "2026-10-01", "2026-10-31", model.FilterPayload{}, anna); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("calendar of a hidden table: %v, want 403", appErr)
+	}
+
+	if len(ws.gotFilters) != 0 {
+		t.Errorf("read %v, want no rows read", ws.gotFilters)
+	}
+
+	if _, appErr := a.GetTasksByDateRange(ctx, "ws-a", "t-open", "2026-10-01", "2026-10-31", model.FilterPayload{}, anna); appErr != nil {
+		t.Errorf("gantt of a shown table: %v", appErr)
+	}
+}

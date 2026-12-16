@@ -1807,7 +1807,7 @@ func safeLink(link string) bool {
 // Hydration is skipped intentionally: the frontend resolves single-select options
 // from the nav data_base, avoiding 40k+ N+1 queries for large tables.
 func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID string, from, to string, filters model.FilterPayload, user model.User) (*model.WorkspaceTable, *model.AppError) {
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGantt) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) || !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGantt) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
@@ -1872,7 +1872,7 @@ func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID stri
 const GanttTaskLimit = 500
 
 func (a *App) GetTasksByCalendarRange(ctx context.Context, workspaceID, tableID string, from, to string, filters model.FilterPayload, user model.User) (*model.WorkspaceTable, *model.AppError) {
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewCalendar) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) || !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewCalendar) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
