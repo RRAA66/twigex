@@ -145,6 +145,10 @@ type docSave struct {
 	// ends. holders are the lookups and rollups that read each table.
 	readers map[string]map[string]bool
 	holders map[string][]rollupHolder
+	// depth is how many stores of readers led to this save. Lookups that
+	// read each other through stored calculations may never settle, so the
+	// chain stops at model.MaxDocumentDepth.
+	depth int
 }
 
 type rowKey struct{ tableID, id string }
@@ -441,7 +445,7 @@ func (d *docSave) noteReaders(ctx context.Context, q querier, tableID, rowID str
 func (d *docSave) storeReadersTx(ctx context.Context, tx *sql.Tx) error {
 	readers := d.readers
 	d.readers = map[string]map[string]bool{}
-	if d.w.documentRules == nil {
+	if d.w.documentRules == nil || d.depth >= model.MaxDocumentDepth {
 		return nil
 	}
 
@@ -462,7 +466,7 @@ func (d *docSave) storeReadersTx(ctx context.Context, tx *sql.Tx) error {
 
 		ids := slices.Sorted(maps.Keys(readers[tableID]))
 		for chunk := range slices.Chunk(ids, lineBatch) {
-			if err := d.w.storeAgainTx(ctx, tx, tableID, name, fields, chunk); err != nil {
+			if err := d.w.storeAgainTx(ctx, tx, tableID, name, fields, chunk, d.depth+1); err != nil {
 				return err
 			}
 		}
@@ -1320,7 +1324,7 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 		return "", err
 	}
 
-	if err := w.storeAgainTx(ctx, tx, tableID, name, fields, ids); err != nil {
+	if err := w.storeAgainTx(ctx, tx, tableID, name, fields, ids, 0); err != nil {
 		return "", err
 	}
 
@@ -1334,11 +1338,12 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 // storeAgainTx works the calculated fields named in fields out again for
 // the live rows of ids, a batch of the table name, and writes the values
 // that changed, but in rows of a submitted or cancelled document.
-func (w *workspaceRepository) storeAgainTx(ctx context.Context, tx *sql.Tx, tableID, name string, fields, ids []string) error {
+func (w *workspaceRepository) storeAgainTx(ctx context.Context, tx *sql.Tx, tableID, name string, fields, ids []string, depth int) error {
 	rules := w.documentRules
 	ctx = withTx(ctx, tx)
 	d := w.newDocSave()
 	d.skipClosed = true
+	d.depth = depth
 	if err := d.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
 		return err
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -166,5 +167,53 @@ func TestEveryRowOfATableWithoutRulesIsSortedAndFilteredByItsStoredRowFormula(t 
 
 	if got, want := filter("is", "10"), []string{"i2"}; !slices.Equal(got, want) {
 		t.Errorf("total is 10 = %v, want %v", got, want)
+	}
+}
+
+// cycleRules stores on invoices a total, and on customers a mark, that each
+// change on every save, as two lookups reading each other through stored
+// calculations never settle.
+type cycleRules struct {
+	sumRules
+	saves *atomic.Int64
+}
+
+func (r cycleRules) Calculate(_ context.Context, tableID string, rows []map[string]any) []map[string]string {
+	field := map[string]string{"t-i": "total", "t-c": "mark"}[tableID]
+	out := make([]map[string]string, len(rows))
+	for i := range rows {
+		out[i] = map[string]string{field: strconv.FormatInt(r.saves.Add(1), 10)}
+	}
+
+	return out
+}
+
+func (r cycleRules) RowFormulas(_ context.Context, tableID string) []string {
+	return map[string][]string{"t-i": {"total"}, "t-c": {"mark"}}[tableID]
+}
+
+func TestASaveEndsWhenTwoLookupsReadEachOtherThroughStoredCalculations(t *testing.T) {
+	w := setupRowFormulas(t)
+	mustExec(t, "ALTER TABLE zz_roll_c ADD COLUMN mark VARCHAR(50) NULL")
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at, formula)
+		VALUES ('f9', 'ws', 't-c', 'billed', 'Billed', 'calculations', 3, 0,
+		'{"type":"rollup","name":"ROLLUP","args":[{"type":"table","value":"t-i"},{"type":"link","value":"customer"},{"type":"source","value":"total"},{"type":"op","value":"SUM"}]}'),
+		('f10', 'ws', 't-i', 'who', 'Who', 'calculations', 3, 0,
+		'{"type":"rollup","name":"ROLLUP","args":[{"type":"table","value":"t-c"},{"type":"link","value":"customer"},{"type":"source","value":"mark"},{"type":"op","value":"LOOKUP"}]}')`)
+	w.SetDocumentRules(cycleRules{saves: &atomic.Int64{}})
+
+	saved := make(chan error, 1)
+	go func() {
+		_, err := w.UpdateTaskTx("ws", "t-c", "c1", "mark", "x", "x", false, false, false, model.RowWriteGuard{}, "u1")
+		saved <- err
+	}()
+
+	select {
+	case err := <-saved:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the save still runs after 30s: the lookups store each other again without end")
 	}
 }
