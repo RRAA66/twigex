@@ -329,6 +329,33 @@ describe("TableRulesDialog", () => {
             expect(w.text()).toContain("Rules apply to rows saved from now on.");
         });
 
+        it("shows each rule its own field when rules saved before the checks fill one field twice", async () => {
+            appService.getTableFieldsForApp.mockImplementation((_, tableId) =>
+                Promise.resolve({ data: tableFields[tableId] || [] }),
+            );
+
+            const w = await mountDialog(
+                {
+                    rules: {
+                        table_id: "tb1",
+                        rules: {
+                            auto_number: { field: "nr", prefix: "ttt", padding: 4 },
+                            fetch_from: [{ field: "nr", link_field: "tb2", col: "title" }],
+                        },
+                    },
+                    lines_tables: [],
+                    link_fields: [
+                        { name: "tb2", display_name: "tb2", target_table_id: "tb2", single: true },
+                    ],
+                },
+                "tb1",
+            );
+
+            expect(values(w, "Number field")).toContain("nr");
+            expect(select(w, "Number field").props("modelValue")).toBe("nr");
+            expect(values(w, "Fill field")).toContain("nr");
+        });
+
         it("says why the Through link list is empty when no link takes one record", async () => {
             const w = await mountDialog(
                 {

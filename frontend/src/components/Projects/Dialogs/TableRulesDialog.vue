@@ -572,8 +572,11 @@ function fieldOptions(tableId, keep = () => true) {
     return (fields[tableId] || []).filter(keep).map(fieldOption);
 }
 
-// A field another rule fills is not offered again.
+// A field another rule fills is not offered again. A rule's own field always
+// is, so rules saved before the server refused two on one field still show it.
 function isFree(field, rule) {
+    if ((rule?.field ?? rule?.target_field) === field.name) return true;
+
     const filled = [
         numbered.value && rules.auto_number !== rule ? rules.auto_number.field : "",
         ...rules.fetch_from.filter((r) => r !== rule).map((r) => r.field),
