@@ -152,6 +152,60 @@ describe("useProjectRealtime", () => {
         expect(store.getTableData[0]).toEqual({ id: "a", qty: 5, amount: 50 });
     });
 
+    it("takes a task this tab deleted in another table out of the grid's links, in place", () => {
+        store.setConnectionID("tab-1");
+        store.setTableData([{ id: "c1", sold: [{ id: "l1" }, { id: "l2" }] }]);
+        const row = store.getTableData[0];
+
+        deliver(
+            change({
+                type: "task_deleted",
+                table_id: "t2",
+                origin_client_id: "tab-1",
+                task: { id: "l1" },
+            }),
+        );
+
+        expect(store.getTableData[0]).toBe(row);
+        expect(row.sold).toEqual([{ id: "l2" }]);
+        expect(store.patchedRows.c1).toBe(1);
+        expect(store.getGridCountToken).toBe(0);
+    });
+
+    it.each([
+        ["this tab", "tab-1"],
+        ["another tab", "other-tab"],
+    ])("takes a task %s deleted out of the open record's links", (_, origin) => {
+        store.setConnectionID("tab-1");
+        store.setSelectedItem({ id: "c1", orders: [{ id: "o1" }, { id: "o2" }] });
+        deliver(
+            change({
+                type: "task_deleted",
+                table_id: "t2",
+                origin_client_id: origin,
+                task: { id: "o1" },
+            }),
+        );
+
+        expect(store.getSelectedItem).toEqual({ id: "c1", orders: [{ id: "o2" }] });
+    });
+
+    it("leaves the grid's own delete to the grid", () => {
+        store.setConnectionID("tab-1");
+        store.setTableData([{ id: "b" }]);
+        deliver(
+            change({
+                type: "task_deleted",
+                table_id: "t1",
+                origin_client_id: "tab-1",
+                task: { id: "a" },
+            }),
+        );
+
+        expect(store.getTableData.map((r) => r.id)).toEqual(["b"]);
+        expect(store.getGridCountToken).toBe(0);
+    });
+
     it("shows every calculation of its own change in a pane opened from a linked record", () => {
         store.setConnectionID("tab-1");
         store.setTableHeaders([{ name: "invoices", header_usage: "link" }]);

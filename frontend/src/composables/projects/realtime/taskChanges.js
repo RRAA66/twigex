@@ -355,13 +355,40 @@ export function taskChanges(ctx) {
         placeKanbanCard(merged, created);
     }
 
+    // This tab's own delete has already taken the task off the page it was
+    // on, but rows shown here may still link to it. They are patched in place,
+    // as the grid's save may hold one of them.
+    function clearOwnReferences(taskId, isOption) {
+        const shown = tableData.value;
+        const cleared = clearReferences(shown, taskId, { isOption });
+
+        cleared.forEach((row, i) => {
+            if (row === shown[i]) return;
+            Object.assign(shown[i], row);
+            workspaceStore.markRowPatched(row.id);
+        });
+    }
+
     function removeTaskRow(tableId, taskId, isOption, own) {
         patchCachedOptions(tableId, (rows) => {
             const next = rows.filter((r) => String(r.id) !== String(taskId));
 
             return next.length === rows.length ? rows : next;
         });
-        if (own) return;
+
+        const selected = getSelectedItem.value;
+
+        if (selected) {
+            const [cleared] = clearReferences([selected], taskId, { isOption });
+
+            if (cleared !== selected) workspaceStore.setSelectedItem(cleared);
+        }
+
+        if (own) {
+            clearOwnReferences(taskId, isOption);
+
+            return;
+        }
 
         let rows = tableData.value;
 

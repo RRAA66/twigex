@@ -8,6 +8,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { useUserStore } from "@/store/user";
 import { useWorkspaceStore } from "@/store/workspaces";
+import workspaceService from "@/services/workspaceService";
 import { useProjectRealtime } from "../useProjectRealtime";
 
 let deliver;
@@ -24,6 +25,12 @@ vi.mock("@/js/websocket", () => ({
 const headers = [
     { name: "name", header_type: "TEXT", header_usage: "text" },
     { name: "total", header_type: "DECIMAL", header_usage: "calculations" },
+    {
+        name: "sold",
+        header_type: "DECIMAL",
+        header_usage: "calculations",
+        formula: { type: "rollup", name: "ROLLUP", args: [] },
+    },
 ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
 
 vi.mock("@/services/workspaceService", () => {
@@ -101,5 +108,26 @@ it("shows a rollup this tab changed through a record of another table at once", 
     });
 
     await vi.waitFor(() => expect(grid.text()).toContain("605.00"), { timeout: 2000 });
+    grid.unmount();
+}, 30000);
+
+it("reads the footer again when this tab's change moves a rollup on the page", async () => {
+    const grid = await mountGridWithRealtime();
+    const footerReads = () =>
+        workspaceService.getFilteredTableData.mock.calls.filter(([req]) => req.footer_only).length;
+
+    await vi.waitFor(() => expect(footerReads()).toBeGreaterThan(0), { timeout: 2000 });
+    const before = footerReads();
+
+    useWorkspaceStore().setConnectionID("tab-1");
+    deliver({
+        type: "task_updated",
+        workspace_id: "w1",
+        table_id: "t1",
+        origin_client_id: "tab-1",
+        task: { id: "r1", sold: "0" },
+    });
+
+    await vi.waitFor(() => expect(footerReads()).toBe(before + 1), { timeout: 2000 });
     grid.unmount();
 }, 30000);

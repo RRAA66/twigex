@@ -1183,6 +1183,7 @@ import {
     formatCellValue,
     isComputedCalculations,
     columnTotal,
+    normalizeFormulaSpec,
 } from "@/utils/projects/formulas";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
@@ -3045,6 +3046,9 @@ const withShownDecimals = (header) =>
         ? { ...header, decimals: 2 }
         : header;
 
+const isRollup = (header) => normalizeFormulaSpec(header.formula)?.type === "rollup";
+
+// Only the server totals a rollup, so its values on the page stand for its total.
 const pageTotalsKey = computed(() =>
     props.isDialog
         ? ""
@@ -3052,7 +3056,9 @@ const pageTotalsKey = computed(() =>
               tableHeaders.value
                   .filter((h) => h.header_usage === "calculations")
                   .map((h) =>
-                      columnTotal(withShownDecimals(h), tableData.value, tableHeaders.value),
+                      isRollup(h)
+                          ? tableData.value.map((row) => row[headerKey(h)])
+                          : columnTotal(withShownDecimals(h), tableData.value, tableHeaders.value),
                   ),
           ),
 );
