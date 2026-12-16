@@ -80,10 +80,9 @@ const (
 	maxAutoNumberSkips = 1000
 )
 
-var errAutoNumbersTaken = errors.New("the next auto-numbers are all taken")
-
 // nextFreeAutoNumberTx gives the first number after last whose value no live
-// row of the column has yet, such as one typed into Grid by hand.
+// row of the column has yet, such as one typed into Grid by hand. Past a
+// long run of taken numbers it gives the one after the highest taken.
 func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, tableName string, number model.AppAutoNumber, last int64) (int64, error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {
@@ -124,7 +123,23 @@ func nextFreeAutoNumberTx(ctx context.Context, tx *sql.Tx, tableName string, num
 		}
 	}
 
-	return 0, errAutoNumbersTaken
+	return highestAutoNumberTx(ctx, tx, table, column, number.Prefix)
+}
+
+// highestAutoNumberTx gives the number after the highest that a live row
+// of the column holds after the prefix.
+func highestAutoNumberTx(ctx context.Context, tx *sql.Tx, table, column, prefix string) (int64, error) {
+	digits := fmt.Sprintf("SUBSTRING(%s, CHAR_LENGTH(?) + 1)", column)
+	query := fmt.Sprintf(`SELECT COALESCE(MAX(CAST(%[1]s AS UNSIGNED)), 0) FROM %[2]s
+		WHERE LEFT(%[3]s, CHAR_LENGTH(?)) = ? AND %[1]s REGEXP '^[0-9]{1,18}$' AND (deleted_at IS NULL OR deleted_at = 0)`,
+		digits, table, column)
+
+	var highest int64
+	if err := tx.QueryRowContext(ctx, query, prefix, prefix, prefix, prefix).Scan(&highest); err != nil {
+		return 0, err
+	}
+
+	return highest + 1, nil
 }
 
 func takenAutoNumbersTx(ctx context.Context, tx *sql.Tx, query string, candidates []any) (map[string]bool, error) {

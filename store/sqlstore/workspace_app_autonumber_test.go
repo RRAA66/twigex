@@ -5,7 +5,6 @@ package sqlstore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -178,20 +177,18 @@ func TestCreateAppSessionSkipsARunOfTakenNumbersLongerThanOneLook(t *testing.T) 
 	}
 }
 
-func TestCreateAppSessionRefusesWhenEveryNumberItMaySkipToIsTaken(t *testing.T) {
+func TestCreateAppSessionNumbersAfterTheHighestTakenWhenMoreAreTakenThanItMaySkip(t *testing.T) {
 	w := setupNumberedTable(t)
-	typeNumbers(t, 1, maxAutoNumberSkips)
+	typeNumbers(t, 1, maxAutoNumberSkips+500)
+	mustExec(t, `INSERT INTO zz_numbered (id, name, number, deleted_at) VALUES
+		('other', 'by hand', 'INV-2026-99', 0), ('gone', 'by hand', 'INV-9000', 1700000000)`)
 
-	err := w.CreateAppSession(context.Background(), numberedWrite("app-1", "number"))
-	if !errors.Is(err, errAutoNumbersTaken) {
-		t.Fatalf("err = %v, want errAutoNumbersTaken", err)
+	if got := submitNumbered(t, w, "app-1", "number"); got != "INV-1501" {
+		t.Errorf("next number %s, want INV-1501, after the highest taken", got)
 	}
 
-	typeNumbers(t, maxAutoNumberSkips+1, maxAutoNumberSkips+1)
-	mustExec(t, "UPDATE zz_numbered SET deleted_at = 1700000000 WHERE id = 'typed-1000'")
-
-	if got := submitNumbered(t, w, "app-1", "number"); got != "INV-1000" {
-		t.Errorf("next number %s, want INV-1000, the last it may skip to", got)
+	if got := submitNumbered(t, w, "app-1", "number"); got != "INV-1502" {
+		t.Errorf("next number %s, want INV-1502", got)
 	}
 }
 
