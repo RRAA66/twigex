@@ -208,7 +208,11 @@ export function taskChanges(ctx) {
                 ? rows.concat(task)
                 : rows.map((r, j) => (j === i ? { ...r, ...task } : r));
         });
-        if (own) return;
+        if (own) {
+            applyOwnCalculations(tableId, task);
+
+            return;
+        }
 
         const selected = getSelectedItem.value;
 
@@ -240,6 +244,30 @@ export function taskChanges(ctx) {
         }
 
         applyShownTask(tableId, task, created);
+    }
+
+    // This tab's own save answers with the fields it changed, but a lookup or
+    // rollup through a link it picked is only worked out for the event. Only
+    // calculations are taken from it, as nobody types into them.
+    function applyOwnCalculations(tableId, task) {
+        if (String(tableId) !== String(route.params.tid)) return;
+        const names = tableHeaders.value
+            .filter((h) => h.field_type === "calculations" && h.name in task)
+            .map((h) => h.name);
+
+        if (!names.length) return;
+        const patch = Object.fromEntries(names.map((name) => [name, task[name]]));
+        const i = tableData.value.findIndex((t) => String(t.id) === String(task.id));
+
+        if (i !== -1) {
+            tableData.value = tableData.value.map((t, j) => (j === i ? { ...t, ...patch } : t));
+        }
+
+        const selected = getSelectedItem.value;
+
+        if (selected && String(selected.id) === String(task.id)) {
+            workspaceStore.setSelectedItem({ ...selected, ...patch });
+        }
     }
 
     const shownFilter = useShownFilter();

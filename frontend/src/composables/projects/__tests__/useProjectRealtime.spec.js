@@ -105,6 +105,31 @@ describe("useProjectRealtime", () => {
         expect(store.getGridCountToken).toBe(0);
     });
 
+    it("takes only the calculations from its own task change, as a picked link changes them", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([
+            { name: "name", field_type: "text" },
+            { name: "customer", field_type: "link" },
+            { name: "city", field_type: "calculations" },
+        ]);
+        store.setTableData([{ id: "a", name: "typing", customer: [{ id: "c1" }], city: "" }]);
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "t1",
+                origin_client_id: "tab-1",
+                task: { id: "a", name: "saved", customer: [], city: "Riga" },
+            }),
+        );
+
+        expect(store.getTableData[0]).toEqual({
+            id: "a",
+            name: "typing",
+            customer: [{ id: "c1" }],
+            city: "Riga",
+        });
+    });
+
     it("does not recount for a task in another table", () => {
         deliver(change({ type: "task_deleted", table_id: "t2", task: { id: "a" } }));
 
