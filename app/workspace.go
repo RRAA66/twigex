@@ -1574,10 +1574,25 @@ func (a *App) GetAssignedToMe(ctx context.Context, userID, timezone, section, cu
 
 	sources := make([]model.TaskSource, 0, len(tables))
 	tableByID := make(map[string]model.WorkspaceTable, len(tables))
+	hiddenByTable := map[string]map[string]bool{}
+	accessByWorkspace := map[string]interfaces.WorkspaceAccess{}
 	for _, t := range tables {
-		filter := model.SQLFilter{SQL: "main.assignee = ?", Args: []any{userID}}.And(a.openTasksFilter(t.ID))
+		access, ok := accessByWorkspace[t.WorkspaceID]
+		if !ok {
+			access = a.resolveAccess(a.buildAccessInput(model.User{ID: userID}, t.WorkspaceID))
+			accessByWorkspace[t.WorkspaceID] = access
+		}
+
+		if len(access.VisibleTables([]model.WorkspaceTable{t})) == 0 {
+			continue
+		}
+
+		filter := model.SQLFilter{SQL: "main.assignee = ?", Args: []any{userID}}.
+			And(a.openTasksFilter(t.ID)).
+			And(a.rowScopeFilter(access, userID, t.ID))
 		sources = append(sources, model.TaskSource{TableID: t.ID, TableName: t.Name, Filter: filter})
 		tableByID[t.ID] = t
+		hiddenByTable[t.ID] = hiddenOnly(access.RestrictedFields(t.ID))
 	}
 
 	filters := make([]model.SQLFilter, len(sections))
@@ -1629,6 +1644,11 @@ func (a *App) GetAssignedToMe(ctx context.Context, userID, timezone, section, cu
 
 		shown = append(shown, result.Tasks...)
 		page.Sections = append(page.Sections, result)
+	}
+
+	for _, row := range shown {
+		tableID, _ := row["table_id"].(string)
+		stripHiddenValues([]map[string]interface{}{row}, hiddenByTable[tableID])
 	}
 
 	a.hydrateAssignedStatuses(shown)
