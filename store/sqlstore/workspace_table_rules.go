@@ -632,8 +632,12 @@ func (w *workspaceRepository) GetLinesOf(ctx context.Context, parentTableID stri
 		placed, err := w.queryIDs(ctx, `SELECT row_id FROM workspace_line_positions
 			WHERE table_id = ? AND parent_id IN (`+sqlPlaceholders(len(parentIDs))+`) ORDER BY parent_id, position`,
 			append([]any{t.TableID}, toInterfaceSlice(parentIDs)...)...)
-		if err != nil || len(placed) == 0 {
+		if err != nil {
 			return nil, err
+		}
+
+		if len(placed) == 0 {
+			continue
 		}
 
 		live, err := w.queryIDs(ctx, `SELECT id FROM `+table+` WHERE id IN (`+sqlPlaceholders(len(placed))+`)

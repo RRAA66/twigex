@@ -305,6 +305,42 @@ func TestDeletingAParentDeletesItsLines(t *testing.T) {
 	}
 }
 
+func TestDeletingAParentDeletesItsLinesWhenAnotherLinesTableHasNone(t *testing.T) {
+	w := setupInvoiceLines(t, true)
+	createDynamicTable(t, "zz_pay", createTaskTable)
+	mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES ('t-a-pay', 'ws', 'zz_pay', '', 0, 0, '', 0, '', '', 0)`)
+	mustExec(t, `INSERT INTO workspace_table_rules (table_id, workspace_id, lines_of_table_id) VALUES ('t-a-pay', 'ws', 't-inv')`)
+
+	for _, line := range []string{"l1", "l2"} {
+		if err := linkLine(w, line, []string{"p1"}, nil); err != nil {
+			t.Fatalf("link: %v", err)
+		}
+	}
+
+	lines, err := w.GetLinesOf(context.Background(), "t-inv", []string{"p1"})
+	if err != nil {
+		t.Fatalf("GetLinesOf: %v", err)
+	}
+
+	if len(lines) != 1 || lines[0].TableName != "zz_items" || !slices.Equal(lines[0].TaskIDs, []string{"l1", "l2"}) {
+		t.Fatalf("lines of p1 %+v, want zz_items l1, l2", lines)
+	}
+
+	if _, err := w.DeleteTaskTx("t-inv", "zz_inv", "", false, []string{"p1"}, nil, lines...); err != nil {
+		t.Fatalf("DeleteTaskTx: %v", err)
+	}
+
+	live, err := w.queryIDs(context.Background(), "SELECT id FROM zz_items WHERE deleted_at IS NULL OR deleted_at = 0 ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"l3", "l4"}; !slices.Equal(live, want) {
+		t.Errorf("live items %v, want %v", live, want)
+	}
+}
+
 func TestAConversionPlacesLinksAndTotalsAndIsSafeToRunAgain(t *testing.T) {
 	w := setupInvoiceLines(t, false)
 	mustExec(t, "INSERT INTO zz_items_inv (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES ('j1', 't-items', 'l1', 'l-items-inv', 'p1')")
