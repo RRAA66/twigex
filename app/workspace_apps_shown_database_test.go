@@ -4,10 +4,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/interfaces"
@@ -382,5 +384,87 @@ func TestAScopedRollupFiltersByTheViewersOwnValue(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: sold > %s = %v, want %v", tc.user.Username, tc.value, got, tc.want)
 		}
+	}
+}
+
+// An app's calculation over a field the role hides shows the clerk nothing,
+// in a submission's detail and in the app's export.
+func TestAnAppCalculationOverAHiddenFieldShowsTheClerkNothing(t *testing.T) {
+	s := newRealtimeScene(t, 1, 0, false)
+	preferences, err := sqlstore.NewPreferencesRepository(s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.Store.Preferences = preferences
+	ctx := context.Background()
+	if _, err := s.db.Exec("UPDATE workspace_roles SET permissions = CONCAT(permissions, ' views_grid') WHERE workspace_id = ? AND name = 'clerk'", s.ws); err != nil {
+		t.Fatal(err)
+	}
+
+	amount := s.appField(s.lines, s.amount, "calculations")
+	amount.Formula = map[string]any{"type": "expression", "source": "[" + s.qty + "] * [" + s.price + "]"}
+	lines := model.WorkspaceAppSection{ID: model.NewID(), WorkspaceID: s.ws, TableID: s.lines, Name: "Lines", SectionType: "form", AllowCreate: true,
+		Fields: []model.WorkspaceAppSectionField{
+			{ID: model.NewID(), HeaderName: "name", Label: "Name", Visible: true, FieldType: "text"},
+			s.appField(s.lines, s.qty, "number"), s.appField(s.lines, s.order, "link"), amount, s.appField(s.lines, s.doubled, "calculations"),
+		}}
+
+	app, appErr := s.a.CreateWorkspaceApp(ctx, s.ws, model.WorkspaceApp{Name: "Lines", Sections: []model.WorkspaceAppSection{lines}}, s.boss)
+	if appErr != nil {
+		t.Fatalf("app: %v", appErr)
+	}
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{{SectionID: lines.ID, TableID: s.lines, WorkspaceID: s.ws,
+		Fields: map[string]any{"name": "Boss line", s.qty: "3", s.order: s.orderIDs[0]}}}}
+	session, appErr := s.a.SubmitPublicApp(ctx, app.PublicToken, req, &s.boss, "")
+	if appErr != nil {
+		t.Fatalf("submit: %v", appErr)
+	}
+
+	var line string
+	if err := s.db.QueryRow("SELECT task_id FROM workspace_app_submissions WHERE session_id = ?", session).Scan(&line); err != nil {
+		t.Fatal(err)
+	}
+
+	s.set(s.boss, s.lines, line, s.price, "1700")
+
+	detail, appErr := s.a.GetSessionDetail(ctx, session, app.ID, s.ws, s.clerk)
+	if appErr != nil {
+		t.Fatalf("detail: %v", appErr)
+	}
+
+	rows := 0
+	for _, sec := range detail.Sections {
+		for _, row := range sec.Tasks {
+			rows++
+			for key, v := range row {
+				if text := fmt.Sprint(v); strings.Contains(text, "1700") || strings.Contains(text, "5100") || strings.Contains(text, "10200") {
+					t.Errorf("the clerk's detail shows %s = %v, which reads the hidden price", key, v)
+				}
+			}
+		}
+	}
+
+	if rows == 0 {
+		t.Fatal("the clerk's detail has no row, so the test shows nothing")
+	}
+
+	export, appErr := s.a.PrepareAppSessionsExport(ctx, app.ID, s.ws, s.clerk, 0, 0, "UTC", "24h")
+	if appErr != nil {
+		t.Fatalf("export: %v", appErr)
+	}
+
+	var out bytes.Buffer
+	if err := export.WriteCSV(ctx, &out, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(out.String(), "Boss line") {
+		t.Fatalf("the clerk's export %q has no row, so the test shows nothing", out.String())
+	}
+
+	if text := out.String(); strings.Contains(text, "5100") || strings.Contains(text, "10200") || strings.Contains(text, "1700") {
+		t.Errorf("the clerk's export %q shows what reads the hidden price", text)
 	}
 }
