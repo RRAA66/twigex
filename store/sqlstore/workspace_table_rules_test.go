@@ -305,6 +305,23 @@ func TestDeletingAParentDeletesItsLines(t *testing.T) {
 	}
 }
 
+func TestGetSubtasksOfGivesTheLiveSubtasksAtEveryDepth(t *testing.T) {
+	w := setupInvoiceLines(t, true)
+	mustExec(t, "UPDATE zz_items SET parent_task_id = 'l1' WHERE id = 'l2'")
+	mustExec(t, "UPDATE zz_items SET parent_task_id = 'l2' WHERE id = 'l3'")
+	mustExec(t, "UPDATE zz_items SET parent_task_id = 'l1', deleted_at = 5 WHERE id = 'l4'")
+
+	got, err := w.GetSubtasksOf(context.Background(), "zz_items", []string{"l1"})
+	if err != nil {
+		t.Fatalf("GetSubtasksOf: %v", err)
+	}
+
+	slices.Sort(got)
+	if want := []string{"l2", "l3"}; !slices.Equal(got, want) {
+		t.Errorf("subtasks of l1 %v, want %v", got, want)
+	}
+}
+
 func TestDeletingAParentDeletesItsLinesWhenAnotherLinesTableHasNone(t *testing.T) {
 	w := setupInvoiceLines(t, true)
 	createDynamicTable(t, "zz_pay", createTaskTable)

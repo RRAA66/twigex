@@ -22,6 +22,12 @@ type lockedDeleteStore struct {
 	lines    []model.RowsDelete
 	also     []model.RowsDelete
 	seen     map[string]bool
+	linesOf  map[string][]model.RowsDelete
+	subsOf   map[string][]string
+}
+
+func (f *lockedDeleteStore) GetSubtasksOf(_ context.Context, tableName string, _ []string) ([]string, error) {
+	return f.subsOf[tableName], nil
 }
 
 func (f *lockedDeleteStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
@@ -35,7 +41,11 @@ func (f *lockedDeleteStore) RowsMatching(_ context.Context, _ string, ids []stri
 	return matching, nil
 }
 
-func (f *lockedDeleteStore) GetLinesOf(context.Context, string, []string) ([]model.RowsDelete, error) {
+func (f *lockedDeleteStore) GetLinesOf(_ context.Context, parentTableID string, _ []string) ([]model.RowsDelete, error) {
+	if f.linesOf != nil {
+		return f.linesOf[parentTableID], nil
+	}
+
 	return f.lines, nil
 }
 
@@ -193,5 +203,52 @@ func TestDeletingARowIsForbiddenWhenTheUserCannotSeeAllItsLines(t *testing.T) {
 
 	if len(ws.also) != 1 || !slices.Equal(ws.also[0].TaskIDs, []string{"line-1", "line-2"}) {
 		t.Errorf("deleted with the row %+v, want its two lines", ws.also)
+	}
+}
+
+func TestDeletingARowDeletesTheLinesOfItsLinesAndTheirSubtasks(t *testing.T) {
+	member := model.User{ID: "member", Role: model.SystemUserRoleId}
+
+	nested := func() (*App, *lockedDeleteStore) {
+		a, ws := lockedDeleteApp(model.PermissionDeleteTask)
+		ws.linesOf = map[string][]model.RowsDelete{
+			"t-a":     {{TableID: "t-lines", TableName: "pre_lines", TaskIDs: []string{"line-1"}}},
+			"t-lines": {{TableID: "t-parts", TableName: "pre_parts", TaskIDs: []string{"part-1"}}},
+		}
+		ws.subsOf = map[string][]string{"pre_lines": {"line-1-sub"}}
+
+		return a, ws
+	}
+
+	a, ws := nested()
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr != nil {
+		t.Fatalf("DeleteWorkspaceTask: %v", appErr)
+	}
+
+	got := map[string][]string{}
+	for _, rows := range ws.also {
+		got[rows.TableID] = rows.TaskIDs
+	}
+
+	if !slices.Equal(got["t-lines"], []string{"line-1", "line-1-sub"}) || !slices.Equal(got["t-parts"], []string{"part-1"}) {
+		t.Errorf("deleted with the row %+v, want its line, the line's subtask and the line's own line", ws.also)
+	}
+
+	count, appErr := a.CountLinesDeletedWith(context.Background(), "ws", "t-a", []string{"task-1"}, member)
+	if appErr != nil || count != 3 {
+		t.Errorf("CountLinesDeletedWith = %d, %v, want 3", count, appErr)
+	}
+
+	a, ws = nested()
+	ws.locked["part-1"] = true
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.row_locked" {
+		t.Errorf("error = %v, want workspace.row_locked for a locked line of a line", appErr)
+	}
+
+	a, ws = nested()
+	a.WorkspaceRoles = createdOnlyRoles{tables: map[string]bool{"t-parts": true}}
+	ws.seen = map[string]bool{}
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.forbidden" {
+		t.Errorf("error = %v, want workspace.forbidden for a line of a line the user cannot see", appErr)
 	}
 }

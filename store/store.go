@@ -612,6 +612,7 @@ type WorkspaceStore interface {
 	GetTableRowByID(tableName, itemID string) (map[string]interface{}, error)
 	GetBranchPosition(ctx context.Context, tableName, taskID string, access, filter model.SQLFilter, sortSQL string) (int, error)
 	GetSubtaskIDs(ctx context.Context, tableName, taskID string, skipStatusIDs []string, access model.SQLFilter) ([]string, error)
+	GetSubtasksOf(ctx context.Context, tableName string, taskIDs []string) ([]string, error)
 	GetTaskParentID(tableName, taskID string) (string, error)
 	BuildFilterSQLInline(filters model.FilterPayload, headers []model.WorkspaceHeaders, loc *time.Location, tableNames map[string]string) model.SQLFilter
 	GetTableNamesByIDs(ids []string) (map[string]string, error)

@@ -873,6 +873,45 @@ func (a *App) fieldNames(ctx context.Context, workspaceID string) func(tableID, 
 	}
 }
 
+// linesBelow are the lines of the rows at every depth, as lines may have
+// lines of their own, each table's with the subtasks of its lines.
+func (a *App) linesBelow(ctx context.Context, tableID string, rowIDs []string) ([]model.RowsDelete, error) {
+	var all []model.RowsDelete
+	walked := map[string]bool{tableID: true}
+	level := []model.RowsDelete{{TableID: tableID, TaskIDs: rowIDs}}
+
+	for len(level) > 0 {
+		var next []model.RowsDelete
+		for _, parents := range level {
+			lines, err := a.Store.Workspace.GetLinesOf(ctx, parents.TableID, parents.TaskIDs)
+			if err != nil {
+				return nil, err
+			}
+
+			for _, l := range lines {
+				if walked[l.TableID] {
+					continue
+				}
+
+				walked[l.TableID] = true
+
+				subtasks, err := a.Store.Workspace.GetSubtasksOf(ctx, l.TableName, l.TaskIDs)
+				if err != nil {
+					return nil, err
+				}
+
+				l.TaskIDs = append(l.TaskIDs, subtasks...)
+				next = append(next, l)
+			}
+		}
+
+		all = append(all, next...)
+		level = next
+	}
+
+	return all, nil
+}
+
 // linesDeletedWith are the lines that go with deleted parent rows, as
 // subtasks go with their task: the user must be able to delete them and see
 // them all, and a locked line blocks its parent.
@@ -881,7 +920,7 @@ func (a *App) linesDeletedWith(ctx context.Context, user model.User, workspaceID
 		return nil, nil
 	}
 
-	lines, err := a.Store.Workspace.GetLinesOf(ctx, tableID, parentIDs)
+	lines, err := a.linesBelow(ctx, tableID, parentIDs)
 	if err != nil {
 		tlog.Errorw("Failed to find the lines of a deleted row", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
@@ -959,7 +998,7 @@ func (a *App) CountLinesDeletedWith(ctx context.Context, workspaceID, tableID st
 		all = append(all, subtasks...)
 	}
 
-	lines, err := a.Store.Workspace.GetLinesOf(ctx, tableID, all)
+	lines, err := a.linesBelow(ctx, tableID, all)
 	if err != nil {
 		tlog.Errorw("Failed to count the lines of rows", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return 0, model.NewAppError("workspace.item_retrieval_failed", http.StatusInternalServerError)

@@ -3745,6 +3745,31 @@ func (w *workspaceRepository) GetSubtaskIDs(ctx context.Context, tableName, task
 	return ids, rows.Err()
 }
 
+// GetSubtasksOf returns the live subtasks at any depth below the tasks.
+func (w *workspaceRepository) GetSubtasksOf(ctx context.Context, tableName string, taskIDs []string) ([]string, error) {
+	if len(taskIDs) == 0 {
+		return nil, nil
+	}
+
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	notDeleted := "(main.deleted_at IS NULL OR main.deleted_at = 0)"
+	q := fmt.Sprintf(`WITH RECURSIVE subtree (id) AS (
+			SELECT main.id FROM %[1]s AS main WHERE main.parent_task_id IN (%[3]s) AND main.id <> main.parent_task_id AND %[2]s
+			UNION
+			SELECT main.id FROM %[1]s AS main JOIN subtree ON main.parent_task_id = subtree.id
+			WHERE main.id <> main.parent_task_id AND %[2]s
+		)
+		SELECT id FROM subtree WHERE id NOT IN (%[3]s)`, table, notDeleted, sqlPlaceholders(len(taskIDs)))
+
+	args := append(toInterfaceSlice(taskIDs), toInterfaceSlice(taskIDs)...)
+
+	return w.queryIDs(ctx, q, args...)
+}
+
 // GetTableRowByID fetches a single row from a dynamic table by its id column.
 // Returns nil, nil if the row does not exist.
 func (w *workspaceRepository) GetTableRowByID(tableName, itemID string) (map[string]interface{}, error) {
