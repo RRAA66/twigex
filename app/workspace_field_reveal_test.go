@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/config"
@@ -78,6 +79,50 @@ func TestAValueReadInACycleOfTablesIsHiddenWhicheverTableIsAskedFirst(t *testing
 					t.Errorf("asking %s first: %s.%s is not hidden", first, table, field)
 				}
 			}
+		}
+	}
+}
+
+type tableGoneAccess struct {
+	openAccess
+	gone string
+}
+
+func (g tableGoneAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	return slices.DeleteFunc(slices.Clone(tables), func(t model.WorkspaceTable) bool { return t.ID == g.gone })
+}
+
+func TestAValueCopiedOrTotalledFromAHiddenTableIsHidden(t *testing.T) {
+	s := &revealStore{
+		meta: map[string]*model.TableHeaderMeta{
+			"customers": {Fields: map[string]model.WorkspaceFieldData{"credit": {}}},
+			"lines":     {Fields: map[string]model.WorkspaceFieldData{"amount": {}}},
+			"orders": {
+				Fields: map[string]model.WorkspaceFieldData{"credit": {}, "net": {}, "note": {}},
+				Links:  map[string]string{"customer": "customers"},
+			},
+		},
+		rules: map[string]model.TableRules{
+			"orders": {
+				FetchFrom: []model.TableFetchRule{{Field: "credit", LinkField: "customer", Col: "credit"}},
+				Totals:    []model.TableTotalRule{{TargetField: "net", LinesTableID: "lines", SourceField: "amount", Op: "SUM"}},
+			},
+		},
+	}
+
+	a := &App{ConfigStore: config.ConfigStore{Config: &model.ServerConfig{SqlSettings: model.SqlSettings{QueryTimeout: model.NewInt(25)}}}}
+	a.Store.Workspace = s
+
+	for _, gone := range []string{"customers", "lines"} {
+		access := a.withRevealingFields(
+			interfaces.AccessInput{Roles: []model.ProjectWorkspaceRole{{PerTableMode: true}}},
+			tableGoneAccess{gone: gone},
+		)
+
+		restricted := access.RestrictedFields("orders")
+		want := map[string]string{"customers": "credit", "lines": "net"}[gone]
+		if restricted[want] != model.FieldAccessHidden || restricted["note"] != "" {
+			t.Errorf("%s hidden: orders' restricted fields %v, want %s hidden and note open", gone, restricted, want)
 		}
 	}
 }

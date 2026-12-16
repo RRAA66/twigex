@@ -27,11 +27,12 @@ type revealingAccess struct {
 	hidden map[string]map[string]bool
 }
 
-// withRevealingFields wraps access when the roles hide any field at all, so
-// users who see every field pay nothing for it.
+// withRevealingFields wraps access when the roles hide any field or may hide
+// a table, so users who see everything pay nothing for it.
 func (a *App) withRevealingFields(in interfaces.AccessInput, access interfaces.WorkspaceAccess) interfaces.WorkspaceAccess {
 	hides := slices.ContainsFunc(in.FieldPerms, func(p model.FieldPermission) bool { return p.Access == model.FieldAccessHidden })
-	if !hides {
+	perTable := slices.ContainsFunc(in.Roles, func(r model.ProjectWorkspaceRole) bool { return r.PerTableMode })
+	if !hides && !perTable {
 		return access
 	}
 
@@ -151,16 +152,20 @@ func (r *revealingAccess) grow(t *revealTable, reached map[string]*revealTable) 
 	}
 
 	hidden := t.hidden
-	hiddenIn := func(tableID string) map[string]bool {
+	hiddenIn := func(tableID, field string) bool {
+		if r.tableHidden(tableID) {
+			return true
+		}
+
 		if h, ok := r.hidden[tableID]; ok {
-			return h
+			return h[field]
 		}
 
 		if other, ok := reached[tableID]; ok {
-			return other.hidden
+			return other.hidden[field]
 		}
 
-		return nil
+		return false
 	}
 
 	readsHidden := func(formula any) bool {
@@ -184,7 +189,7 @@ func (r *revealingAccess) grow(t *revealTable, reached map[string]*revealTable) 
 		}
 
 		if rollup, ok := f.Formula.Rollup(); ok {
-			return hidden[rollup.LinkField] || (rollup.Op != "COUNT" && hiddenIn(rollup.TableID)[rollup.SourceField])
+			return hidden[rollup.LinkField] || (rollup.Op != "COUNT" && hiddenIn(rollup.TableID, rollup.SourceField))
 		}
 
 		return readsHidden(f.Formula)
@@ -211,16 +216,22 @@ func (r *revealingAccess) grow(t *revealTable, reached map[string]*revealTable) 
 	}
 
 	for _, total := range t.rules.Totals {
-		if total.Op != "COUNT" && hiddenIn(total.LinesTableID)[total.SourceField] {
+		if total.Op != "COUNT" && hiddenIn(total.LinesTableID, total.SourceField) {
 			hide(total.TargetField)
 		}
 	}
 
 	for _, fetch := range t.rules.FetchFrom {
-		if hidden[fetch.LinkField] || hiddenIn(t.meta.Links[fetch.LinkField])[fetch.Col] {
+		if hidden[fetch.LinkField] || hiddenIn(t.meta.Links[fetch.LinkField], fetch.Col) {
 			hide(fetch.Field)
 		}
 	}
 
 	return grew
+}
+
+// tableHidden is whether the roles hide the whole table, so every value read
+// from it is hidden too.
+func (r *revealingAccess) tableHidden(tableID string) bool {
+	return tableID != "" && len(r.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0
 }

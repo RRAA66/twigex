@@ -1016,3 +1016,7 @@ func TestASubmissionShowsItsLookupsAndRollupsAndWhatReadsThem(t *testing.T) {
 		t.Errorf("detail = unit %v, amount %v, count %v, tenfold %v; want 4.25, 12.75, 2 and 20", task["unit"], task["amount"], task["count"], task["tenfold"])
 	}
 }
+
+func (f *fakeAppExportStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return nil, nil
+}
