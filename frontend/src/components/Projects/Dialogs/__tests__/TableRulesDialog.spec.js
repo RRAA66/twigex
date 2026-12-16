@@ -426,7 +426,33 @@ describe("TableRulesDialog", () => {
         it("offers no link to the table itself as its parent", async () => {
             const w = await mountTb1();
 
-            expect(values(w, "Lines of")).toEqual(["many", "tb2"]);
+            expect(values(w, "These rows are lines of")).toEqual(["many", "tb2"]);
+            expect(select(w, "These rows are lines of").props("options")[1].label).toBe(
+                "tb2 (through tb2)",
+            );
+        });
+
+        it("offers no link to its own lines table, and says what to add when no link is left", async () => {
+            appService.getTableFieldsForApp.mockImplementation((_, tableId) =>
+                Promise.resolve({ data: tableFields[tableId] || [] }),
+            );
+
+            const w = await mountDialog(
+                {
+                    rules: { table_id: "tb1", rules: {} },
+                    lines_tables: [{ table_id: "tb2", link_field: "tb1" }],
+                    link_fields: [
+                        { name: "tb2", display_name: "tb2", target_table_id: "tb2", single: false },
+                    ],
+                },
+                "tb1",
+            );
+
+            expect(select(w, "These rows are lines of")).toBeUndefined();
+            expect(w.text()).toContain("this table needs its own link field to that table");
+            expect(w.text()).not.toContain("Preview");
+            expect(w.text()).toContain("No link to one record of another table yet.");
+            expect(w.findAll("button").filter((b) => b.text() === "Add")).toHaveLength(2);
         });
 
         it("totals into a number from the lines table chosen", async () => {

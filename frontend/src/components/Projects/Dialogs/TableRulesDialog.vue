@@ -29,13 +29,25 @@ SPDX-License-Identifier: AGPL-3.0-only
                         })
                     }}
                 </p>
-                <p v-if="marked">
-                    {{
-                        t("projects.table_rules.marked", {
-                            table: tableLabel(view.rules.lines_of_table_id),
-                            field: linkLabel(view.rules.lines_link_field),
-                        })
-                    }}
+                <template v-if="marked">
+                    <p>
+                        {{
+                            t("projects.table_rules.marked", {
+                                table: tableLabel(view.rules.lines_of_table_id),
+                                field: linkLabel(view.rules.lines_link_field),
+                            })
+                        }}
+                    </p>
+                    <p class="text-xs text-gray-500">
+                        {{
+                            t("projects.table_rules.marked_note", {
+                                table: tableLabel(view.rules.lines_of_table_id),
+                            })
+                        }}
+                    </p>
+                </template>
+                <p v-else-if="!linkOptions.length" class="text-xs text-amber-700">
+                    {{ t("projects.table_rules.lines_no_link") }}
                 </p>
                 <BaseSelect
                     v-else
@@ -45,7 +57,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     :options="linkOptions"
                 />
 
-                <div class="flex gap-x-2">
+                <div v-if="marked || linkOptions.length" class="flex gap-x-2">
                     <BaseButton
                         type="button"
                         variant="secondary"
@@ -222,10 +234,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         {{ t("projects.table_rules.fetch_heading") }}
                     </p>
                     <p class="text-xs text-gray-500">{{ t("projects.table_rules.fetch_note") }}</p>
-                    <p
-                        v-if="rules.fetch_from.length && !singleLinkOptions.length"
-                        class="text-xs text-amber-700"
-                    >
+                    <p v-if="!singleLinkOptions.length" class="text-xs text-amber-700">
                         {{ t("projects.table_rules.fetch_no_link") }}
                     </p>
                     <p v-if="fetchRowWithoutField" class="text-xs text-amber-700">
@@ -285,6 +294,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </button>
                     </div>
                     <button
+                        v-if="singleLinkOptions.length"
                         type="button"
                         class="text-xs font-medium text-indigo-600"
                         @click="rules.fetch_from.push({ field: '', link_field: '', col: '' })"
@@ -520,10 +530,22 @@ function linkOption(f) {
     };
 }
 
+// A link to this table itself or to one of its own lines tables can't make
+// these rows lines, so it isn't offered.
 const linkOptions = computed(() =>
     (view.value?.link_fields || [])
-        .filter((f) => f.target_table_id !== props.tableId)
-        .map(linkOption),
+        .filter(
+            (f) =>
+                f.target_table_id !== props.tableId &&
+                !view.value.lines_tables.some((l) => l.table_id === f.target_table_id),
+        )
+        .map((f) => ({
+            value: f.name,
+            label: t.value("projects.table_rules.lines_option", {
+                table: tableLabel(f.target_table_id),
+                field: f.display_name,
+            }),
+        })),
 );
 const fetchRowWithoutField = computed(() =>
     rules.fetch_from.some(
