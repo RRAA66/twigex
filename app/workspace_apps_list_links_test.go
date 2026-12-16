@@ -113,7 +113,7 @@ func TestAListPickIsLinkedOnlyWhereItsLinkIsPlain(t *testing.T) {
 				write.Links = append(write.Links, model.WorkspaceAppSubmissionLink{TableID: "t-clients", RecordID: id})
 			}
 
-			if appErr := a.linkListPicks(write, tc.added); appErr != nil {
+			if appErr := a.linkListPicks(*testAppUser, write, tc.added); appErr != nil {
 				t.Fatal(appErr)
 			}
 
@@ -125,5 +125,33 @@ func TestAListPickIsLinkedOnlyWhereItsLinkIsPlain(t *testing.T) {
 				t.Errorf("line links %v, want none", write.Rows[1].Links)
 			}
 		})
+	}
+}
+
+func TestAListPickOutsideTheRolesRecordLimitIsRefused(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", AppID: "app1", TableID: "t-order", SectionType: "form", AllowCreate: true},
+			{ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list"},
+		},
+	}
+	base := &fakeAppSubmitStore{app: app, headerMeta: clientLinkMeta(map[string]string{"client": "t-clients"})}
+	ws := &fakePickedRecordStore{fakeAppSubmitStore: base, visible: map[string]bool{"c1": true, "c2": true}}
+	a := newSubmitAppTestApp(base, &fakeAuthCounter{})
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = recordLimitAccess{limits: map[string][]string{"t-clients": {"c1"}}}
+
+	req := model.AppSubmitRequest{Sections: []model.AppSectionSubmit{
+		{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1"}},
+		{SectionID: "sec-list", LinkedItems: []string{"c2"}},
+	}}
+	_, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4")
+	if appErr == nil || appErr.ID != "workspace.record_not_allowed" {
+		t.Fatalf("got %v, want workspace.record_not_allowed", appErr)
+	}
+
+	if len(base.linkCalls) != 0 {
+		t.Errorf("order links %+v, want none", base.linkCalls)
 	}
 }

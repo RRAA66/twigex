@@ -876,7 +876,7 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 		write.Links = append(write.Links, links...)
 	}
 
-	return write, a.linkListPicks(&write, added)
+	return write, a.linkListPicks(user, &write, added)
 }
 
 // linkListPicks writes the records the list sections picked into the link
@@ -884,8 +884,9 @@ func (a *App) appSessionWrite(ctx context.Context, user model.User, app *model.W
 // forms' rows, or its repeating rows when it has no form. A table with no
 // such link or with several keeps the picks in the submission only, and so
 // does a link the submitter may not edit, one they filled themselves, or a
-// single link given more than one record.
-func (a *App) linkListPicks(write *model.AppSessionWrite, added []*appSubmitRow) *model.AppError {
+// single link given more than one record. A record the roles' record limits
+// leave out is refused, as it is when typed into the link.
+func (a *App) linkListPicks(user model.User, write *model.AppSessionWrite, added []*appSubmitRow) *model.AppError {
 	picked := map[string][]string{}
 	for _, link := range write.Links {
 		if !slices.Contains(picked[link.TableID], link.RecordID) {
@@ -903,9 +904,20 @@ func (a *App) linkListPicks(write *model.AppSessionWrite, added []*appSubmitRow)
 	}
 
 	metas := map[string]*model.TableHeaderMeta{}
+	limitsByWorkspace := map[string]map[string][]string{}
 	for i, row := range added {
 		if row.section.SectionType != kind {
 			continue
+		}
+
+		limits, ok := limitsByWorkspace[row.section.WorkspaceID]
+		if !ok {
+			var appErr *model.AppError
+			if limits, appErr = a.appRecordLimits(user, row.section.WorkspaceID); appErr != nil {
+				return appErr
+			}
+
+			limitsByWorkspace[row.section.WorkspaceID] = limits
 		}
 
 		meta, ok := metas[row.section.TableID]
@@ -925,6 +937,11 @@ func (a *App) linkListPicks(write *model.AppSessionWrite, added []*appSubmitRow)
 			_, limited := row.section.restricted[col]
 			if col == "" || limited || len(links[col]) > 0 || meta.SingleLinkFields[col] && len(ids) > 1 {
 				continue
+			}
+
+			allowed := limits[tableID]
+			if len(allowed) > 0 && slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(allowed, id) }) {
+				return model.NewAppError("workspace.record_not_allowed", http.StatusForbidden)
 			}
 
 			links[col] = slices.Clone(ids)
