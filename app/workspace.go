@@ -60,11 +60,42 @@ func (a *App) GetUserWorkspaceAttachment(fileID string, user model.User) (*model
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	if appErr := a.requireTaskAccess(user, attachment.WorkspaceID, attachment.TableID, attachment.TaskID); appErr != nil {
+	if appErr := a.requireAttachmentAccess(context.Background(), user, attachment.WorkspaceID, attachment); appErr != nil {
 		return nil, appErr
 	}
 
 	return attachment, nil
+}
+
+// requireAttachmentAccess lets a user at a row's file only where they may
+// see the table, the row and the field the file is in.
+func (a *App) requireAttachmentAccess(ctx context.Context, user model.User, workspaceID string, attachment *model.WorkspaceAttachment) *model.AppError {
+	if !a.canReadTable(ctx, user, workspaceID, attachment.TableID) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if appErr := a.requireTaskAccess(user, workspaceID, attachment.TableID, attachment.TaskID); appErr != nil {
+		return appErr
+	}
+
+	hidden := a.hiddenFieldsFor(user, workspaceID, attachment.TableID)
+	if len(hidden) == 0 {
+		return nil
+	}
+
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, attachment.TableID)
+	if err != nil {
+		tlog.Errorw("Failed to read the fields of a file's table", "table_id", attachment.TableID, "error", err)
+		return model.NewAppError("workspace.attachment_retrieval_failed", http.StatusInternalServerError)
+	}
+
+	for name, field := range meta.Fields {
+		if field.ID == attachment.FieldID && hidden[name] {
+			return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+	}
+
+	return nil
 }
 
 func (a *App) GetProjectWorkspaceRoles(workspaceID string) ([]model.ProjectWorkspaceRole, *model.AppError) {
@@ -6565,7 +6596,7 @@ func (a *App) GetWorkspaceAttachment(ctx context.Context, fileID, workspaceID st
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	if appErr := a.requireTaskAccess(user, workspaceID, attachment.TableID, attachment.TaskID); appErr != nil {
+	if appErr := a.requireAttachmentAccess(ctx, user, workspaceID, attachment); appErr != nil {
 		return nil, appErr
 	}
 
@@ -6587,7 +6618,7 @@ func (a *App) workspaceAttachment(fileID, workspaceID string, user model.User) (
 		return nil, appErr
 	}
 
-	if appErr := a.requireTaskAccess(user, workspaceID, attachment.TableID, attachment.TaskID); appErr != nil {
+	if appErr := a.requireAttachmentAccess(context.Background(), user, workspaceID, attachment); appErr != nil {
 		return nil, appErr
 	}
 
