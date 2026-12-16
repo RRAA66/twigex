@@ -7469,9 +7469,61 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 		comments = append(comments, comment)
 	}
 
+	a.hideUnseenChanges(ctx, user, workspaceID, tableID, comments)
 	a.nameChangedFields(ctx, tableID, comments)
 
 	return comments, nil
+}
+
+// hideUnseenChanges leaves out of a row's history the fields the user may
+// not see, and the names of its lines unless they see every line of it.
+func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceID, tableID string, comments []model.TaskComment) {
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	seesLines := a.seesEveryLineOf(ctx, user, workspaceID, tableID)
+
+	for _, c := range comments {
+		if c.Changes == nil {
+			continue
+		}
+
+		c.Changes.Fields = slices.DeleteFunc(c.Changes.Fields, func(f model.FieldChange) bool { return hidden[f.Field] })
+
+		if !seesLines {
+			c.Changes.LinesAdded, c.Changes.LinesRemoved = nil, nil
+		}
+	}
+}
+
+// seesEveryLineOf tells whether the user, who sees a row of tableID, sees
+// every line of it and their names. A row's history keeps only the names of
+// its lines, so they cannot be told apart one by one.
+func (a *App) seesEveryLineOf(ctx context.Context, user model.User, workspaceID, tableID string) bool {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Errorw("Failed to find the lines tables of a row's history", "table_id", tableID, "error", err)
+		return false
+	}
+
+	access := a.resolveAccess(a.buildAccessInput(user, workspaceID))
+	ownScope := func(s model.RowScope) bool {
+		return s.OwnerColumn != "" || len(s.Conditions) > 0 || len(s.RecordLimits) > 0
+	}
+
+	for _, r := range rules {
+		if r.LinesOfTableID != tableID {
+			continue
+		}
+
+		if !a.canReadTable(ctx, user, workspaceID, r.TableID) || slices.ContainsFunc(access.RowScopes(r.TableID), ownScope) {
+			return false
+		}
+
+		if hiddenOnly(access.RestrictedFields(r.TableID))["name"] {
+			return false
+		}
+	}
+
+	return true
 }
 
 // nameChangedFields gives each changed field of a row's history its name,
