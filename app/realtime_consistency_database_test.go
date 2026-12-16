@@ -736,6 +736,35 @@ func TestEveryGridMatchesAReloadAfterAnOptionIsRenamed(t *testing.T) {
 	s.settle("boss renames the option a bonus reads", open)
 }
 
+// Deleting an option empties the cells that held it, which the browsers that
+// do not clear them themselves, the deleting tab's and a user under a row
+// rule's, hear of only through the table that reads it.
+func TestEveryGridMatchesAReloadAfterAnOptionIsDeleted(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	ctx := context.Background()
+
+	kind := s.field(s.lines, "single select", "", "Kind", nil)
+	big, appErr := s.a.AddFieldValue(ctx, s.ws, s.lines, "Big", kind, s.boss)
+	if appErr != nil {
+		t.Fatalf("option: %v", appErr)
+	}
+
+	bonus := s.field(s.lines, "calculations", "", "Bonus", &model.FormulaSpec{Type: "expression", Source: "IF([" + kind + "] = \"Big\", 10, 1)"})
+	s.shown[s.lines] = append(s.shown[s.lines], kind, bonus)
+	s.set(s.boss, s.lines, s.lineIDs[0], kind, big.ID)
+
+	open := s.open()
+	if got := fmt.Sprint(open[s.clerk.ID][s.lines][s.lineIDs[0]][bonus]); got != "10" {
+		t.Fatalf("the clerk's first line has bonus %s, want 10", got)
+	}
+
+	if _, appErr := s.a.DeleteWorkspaceTask(ctx, s.ws, s.linkedTable(s.lines, kind), big.ID, s.boss); appErr != nil {
+		t.Fatalf("delete option: %v", appErr)
+	}
+
+	s.settle("boss deletes the option a bonus reads", open)
+}
+
 func TestEveryGridMatchesAReloadWhenAChangeReachesManyRows(t *testing.T) {
 	s := newRealtimeScene(t, 60, 1, true)
 	products := s.addProducts("Widget")

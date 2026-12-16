@@ -5722,6 +5722,15 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
 	a.publishRollupParents(ctx, workspaceID, rollupsBefore...)
 
+	// The cells that held the option are emptied in the table it belongs to,
+	// whose viewers hear of the option table only if their role shows it.
+	if isOption {
+		a.storeOptionReadersAgain(ctx, workspaceID, tableID)
+		a.publishStoredValuesRefreshed(ctx, workspaceID, parentID, []string{optionField})
+
+		return ok, nil
+	}
+
 	workspaceTaskName, err := a.Store.Workspace.GetTaskNameByID(workspaceID, tableID, taskID)
 	if err != nil {
 		tlog.Errorw("Failed to get task name for notification",
