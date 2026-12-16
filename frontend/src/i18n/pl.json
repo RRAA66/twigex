@@ -2788,6 +2788,7 @@
     "projects.grid_view.rollup_table_via": "{table} ({link})",
     "projects.grid_view.rollup_op": "Obliczenie",
     "projects.grid_view.rollup_field": "Pole",
+    "projects.grid_view.rollup_field_hint": "Suma lub liczba z innych wierszy nie jest tu wymieniona. Aby jej użyć, dodaj w tamtej tabeli obliczenie =[jej pole] i wybierz to obliczenie.",
     "projects.grid_view.rollup_op_lookup": "Kopiuj wartość (wyszukiwanie)",
     "projects.grid_view.rollup_op_sum": "Suma",
     "projects.grid_view.rollup_op_average": "Średnia",

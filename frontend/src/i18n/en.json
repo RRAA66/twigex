@@ -2788,6 +2788,7 @@
     "projects.grid_view.rollup_table_via": "{table} ({link})",
     "projects.grid_view.rollup_op": "Calculation",
     "projects.grid_view.rollup_field": "Field",
+    "projects.grid_view.rollup_field_hint": "A total or count from other rows is not listed here. To use one, add a calculation =[its field] on that table and pick the calculation.",
     "projects.grid_view.rollup_op_lookup": "Copy value (lookup)",
     "projects.grid_view.rollup_op_sum": "Sum",
     "projects.grid_view.rollup_op_average": "Average",

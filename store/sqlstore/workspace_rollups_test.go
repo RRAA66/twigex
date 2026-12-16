@@ -156,6 +156,37 @@ func TestRollupSourcesListTheTablesThatLinkHereAndTheOnesLinkedTo(t *testing.T) 
 	}
 }
 
+func TestRollupSourcesLeaveOutARollupOverRowsAsItIsNotStored(t *testing.T) {
+	w := setupRollups(t)
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at, formula)
+		VALUES ('f9', 'ws', 't-c', 'billed', 'Billed', 'calculations', 3, 0,
+		'{"type":"rollup","name":"ROLLUP","args":[{"type":"table","value":"t-i"},{"type":"link","value":"customer"},{"type":"source","value":"total"},{"type":"op","value":"SUM"}]}'),
+		('f10', 'ws', 't-i', 'who', 'Who', 'calculations', 3, 0,
+		'{"type":"rollup","name":"ROLLUP","args":[{"type":"table","value":"t-c"},{"type":"link","value":"customer"},{"type":"source","value":"name"},{"type":"op","value":"LOOKUP"}]}')`)
+
+	names := func(tableID string) []string {
+		sources, err := w.GetRollupSources(context.Background(), tableID)
+		if err != nil || len(sources) != 1 {
+			t.Fatalf("sources of %s = %+v, %v", tableID, sources, err)
+		}
+
+		var out []string
+		for _, f := range sources[0].Fields {
+			out = append(out, f.Name)
+		}
+
+		return out
+	}
+
+	if got := names("t-i"); slices.Contains(got, "billed") {
+		t.Errorf("customer fields offered to invoices = %v; want no billed, a SUM worked out on read", got)
+	}
+
+	if got := names("t-c"); !slices.Contains(got, "who") {
+		t.Errorf("invoice fields offered to customers = %v; want who, a stored lookup", got)
+	}
+}
+
 func TestRollupSourcesPairTheTwoSidesOfOneLink(t *testing.T) {
 	w := setupRollups(t)
 

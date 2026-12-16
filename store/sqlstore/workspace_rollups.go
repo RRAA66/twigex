@@ -478,7 +478,7 @@ func (w *workspaceRepository) GetRollupSources(ctx context.Context, tableID stri
 	for i := range sources {
 		s := &sources[i]
 		s.Fields = []model.RollupField{{Name: "name", DisplayName: "Name", FieldType: "text"}}
-		own, err := w.Db.QueryContext(ctx, `SELECT field_name, COALESCE(field_display_name, ''), field_type FROM workspace_fields
+		own, err := w.Db.QueryContext(ctx, `SELECT field_name, COALESCE(field_display_name, ''), field_type, COALESCE(formula, '') FROM workspace_fields
 			WHERE table_id = ? AND deleted_at = 0 ORDER BY created_at`, s.TableID)
 		if err != nil {
 			return nil, err
@@ -486,12 +486,13 @@ func (w *workspaceRepository) GetRollupSources(ctx context.Context, tableID stri
 
 		for own.Next() {
 			var f model.RollupField
-			if err := own.Scan(&f.Name, &f.DisplayName, &f.FieldType); err != nil {
+			var formula string
+			if err := own.Scan(&f.Name, &f.DisplayName, &f.FieldType, &formula); err != nil {
 				own.Close()
 				return nil, err
 			}
 
-			if f.FieldType != "link" {
+			if f.FieldType != "link" && !rollupWorkedOutOnRead(formula) {
 				s.Fields = append(s.Fields, f)
 			}
 		}
@@ -508,6 +509,19 @@ func (w *workspaceRepository) GetRollupSources(ctx context.Context, tableID stri
 	}
 
 	return sources, nil
+}
+
+// rollupWorkedOutOnRead tells a rollup over rows, whose value is not stored,
+// so another rollup or lookup reading its column would only find it empty.
+func rollupWorkedOutOnRead(formula string) bool {
+	var f model.FormulaSpec
+	if formula == "" || json.Unmarshal([]byte(formula), &f) != nil {
+		return false
+	}
+
+	spec, ok := f.Rollup()
+
+	return ok && spec.Op != "LOOKUP"
 }
 
 func sourceOwner(s *model.RollupSource, tableID string) string {

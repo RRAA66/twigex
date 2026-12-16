@@ -31,6 +31,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :placeholder="t('projects.grid_view.rollup_field')"
                 :options="fieldOptions"
             />
+            <p v-if="entry && rollup.op !== 'COUNT'" class="text-xs text-gray-500">
+                {{ t("projects.grid_view.rollup_field_hint") }}
+            </p>
         </template>
     </div>
 </template>

@@ -2788,6 +2788,7 @@
     "projects.grid_view.rollup_table_via": "{table} ({link})",
     "projects.grid_view.rollup_op": "Aprēķins",
     "projects.grid_view.rollup_field": "Lauks",
+    "projects.grid_view.rollup_field_hint": "Kopsumma vai skaits no citām rindām šeit nav sarakstā. Lai to izmantotu, tajā tabulā pievienojiet aprēķinu =[tā lauks] un izvēlieties šo aprēķinu.",
     "projects.grid_view.rollup_op_lookup": "Kopēt vērtību (uzmeklēšana)",
     "projects.grid_view.rollup_op_sum": "Summa",
     "projects.grid_view.rollup_op_average": "Vidējais",
