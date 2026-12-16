@@ -271,7 +271,7 @@ func dropColumnFromVisibilityTx(ctx context.Context, tx *sql.Tx, c tableColumn) 
 func (w *workspaceRepository) DeleteSectionFieldsOfDeletedColumns(ctx context.Context) error {
 	rows, err := w.Db.QueryContext(ctx, `SELECT sf.id, s.table_id, sf.header_name FROM workspace_app_section_fields sf
 		JOIN workspace_app_sections s ON s.id = sf.section_id
-		WHERE NOT EXISTS (SELECT 1 FROM workspace_fields wf WHERE wf.table_id = s.table_id AND wf.field_name = sf.header_name AND wf.deleted_at = 0)`)
+		WHERE NOT EXISTS (SELECT 1 FROM workspace_fields wf WHERE wf.table_id = s.table_id AND wf.field_name = sf.header_name AND COALESCE(wf.deleted_at, 0) = 0)`)
 	if err != nil {
 		return err
 	}
@@ -294,7 +294,11 @@ func (w *workspaceRepository) DeleteSectionFieldsOfDeletedColumns(ctx context.Co
 		return err
 	}
 
-	_, err = w.Db.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE id IN (`+sqlPlaceholders(len(stray))+`)`, stray...)
+	for chunk := range slices.Chunk(stray, lineBatch) {
+		if _, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE id IN (`+sqlPlaceholders(len(chunk))+`)`, chunk...); err != nil {
+			return err
+		}
+	}
 
-	return err
+	return nil
 }
