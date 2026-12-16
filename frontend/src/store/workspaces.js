@@ -72,6 +72,9 @@ export const useWorkspaceStore = defineStore("workspaces", {
             // A field the task panel saved, for pages that keep their own
             // copy of the tasks: { id, field, value }.
             savedTaskField: null,
+            // How often each row was changed in place, for grids that render a
+            // row again only when its object is replaced.
+            patchedRows: {},
             isLoaded: false,
             workspaceRole: {},
             hasWorkspaces: false,
@@ -344,6 +347,9 @@ export const useWorkspaceStore = defineStore("workspaces", {
         },
         announceCreatedTask(task) {
             this.createdTask = task;
+        },
+        markRowPatched(id) {
+            this.patchedRows[id] = (this.patchedRows[id] || 0) + 1;
         },
         announceSavedTaskField(id, field, value) {
             this.savedTaskField = { id, field, value };

@@ -266,7 +266,10 @@ export function taskChanges(ctx) {
 
             // In place: the grid's save still holds this row and writes the typed
             // value into it when the save answers, which may be after this event.
-            if (row) Object.assign(row, calculationsOf(tableHeaders.value));
+            if (row) {
+                Object.assign(row, calculationsOf(tableHeaders.value));
+                workspaceStore.markRowPatched(row.id);
+            }
         }
 
         const selected = getSelectedItem.value;

@@ -46,6 +46,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             item._indent,
                             getSubtaskCount(item.id),
                             _rowEditVersions[item.id] || 0,
+                            workspaceStore.patchedRows[item.id] || 0,
                             expandedTasks.has(item.id),
                             item.itemSelected,
                             canEditRow,
