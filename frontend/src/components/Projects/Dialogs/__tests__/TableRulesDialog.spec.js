@@ -354,6 +354,41 @@ describe("TableRulesDialog", () => {
             expect(values(w, "Number field")).toContain("nr");
             expect(select(w, "Number field").props("modelValue")).toBe("nr");
             expect(values(w, "Fill field")).toContain("nr");
+            expect(w.text()).not.toContain("No field is left to fill");
+        });
+
+        it("says why Fill field is empty when the numbering holds the only field", async () => {
+            appService.getTableFieldsForApp.mockImplementation((_, tableId) =>
+                Promise.resolve({
+                    data:
+                        tableId === "tb1"
+                            ? [
+                                  { name: "nr", display_name: "Nr", field_type: "text" },
+                                  { name: "tb2", display_name: "tb2", field_type: "link" },
+                              ]
+                            : tableFields[tableId] || [],
+                }),
+            );
+
+            const w = await mountDialog(
+                {
+                    rules: {
+                        table_id: "tb1",
+                        rules: {
+                            auto_number: { field: "nr", prefix: "ttt", padding: 4 },
+                            fetch_from: [{ field: "", link_field: "tb2", col: "" }],
+                        },
+                    },
+                    lines_tables: [],
+                    link_fields: [
+                        { name: "tb2", display_name: "tb2", target_table_id: "tb2", single: true },
+                    ],
+                },
+                "tb1",
+            );
+
+            expect(values(w, "Fill field")).toEqual([]);
+            expect(w.text()).toContain("No field is left to fill");
         });
 
         it("says why the Through link list is empty when no link takes one record", async () => {

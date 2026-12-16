@@ -228,6 +228,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                     >
                         {{ t("projects.table_rules.fetch_no_link") }}
                     </p>
+                    <p v-if="fetchRowWithoutField" class="text-xs text-amber-700">
+                        {{ t("projects.table_rules.fetch_no_field") }}
+                    </p>
                     <div
                         v-if="rules.fetch_from.length"
                         class="flex gap-x-2 text-xs font-medium text-gray-500"
@@ -521,6 +524,11 @@ const linkOptions = computed(() =>
     (view.value?.link_fields || [])
         .filter((f) => f.target_table_id !== props.tableId)
         .map(linkOption),
+);
+const fetchRowWithoutField = computed(() =>
+    rules.fetch_from.some(
+        (row) => !fieldOptions(props.tableId, (f) => valueKind(f) && isFree(f, row)).length,
+    ),
 );
 const singleLinkOptions = computed(() =>
     (view.value?.link_fields || []).filter((f) => f.single).map(linkOption),
