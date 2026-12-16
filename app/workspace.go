@@ -4110,6 +4110,39 @@ func (a *App) linkFieldHeader(tableID, field string) (*model.WorkspaceHeaders, e
 	}, nil
 }
 
+// requireEditableBackLinks holds a link both ways to what a direct edit of
+// the other rows' back-link would need, as the link writes that field too.
+func (a *App) requireEditableBackLinks(ctx context.Context, user model.User, workspaceID string, header *model.WorkspaceHeaders, ids []string, override bool) *model.AppError {
+	otherTableID := header.ParentTableID
+	if !a.CanPerformRowAction(user, workspaceID, otherTableID, model.PermissionUpdateTask, model.PermissionUpdateTask) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	backField, err := a.Store.Workspace.GetBackLinkField(ctx, workspaceID, header.LinkedID)
+	if err != nil {
+		tlog.Errorw("Failed to find the back-link of a link both ways", "workspace_id", workspaceID, "link_table_id", header.LinkedID, "error", err)
+		return model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+	}
+
+	if appErr := a.requireEditableField(user, workspaceID, otherTableID, backField); appErr != nil {
+		return appErr
+	}
+
+	locked, err := a.Store.Workspace.GetLockedFieldsForRows(ctx, otherTableID, ids)
+	if err != nil {
+		tlog.Errorw("Failed to check the locks of linked rows", "workspace_id", workspaceID, "table_id", otherTableID, "error", err)
+		return model.NewAppError("workspace.field_update_failed", http.StatusInternalServerError)
+	}
+
+	for _, fields := range locked {
+		if slices.Contains(fields, backField) && (!override || !a.canEditLockedFields(user, workspaceID, otherTableID)) {
+			return model.NewAppError("workspace.field_locked", http.StatusForbidden)
+		}
+	}
+
+	return nil
+}
+
 // ChangeTaskLinks adds and removes links in a task's link field. Links the
 // request does not name are never touched, so a client that saw only part of
 // them cannot remove the rest.
@@ -4185,6 +4218,12 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 
 		if len(linked) > 1 {
 			return nil, model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
+		}
+	}
+
+	if header != nil && header.LinkBothDirections {
+		if appErr := a.requireEditableBackLinks(ctx, user, workspaceID, header, slices.Concat(add, remove), override); appErr != nil {
+			return nil, appErr
 		}
 	}
 

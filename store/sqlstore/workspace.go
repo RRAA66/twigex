@@ -3004,6 +3004,18 @@ func (w *workspaceRepository) GetTableParentID(tableID string) string {
 	return w.parentTableID(tableID)
 }
 
+func (w *workspaceRepository) GetBackLinkField(ctx context.Context, workspaceID, linkTableID string) (string, error) {
+	var field string
+	err := w.Db.QueryRowContext(ctx, `SELECT r.table_name FROM workspace_tables t
+		JOIN workspace_relationships r ON r.linked_table_id = t.second_table_id AND r.workspace_id = t.workspace_id
+			AND (r.deleted_at IS NULL OR r.deleted_at = 0)
+		WHERE t.id = ? AND t.workspace_id = ?
+		ORDER BY r.created_at DESC
+		LIMIT 1`, linkTableID, workspaceID).Scan(&field)
+
+	return field, err
+}
+
 func (w *workspaceRepository) GetLinkedTableIDByName(tableID, name string) string {
 	return w.linkTable(tableID, name)
 }

@@ -323,6 +323,15 @@ func TestGetSubtasksOfGivesTheLiveSubtasksAtEveryDepth(t *testing.T) {
 	}
 }
 
+func TestGetBackLinkFieldGivesTheOtherTablesFieldOfALinkBothWays(t *testing.T) {
+	w := setupInvoiceLines(t, false)
+
+	field, err := w.GetBackLinkField(context.Background(), "ws", "l-items-inv")
+	if err != nil || field != "items" {
+		t.Errorf("back-link of items' invoice = %q, %v; want invoices' items", field, err)
+	}
+}
+
 func TestDeletingAParentDeletesItsLinesWhenAnotherLinesTableHasNone(t *testing.T) {
 	w := setupInvoiceLines(t, true)
 	createDynamicTable(t, "zz_pay", createTaskTable)

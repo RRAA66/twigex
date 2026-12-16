@@ -639,6 +639,9 @@ type WorkspaceStore interface {
 	GetView(ctx context.Context, viewID string) (*model.WorkspaceView, error)
 	UpdateTaskOrderGridField(workspaceID string, tableID string, field model.WorkspaceHeaders) error
 	GetLinkedTableID(tableID, fieldName string) (string, error)
+	// GetBackLinkField gives the field of the other table that a link both
+	// ways, by its link table, keeps the same links in.
+	GetBackLinkField(ctx context.Context, workspaceID, linkTableID string) (string, error)
 	IsTableSingleSelect(tableID string) (bool, error)
 	IsOptionTableOf(ctx context.Context, tableID, optionTableID string) (bool, error)
 	GetOptionTableField(ctx context.Context, optionTableID string) (string, string, error)

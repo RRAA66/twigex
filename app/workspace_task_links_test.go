@@ -12,6 +12,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
@@ -23,6 +24,16 @@ type fakeTaskLinkStore struct {
 	field       string
 	add, remove []string
 	err         error
+	bothWays    bool
+	lockedBack  map[string][]string
+}
+
+func (f *fakeTaskLinkStore) GetBackLinkField(context.Context, string, string) (string, error) {
+	return "back", nil
+}
+
+func (f *fakeTaskLinkStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
+	return f.lockedBack, nil
 }
 
 func (f *fakeTaskLinkStore) ChangeTaskLinks(_ context.Context, _, _, _, field string, add, remove []string, _ string) (*map[string]interface{}, error) {
@@ -42,7 +53,7 @@ func (f *fakeTaskLinkStore) GetTableMeta(string) (string, bool, error) {
 func (f *fakeTaskLinkStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{
 		Links:            map[string]string{"related": "j-related"},
-		LinkedTables:     map[string]model.LinkedTableMeta{"j-related": {ParentTableID: "t-b"}},
+		LinkedTables:     map[string]model.LinkedTableMeta{"j-related": {ParentTableID: "t-b", BothDirections: f.bothWays}},
 		SingleLinkFields: map[string]bool{"related": f.singleLink},
 	}, nil
 }
@@ -172,5 +183,57 @@ func TestSetFieldSingleLinkRefusesATableOfAnotherWorkspace(t *testing.T) {
 	_, appErr := a.SetFieldSingleLink(context.Background(), "ws", "t-other", "related", false, false, workspaceAdmin)
 	if appErr == nil || appErr.Status != http.StatusForbidden || ws.updated {
 		t.Fatalf("got %v, updated %v; want 403 and no change", appErr, ws.updated)
+	}
+}
+
+// backLinkAccess may update every table but noUpdate, and sees the back-link
+// field as restricted.
+type backLinkAccess struct {
+	openAccess
+	noUpdate   string
+	restricted map[string]string
+}
+
+func (b backLinkAccess) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return b }
+
+func (b backLinkAccess) CanPerformRowAction(tableID, _, _ string) bool { return tableID != b.noUpdate }
+
+func (b backLinkAccess) RestrictedFields(tableID string) map[string]string {
+	if tableID == "t-b" {
+		return b.restricted
+	}
+
+	return nil
+}
+
+func TestALinkBothWaysNeedsTheRightToEditTheOtherRowsBackLink(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		access backLinkAccess
+		locked map[string][]string
+		ok     bool
+	}{
+		{"every right", backLinkAccess{}, nil, true},
+		{"a locked back-link", backLinkAccess{}, map[string][]string{"b1": {"back"}}, false},
+		{"a read-only back-link", backLinkAccess{restricted: map[string]string{"back": "read_only"}}, nil, false},
+		{"no update on the other table", backLinkAccess{noUpdate: "t-b"}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ws := &fakeTaskLinkStore{bothWays: true, lockedBack: tc.locked}
+			ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
+			ws.tableOwner = map[string]string{"t-a": "ws", "t-b": "ws"}
+			a := readAccessApp(&ws.fakeReadAccessStore)
+			a.Store.Workspace = ws
+			a.WorkspaceRoles = tc.access
+
+			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1"}, []string{"b2"}, workspaceAdmin, false)
+			if tc.ok && appErr != nil {
+				t.Fatalf("got %v, want the change made", appErr)
+			}
+
+			if !tc.ok && (appErr == nil || appErr.Status != http.StatusForbidden || ws.calls != 0) {
+				t.Fatalf("got %v after %d store calls, want 403 and no write", appErr, ws.calls)
+			}
+		})
 	}
 }
