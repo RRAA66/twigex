@@ -130,6 +130,28 @@ describe("useProjectRealtime", () => {
         });
     });
 
+    it("keeps the grid's own row object when its own change arrives before the save answers", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([
+            { name: "qty", header_usage: "number" },
+            { name: "amount", header_usage: "calculations" },
+        ]);
+        store.setTableData([{ id: "a", qty: 2, amount: 20 }]);
+        const row = store.getTableData[0];
+
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "t1",
+                origin_client_id: "tab-1",
+                task: { id: "a", qty: 5, amount: 50 },
+            }),
+        );
+        row.qty = 5;
+
+        expect(store.getTableData[0]).toEqual({ id: "a", qty: 5, amount: 50 });
+    });
+
     it("does not recount for a task in another table", () => {
         deliver(change({ type: "task_deleted", table_id: "t2", task: { id: "a" } }));
 

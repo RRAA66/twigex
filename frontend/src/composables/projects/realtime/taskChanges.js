@@ -257,11 +257,11 @@ export function taskChanges(ctx) {
 
         if (!names.length) return;
         const patch = Object.fromEntries(names.map((name) => [name, task[name]]));
-        const i = tableData.value.findIndex((t) => String(t.id) === String(task.id));
+        const row = tableData.value.find((t) => String(t.id) === String(task.id));
 
-        if (i !== -1) {
-            tableData.value = tableData.value.map((t, j) => (j === i ? { ...t, ...patch } : t));
-        }
+        // In place: the grid's save still holds this row and writes the typed
+        // value into it when the save answers, which may be after this event.
+        if (row) Object.assign(row, patch);
 
         const selected = getSelectedItem.value;
 
