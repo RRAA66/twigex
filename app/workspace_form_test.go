@@ -23,6 +23,11 @@ type fakeFormStore struct {
 	writes    int
 	updateErr error
 	linkables []model.FormLinkTable
+	rules     model.TableRules
+}
+
+func (f *fakeFormStore) GetTableRules(_ context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error) {
+	return []model.WorkspaceTableRules{{TableID: tableIDs[0], Rules: f.rules}}, nil
 }
 
 func (f *fakeFormStore) GetLinkableTables(context.Context, string, string) ([]model.FormLinkTable, error) {
@@ -705,5 +710,16 @@ func TestTheBuilderGetsTheTablesAMasterLinkMayName(t *testing.T) {
 	}
 	if len(saved.LinkTables) != 1 {
 		t.Errorf("update: link tables %+v, want the same list back after a save", saved.LinkTables)
+	}
+}
+
+func TestCreateFormRefusesAFieldTheTableRulesFill(t *testing.T) {
+	a, ws := formApp(workspaceAdminAccess(), true)
+	ws.rules = model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "budget"}}
+
+	fields := []model.WorkspaceFormField{{HeaderName: "budget", Label: "Invoice no."}}
+	_, appErr := a.CreateForm(context.Background(), wsID, tbl1, model.WorkspaceForm{Name: "Signup"}, fields, workspaceAdmin)
+	if appErr == nil || appErr.ID != "workspace.form_field_kept_by_rules" || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("got %v, want 400 workspace.form_field_kept_by_rules", appErr)
 	}
 }

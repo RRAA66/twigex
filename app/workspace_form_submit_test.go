@@ -1272,3 +1272,32 @@ func TestFormSubmissionsLeaveOutTheFieldsTheRoleHides(t *testing.T) {
 		t.Errorf("row %v, want the price and no note", row)
 	}
 }
+
+func TestSubmitFormLeavesTheFieldsTheTableRulesFillToThem(t *testing.T) {
+	number := formTextField("number", false)
+	number.DefaultValue = "INV-0001"
+	a, ws, _ := submitApp(formTextField("name", false), number)
+	ws.rules = model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "number"}}
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "number", Value: "INV-9999"})
+	if appErr == nil || appErr.ID != "workspace.field_not_editable" {
+		t.Fatalf("got %v, want workspace.field_not_editable", appErr)
+	}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
+		t.Fatalf("SubmitForm: %v", appErr)
+	}
+
+	if v, ok := ws.created[0].Values["number"]; ok {
+		t.Errorf("stored number %v, want it left to the auto-number", v)
+	}
+
+	form, appErr := a.GetPublicForm(context.Background(), "token-1", submitter)
+	if appErr != nil {
+		t.Fatalf("GetPublicForm: %v", appErr)
+	}
+
+	if i := slices.IndexFunc(form.Fields, func(f model.WorkspaceFormField) bool { return f.HeaderName == "number" }); i < 0 || !form.Fields[i].ReadOnly {
+		t.Errorf("fields %+v, want the number read-only", form.Fields)
+	}
+}

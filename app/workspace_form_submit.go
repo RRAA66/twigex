@@ -43,7 +43,7 @@ func (a *App) GetPublicForm(ctx context.Context, token string, user *model.User)
 		}
 	}
 
-	fields = formFieldsFor(fields, a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID))
+	fields = formFieldsFor(fields, a.withKeptFields(ctx, form.TableID, a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID)))
 	a.nameFormDefaults(ctx, *user, form.WorkspaceID, fields)
 
 	public := model.PublicForm{
@@ -209,8 +209,10 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	}
 
 	restricted := a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID)
+	kept := a.withKeptFields(ctx, form.TableID, nil)
 	for _, v := range request.Fields {
-		if _, limited := restricted[v.Name]; limited && formAnswered(v.Value) {
+		_, limited := restricted[v.Name]
+		if (limited || kept[v.Name] != "") && formAnswered(v.Value) {
 			return "", model.NewAppError("workspace.field_not_editable", http.StatusForbidden)
 		}
 	}
@@ -222,7 +224,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	for _, f := range form.Fields {
 		_, limited := restricted[f.HeaderName]
 		switch {
-		case !f.Visible || isCalculationField(f) || model.IsServerKeptColumn(f.HeaderName):
+		case !f.Visible || isCalculationField(f) || model.IsServerKeptColumn(f.HeaderName) || kept[f.HeaderName] != "":
 		case isFileField(f):
 			if !limited {
 				fileFields[f.HeaderName] = f

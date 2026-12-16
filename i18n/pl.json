@@ -2432,6 +2432,10 @@
     "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu lub data z formuły), nie można go wpisać."
   },
   {
+    "id": "workspace.form_field_kept_by_rules",
+    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu lub data z formuły), więc nie można go dodać do formularza. Usuń je z formularza."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "Pola Nazwa tabeli nie można usunąć ani ukryć. Można zmienić jego nazwę."
   },
