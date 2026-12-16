@@ -112,6 +112,16 @@ func (a *App) MoveDocument(ctx context.Context, workspaceID, tableID, taskID, to
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	locked, err := a.Store.Workspace.AnyRowLocked(dbCtx, tableID, []string{taskID})
+	if err != nil {
+		tlog.Errorw("Failed to check the locks of a document", "table_id", tableID, "task_id", taskID, "error", err)
+		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	if locked && !a.canEditLockedFields(user, workspaceID, tableID) {
+		return nil, model.NewAppError("workspace.row_locked", http.StatusForbidden)
+	}
+
 	state, err := a.Store.Workspace.SetDocumentState(dbCtx, tableID, taskID, to, user.ID)
 	switch {
 	case errors.Is(err, model.ErrNotADocument):

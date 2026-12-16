@@ -262,8 +262,13 @@ func TestTheGridShowsTheFieldsADocumentsRulesKeepReadOnly(t *testing.T) {
 
 type fakeDocumentStateStore struct {
 	*fakeTaskWriteStore
-	err error
-	to  string
+	err    error
+	to     string
+	locked bool
+}
+
+func (f *fakeDocumentStateStore) AnyRowLocked(context.Context, string, []string) (bool, error) {
+	return f.locked, nil
 }
 
 func (f *fakeDocumentStateStore) SetDocumentState(_ context.Context, _, _, to, _ string) (*model.DocumentState, error) {
@@ -304,6 +309,37 @@ func TestADocumentsMoveRefusalReachesTheUser(t *testing.T) {
 
 	if _, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentCancelled, workspaceAdmin); appErr != nil || ws.to != model.DocumentCancelled {
 		t.Errorf("cancel: %v, store asked %q", appErr, ws.to)
+	}
+}
+
+func TestALockedDocumentMovesOnlyForWhoMayEditLockedFields(t *testing.T) {
+	member := model.User{ID: "member", Role: model.SystemUserRoleId}
+	for _, tc := range []struct {
+		name        string
+		permissions []string
+		ok          bool
+	}{
+		{"update rights alone", []string{model.PermissionUpdateTask}, false},
+		{"the grant to edit locked fields", []string{model.PermissionUpdateTask, model.PermissionEditLockedFields}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, base := taskWriteApp()
+			base.fakeAccessWorkspaceStore = fakeAccessWorkspaceStore{
+				memberRoleName: "member",
+				roles:          []model.ProjectWorkspaceRole{{Name: "member", Permissions: tc.permissions}},
+			}
+			ws := &fakeDocumentStateStore{fakeTaskWriteStore: base, locked: true}
+			a.Store.Workspace = ws
+
+			_, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentCancelled, member)
+			if tc.ok && (appErr != nil || ws.to != model.DocumentCancelled) {
+				t.Fatalf("got %v, store asked %q; want the document cancelled", appErr, ws.to)
+			}
+
+			if !tc.ok && (appErr == nil || appErr.ID != "workspace.row_locked" || ws.to != "") {
+				t.Fatalf("got %v, store asked %q; want workspace.row_locked before the store", appErr, ws.to)
+			}
+		})
 	}
 }
 
