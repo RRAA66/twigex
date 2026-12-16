@@ -108,9 +108,9 @@ describe("useProjectRealtime", () => {
     it("takes only the calculations from its own task change, as a picked link changes them", () => {
         store.setConnectionID("tab-1");
         store.setTableHeaders([
-            { name: "name", field_type: "text" },
-            { name: "customer", field_type: "link" },
-            { name: "city", field_type: "calculations" },
+            { name: "name", header_usage: "text" },
+            { name: "customer", header_usage: "link" },
+            { name: "city", header_usage: "calculations" },
         ]);
         store.setTableData([{ id: "a", name: "typing", customer: [{ id: "c1" }], city: "" }]);
         deliver(

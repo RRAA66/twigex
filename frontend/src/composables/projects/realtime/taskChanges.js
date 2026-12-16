@@ -252,7 +252,7 @@ export function taskChanges(ctx) {
     function applyOwnCalculations(tableId, task) {
         if (String(tableId) !== String(route.params.tid)) return;
         const names = tableHeaders.value
-            .filter((h) => h.field_type === "calculations" && h.name in task)
+            .filter((h) => h.header_usage === "calculations" && h.name in task)
             .map((h) => h.name);
 
         if (!names.length) return;
