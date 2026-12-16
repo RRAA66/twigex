@@ -543,6 +543,8 @@ func (a *App) PreviewLinesConversion(ctx context.Context, workspaceID, tableID s
 	return &c.preview, nil
 }
 
+const linesConversionTimeout = 10 * time.Minute
+
 // ConvertLines marks a table as the lines of another: it copies the apps'
 // rules to the tables, places each line it can under its parent in its
 // current order, and sets the parents' totals.
@@ -555,7 +557,7 @@ func (a *App) ConvertLines(ctx context.Context, workspaceID, tableID string, req
 	}
 
 	// A conversion of a large table outlasts a request's usual time.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), linesConversionTimeout)
 	defer cancel()
 
 	if err := a.Store.Workspace.ApplyLinesConversion(ctx, c.write); err != nil {
@@ -1027,6 +1029,9 @@ func (a *App) BackfillLinePositionDates() {
 // saved it may convert them by hand. The app is saved whatever happens, so a
 // failure is only logged.
 func (a *App) convertSavedAppLines(ctx context.Context, appID string, user model.User) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), linesConversionTimeout)
+	defer cancel()
+
 	if err := a.convertAppLines(ctx, appID, &user); err != nil {
 		tlog.Errorw("Failed to make an app's tables lines of their parent", "app_id", appID, "error", err)
 	}

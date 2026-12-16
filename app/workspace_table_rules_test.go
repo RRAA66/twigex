@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store"
@@ -173,10 +174,11 @@ func TestAConversionPlacesWhatItCanAndListsWhatItCannot(t *testing.T) {
 // the rules app sections kept before their tables did.
 type fakeLinesStore struct {
 	*fakeAppExportStore
-	sections []model.AppSectionRules
-	pages    int
-	rules    map[string]model.WorkspaceTableRules
-	applied  []model.LinesConversionWrite
+	sections  []model.AppSectionRules
+	pages     int
+	rules     map[string]model.WorkspaceTableRules
+	applied   []model.LinesConversionWrite
+	applyTime time.Duration
 }
 
 func (f *fakeLinesStore) GetSectionRulesPage(_ context.Context, after string, limit int) ([]model.AppSectionRules, error) {
@@ -260,7 +262,15 @@ func (f *fakeLinesStore) ReadLinesSnapshot(context.Context, model.LinesQuery) (*
 	}, nil
 }
 
-func (f *fakeLinesStore) ApplyLinesConversion(_ context.Context, c model.LinesConversionWrite) error {
+func (f *fakeLinesStore) ApplyLinesConversion(ctx context.Context, c model.LinesConversionWrite) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	if deadline, ok := ctx.Deadline(); ok {
+		f.applyTime = time.Until(deadline)
+	}
+
 	f.applied = append(f.applied, c)
 	for _, r := range c.Rules {
 		f.rules[r.TableID] = r
@@ -325,6 +335,21 @@ func TestASavedAppConvertsItsLinesOnlyForAUserWhoMayConvertThemByHand(t *testing
 	a.convertSavedAppLines(context.Background(), "a1", builder)
 	if len(ws.applied) != 1 || ws.rules["t-items"].LinesOfTableID != "t-inv" {
 		t.Errorf("converted %d times for a table admin, want items made lines of invoices once", len(ws.applied))
+	}
+}
+
+func TestASavedAppConvertsItsLinesWithTheTimeOfAConversionByHand(t *testing.T) {
+	ws := &fakeLinesStore{fakeAppExportStore: &fakeAppExportStore{}, rules: map[string]model.WorkspaceTableRules{}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	ws.memberRole = "table-admin"
+
+	request, cancel := context.WithTimeout(context.Background(), time.Second)
+	cancel()
+
+	a.convertSavedAppLines(request, "a1", model.User{ID: "builder", Role: model.SystemUserRoleId})
+	if len(ws.applied) != 1 || ws.applyTime < 9*time.Minute {
+		t.Errorf("converted %d times with %v to run, want once with the 10 minutes of a conversion by hand", len(ws.applied), ws.applyTime)
 	}
 }
 
