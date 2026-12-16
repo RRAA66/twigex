@@ -8501,5 +8501,59 @@
         "want": {
             "error": "#VALUE!"
         }
+    },
+    {
+        "name": "text joined past the REPT limit stays",
+        "source": "LEN(REPT(\"a\", 32767) & REPT(\"a\", 32767))",
+        "ok": true,
+        "want": 65534
+    },
+    {
+        "name": "substitute past the text cap is #VALUE!",
+        "source": "SUBSTITUTE(REPT(\"a\", 32767), \"a\", REPT(\"a\", 32767))",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "nth substitute past the text cap is #VALUE!",
+        "source": "SUBSTITUTE(REPT(\"a\", 32767) & REPT(\"a\", 32767) & REPT(\"a\", 32767), \"a\", REPT(\"b\", 32767), 1)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "joining past the text cap is #VALUE!",
+        "source": "REPT(\"a\", 32767) & REPT(\"a\", 32767) & REPT(\"a\", 32767) & REPT(\"a\", 32767)",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "concat past the text cap is #VALUE!",
+        "source": "CONCAT(REPT(\"a\", 32767), REPT(\"a\", 32767), REPT(\"a\", 32767), REPT(\"a\", 32767))",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "textjoin past the text cap is #VALUE!",
+        "source": "TEXTJOIN(\",\", TRUE, REPT(\"a\", 32767), REPT(\"a\", 32767), REPT(\"a\", 32767), REPT(\"a\", 32767))",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
+    },
+    {
+        "name": "encoding past the text cap is #VALUE!",
+        "source": "ENCODE_URL_COMPONENT(ENCODE_URL_COMPONENT(REPT(\"%\", 32767)))",
+        "ok": true,
+        "want": {
+            "error": "#VALUE!"
+        }
     }
 ]

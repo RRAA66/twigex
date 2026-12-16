@@ -310,6 +310,11 @@ func exprSubstitute(args []interface{}, _ []*exprNode) interface{} {
 	}
 
 	if len(args) <= 3 {
+		grown := strings.Count(text, old) * (utf16Len(repl) - utf16Len(old))
+		if utf16Len(text)+grown > exprMaxResultUnits {
+			return exprValue
+		}
+
 		return strings.ReplaceAll(text, old, repl)
 	}
 

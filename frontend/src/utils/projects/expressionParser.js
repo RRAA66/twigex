@@ -717,7 +717,14 @@ const BUILTIN_FUNCTIONS = {
         if (err) return err;
         if (args.length > 3 && nth < 1) return VALUE;
         if (old === "") return text;
-        if (args.length <= 3) return text.split(old).join(repl);
+
+        if (args.length <= 3) {
+            const parts = text.split(old);
+            const grown = (parts.length - 1) * (repl.length - old.length);
+
+            return text.length + grown > MAX_RESULT_UNITS ? VALUE : parts.join(repl);
+        }
+
         let from = 0;
 
         for (let i = 1; i <= nth; i++) {
@@ -764,7 +771,7 @@ function mapCase(s, upper) {
 const MAX_TEXT_UNITS = 32767;
 const MAX_REGEX_TEXT = 5000;
 const MAX_REGEX_UNITS = 200;
-const MAX_REGEX_OUT = 100000;
+const MAX_RESULT_UNITS = 100000;
 const RX_META = "^$.*+?()[]{}|\\/";
 
 // The regular expressions are a subset that this engine and Go's read the
@@ -1211,12 +1218,12 @@ Object.assign(BUILTIN_FUNCTIONS, {
             }
 
             last = end;
-            if (out.length > MAX_REGEX_OUT) return VALUE;
+            if (out.length > MAX_RESULT_UNITS) return VALUE;
         }
 
         out += text.slice(last);
 
-        return out.length > MAX_REGEX_OUT ? VALUE : out;
+        return out.length > MAX_RESULT_UNITS ? VALUE : out;
     },
 });
 
@@ -1741,11 +1748,15 @@ const COMPARISONS = {
     ">=": (c) => c >= 0,
 };
 
+// Nested text functions could otherwise grow a value until the tab runs out
+// of memory.
+const cappedText = (text) => (text.length > MAX_RESULT_UNITS ? VALUE : text);
+
 function binary(op, left, right) {
     const err = firstError([left, right]);
 
     if (err) return err;
-    if (op === "&") return toText(left) + toText(right);
+    if (op === "&") return cappedText(toText(left) + toText(right));
     if (COMPARISONS[op]) return COMPARISONS[op](compare(left, right));
 
     const dated = dateArithmetic(op, left, right);
@@ -2047,7 +2058,9 @@ function evaluateNode(node, resolveField) {
             if (hasBlankDate(node.name, args)) return null;
             const result = fn(args, node.args);
 
-            return typeof result === "number" ? finite(result) : result;
+            if (typeof result === "number") return finite(result);
+
+            return typeof result === "string" ? cappedText(result) : result;
         }
 
         default:

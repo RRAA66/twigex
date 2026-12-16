@@ -13,10 +13,10 @@ import (
 // The text functions after SUBSTITUTE, mirrored in expressionParser.js.
 
 const (
-	exprMaxTextUnits  = 32767
-	exprMaxRegexText  = 5000
-	exprMaxRegexUnits = 200
-	exprMaxRegexOut   = 100000
+	exprMaxTextUnits   = 32767
+	exprMaxRegexText   = 5000
+	exprMaxRegexUnits  = 200
+	exprMaxResultUnits = 100000
 )
 
 func init() {
@@ -701,13 +701,13 @@ func exprRegexReplace(args []interface{}, _ []*exprNode) interface{} {
 		}
 
 		last = m[1]
-		if utf16Len(out.String()) > exprMaxRegexOut {
+		if utf16Len(out.String()) > exprMaxResultUnits {
 			return exprValue
 		}
 	}
 
 	out.WriteString(text[last:])
-	if utf16Len(out.String()) > exprMaxRegexOut {
+	if utf16Len(out.String()) > exprMaxResultUnits {
 		return exprValue
 	}
 

@@ -763,7 +763,21 @@ func evalExpressionNode(node *exprNode, lookup func(string) (interface{}, bool))
 		return exprFinite(n)
 	}
 
+	if text, ok := result.(string); ok {
+		return exprCappedText(text)
+	}
+
 	return result
+}
+
+// exprCappedText refuses text past the cap, so nested text functions cannot
+// grow a row's value until the server runs out of memory.
+func exprCappedText(text string) interface{} {
+	if len(text) > exprMaxResultUnits && utf16Len(text) > exprMaxResultUnits {
+		return exprValue
+	}
+
+	return text
 }
 
 // exprFieldValue turns a submitted answer into the value the screen reads:
@@ -1442,7 +1456,7 @@ func exprBinary(op string, left, right interface{}) interface{} {
 		l, _ := exprToText(left)
 		r, _ := exprToText(right)
 
-		return l + r
+		return exprCappedText(l + r)
 	}
 
 	if compare, ok := exprComparisons[op]; ok {
