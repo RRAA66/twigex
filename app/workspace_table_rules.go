@@ -870,8 +870,8 @@ func (a *App) fieldNames(ctx context.Context, workspaceID string) func(tableID, 
 }
 
 // linesDeletedWith are the lines that go with deleted parent rows, as
-// subtasks go with their task: the user must be able to delete them, and a
-// locked line blocks its parent.
+// subtasks go with their task: the user must be able to delete them and see
+// them all, and a locked line blocks its parent.
 func (a *App) linesDeletedWith(ctx context.Context, user model.User, workspaceID, tableID string, parentIDs []string, isSingleSelect bool) ([]model.RowsDelete, *model.AppError) {
 	if isSingleSelect {
 		return nil, nil
@@ -886,6 +886,18 @@ func (a *App) linesDeletedWith(ctx context.Context, user model.User, workspaceID
 	for i, l := range lines {
 		if !a.CanPerformRowAction(user, workspaceID, l.TableID, model.PermissionDeleteTask, model.PermissionDeleteTask) {
 			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+
+		if access := a.rowScope(user, workspaceID, l.TableID); access.SQL != "" {
+			visible, err := a.Store.Workspace.RowsMatching(ctx, l.TableName, l.TaskIDs, access)
+			if err != nil {
+				tlog.Errorw("Failed to check the lines a deleted row's user sees", "workspace_id", workspaceID, "table_id", l.TableID, "error", err)
+				return nil, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
+			}
+
+			if len(visible) != len(l.TaskIDs) {
+				return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+			}
 		}
 
 		locked, err := a.Store.Workspace.AnyRowLocked(ctx, l.TableID, l.TaskIDs)

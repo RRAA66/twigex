@@ -21,6 +21,18 @@ type lockedDeleteStore struct {
 	deleted  []string
 	lines    []model.RowsDelete
 	also     []model.RowsDelete
+	seen     map[string]bool
+}
+
+func (f *lockedDeleteStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	matching := map[string]bool{}
+	for _, id := range ids {
+		if f.seen[id] {
+			matching[id] = true
+		}
+	}
+
+	return matching, nil
 }
 
 func (f *lockedDeleteStore) GetLinesOf(context.Context, string, []string) ([]model.RowsDelete, error) {
@@ -156,5 +168,30 @@ func TestDeletingARowDeletesItsLinesUnlessOneIsLocked(t *testing.T) {
 	ws.locked["line-1"] = true
 	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.row_locked" {
 		t.Errorf("error = %v, want workspace.row_locked for a locked line", appErr)
+	}
+}
+
+func TestDeletingARowIsForbiddenWhenTheUserCannotSeeAllItsLines(t *testing.T) {
+	member := model.User{ID: "member", Role: model.SystemUserRoleId}
+
+	a, ws := lockedDeleteApp(model.PermissionDeleteTask)
+	a.WorkspaceRoles = createdOnlyRoles{tables: map[string]bool{"t-lines": true}}
+	ws.lines = []model.RowsDelete{{TableID: "t-lines", TableName: "pre_lines", TaskIDs: []string{"line-1", "line-2"}}}
+	ws.seen = map[string]bool{"line-1": true}
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.forbidden" {
+		t.Fatalf("error = %v, want workspace.forbidden for a line the user cannot see", appErr)
+	}
+
+	if ws.deleted != nil {
+		t.Errorf("deleted %v, want nothing", ws.deleted)
+	}
+
+	ws.seen["line-2"] = true
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr != nil {
+		t.Fatalf("DeleteWorkspaceTask with every line seen: %v", appErr)
+	}
+
+	if len(ws.also) != 1 || !slices.Equal(ws.also[0].TaskIDs, []string{"line-1", "line-2"}) {
+		t.Errorf("deleted with the row %+v, want its two lines", ws.also)
 	}
 }
