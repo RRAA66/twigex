@@ -272,6 +272,46 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("reads a grid sorted on a field again when a change moves that field", async () => {
+        vi.useFakeTimers();
+        store.setSortActive(true);
+        store.setSortOptions([{ field: "total", direction: "asc" }]);
+        store.setTableData([{ id: "a", total: 10, name: "A" }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_updated", table_id: "t1", task: { id: "a", name: "B" } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+        expect(store.getGridReloadToken).toBe(before);
+
+        deliver(change({ type: "task_updated", table_id: "t1", task: { id: "a", total: 50 } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+        expect(store.getGridReloadToken).toBe(before + 1);
+        vi.useRealTimers();
+    });
+
+    it("reads a sorted grid again when this tab's own change moves the sorted field", () => {
+        vi.useFakeTimers();
+        store.setConnectionID("tab-1");
+        store.setSortActive(true);
+        store.setSortOptions([{ field: "total", direction: "asc" }]);
+        store.setTableHeaders([{ name: "total", header_usage: "calculations" }]);
+        store.setTableData([{ id: "a", total: 10 }]);
+        const before = store.getGridReloadToken;
+
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "t1",
+                origin_client_id: "tab-1",
+                task: { id: "a", total: 50 },
+            }),
+        );
+        vi.advanceTimersByTime(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        vi.useRealTimers();
+    });
+
     it("takes a deleted view out of the view menu", () => {
         store.setViewTypes([{ id: "v2" }, { id: "v3" }]);
         deliver(change({ type: "DELETE_VIEW", table_id: "t1", delete_id: "v2" }));

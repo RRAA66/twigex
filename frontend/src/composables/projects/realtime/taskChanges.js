@@ -209,6 +209,7 @@ export function taskChanges(ctx) {
                 : rows.map((r, j) => (j === i ? { ...r, ...task } : r));
         });
         if (own) {
+            reloadIfSortedFieldChanged(tableId, task);
             applyOwnCalculations(tableId, task);
 
             return;
@@ -284,6 +285,24 @@ export function taskChanges(ctx) {
         if (Object.keys(patch).length) workspaceStore.setSelectedItem({ ...selected, ...patch });
     }
 
+    // The server sorts the rows across pages, so a change to a field the grid
+    // is sorted on reads the first page again rather than moving the row in it.
+    function reloadIfSortedFieldChanged(tableId, task) {
+        if (String(tableId) !== String(route.params.tid) || route.name !== "grid-view") return;
+        if (!workspaceStore.getSortActive || workspaceStore.gridPage !== 1) return;
+        const row = tableData.value.find((t) => String(t.id) === String(task.id));
+
+        if (!row) return;
+        const moved = (workspaceStore.getSortOptions || []).some(
+            ({ field }) =>
+                field &&
+                field in task &&
+                JSON.stringify(row[field]) !== JSON.stringify(task[field]),
+        );
+
+        if (moved) reloadTable(tableId);
+    }
+
     const shownFilter = useShownFilter();
     const matchesShownFilter = (tableId, taskId) =>
         shownFilter.matchesShownFilter(route.params.id, tableId, taskId);
@@ -325,6 +344,7 @@ export function taskChanges(ctx) {
         }
 
         if (i !== -1) {
+            reloadIfSortedFieldChanged(tableId, task);
             tableData.value = tableData.value.map((t, j) => (j === i ? merged : t));
         } else if (created && belongsOnShownPage(merged)) {
             tableData.value = [...tableData.value, merged];
