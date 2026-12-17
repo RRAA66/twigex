@@ -175,6 +175,32 @@ export function taskChanges(ctx) {
         }
     }
 
+    // A change in another table, such as an option renamed in its dialog, is
+    // shown inside the rows and the open record that hold it.
+    function showEmbeddedChange(tableId, task) {
+        const selected = getSelectedItem.value;
+
+        tableData.value = refreshEmbedded(
+            tableData.value,
+            tableHeaders.value,
+            tableId,
+            task,
+            workspaceTables.value,
+        );
+
+        if (!selected) return;
+
+        const [refreshed] = refreshEmbedded(
+            [selected],
+            tableHeaders.value,
+            tableId,
+            task,
+            workspaceTables.value,
+        );
+
+        if (refreshed !== selected) workspaceStore.setSelectedItem(refreshed);
+    }
+
     // The tab that made a change already shows it, so its own changes only
     // refresh the cached option tables. The grid holds one page, so an update
     // touches rows already shown, a new task is added, and one that has come to
@@ -209,6 +235,8 @@ export function taskChanges(ctx) {
                 : rows.map((r, j) => (j === i ? { ...r, ...task } : r));
         });
         if (own) {
+            if (String(tableId) !== String(route.params.tid)) showEmbeddedChange(tableId, task);
+
             reloadIfSortedFieldChanged(tableId, task, true);
             applyOwnCalculations(tableId, task);
 
@@ -218,24 +246,7 @@ export function taskChanges(ctx) {
         const selected = getSelectedItem.value;
 
         if (String(tableId) !== String(route.params.tid)) {
-            tableData.value = refreshEmbedded(
-                tableData.value,
-                tableHeaders.value,
-                tableId,
-                task,
-                workspaceTables.value,
-            );
-            if (selected) {
-                const [refreshed] = refreshEmbedded(
-                    [selected],
-                    tableHeaders.value,
-                    tableId,
-                    task,
-                    workspaceTables.value,
-                );
-
-                if (refreshed !== selected) workspaceStore.setSelectedItem(refreshed);
-            }
+            showEmbeddedChange(tableId, task);
 
             return;
         }

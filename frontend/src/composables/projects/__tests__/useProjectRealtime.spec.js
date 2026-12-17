@@ -206,6 +206,23 @@ describe("useProjectRealtime", () => {
         expect(store.getSelectedItem).toEqual({ id: "c1", orders: [{ id: "o2" }] });
     });
 
+    it("renames an option in this tab's cells when this tab renamed it in the option dialog", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([{ name: "status", linked_id: "opts" }]);
+        store.setTableData([{ id: "r1", status: { id: "o1", name: "Open" } }]);
+
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "opts",
+                origin_client_id: "tab-1",
+                task: { id: "o1", name: "Started" },
+            }),
+        );
+
+        expect(store.getTableData[0].status.name).toBe("Started");
+    });
+
     it("leaves the grid's own delete to the grid", () => {
         store.setConnectionID("tab-1");
         store.setTableData([{ id: "b" }]);
