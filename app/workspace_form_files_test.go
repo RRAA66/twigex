@@ -444,3 +444,36 @@ func TestTheCleanupJobSweepsPendingUploadsOnlyWithTheirFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadFormFilesStopsWhenTooMuchIsWaitingToBeSent(t *testing.T) {
+	a, _, _ := submitApp(fileField("docs", false))
+	root := useLocalProjectFiles(t, a)
+
+	userCap, formCap := maxPendingFormBytesPerUser, maxPendingFormBytesPerForm
+	t.Cleanup(func() { maxPendingFormBytesPerUser, maxPendingFormBytesPerForm = userCap, formCap })
+	maxPendingFormBytesPerUser, maxPendingFormBytesPerForm = 20, 30
+
+	uploadToForm(t, a, submitter, "a.txt", "0123456789")
+
+	_, appErr := uploadFiles(a, submitter, uploadedFiles(t, "files", map[string]string{"b.txt": "0123456789A"}))
+	if appErr == nil || appErr.ID != "workspace.form_pending_full" {
+		t.Fatalf("a second file past the uploader's cap: got %v, want form_pending_full", appErr)
+	}
+
+	other := &model.User{ID: "member-1", Role: model.SystemUserRoleId}
+	uploadToForm(t, a, other, "c.txt", "0123456789")
+
+	_, appErr = uploadFiles(a, other, uploadedFiles(t, "files", map[string]string{"d.txt": "0123456789"}))
+	if appErr != nil {
+		t.Fatalf("another uploader within their own cap: got %v", appErr)
+	}
+
+	_, appErr = uploadFiles(a, submitter, uploadedFiles(t, "files", map[string]string{"e.txt": "0"}))
+	if appErr == nil || appErr.ID != "workspace.form_pending_full" {
+		t.Fatalf("past the form's cap: got %v, want form_pending_full", appErr)
+	}
+
+	if _, err := os.Stat(root); err != nil {
+		t.Fatalf("pending files: %v", err)
+	}
+}
