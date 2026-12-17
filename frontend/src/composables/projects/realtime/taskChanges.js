@@ -209,7 +209,7 @@ export function taskChanges(ctx) {
                 : rows.map((r, j) => (j === i ? { ...r, ...task } : r));
         });
         if (own) {
-            reloadIfSortedFieldChanged(tableId, task);
+            reloadIfSortedFieldChanged(tableId, task, true);
             applyOwnCalculations(tableId, task);
 
             return;
@@ -287,7 +287,9 @@ export function taskChanges(ctx) {
 
     // The server sorts the rows across pages, so a change to a field the grid
     // is sorted on reads the shown page again rather than moving the row in it.
-    function reloadIfSortedFieldChanged(tableId, task) {
+    // This tab's own save may have put its value in the row before its event
+    // arrives, so for its own change the field being present is enough.
+    function reloadIfSortedFieldChanged(tableId, task, own = false) {
         if (String(tableId) !== String(route.params.tid) || route.name !== "grid-view") return;
         if (!workspaceStore.getSortActive) return;
         const row = tableData.value.find((t) => String(t.id) === String(task.id));
@@ -297,7 +299,7 @@ export function taskChanges(ctx) {
             ({ field }) =>
                 field &&
                 field in task &&
-                JSON.stringify(row[field]) !== JSON.stringify(task[field]),
+                (own || JSON.stringify(row[field]) !== JSON.stringify(task[field])),
         );
 
         if (moved) reloadTable(tableId);

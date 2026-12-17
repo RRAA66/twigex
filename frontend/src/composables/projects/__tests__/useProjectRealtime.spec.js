@@ -400,6 +400,28 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("reads a sorted grid again for this tab's own change even when the save has already put the value in the row", () => {
+        vi.useFakeTimers();
+        store.setConnectionID("tab-1");
+        store.setSortActive(true);
+        store.setSortOptions([{ field: "qty", direction: "asc" }]);
+        store.setTableData([{ id: "a", qty: 5 }]);
+        const before = store.getGridReloadToken;
+
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "t1",
+                origin_client_id: "tab-1",
+                task: { id: "a", qty: 5 },
+            }),
+        );
+        vi.advanceTimersByTime(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        vi.useRealTimers();
+    });
+
     it("takes a deleted view out of the view menu", () => {
         store.setViewTypes([{ id: "v2" }, { id: "v3" }]);
         deliver(change({ type: "DELETE_VIEW", table_id: "t1", delete_id: "v2" }));
