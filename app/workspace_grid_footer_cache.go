@@ -4,6 +4,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -78,14 +79,20 @@ func (c *footerCache) key(tableIDs []string, viewer any) (string, error) {
 }
 
 // get gives the footer kept under key, or works it out with work and keeps
-// it. Requests for a footer being worked out wait for it; if it fails, each
-// works it out on its own.
-func (c *footerCache) get(key string, work func() (map[string]any, error)) (map[string]any, error) {
+// it. Requests for a footer being worked out wait for it, until their ctx
+// ends; if it fails, each works it out on its own.
+func (c *footerCache) get(ctx context.Context, key string, work func() (map[string]any, error)) (map[string]any, error) {
 	c.mu.Lock()
 	kept, ok := c.entries[key]
 	if ok && time.Since(kept.made) < footerCacheAge {
 		c.mu.Unlock()
-		<-kept.done
+
+		select {
+		case <-kept.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+
 		if kept.failed {
 			return work()
 		}
@@ -93,23 +100,29 @@ func (c *footerCache) get(key string, work func() (map[string]any, error)) (map[
 		return maps.Clone(kept.totals), nil
 	}
 
-	kept = &keptFooter{done: make(chan struct{}), made: time.Now()}
+	kept = &keptFooter{done: make(chan struct{}), made: time.Now(), failed: true}
 	c.keep(key, kept)
 	c.mu.Unlock()
 
-	totals, err := work()
+	defer c.settle(key, kept)
 
+	totals, err := work()
+	kept.totals, kept.failed = totals, err != nil
+
+	return maps.Clone(totals), err
+}
+
+// settle lets the requests waiting for kept go, and drops it unless it was
+// worked out, so that one whose work failed or panicked is not kept.
+func (c *footerCache) settle(key string, kept *keptFooter) {
 	c.mu.Lock()
-	kept.totals = totals
-	kept.failed = err != nil
+	defer c.mu.Unlock()
+
 	if kept.failed && c.entries[key] == kept {
 		delete(c.entries, key)
 	}
 
 	close(kept.done)
-	c.mu.Unlock()
-
-	return maps.Clone(totals), err
 }
 
 // keep adds a footer, first dropping the old ones when it is full. It is

@@ -154,7 +154,7 @@ func (a *App) keptFooterOf(ctx context.Context, tableID string, q *gridQuery, en
 		return work()
 	}
 
-	return a.footers.get(key, work)
+	return a.footers.get(ctx, key, work)
 }
 
 // scopeParents is every table whose rows decide which rows of tableIDs the
