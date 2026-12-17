@@ -8,8 +8,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/twigex/twigex/model"
 )
@@ -98,7 +98,7 @@ func columnInTableRulesTx(ctx context.Context, tx *sql.Tx, c tableColumn) (bool,
 		}
 
 		for _, s := range f.rules.SetFields {
-			if own && strings.Contains(s.Formula.Source, c.name) {
+			if own && readsFieldRef(s.Formula.Source, c.name) {
 				return true, nil
 			}
 		}
@@ -301,4 +301,10 @@ func (w *workspaceRepository) DeleteSectionFieldsOfDeletedColumns(ctx context.Co
 	}
 
 	return nil
+}
+
+// readsFieldRef is whether an expression reads the field as [name], so that
+// a field whose name is part of a longer one's is not counted.
+func readsFieldRef(source, name string) bool {
+	return regexp.MustCompile(`\[\s*` + regexp.QuoteMeta(name) + `\s*\]`).MatchString(source)
 }

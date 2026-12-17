@@ -121,7 +121,7 @@ func TestDeleteTableFieldRefusesAColumnATableRuleUses(t *testing.T) {
 		Totals:     []model.TableTotalRule{{TargetField: "amount", LinesTableID: "line", SourceField: "qty", Op: "SUM"}},
 		AutoNumber: &model.TableAutoNumber{Field: "num", Prefix: "INV-", Padding: 4},
 		FetchFrom:  []model.TableFetchRule{{Field: "cmail", LinkField: "customer", Col: "email"}},
-		SetFields:  []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Type: "expression", Source: "[start_date] + [days]"}}},
+		SetFields:  []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Type: "expression", Source: "[start_date] + [days] + LEN([notes])"}}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
