@@ -9,13 +9,14 @@ import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import ViewActions from "@/components/Projects/Menu/ViewActions.vue";
 import formService from "@/services/formService";
 import workspaceService from "@/services/workspaceService";
+import { useAlertStore } from "@/store/alerts";
 import { useWorkspaceStore } from "@/store/workspaces";
 
 vi.mock("@/services/formService", () => ({
     default: { deleteForm: vi.fn() },
 }));
 vi.mock("@/services/workspaceService", () => ({
-    default: { deleteWorkspaceTableView: vi.fn() },
+    default: { deleteWorkspaceTableView: vi.fn(), updateView: vi.fn() },
 }));
 
 async function mountAt(path) {
@@ -98,5 +99,24 @@ describe("ViewActions", () => {
             view_id: "k1",
         });
         expect(formService.deleteForm).not.toHaveBeenCalled();
+    });
+
+    it("shows the message when a rename is refused and keeps the name", async () => {
+        const { w } = await mountAt("/p/w1/grid/t1");
+        const workspaceStore = useWorkspaceStore();
+        const showError = vi.spyOn(useAlertStore(), "showError");
+
+        workspaceStore.setViewTypes([{ id: "g1", name: "Grid", view_type: "grid" }]);
+        workspaceService.updateView.mockRejectedValue({
+            response: { data: { error: "A view with this name already exists." } },
+        });
+
+        w.vm.rename({ id: "g1", name: "Grid" });
+        await w.vm.$nextTick();
+        w.findComponent({ name: "RenameDialog" }).vm.$emit("save");
+        await flushPromises();
+
+        expect(showError).toHaveBeenCalledWith("A view with this name already exists.");
+        expect(workspaceStore.getViewTypes[0].name).toBe("Grid");
     });
 });

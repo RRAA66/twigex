@@ -2426,6 +2426,23 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 		name = current.Name
 	}
 
+	if !strings.EqualFold(name, current.Name) {
+		exists, err := a.Store.Workspace.ViewExistsByName(tableID, name)
+		if err != nil {
+			tlog.Errorw("Failed to check view name",
+				"workspace_id", workspaceID,
+				"table_id", tableID,
+				"view_id", itemID,
+				"error", err,
+			)
+			return nil, model.NewAppError("workspace.view_update_failed", http.StatusInternalServerError)
+		}
+
+		if exists {
+			return nil, model.NewAppError("workspace.view_already_exists", http.StatusConflict)
+		}
+	}
+
 	switch {
 	case order == "":
 		// A rename: the view keeps its columns, filters and card order.
