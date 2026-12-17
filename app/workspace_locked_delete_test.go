@@ -188,8 +188,8 @@ func TestDeletingARowIsForbiddenWhenTheUserCannotSeeAllItsLines(t *testing.T) {
 	a.WorkspaceRoles = createdOnlyRoles{tables: map[string]bool{"t-lines": true}}
 	ws.lines = []model.RowsDelete{{TableID: "t-lines", TableName: "pre_lines", TaskIDs: []string{"line-1", "line-2"}}}
 	ws.seen = map[string]bool{"line-1": true}
-	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.forbidden" {
-		t.Fatalf("error = %v, want workspace.forbidden for a line the user cannot see", appErr)
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.lines_not_all_visible" {
+		t.Fatalf("error = %v, want workspace.lines_not_all_visible for a line the user cannot see", appErr)
 	}
 
 	if ws.deleted != nil {
@@ -248,7 +248,7 @@ func TestDeletingARowDeletesTheLinesOfItsLinesAndTheirSubtasks(t *testing.T) {
 	a, ws = nested()
 	a.WorkspaceRoles = createdOnlyRoles{tables: map[string]bool{"t-parts": true}}
 	ws.seen = map[string]bool{}
-	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.forbidden" {
-		t.Errorf("error = %v, want workspace.forbidden for a line of a line the user cannot see", appErr)
+	if _, appErr := a.DeleteWorkspaceTask(context.Background(), "ws", "t-a", "task-1", member); appErr == nil || appErr.ID != "workspace.lines_not_all_visible" {
+		t.Errorf("error = %v, want workspace.lines_not_all_visible for a line of a line the user cannot see", appErr)
 	}
 }

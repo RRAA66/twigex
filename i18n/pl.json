@@ -2420,6 +2420,10 @@
     "translation": "To pole jest zablokowane i nie można go edytować bezpośrednio."
   },
   {
+    "id": "workspace.lines_not_all_visible",
+    "translation": "Ten wiersz ma wiersze, których nie widzisz, więc nie możesz go usunąć."
+  },
+  {
     "id": "workspace.row_locked",
     "translation": "Ten wiersz ma zablokowane pola, więc nie można go usunąć."
   },

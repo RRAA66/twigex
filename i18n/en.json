@@ -2480,6 +2480,10 @@
     "translation": "This field is locked and can't be edited directly."
   },
   {
+    "id": "workspace.lines_not_all_visible",
+    "translation": "This row has lines you can't see, so you can't delete it."
+  },
+  {
     "id": "workspace.row_locked",
     "translation": "This row has locked fields and can't be deleted."
   },

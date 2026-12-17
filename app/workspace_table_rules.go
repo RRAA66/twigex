@@ -941,7 +941,7 @@ func (a *App) linesDeletedWith(ctx context.Context, user model.User, workspaceID
 			}
 
 			if len(visible) != len(l.TaskIDs) {
-				return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+				return nil, model.NewAppError("workspace.lines_not_all_visible", http.StatusForbidden)
 			}
 		}
 

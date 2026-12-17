@@ -2420,6 +2420,10 @@
     "translation": "Šis lauks ir bloķēts, un to nevar rediģēt tieši."
   },
   {
+    "id": "workspace.lines_not_all_visible",
+    "translation": "Šai rindai ir rindas, kuras jūs neredzat, tāpēc to nevar dzēst."
+  },
+  {
     "id": "workspace.row_locked",
     "translation": "Šajā rindā ir bloķēti lauki, tāpēc to nevar dzēst."
   },
