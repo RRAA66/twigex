@@ -200,3 +200,24 @@ func TestANotificationToOneUserNeedsTheRowToo(t *testing.T) {
 		t.Fatalf("a user who cannot see the table was notified: %v", got)
 	}
 }
+
+func TestAStatusNotificationSkipsWhoseRoleHidesStatus(t *testing.T) {
+	roles := changeRoles{restricted: map[string]map[string]string{"hidden": {"status": model.FieldAccessHidden}}}
+	a, saved := rowNotifyApp(roles, nil, true)
+	props := map[string]any{"userID": "hidden", "statusName": "Done", "changedField": "status", "tableID": "t-tasks", "taskID": "row-1"}
+
+	got := notifiedUsers(t, saved, func() {
+		a.createProjectNotification("ws-a", model.User{ID: "creator"}, model.NOTIFICATION_PROJECT_TASK_STATUS_CHANGED, props)
+	})
+	if len(got) != 0 {
+		t.Fatalf("a user whose role hides status was told the new status: %v", got)
+	}
+
+	props["userID"] = "member"
+	got = notifiedUsers(t, saved, func() {
+		a.createProjectNotification("ws-a", model.User{ID: "creator"}, model.NOTIFICATION_PROJECT_TASK_STATUS_CHANGED, props)
+	})
+	if len(got) != 1 {
+		t.Fatalf("got %d notifications for a user who sees status, want 1", len(got))
+	}
+}

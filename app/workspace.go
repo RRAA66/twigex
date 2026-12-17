@@ -2984,13 +2984,14 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 		if assignee != nil && assignee.UserID != "" {
 			a.createProjectNotification(workspaceID, user, model.NOTIFICATION_PROJECT_TASK_STATUS_CHANGED, map[string]interface{}{
-				"userID":     assignee.UserID,
-				"taskName":   *workspaceTaskName,
-				"value":      value,
-				"statusName": statusName,
-				"tableID":    tableID,
-				"taskID":     taskID,
-				"viewID":     mainViewID,
+				"userID":       assignee.UserID,
+				"taskName":     *workspaceTaskName,
+				"value":        value,
+				"statusName":   statusName,
+				"changedField": "status",
+				"tableID":      tableID,
+				"taskID":       taskID,
+				"viewID":       mainViewID,
 			})
 
 			a.RecordActivity(user.ID, model.AppProjects, model.ActivityTaskStatusChanged, tableID, taskID, map[string]any{

@@ -973,12 +973,14 @@ func (a *App) createProjectNotification(workspaceID string, creator model.User, 
 // rowAudience returns which of users may hear about the row a notification
 // names by tableID and taskID: the table must be visible to them and, where
 // their roles limit its rows, the row must be one they see, as in the grid. A
-// notification that names no row reaches them all; a row that is gone is
+// notification that names a changedField does not reach those it is hidden
+// from. A notification that names no row reaches them all; a row that is gone is
 // judged by its table alone.
 func (a *App) rowAudience(workspaceID string, props map[string]any, users []model.User) map[string]bool {
 	audience := make(map[string]bool, len(users))
 	tableID, _ := props["tableID"].(string)
 	taskID, _ := props["taskID"].(string)
+	field, _ := props["changedField"].(string)
 	if tableID == "" || taskID == "" {
 		for _, user := range users {
 			audience[user.ID] = true
@@ -1010,6 +1012,10 @@ func (a *App) rowAudience(workspaceID string, props map[string]any, users []mode
 	for _, user := range users {
 		access := a.resolveAccess(inputs[user.ID])
 		if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 {
+			continue
+		}
+
+		if hiddenOnly(access.RestrictedFields(tableID))[field] {
 			continue
 		}
 
