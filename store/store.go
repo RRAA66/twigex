@@ -695,7 +695,6 @@ type WorkspaceStore interface {
 	GetRollupTables(ctx context.Context, sourceTableID string) ([]string, error)
 	GetSingleSelectOptions(ctx context.Context, linkedID string, ids []string) (map[string]*model.TaskOrderField, error)
 	StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error
-	StreamTasksByDueDate(ctx context.Context, tableName string, filter model.SQLFilter, fn func(map[string]interface{}) error) error
 	GetTaskPageKeys(ctx context.Context, sources []model.TaskSource, sort []model.SortParam, limit, offset int) ([]model.TaskKey, error)
 	GetRoleNamesForUsers(ctx context.Context, workspaceID string, userIDs []string) (map[string][]string, error)
 	GetAttachmentNames(ctx context.Context, tableID, fieldID string, taskIDs []string) (map[string][]string, error)

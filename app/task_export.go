@@ -55,6 +55,7 @@ type taskExportTable struct {
 	headers map[string]model.WorkspaceHeaders
 	list    []model.WorkspaceHeaders
 	filter  model.SQLFilter
+	order   string
 }
 
 // TaskExport is a prepared CSV export of the task report. Preparing it checks
@@ -65,8 +66,6 @@ type TaskExport struct {
 	tables     []taskExportTable
 	columns    []string
 	labels     []string
-	orderSQL   string
-	byDueDate  bool
 	loc        *time.Location
 	dateLayout string
 	tableNames map[string]string
@@ -94,9 +93,10 @@ func (a *App) PrepareTaskExport(ctx context.Context, workspaceIDs []string, user
 
 	export := a.newTaskExport(user, timezone, clock)
 	// One order runs on every table in the report, so only the columns every
-	// task table has can be sorted on.
-	export.orderSQL = buildSortSQL(filters.Sort, func(name string) bool { return taskReportSortable[name] }, nil, nil, nil)
-	export.byDueDate = export.orderSQL == buildSortSQL(nil, nil, nil, nil, nil)
+	// task table has can be sorted on. Without one, each table's rows come in
+	// the order its grid shows them.
+	order := buildSortSQL(filters.Sort, func(name string) bool { return taskReportSortable[name] }, nil, nil, nil)
+	sorted := order != buildSortSQL(nil, nil, nil, nil, nil)
 
 	seen := map[string]bool{}
 	for _, c := range taskReportColumns {
@@ -140,7 +140,12 @@ func (a *App) PrepareTaskExport(ctx context.Context, workspaceIDs []string, user
 			headers: map[string]model.WorkspaceHeaders{},
 			list:    list,
 			filter:  a.filterSQLForHeaders(t.ID, list, filters, export.loc),
+			order:   order,
 		}
+		if !sorted {
+			et.order = a.gridOrder(ctx, t.ID, nil, columnSet(colTypes), nil, nil, nil)
+		}
+
 		if siteURL != "" {
 			et.link = fmt.Sprintf("%s/projects/%s/grid/%s/view/%s", siteURL, url.PathEscape(t.WorkspaceID), url.PathEscape(t.ID), url.PathEscape(viewIDs[t.ID]))
 		}
@@ -270,13 +275,7 @@ func (e *TaskExport) WriteCSV(ctx context.Context, w io.Writer, flush func()) er
 			return send()
 		}
 
-		var err error
-		if e.byDueDate {
-			err = e.a.Store.Workspace.StreamTasksByDueDate(ctx, t.table.Name, t.filter, add)
-		} else {
-			err = e.a.Store.Workspace.StreamTableRows(ctx, t.table.Name, t.filter, e.orderSQL, add)
-		}
-
+		err := e.a.Store.Workspace.StreamTableRows(ctx, t.table.Name, t.filter, t.order, add)
 		if err == nil {
 			err = send()
 		}

@@ -7048,9 +7048,11 @@ func (w *workspaceRepository) TaskOrParentMatches(ctx context.Context, tableName
 
 // StreamTableRows calls fn with each of a table's rows that match filter, in
 // the order orderSQL gives, reading them from the database as fn takes them
-// so a table of any size is never held in memory.
+// so a table of any size is never held in memory. orderSQL may be a lines
+// order, as LinesOrderSQL gives it.
 func (w *workspaceRepository) StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error {
-	if err := checkIdents(tableName); err != nil {
+	table, err := quoteIdent(tableName)
+	if err != nil {
 		return err
 	}
 
@@ -7059,14 +7061,44 @@ func (w *workspaceRepository) StreamTableRows(ctx context.Context, tableName str
 		where += " AND " + filter.SQL
 	}
 
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT main.* FROM `%s` AS main WHERE %s %s", tableName, where, orderSQL), filter.Args...)
+	from, orderSQL := withOrderJoins(table+" AS main", table, orderSQL)
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT main.* FROM %s WHERE %s %s", from, where, orderSQL), filter.Args...)
 	if err != nil {
 		return err
 	}
 
 	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		return err
+	}
 
-	return handOverRows(rows, fn)
+	values := make([]interface{}, len(columns))
+	ptrs := make([]interface{}, len(columns))
+	for i := range values {
+		ptrs[i] = &values[i]
+	}
+
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+
+		row := make(map[string]interface{}, len(columns))
+		for i, col := range columns {
+			if b, ok := values[i].([]byte); ok {
+				row[col] = string(b)
+			} else {
+				row[col] = values[i]
+			}
+		}
+
+		if err := fn(row); err != nil {
+			return err
+		}
+	}
+
+	return rows.Err()
 }
 
 // GetTableRowsPage returns the first limit of a table's rows that match
