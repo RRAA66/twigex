@@ -146,6 +146,8 @@ func (a *App) keptFooterOf(ctx context.Context, tableID string, q *gridQuery, en
 		}
 	}
 
+	tables = append(tables, scopeParents(viewer, tables)...)
+
 	hidden := slices.Sorted(maps.Keys(q.hidden))
 	key, err := a.footers.key(tables, []any{q.headers, hidden, q.access, q.filter, rollups})
 	if err != nil {
@@ -153,6 +155,35 @@ func (a *App) keptFooterOf(ctx context.Context, tableID string, q *gridQuery, en
 	}
 
 	return a.footers.get(key, work)
+}
+
+// scopeParents is every table whose rows decide which rows of tableIDs the
+// viewer sees: the parents a lines table shows its lines through, and theirs.
+func scopeParents(viewer *rollupViewer, tableIDs []string) []string {
+	if viewer == nil || viewer.all {
+		return nil
+	}
+
+	access := viewer.accessOf()
+	seen := map[string]bool{}
+	var parents []string
+	next := slices.Clone(tableIDs)
+	for len(next) > 0 {
+		tableID := next[0]
+		next = next[1:]
+
+		for _, scope := range access.RowScopes(tableID) {
+			if scope.LinesOf == "" || seen[scope.LinesOf] {
+				continue
+			}
+
+			seen[scope.LinesOf] = true
+			parents = append(parents, scope.LinesOf)
+			next = append(next, scope.LinesOf)
+		}
+	}
+
+	return parents
 }
 
 // footerTotalsOf totals in the database the columns whose values are stored,

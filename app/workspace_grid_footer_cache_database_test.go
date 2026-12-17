@@ -6,9 +6,11 @@ package app
 import (
 	"context"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
@@ -100,5 +102,65 @@ func TestAKeptFooterMatchesWorkingItOutAgain(t *testing.T) {
 		if !reflect.DeepEqual(totals, want) {
 			t.Errorf("request %d asking together got %v, want %v", i, totals, want)
 		}
+	}
+}
+
+// ownOrdersRoles shows the clerk only the orders assigned to them, and so,
+// through the lines' parent, only those orders' lines.
+type ownOrdersRoles struct{ orders string }
+
+func (r ownOrdersRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	if !slices.ContainsFunc(in.Roles, func(role model.ProjectWorkspaceRole) bool { return role.Name == "clerk" }) {
+		return openAccess{}
+	}
+
+	return ownOrdersAccess{orders: r.orders}
+}
+
+type ownOrdersAccess struct {
+	openAccess
+	orders string
+}
+
+func (o ownOrdersAccess) RowScopes(tableID string) []model.RowScope {
+	if tableID != o.orders {
+		return nil
+	}
+
+	return []model.RowScope{{OwnerColumn: "assignee"}}
+}
+
+// A lines footer reads which parents the viewer sees, so a change to a parent
+// must not leave a footer kept from before it.
+func TestAKeptLinesFooterFollowsTheParentsTheViewerSees(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	ctx := context.Background()
+	s.a.WorkspaceRoles = ownOrdersRoles{orders: s.orders}
+
+	footer := func() map[string]any {
+		t.Helper()
+
+		totals, appErr := s.a.GetFilteredTableFooter(ctx, s.ws, s.lines, "", model.FilterPayload{}, s.clerk)
+		if appErr != nil {
+			t.Fatalf("footer: %v", appErr)
+		}
+
+		return totals
+	}
+
+	s.set(s.boss, s.orders, s.orderIDs[0], "assignee", s.clerk.ID)
+	before := footer()
+
+	s.set(s.boss, s.orders, s.orderIDs[0], "assignee", s.boss.ID)
+	got := footer()
+
+	s.a.footers = footerCache{}
+	want := footer()
+	if reflect.DeepEqual(before, want) {
+		t.Fatalf("the clerk's footer %v did not change with the order, so it proves nothing", want)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after the order was reassigned the clerk's lines footer = %v, working it out again gives %v", got, want)
 	}
 }
