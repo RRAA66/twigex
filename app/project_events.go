@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -50,6 +51,10 @@ type projectChange struct {
 	// revealsField names a field the change gives away the value of, such as
 	// the grouping field of a Kanban column, so users kept from it are left out.
 	revealsField string
+	// optionOf is the table whose field the changed table holds the options
+	// of. Who may hear of an option is judged by that table and field, as the
+	// option table is in no role.
+	optionOf string
 }
 
 // publishProjectChange pushes a change to the connected users who may see it:
@@ -185,10 +190,11 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 		}
 	}
 
+	shownTable := cmp.Or(change.optionOf, change.tableID)
 	inputs := a.buildAccessInputs(ctx, candidates, change.workspaceID)
 	for _, user := range candidates {
 		access := a.resolveAccess(inputs[user.ID])
-		if len(access.VisibleTables([]model.WorkspaceTable{{ID: change.tableID}})) == 0 {
+		if len(access.VisibleTables([]model.WorkspaceTable{{ID: shownTable}})) == 0 {
 			continue
 		}
 
@@ -196,7 +202,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
-		hidden := hiddenOnly(access.RestrictedFields(change.tableID))
+		hidden := hiddenOnly(access.RestrictedFields(shownTable))
 		if hidden[change.revealsField] {
 			continue
 		}
@@ -438,12 +444,25 @@ func (a *App) publishRowChange(ctx context.Context, kind, workspaceID, tableID, 
 	change := projectChange{kind: kind, workspaceID: workspaceID, tableID: tableID}
 	if isSingleSelect {
 		change.data = map[string]any{"row": row}
+		change.optionOf, change.revealsField = a.optionOwner(ctx, tableID)
 	} else {
 		change.task = row
 		change.headers = headers
 	}
 
 	a.publishProjectChange(ctx, change)
+}
+
+// optionOwner returns the table and field an option table holds the options
+// of, or nothing when it is not one.
+func (a *App) optionOwner(ctx context.Context, optionTableID string) (string, string) {
+	tableID, field, err := a.Store.Workspace.GetOptionTableField(ctx, optionTableID)
+	if err != nil {
+		tlog.Errorw("Failed to find whose options a table holds", "table_id", optionTableID, "error", err)
+		return "", ""
+	}
+
+	return tableID, field
 }
 
 // scopedViewers maps each task to the connected members who see it while
@@ -505,7 +524,9 @@ func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskI
 	}
 
 	if isSingleSelect {
-		a.publishProjectChange(ctx, projectChange{kind: "task_updated", workspaceID: workspaceID, tableID: tableID, data: map[string]any{"row": row}})
+		optionOf, field := a.optionOwner(ctx, tableID)
+		a.publishProjectChange(ctx, projectChange{kind: "task_updated", workspaceID: workspaceID, tableID: tableID, data: map[string]any{"row": row},
+			optionOf: optionOf, revealsField: field})
 		return
 	}
 

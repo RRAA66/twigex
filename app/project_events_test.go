@@ -58,6 +58,7 @@ type changeRoles struct {
 	assignedOnly map[string]bool
 	limits       map[string]map[string][]string
 	restricted   map[string]map[string]string
+	hiddenTables map[string]map[string]bool
 }
 
 func (r changeRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
@@ -81,7 +82,7 @@ func (a changeAccess) VisibleTables(tables []model.WorkspaceTable) []model.Works
 	if a.roles.hidden[a.name()] {
 		return nil
 	}
-	return tables
+	return slices.DeleteFunc(slices.Clone(tables), func(t model.WorkspaceTable) bool { return a.roles.hiddenTables[a.name()][t.ID] })
 }
 
 func (a changeAccess) RestrictedFields(string) map[string]string { return a.roles.restricted[a.name()] }
@@ -925,5 +926,39 @@ func TestRenamingAViewReachesOnlyThoseWhoSeeIt(t *testing.T) {
 
 	if leaked := received(clients["hidden"]); leaked != nil {
 		t.Errorf("someone who cannot see the view was sent %v", leaked)
+	}
+}
+
+type fakeOptionTableStore struct {
+	fakeTaskRowStore
+}
+
+func (fakeOptionTableStore) GetOptionTableField(_ context.Context, tableID string) (string, string, error) {
+	if tableID == "t-status" {
+		return "t-tasks", "c1", nil
+	}
+	return "", "", nil
+}
+
+func TestOptionRowChangesFollowTheVisibleTableAndFieldTheOptionBelongsTo(t *testing.T) {
+	a, clients := changeApp([]string{"member", "hidden"}, changeRoles{
+		hiddenTables: map[string]map[string]bool{"member": {"t-status": true}, "hidden": {"t-status": true}},
+		restricted:   map[string]map[string]string{"hidden": {"c1": model.FieldAccessHidden}},
+	})
+	ws := a.Store.Workspace.(perUserRoleStore)
+	a.Store.Workspace = fakeOptionTableStore{fakeTaskRowStore{
+		perUserRoleStore: ws,
+		singleSelect:     map[string]bool{"t-status": true},
+		rows:             map[string]map[string]interface{}{"o1": {"id": "o1", "name": "Urgent"}},
+	}}
+
+	a.publishTaskRow(context.Background(), "task_updated", "ws-a", "t-status", "o1")
+
+	if data := received(clients["member"]); data == nil {
+		t.Error("member who sees the table and field of the option got no rename")
+	}
+
+	if data := received(clients["hidden"]); data != nil {
+		t.Errorf("member whose role hides the field got %v", data)
 	}
 }
