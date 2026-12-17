@@ -976,23 +976,6 @@ func (a *App) appMasterLinkTables(ctx context.Context, user model.User, sections
 	return tables, nil
 }
 
-func (a *App) GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, *model.AppError) {
-	ctx, cancel := a.dbCtx(ctx)
-	defer cancel()
-
-	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
-	if err != nil {
-		tlog.Errorw("Failed to retrieve app by token", "error", err)
-		return nil, model.NewAppError("workspace.app_get_failed", http.StatusInternalServerError)
-	}
-
-	if app == nil {
-		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
-	}
-
-	return app, nil
-}
-
 func (a *App) GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string, user model.User) ([]model.TableFieldInfo, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
