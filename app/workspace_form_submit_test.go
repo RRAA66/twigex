@@ -39,6 +39,7 @@ type fakeFormSubmitStore struct {
 	privateView       bool
 	viewShares        []string
 	columns           []*sql.ColumnType
+	mainViewErr       error
 }
 
 func (f *fakeFormSubmitStore) GetViewVisibility(context.Context, string) (bool, string, error) {
@@ -352,6 +353,20 @@ func TestSubmitFormStoresTheRowWithItsSubmitter(t *testing.T) {
 	recorded := ws.recorded[0]
 	if recorded.FormID != "form-1" || recorded.TaskID != task.ID || recorded.SubmittedBy != submitter.ID {
 		t.Errorf("recorded %+v, want form-1's submission of %s by %s", recorded, task.ID, submitter.ID)
+	}
+}
+
+func TestSubmitFormAnswersWithTheSavedRowWhenTheAnnouncementFails(t *testing.T) {
+	a, ws, _ := submitApp(formTextField("amount", true))
+	ws.mainViewErr = errors.New("database gone")
+
+	taskID, appErr := submit(a, submitter, model.FormValue{Name: "amount", Value: "42"})
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v, want the saved row's id as the row exists", appErr)
+	}
+
+	if len(ws.created) != 1 || taskID != ws.created[0].ID {
+		t.Errorf("answered %q with %d rows created, want the id of the one saved row", taskID, len(ws.created))
 	}
 }
 
@@ -1097,6 +1112,10 @@ func TestSubmitFormRequiredCheckboxMustBeChecked(t *testing.T) {
 }
 
 func (f *fakeFormSubmitStore) GetMainViewByTableID(workspaceID, tableID string) (string, error) {
+	if f.mainViewErr != nil {
+		return "", f.mainViewErr
+	}
+
 	return "main-" + tableID, nil
 }
 

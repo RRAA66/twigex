@@ -453,9 +453,9 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 
 	name, _ := task.Values["name"].(string)
 	assignee, _ := task.Values["assignee"].(string)
-	if appErr := a.announceTaskCreated(form.WorkspaceID, form.TableID, task.ID, name, assignee, *user); appErr != nil {
-		return "", appErr
-	}
+	// The row is saved, so a failed announcement must not report the submission
+	// as failed and invite a second one.
+	_ = a.announceTaskCreated(form.WorkspaceID, form.TableID, task.ID, name, assignee, *user)
 
 	return task.ID, nil
 }
