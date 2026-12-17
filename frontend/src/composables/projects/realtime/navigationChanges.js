@@ -6,7 +6,8 @@ import { findTreeNode, moveTreeNode, removeTreeNode } from "@/utils/projects/tre
 // navigationChanges applies changes to the workspace's folders and tables,
 // and to the workspace itself.
 export function navigationChanges(ctx) {
-    const { router, workspaceStore, workspaces, realoadUI, foldersStore, workspaceTables } = ctx;
+    const { route, router, workspaceStore, workspaces, realoadUI, foldersStore, workspaceTables } =
+        ctx;
 
     const isFolderNode = (node) => node.isFolder || node.is_folder;
     const isTableEntry = (node) => !isFolderNode(node);
@@ -51,6 +52,10 @@ export function navigationChanges(ctx) {
         }
 
         workspaceTables.value = workspaceTables.value.filter((t) => String(t.id) !== String(delId));
+
+        if (route.params.tid === delId) {
+            router.push({ name: "project-folder", params: { id: fromSocket.workspace_id } });
+        }
     }
 
     function onCreateFolder(fromSocket) {

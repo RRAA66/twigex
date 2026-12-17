@@ -12,6 +12,7 @@ import { useProjectRealtime } from "../useProjectRealtime";
 import { RELOAD_MAX_WAIT_MS, RELOAD_QUIET_MS } from "../realtime/coalescedReload";
 
 let deliver;
+let router;
 
 vi.mock("@/js/websocket", () => ({
     onProjectChange: (listener) => {
@@ -29,12 +30,17 @@ async function setup() {
     const pinia = createPinia();
 
     setActivePinia(pinia);
-    const router = createRouter({
+    router = createRouter({
         history: createMemoryHistory(),
         routes: [
             {
                 path: "/p/:id/grid/:tid/view/:fid?",
                 name: "grid-view",
+                component: { template: "<div/>" },
+            },
+            {
+                path: "/p/:id/project-folder/:fid?",
+                name: "project-folder",
                 component: { template: "<div/>" },
             },
             { path: "/:pathMatch(.*)*", component: { template: "<div/>" } },
@@ -481,6 +487,25 @@ describe("useProjectRealtime", () => {
         deliver(change({ type: "DELETE_FOLDER", folder_id: "f1" }));
 
         expect(store.getWorkspaceFolders.map((f) => f.id)).toEqual(["f2"]);
+    });
+
+    it("takes a table another tab deleted off the list and leaves it when it is open", async () => {
+        store.setWorkspaceTables([{ id: "t1" }, { id: "t2" }]);
+        deliver(change({ type: "DELETE_TABLE", delete_id: "t1" }));
+        await flushPromises();
+
+        expect(store.getWorkspaceTables.map((t) => t.id)).toEqual(["t2"]);
+        expect(router.currentRoute.value.name).toBe("project-folder");
+        expect(router.currentRoute.value.params.id).toBe("w1");
+    });
+
+    it("stays on the open table when another table is deleted", async () => {
+        store.setWorkspaceTables([{ id: "t1" }, { id: "t2" }]);
+        deliver(change({ type: "DELETE_TABLE", delete_id: "t2" }));
+        await flushPromises();
+
+        expect(store.getWorkspaceTables.map((t) => t.id)).toEqual(["t1"]);
+        expect(router.currentRoute.value.path).toBe("/p/w1/grid/t1/view/v1");
     });
 
     it("marks a field single-link from another tab's change", () => {
