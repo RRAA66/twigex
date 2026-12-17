@@ -108,6 +108,18 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 	// whose links to others' tasks have no names, and one kept from some of
 	// the table's fields gets a copy without them.
 	for userID := range personal {
+		if change.task == nil {
+			data["fields"] = withoutHidden(change.data["fields"].([]string), hiddenFields[userID])
+			message, err := json.Marshal(model.WebsocketEvent{Event: model.NOTIFICATION_PROJECT_CHANGE, App: model.AppProjects, Data: data})
+			if err != nil {
+				tlog.Errorw("Failed to encode project change", "type", change.kind, "workspace_id", change.workspaceID, "error", err)
+				continue
+			}
+
+			hub.send(message, func(c *Client) bool { return c.user == userID })
+			continue
+		}
+
 		task := maps.Clone(change.task)
 		if seesOwnOnly := ownTasksOnly[userID]; seesOwnOnly != nil {
 			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
@@ -130,6 +142,15 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 
 		hub.send(message, func(c *Client) bool { return c.user == userID })
 	}
+}
+
+func namesFields(change projectChange) bool {
+	_, ok := change.data["fields"].([]string)
+	return ok
+}
+
+func withoutHidden(fields []string, hidden map[string]bool) []string {
+	return slices.DeleteFunc(slices.Clone(fields), func(f string) bool { return hidden[f] })
 }
 
 // projectChangeRecipients returns who may hear of a change and, for the
@@ -181,7 +202,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 		}
 
 		recipients[user.ID] = true
-		if change.task != nil && len(hidden) > 0 {
+		if (change.task != nil || namesFields(change)) && len(hidden) > 0 {
 			hiddenFields[user.ID] = hidden
 		}
 

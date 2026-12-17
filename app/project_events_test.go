@@ -844,3 +844,33 @@ func TestDeletingAMissingFieldIsNotFound(t *testing.T) {
 		t.Fatalf("got %v, want 404", appErr)
 	}
 }
+
+func TestFieldMetadataEventsLeaveOutMembersWhoseRoleHidesTheField(t *testing.T) {
+	a, clients := changeApp([]string{"member", "hidden"}, changeRoles{restricted: map[string]map[string]string{"hidden": {"c1": model.FieldAccessHidden}}})
+	ws := &fakeRefreshStore{fakeFormulaStore: fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}}
+	a.Store.Workspace = ws
+
+	if appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", expression("[qty] * 3"), workspaceAdmin); appErr != nil {
+		t.Fatalf("UpdateCalculationsField: %v", appErr)
+	}
+
+	var kinds []any
+	for data := received(clients["hidden"]); data != nil; data = received(clients["hidden"]) {
+		kinds = append(kinds, data["type"])
+		if fields, _ := data["fields"].([]any); slices.Contains(fields, any("c1")) {
+			t.Errorf("%v names the hidden field c1: %v", data["type"], fields)
+		}
+	}
+
+	if slices.Contains(kinds, any("field_formula_updated")) {
+		t.Errorf("hidden member was sent the formula of c1: %v", kinds)
+	}
+
+	if !slices.Contains(kinds, any("stored_values_refreshed")) {
+		t.Errorf("hidden member got %v, want stored_values_refreshed for the other fields", kinds)
+	}
+
+	if data := received(clients["member"]); data["type"] != "field_formula_updated" {
+		t.Errorf("member got %v, want the formula change", data)
+	}
+}

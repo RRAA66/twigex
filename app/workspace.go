@@ -2687,7 +2687,7 @@ func (a *App) UpdateWorkspaceSingleSelectName(ctx context.Context, workspaceID s
 		data: map[string]any{"data": result, "payload": map[string]any{
 			"workspace_id": workspaceID, "table_id": tableID, "task_id": taskID,
 			"field": field, "value": value, "linked_table_id": LinkedTableID,
-		}}})
+		}}, revealsField: field})
 	return &result, nil
 }
 
@@ -4998,7 +4998,7 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 
 	a.forgetRowFormulas(tableID)
 	a.publishProjectChange(ctx, projectChange{kind: "field_formula_updated", workspaceID: workspaceID, tableID: tableID,
-		data: map[string]any{"field_name": fieldName, "formula": formula}})
+		data: map[string]any{"field_name": fieldName, "formula": formula}, revealsField: fieldName})
 
 	if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && (engine.has(fieldName) || engine.rollupOf(fieldName) != nil) {
 		fields := engine.readers(fieldName)
@@ -6854,7 +6854,7 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 			"fieldNameInSecondTable": fieldNameInSecondTable,
 			"linkBothDirections":     linkBothDirections,
 			"formula":                formula,
-		}})
+		}, revealsField: fieldName})
 
 	a.forgetRowFormulas(tableID, linkedTableID)
 	if fieldType == "calculations" && slices.Contains(a.rowFormulasOf(ctx, tableID), fieldName) {
