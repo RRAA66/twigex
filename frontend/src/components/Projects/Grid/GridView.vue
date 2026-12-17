@@ -3515,10 +3515,15 @@ const dialogStyle = computed(() => {
 
 watch(
     () => workspaceStore.getGridReloadToken,
-    () => {
-        if (!props.isDialog) {
-            fetchPage(1);
-        }
+    async () => {
+        if (props.isDialog) return;
+
+        const page = workspaceStore.gridReloadPage;
+
+        await fetchPage(page);
+
+        // Rows may have gone from the end while this page was shown.
+        if (page > 1 && !tableData.value.length) fetchPage(1);
     },
 );
 

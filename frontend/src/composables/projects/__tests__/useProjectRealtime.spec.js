@@ -384,6 +384,22 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("reads the shown page again, not the first, when a change moves the sorted field", async () => {
+        vi.useFakeTimers();
+        store.setSortActive(true);
+        store.setSortOptions([{ field: "total", direction: "asc" }]);
+        store.gridPage = 3;
+        store.setTableData([{ id: "a", total: 10 }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_updated", table_id: "t1", task: { id: "a", total: 50 } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        expect(store.gridReloadPage).toBe(3);
+        vi.useRealTimers();
+    });
+
     it("takes a deleted view out of the view menu", () => {
         store.setViewTypes([{ id: "v2" }, { id: "v3" }]);
         deliver(change({ type: "DELETE_VIEW", table_id: "t1", delete_id: "v2" }));

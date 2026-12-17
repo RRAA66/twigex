@@ -13,7 +13,8 @@ export function coalescedReload(route, workspaceStore) {
 
     function reload(tableId) {
         pending.delete(tableId);
-        if (String(route.params.tid) === String(tableId)) workspaceStore.bumpGridReloadToken();
+        if (String(route.params.tid) === String(tableId))
+            workspaceStore.bumpGridReloadToken(workspaceStore.gridPage);
     }
 
     function request(tableId) {

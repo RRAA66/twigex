@@ -286,10 +286,10 @@ export function taskChanges(ctx) {
     }
 
     // The server sorts the rows across pages, so a change to a field the grid
-    // is sorted on reads the first page again rather than moving the row in it.
+    // is sorted on reads the shown page again rather than moving the row in it.
     function reloadIfSortedFieldChanged(tableId, task) {
         if (String(tableId) !== String(route.params.tid) || route.name !== "grid-view") return;
-        if (!workspaceStore.getSortActive || workspaceStore.gridPage !== 1) return;
+        if (!workspaceStore.getSortActive) return;
         const row = tableData.value.find((t) => String(t.id) === String(task.id));
 
         if (!row) return;

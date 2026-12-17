@@ -51,6 +51,7 @@ export const useWorkspaceStore = defineStore("workspaces", {
             fieldName: "",
             sortOptions: [{ field: "", direction: "asc" }],
             gridReloadToken: 0,
+            gridReloadPage: 1,
             gridCountToken: 0,
             gridPage: 1,
             kanbanDisplayNameUpdateKey: 220,
@@ -400,7 +401,8 @@ export const useWorkspaceStore = defineStore("workspaces", {
         setSortOptions(sortOptions) {
             this.sortOptions = sortOptions;
         },
-        bumpGridReloadToken() {
+        bumpGridReloadToken(page = 1) {
+            this.gridReloadPage = page;
             this.gridReloadToken++;
         },
         bumpGridCountToken() {
