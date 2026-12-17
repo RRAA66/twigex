@@ -715,6 +715,29 @@ func TestANewRollupFieldHasTheOrdersReadTheirRowsAgain(t *testing.T) {
 	}
 }
 
+func TestTheTableListCountsOnlyTheRowsAScopedMemberSees(t *testing.T) {
+	s := newRealtimeScene(t, 3, 2, false)
+
+	tables, appErr := s.a.GetWorkspaceTables(context.Background(), s.ws, s.clerk, "", 1, 100)
+	if appErr != nil {
+		t.Fatalf("GetWorkspaceTables: %v", appErr)
+	}
+
+	for _, table := range tables {
+		if table.ID != s.lines {
+			continue
+		}
+
+		if len(table.DataBase) != 2 || table.Total != 2 || table.RootTotal != 2 {
+			t.Errorf("clerk was sent %d rows with totals %d and %d, want the 2 of the first order", len(table.DataBase), table.Total, table.RootTotal)
+		}
+
+		return
+	}
+
+	t.Fatal("the lines table was not listed")
+}
+
 func TestEveryGridMatchesAReloadAfterAFormulaChanges(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()

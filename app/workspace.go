@@ -6989,13 +6989,11 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 
 				sortSQL := "ORDER BY main.id ASC"
 				offset := (pageNum - 1) * pageLimit
-				items, totalCount, rootCount, err := a.Store.Workspace.GetRootTasksPagedWithSubtasks(context.Background(), rawName, model.SQLFilter{}, model.SQLFilter{}, sortSQL, pageLimit, offset, true)
+				items, totalCount, rootCount, err := a.Store.Workspace.GetRootTasksPagedWithSubtasks(context.Background(), rawName, a.rowScopeFilter(va, userID, table.ID), model.SQLFilter{}, sortSQL, pageLimit, offset, true)
 				if err != nil {
 					errChan <- err
 					return
 				}
-
-				items = a.keepVisibleRows(context.Background(), items, rawName, a.rowScopeFilter(va, userID, table.ID))
 
 				a.withCalculatedValues(withRollupAccess(context.Background(), va, userID), rt.ID, headers, items)
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
