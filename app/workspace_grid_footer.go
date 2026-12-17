@@ -429,13 +429,18 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 	}
 
 	var batch []map[string]any
-	flush := func() {
-		engine.fillRollups(batch)
+	flush := func() error {
+		if err := engine.fillRollups(batch); err != nil {
+			return err
+		}
+
 		for _, row := range batch {
 			total(row)
 		}
 
 		batch = batch[:0]
+
+		return nil
 	}
 
 	err := stream(func(row map[string]any) error {
@@ -445,13 +450,13 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 		}
 
 		if batch = append(batch, row); len(batch) == footerRollupRows {
-			flush()
+			return flush()
 		}
 
 		return nil
 	})
 	if err == nil && len(batch) > 0 {
-		flush()
+		err = flush()
 	}
 
 	if err != nil {

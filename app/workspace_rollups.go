@@ -277,6 +277,14 @@ func rollupOrder(headers []model.WorkspaceHeaders) map[string]string {
 // fillRollups puts the value of each rollup into rows, which are as the
 // database holds them. It reads once per link, however many rollups, and counts a row with nothing linked as the sum or count of nothing.
 func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRollup, rows []map[string]any) {
+	if err := a.readRollups(ctx, tableID, rollups, rows); err != nil {
+		tlog.Errorw("Failed to work out a table's rollups", "table_id", tableID, "error", err)
+	}
+}
+
+// readRollups is fillRollups for a caller that must know the rollups could
+// not be read, as their rows are then left without them.
+func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRollup, rows []map[string]any) error {
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
 		if id, ok := row["id"].(string); ok && id != "" {
@@ -285,7 +293,7 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 	}
 
 	if len(ids) == 0 {
-		return
+		return nil
 	}
 
 	viewer, _ := ctx.Value(rollupViewerKey{}).(*rollupViewer)
@@ -305,7 +313,7 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 	}
 
 	if len(shown) == 0 {
-		return
+		return nil
 	}
 
 	specs := make([]model.RollupSpec, len(shown))
@@ -315,8 +323,7 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 
 	got, err := a.Store.Workspace.GetRollupValues(ctx, model.RollupQuery{TableID: tableID, Rollups: specs, RowIDs: ids, Scope: scope})
 	if err != nil {
-		tlog.Errorw("Failed to work out a table's rollups", "table_id", tableID, "error", err)
-		return
+		return err
 	}
 
 	for i, r := range shown {
@@ -325,6 +332,8 @@ func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRo
 			row[r.name] = rollupText(r.spec.Op, got[i].Values[id], got[i].Numeric)
 		}
 	}
+
+	return nil
 }
 
 // maxRollupPushes is how many rows of one table a change sends again for

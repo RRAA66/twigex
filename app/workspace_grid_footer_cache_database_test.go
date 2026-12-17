@@ -13,6 +13,7 @@ import (
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
 )
 
 // A footer kept from an earlier request must be what working it out again
@@ -199,5 +200,52 @@ func TestWritesThatAreNotPublishedStillForgetKeptFooters(t *testing.T) {
 
 	if after := written(); after[s.lines] == before[s.lines] {
 		t.Errorf("storing the row formulas left the writes to the lines at %d", after[s.lines])
+	}
+}
+
+// rollupsCancelledOnce fails the first rollup read as a request does when
+// its tab cancels it.
+type rollupsCancelledOnce struct {
+	store.WorkspaceStore
+	failed bool
+}
+
+func (s *rollupsCancelledOnce) GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	if !s.failed {
+		s.failed = true
+
+		return nil, context.Canceled
+	}
+
+	return s.WorkspaceStore.GetRollupValues(ctx, q)
+}
+
+// A footer whose rollups could not be read is not a footer: it must not be
+// kept and shown to the next request as blank totals.
+func TestAFooterWhoseRollupsFailedIsNotKept(t *testing.T) {
+	s := newRealtimeScene(t, 3, 2, true)
+	ctx := context.Background()
+
+	want, appErr := s.a.GetFilteredTableFooter(ctx, s.ws, s.orders, "", model.FilterPayload{}, s.boss)
+	if appErr != nil {
+		t.Fatalf("footer: %v", appErr)
+	}
+
+	s.a.footers = footerCache{}
+	stored := s.a.Store.Workspace
+	s.a.Store.Workspace = &rollupsCancelledOnce{WorkspaceStore: stored}
+	defer func() { s.a.Store.Workspace = stored }()
+
+	if totals, appErr := s.a.GetFilteredTableFooter(ctx, s.ws, s.orders, "", model.FilterPayload{}, s.boss); appErr == nil && !reflect.DeepEqual(totals, want) {
+		t.Errorf("the footer whose rollups failed answered %v, want an error", totals)
+	}
+
+	got, appErr := s.a.GetFilteredTableFooter(ctx, s.ws, s.orders, "", model.FilterPayload{}, s.boss)
+	if appErr != nil {
+		t.Fatalf("footer after the failed one: %v", appErr)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after a footer whose rollups failed the next request got %v, want %v", got, want)
 	}
 }

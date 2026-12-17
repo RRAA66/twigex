@@ -23,7 +23,7 @@ type tableCalculations struct {
 	// rollups are the fields that come from linked rows; fillRollups gives
 	// their values to a batch of rows.
 	rollups     []tableRollup
-	fillRollups func(rows []map[string]any)
+	fillRollups func(rows []map[string]any) error
 	options     func(linkedID, id string) (string, bool)
 	// mu guards fields and named, which a call replaces and never changes, so
 	// that rows may be worked out at once.
@@ -91,7 +91,7 @@ func (a *App) calculationsFrom(ctx context.Context, tableID string, meta *model.
 	options := a.appOptionNames(ctx)
 	var optionsMu sync.Mutex
 	c := &tableCalculations{meta: meta, calcs: calcs, rollups: rollups, read: map[string]bool{}}
-	c.fillRollups = func(rows []map[string]any) { a.fillRollups(ctx, tableID, rollups, rows) }
+	c.fillRollups = func(rows []map[string]any) error { return a.readRollups(ctx, tableID, rollups, rows) }
 	c.options = func(linkedID, id string) (string, bool) {
 		optionsMu.Lock()
 		defer optionsMu.Unlock()
@@ -502,7 +502,7 @@ func (a *App) withCalculatedValues(ctx context.Context, tableID string, headers 
 	}
 
 	if len(engine.rollups) > 0 {
-		engine.fillRollups(rows)
+		a.fillRollups(ctx, tableID, engine.rollups, rows)
 	}
 
 	if len(engine.calcs) == 0 {
