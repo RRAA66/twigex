@@ -356,6 +356,8 @@ func (a *App) storeRowFormulas(ctx context.Context) error {
 			}
 		}
 
+		a.footers.tableWritten(tableID)
+
 		if err == nil {
 			stored++
 			columns += len(fields)

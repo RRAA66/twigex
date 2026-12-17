@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -162,5 +163,41 @@ func TestAKeptLinesFooterFollowsTheParentsTheViewerSees(t *testing.T) {
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("after the order was reassigned the clerk's lines footer = %v, working it out again gives %v", got, want)
+	}
+}
+
+// Converting lines and storing the row formulas at start write rows without
+// telling anyone, so they must still forget the footers over what they wrote.
+func TestWritesThatAreNotPublishedStillForgetKeptFooters(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	ctx := context.Background()
+
+	written := func() map[string]uint64 {
+		s.a.footers.mu.Lock()
+		defer s.a.footers.mu.Unlock()
+
+		return maps.Clone(s.a.footers.writes)
+	}
+
+	before := written()
+	_, appErr := s.a.ConvertLines(ctx, s.ws, s.lines, model.LinesConvertRequest{LinesOfTableID: s.orders, LinkField: s.order}, s.boss)
+	if appErr != nil {
+		t.Fatalf("convert lines: %v", appErr)
+	}
+
+	after := written()
+	for _, tableID := range []string{s.lines, s.orders} {
+		if after[tableID] == before[tableID] {
+			t.Errorf("converting the lines left the writes to %s at %d", tableID, after[tableID])
+		}
+	}
+
+	before = written()
+	if err := s.a.storeRowFormulas(ctx); err != nil {
+		t.Fatalf("store row formulas: %v", err)
+	}
+
+	if after := written(); after[s.lines] == before[s.lines] {
+		t.Errorf("storing the row formulas left the writes to the lines at %d", after[s.lines])
 	}
 }

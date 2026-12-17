@@ -565,6 +565,8 @@ func (a *App) ConvertLines(ctx context.Context, workspaceID, tableID string, req
 		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
 	}
 
+	a.footers.tableWritten(c.write.Query.TableID, c.write.Query.ParentTableID)
+
 	for _, r := range c.write.Rules {
 		a.indexAutoNumber(ctx, r.TableID, r.Rules)
 	}
