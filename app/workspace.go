@@ -5527,14 +5527,23 @@ func (a *App) newRowStatuses(user model.User, workspaceID, tableID string) *[]st
 
 // The status stays editable so the row keeps moving through the workflow.
 func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID string) {
+	fields := a.rowLockFields(tableID)
+	if err := a.Store.Workspace.LockRowFields(ctx, workspaceID, tableID, taskID, fields); err != nil {
+		tlog.Warnw("Failed to lock a row on its status move", "task_id", taskID, "error", err)
+	}
+}
+
+// rowLockFields are the fields a status move that locks the row locks: all
+// but the status, so the row keeps moving through the workflow.
+func (a *App) rowLockFields(tableID string) []string {
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
-		return
+		return nil
 	}
 
 	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
 	if err != nil {
-		return
+		return nil
 	}
 
 	var fields []string
@@ -5546,9 +5555,7 @@ func (a *App) lockRowOnArrival(ctx context.Context, workspaceID, tableID, taskID
 		fields = append(fields, h.Name)
 	}
 
-	if err := a.Store.Workspace.LockRowFields(ctx, workspaceID, tableID, taskID, fields); err != nil {
-		tlog.Warnw("Failed to lock a row on its status move", "task_id", taskID, "error", err)
-	}
+	return fields
 }
 
 func (a *App) fieldNameByID(tableID, fieldID string) string {

@@ -1800,10 +1800,11 @@ func TestSubmitPublicApp_SingleLinkTakesOneRecord(t *testing.T) {
 type fakeRowLockStore struct {
 	*fakeAppSubmitStore
 	lockedRows []string
+	columns    []*sql.ColumnType
 }
 
 func (f *fakeRowLockStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) {
-	return nil, nil
+	return f.columns, nil
 }
 
 func (f *fakeRowLockStore) LockRowFields(_ context.Context, _, _, rowID string, _ []string) error {
@@ -1815,9 +1816,12 @@ func (f *fakeRowLockStore) GetLockedFieldsForRows(context.Context, string, []str
 	return nil, nil
 }
 
-func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRow(t *testing.T) {
+// The row is locked as it is saved, so it is never editable after the commit,
+// even for a moment or when a later write fails.
+func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRowAsItIsSaved(t *testing.T) {
 	a, ws := ruleApp(model.WorkspaceAppSectionField{HeaderName: "status", Visible: true, FieldType: "status"})
-	locks := &fakeRowLockStore{fakeAppSubmitStore: ws}
+	ws.headerMeta = &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"note": {Name: "note", FieldType: "text"}}}
+	locks := &fakeRowLockStore{fakeAppSubmitStore: ws, columns: columnTypes(t, "id", "name", "status", "note")}
 	a.Store.Workspace = locks
 	a.WorkspaceRoles = statusMoveRoles{moves: []model.StatusMove{{ToStatus: "approved", LocksRow: true}}}
 
@@ -1825,8 +1829,13 @@ func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRow(t *testing.T) {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 
-	if len(locks.lockedRows) != 1 || locks.lockedRows[0] != ws.rows[0]["_id"] {
-		t.Errorf("locked rows %v, want the new row %v", locks.lockedRows, ws.rows[0]["_id"])
+	saved := ws.locks[ws.rows[0]["_id"].(string)]
+	if !slices.Contains(saved, "note") || !slices.Contains(saved, "name") || slices.Contains(saved, "status") {
+		t.Errorf("locks saved with the row %v, want every field but the status", saved)
+	}
+
+	if len(locks.lockedRows) != 0 {
+		t.Errorf("rows locked after the save %v, want none", locks.lockedRows)
 	}
 }
 
@@ -1857,9 +1866,8 @@ func TestSubmitPublicApp_ALockedRowIsSentAgainWithItsLocks(t *testing.T) {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 
-	lock := slices.Index(store.calls, "lock")
-	if lock == -1 || !slices.Contains(store.calls[lock:], "load") {
-		t.Errorf("calls %v, want the row loaded to be sent after it was locked", store.calls)
+	if !slices.Contains(store.calls, "load") {
+		t.Errorf("calls %v, want the locked row loaded to be sent", store.calls)
 	}
 }
 

@@ -103,10 +103,9 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		return "", appErr
 	}
 
-	// Sent again once locked, so open grids show the locks at once.
+	// Sent again, so open grids show the locks at once.
 	for _, row := range rows {
 		if row.locks {
-			a.lockRowOnArrival(ctx, row.section.WorkspaceID, row.section.TableID, row.id)
 			a.publishTaskRow(ctx, "task_updated", row.section.WorkspaceID, row.section.TableID, row.id)
 		}
 	}
@@ -1044,7 +1043,12 @@ func (a *App) appRowWrite(user model.User, row *appSubmitRow, now int64) (model.
 		write.LockFields = append(write.LockFields, section.AutoNumberField)
 	}
 
+	if row.locks {
+		write.LockFields = append(write.LockFields, a.rowLockFields(section.TableID)...)
+	}
+
 	slices.Sort(write.LockFields)
+	write.LockFields = slices.Compact(write.LockFields)
 
 	for _, f := range row.files {
 		f.WorkspaceID = section.WorkspaceID
