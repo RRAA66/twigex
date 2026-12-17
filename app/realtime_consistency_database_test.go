@@ -30,6 +30,7 @@ type limitedRoles struct {
 	linesTable string
 	orderField string
 	orders     []string
+	hideTable  string
 }
 
 func (r *limitedRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
@@ -53,6 +54,12 @@ type clerkAccess struct {
 	openAccess
 	roles  *limitedRoles
 	hidden map[string]map[string]string
+}
+
+func (c clerkAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	return slices.DeleteFunc(slices.Clone(tables), func(t model.WorkspaceTable) bool {
+		return c.roles.hideTable != "" && t.ID == c.roles.hideTable
+	})
 }
 
 func (c clerkAccess) RestrictedFields(tableID string) map[string]string { return c.hidden[tableID] }
@@ -1193,5 +1200,54 @@ func TestAnAppSaveDoesNotMarkATableWhoseRowsHaveTwoParents(t *testing.T) {
 
 	if _, ok := left[own]; !ok {
 		t.Errorf("the first order's own line went with it")
+	}
+}
+
+func TestRollupSourcesLeaveOutWhatTheUserCannotSee(t *testing.T) {
+	s := newRealtimeScene(t, 1, 1, false)
+	roles := s.a.WorkspaceRoles.(*limitedRoles)
+
+	priceOf := func(user model.User) bool {
+		sources, appErr := s.a.GetRollupSources(context.Background(), s.ws, s.orders, user)
+		if appErr != nil {
+			t.Fatalf("sources of %s: %v", user.ID, appErr)
+		}
+
+		for _, source := range sources {
+			if source.TableID != s.lines {
+				continue
+			}
+
+			for _, f := range source.Fields {
+				if f.Name == s.price {
+					return true
+				}
+			}
+
+			return false
+		}
+
+		t.Fatalf("no lines table in sources of %s: %+v", user.ID, sources)
+
+		return false
+	}
+
+	if !priceOf(s.boss) {
+		t.Fatalf("the admin should see the hidden price among the sources")
+	}
+
+	if priceOf(s.clerk) {
+		t.Fatalf("the clerk's role hides the price, so it should not be listed")
+	}
+
+	roles.hideTable = s.lines
+
+	sources, appErr := s.a.GetRollupSources(context.Background(), s.ws, s.orders, s.clerk)
+	if appErr != nil {
+		t.Fatalf("sources: %v", appErr)
+	}
+
+	if len(sources) != 0 {
+		t.Fatalf("the clerk cannot read the lines table, so it should not be listed: %+v", sources)
 	}
 }

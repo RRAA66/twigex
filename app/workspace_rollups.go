@@ -492,11 +492,18 @@ func (a *App) GetRollupSources(ctx context.Context, workspaceID, tableID string,
 		return nil, model.NewAppError("workspace.rollup_sources_failed", http.StatusInternalServerError)
 	}
 
-	if sources == nil {
-		sources = []model.RollupSource{}
+	visible := []model.RollupSource{}
+	for _, source := range sources {
+		if !a.canReadTable(ctx, user, workspaceID, source.TableID) {
+			continue
+		}
+
+		hidden := a.hiddenFieldsFor(user, workspaceID, source.TableID)
+		source.Fields = slices.DeleteFunc(source.Fields, func(f model.RollupField) bool { return hidden[f.Name] })
+		visible = append(visible, source)
 	}
 
-	return sources, nil
+	return visible, nil
 }
 
 // checkRollupFormula refuses a rollup that reads a link or field the tables
