@@ -379,6 +379,22 @@ func (a *App) publishViewAccessChange(ctx context.Context, workspaceID, tableID,
 		data: map[string]any{"data": view}, onlyUsers: gained})
 }
 
+// publishViewRenamed tells those who see a view its new name, so their tab
+// lists follow without a reload.
+func (a *App) publishViewRenamed(ctx context.Context, workspaceID, tableID, viewID, name string) {
+	change := projectChange{kind: "VIEW_RENAMED", workspaceID: workspaceID, tableID: tableID,
+		data: map[string]any{"view_id": viewID, "name": name}}
+
+	audience, err := a.viewAudience(ctx, viewID)
+	if err != nil {
+		tlog.Errorw("Failed to load view for a project change", "view_id", viewID, "error", err)
+		return
+	}
+
+	change.onlyUsers = audience
+	a.publishProjectChange(ctx, change)
+}
+
 // viewAudience returns nil for a public view, and otherwise the creator of the
 // view and the users it is shared with.
 func (a *App) viewAudience(ctx context.Context, viewID string) (map[string]bool, error) {

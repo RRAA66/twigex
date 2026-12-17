@@ -2494,6 +2494,10 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 		a.publishKanbanColumns(ctx, workspaceID, tableID, itemID, view.TaskOrder)
 	}
 
+	if name != current.Name {
+		a.publishViewRenamed(ctx, workspaceID, tableID, itemID, name)
+	}
+
 	return view, nil
 }
 

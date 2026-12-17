@@ -874,3 +874,22 @@ func TestFieldMetadataEventsLeaveOutMembersWhoseRoleHidesTheField(t *testing.T) 
 		t.Errorf("member got %v, want the formula change", data)
 	}
 }
+
+func TestRenamingAViewReachesOnlyThoseWhoSeeIt(t *testing.T) {
+	a, clients := changeApp([]string{"member", "assigned", "hidden"}, changeRoles{})
+	a.Store.Workspace = fakeViewVisibilityStore{a.Store.Workspace.(perUserRoleStore),
+		map[string]bool{"v": false}, map[string][]string{"v": {"assigned"}}}
+
+	a.publishViewRenamed(context.Background(), "ws-a", "t-a", "v", "Sprint board")
+
+	for _, id := range []string{"member", "assigned"} {
+		data := received(clients[id])
+		if data["type"] != "VIEW_RENAMED" || data["view_id"] != "v" || data["name"] != "Sprint board" {
+			t.Errorf("%s received %v, want VIEW_RENAMED of v to Sprint board", id, data)
+		}
+	}
+
+	if leaked := received(clients["hidden"]); leaked != nil {
+		t.Errorf("someone who cannot see the view was sent %v", leaked)
+	}
+}

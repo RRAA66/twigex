@@ -142,6 +142,14 @@ export function viewChanges(ctx) {
         }
     }
 
+    function onViewRenamed(fromSocket) {
+        if (route.params.tid === fromSocket.table_id) {
+            typesCreated.value = typesCreated.value.map((view) =>
+                view.id === fromSocket.view_id ? { ...view, name: fromSocket.name } : view,
+            );
+        }
+    }
+
     function onViewCreated(fromSocket) {
         if (
             route.params.tid === fromSocket.table_id &&
@@ -151,5 +159,12 @@ export function viewChanges(ctx) {
         }
     }
 
-    return { onCreateGridView, onFilterSaved, onDeleteView, onViewVisibility, onViewCreated };
+    return {
+        onCreateGridView,
+        onFilterSaved,
+        onDeleteView,
+        onViewVisibility,
+        onViewRenamed,
+        onViewCreated,
+    };
 }

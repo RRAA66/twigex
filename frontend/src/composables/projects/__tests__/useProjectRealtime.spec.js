@@ -391,6 +391,16 @@ describe("useProjectRealtime", () => {
         expect(store.getViewTypes.map((v) => v.id)).toEqual(["v3"]);
     });
 
+    it("shows the new name of a view another tab renamed", () => {
+        store.setViewTypes([
+            { id: "v2", name: "Old" },
+            { id: "v3", name: "Other" },
+        ]);
+        deliver(change({ type: "VIEW_RENAMED", table_id: "t1", view_id: "v2", name: "New" }));
+
+        expect(store.getViewTypes.map((v) => v.name)).toEqual(["New", "Other"]);
+    });
+
     it("moves a card another tab moved on the open board", () => {
         store.setKanbanTaskList([
             { id: "todo", tasks: [{ id: "a" }] },
