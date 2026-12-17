@@ -1136,6 +1136,13 @@ func TestPublicFormNamesTheGridItOpens(t *testing.T) {
 type lockingFormStore struct {
 	*fakeFormSubmitStore
 	locked []string
+	tasks  []model.FormTask
+}
+
+func (f *lockingFormStore) CreateFormTask(ctx context.Context, workspaceID, tableID string, task model.FormTask, submission model.WorkspaceFormSubmission) (map[string]any, error) {
+	f.tasks = append(f.tasks, task)
+
+	return f.fakeFormSubmitStore.CreateFormTask(ctx, workspaceID, tableID, task, submission)
 }
 
 func (f *lockingFormStore) LockRowFields(_ context.Context, _, _, taskID string, _ []string) error {
@@ -1173,8 +1180,12 @@ func TestSubmitFormLocksARowArrivingInALockingStatus(t *testing.T) {
 	if appErr != nil {
 		t.Fatalf("SubmitForm: %v", appErr)
 	}
-	if !slices.Equal(ws.locked, []string{taskID}) {
-		t.Errorf("locked %v, want the new row %s", ws.locked, taskID)
+	if len(ws.tasks) != 1 || ws.tasks[0].ID != taskID || !ws.tasks[0].LocksRow {
+		t.Errorf("created %v, want the new row %s to be saved with its lock", ws.tasks, taskID)
+	}
+
+	if len(ws.locked) != 0 {
+		t.Errorf("locked %v after the save, want the lock taken inside it", ws.locked)
 	}
 }
 

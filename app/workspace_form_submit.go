@@ -430,6 +430,11 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		}
 	}
 
+	if locksRow {
+		task.LocksRow = true
+		task.LockedFields = a.rowLockFields(form.TableID)
+	}
+
 	row, err := a.Store.Workspace.CreateFormTask(ctx, form.WorkspaceID, form.TableID, task, submission)
 	if err != nil || row == nil {
 		a.demoteFormFiles(ctx, form, task.Attachments)
@@ -452,10 +457,6 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		return "", model.NewAppError("workspace.form_submit_failed", http.StatusInternalServerError)
 	case row == nil:
 		return "", model.NewAppError("workspace.form_not_found", http.StatusNotFound)
-	}
-
-	if locksRow {
-		a.lockRowOnArrival(ctx, form.WorkspaceID, form.TableID, task.ID)
 	}
 
 	a.dropPendingFormFiles(ctx, form, task.Attachments)

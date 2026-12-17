@@ -835,6 +835,9 @@ type FormTask struct {
 	Links       map[string][]string
 	Selects     map[string]string
 	Attachments []WorkspaceAttachment
+	LocksRow    bool
+	// LockedFields are locked with the row when LocksRow is set.
+	LockedFields []string
 }
 
 const (

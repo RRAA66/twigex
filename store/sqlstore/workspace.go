@@ -10064,6 +10064,10 @@ func (w *workspaceRepository) GetAppSectionRows(ctx context.Context, tableName s
 // Written once at App Builder submission for the fields the section owns;
 // a later edit to one needs PermissionEditLockedFields.
 func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error {
+	return lockRowFields(ctx, w.Db, workspaceID, tableID, rowID, fieldNames)
+}
+
+func lockRowFields(ctx context.Context, db execer, workspaceID, tableID, rowID string, fieldNames []string) error {
 	if len(fieldNames) == 0 {
 		return nil
 	}
@@ -10079,7 +10083,7 @@ func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, ta
 
 	query := "INSERT IGNORE INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES " +
 		strings.Join(placeholders, ", ")
-	_, err := w.Db.ExecContext(ctx, query, args...)
+	_, err := db.ExecContext(ctx, query, args...)
 
 	return err
 }

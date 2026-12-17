@@ -121,6 +121,12 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 		return nil, err
 	}
 
+	if task.LocksRow {
+		if err := lockRowFields(ctx, tx, workspaceID, tableID, task.ID, task.LockedFields); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
