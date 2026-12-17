@@ -289,6 +289,19 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 		return "", false, err
 	}
 
+	if errors.Is(err, sql.ErrNoRows) {
+		var removed int
+		err = w.reader(ctx).QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_fields WHERE table_id = ? AND field_name = ? AND deleted_at <> 0`,
+			r.TableID, r.SourceField).Scan(&removed)
+		if err != nil {
+			return "", false, err
+		}
+
+		if removed > 0 {
+			return "NULL", false, nil
+		}
+	}
+
 	value := "s." + column
 	filled := "NULLIF(CAST(s." + column + " AS CHAR), '')"
 	switch r.Op {

@@ -519,3 +519,19 @@ func TestARollupWithoutSQLIsNotFilteredBy(t *testing.T) {
 		t.Errorf("a rollup over a missing link = %+v, %v; want no SQL", gone, err)
 	}
 }
+
+func TestARollupOfADeletedFieldGivesNothing(t *testing.T) {
+	w := setupRollups(t)
+	mustExec(t, "UPDATE workspace_fields SET deleted_at = 1 WHERE id = 'f1'")
+
+	all, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+		TableID: "t-c", Rollups: []model.RollupSpec{{TableID: "t-i", LinkField: "customer", SourceField: "total", Op: "SUM"}}, RowIDs: []string{"c1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, has := all[0].Values["c1"]; has && got != "" {
+		t.Errorf("sum over the deleted total = %q, want none", got)
+	}
+}
