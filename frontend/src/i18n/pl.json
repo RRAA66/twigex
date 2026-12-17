@@ -2708,6 +2708,7 @@
     "projects.form_view.image_alt.logo": "Logo formularza",
     "license_purchase.feature.oauth_providers": "Włącz logowanie za pomocą OpenID Connect (OIDC). Skonfiguruj własnego dostawcę tożsamości, aby umożliwić użytkownikom logowanie przy użyciu SSO Twojej organizacji.",
     "license_purchase.feature.workspace_roles": "Zarządzaj dostępem do obszaru roboczego za pomocą niestandardowych ról. Przydzielaj członkom uprawnienia przeglądającego lub edytującego i kontroluj, kto może przeglądać lub modyfikować dane Twojego projektu.",
+    "projects.dialogs.grid_view_dialog.search_placeholder": "Szukaj po nazwie",
     "projects.dialogs.grid_view_dialog.single_link_hint": "To pole pozwala tylko na jeden połączony rekord — wybranie nowego zastąpi obecny.",
     "projects.menu.project_creation_menu.new_app": "Nowa aplikacja",
     "projects.create_role.create_app.label": "Tworzenie aplikacji",

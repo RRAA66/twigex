@@ -2708,6 +2708,7 @@
     "projects.form_view.image_alt.logo": "Пішін логотипі",
     "license_purchase.feature.oauth_providers": "OpenID Connect (OIDC) арқылы кіруді қосыңыз. Пайдаланушылар ұйымыңыздың SSO жүйесі арқылы кіре алуы үшін өз идентификация провайдеріңізді конфигурациялаңыз.",
     "license_purchase.feature.workspace_roles": "Жұмыс кеңістігіне қатынасты теңшелетін рөлдер арқылы басқарыңыз. Мүшелерге қарау немесе өңдеу рұқсаттарын тағайындап, жоба деректеріңізді кім қарай немесе өзгерте алатынын бақылаңыз.",
+    "projects.dialogs.grid_view_dialog.search_placeholder": "Атауы бойынша іздеу",
     "projects.dialogs.grid_view_dialog.single_link_hint": "Бұл өріс тек бір байланысты жазбаға рұқсат етеді — жаңасын таңдау ағымдағысын ауыстырады.",
     "projects.menu.project_creation_menu.new_app": "Жаңа қолданба",
     "projects.create_role.create_app.label": "Қолданба жасау",

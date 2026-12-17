@@ -1441,6 +1441,8 @@ const props = defineProps({
     dialogViewId: String, // view id for fetchPage in dialog mode
     dialogTableId: String, // table id for fetchPage in dialog mode (matches loadData's props.tableId)
     dialogSelectedIds: { type: Array, default: () => [] },
+    // Name text the dialog's rows are searched by on the server.
+    dialogSearch: { type: String, default: "" },
 });
 
 const loaded = computed({
@@ -2758,7 +2760,9 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
     isLoading.value = true;
     try {
         const groups = props.isDialog ? [] : toRaw(defaultGroupFilter.value) || [];
-        const flatFilters = props.isDialog ? [] : toRaw(defaultFlatFilter.value) || [];
+        const flatFilters = props.isDialog
+            ? dialogSearchFilters()
+            : toRaw(defaultFlatFilter.value) || [];
         const workspaceId = props.isDialog
             ? props.dialogWorkspaceId || route.params.id
             : route.params.id;
@@ -2823,7 +2827,7 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
             }
 
             ensurePageUsers(tableData.value, effectiveHeaders);
-        } else if (!props.isDialog) {
+        } else if (!props.isDialog || props.dialogSearch.trim()) {
             tableData.value = [];
         }
 
@@ -2844,6 +2848,21 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
         if (req.isCurrent()) isLoading.value = false;
     }
 };
+
+function dialogSearchFilters() {
+    const text = props.dialogSearch.trim();
+
+    return text
+        ? [{ field: "name", operator: "contains", value: text, operatorBetween: "AND" }]
+        : [];
+}
+
+watch(
+    () => props.dialogSearch,
+    () => {
+        if (props.isDialog) fetchPage(1);
+    },
+);
 
 // Loads the users a page names, so its user cells show names and photos.
 function ensurePageUsers(rows, headers) {
@@ -3573,8 +3592,9 @@ watch(
 
         if (!rows.length) return;
         expandAllParentsForDialog(rows);
-        // Sync count: prefer backend total prop, fall back to row count
-        totalRows.value = props.totalCount || rows.length;
+        // Sync count: prefer backend total prop, fall back to row count. A
+        // search is counted by the server.
+        if (!props.dialogSearch.trim()) totalRows.value = props.totalCount || rows.length;
         // On first mount in dialog mode, watch(tableData) doesn't fire (no change from
         // initial value), so renderedCount stays at RENDER_BATCH. Force it to cover all rows.
         renderedCount.value = Math.max(renderedCount.value, visibleData.value.length);
