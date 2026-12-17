@@ -310,7 +310,7 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 			return invalid
 		}
 
-		if kept[f.HeaderName] != "" {
+		if f.Visible && kept[f.HeaderName] != "" {
 			return model.NewAppError("workspace.form_field_kept_by_rules", http.StatusBadRequest)
 		}
 

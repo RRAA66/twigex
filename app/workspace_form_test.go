@@ -717,9 +717,19 @@ func TestCreateFormRefusesAFieldTheTableRulesFill(t *testing.T) {
 	a, ws := formApp(workspaceAdminAccess(), true)
 	ws.rules = model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "budget"}}
 
-	fields := []model.WorkspaceFormField{{HeaderName: "budget", Label: "Invoice no."}}
+	fields := []model.WorkspaceFormField{{HeaderName: "budget", Label: "Invoice no.", Visible: true}}
 	_, appErr := a.CreateForm(context.Background(), wsID, tbl1, model.WorkspaceForm{Name: "Signup"}, fields, workspaceAdmin)
 	if appErr == nil || appErr.ID != "workspace.form_field_kept_by_rules" || appErr.Status != http.StatusBadRequest {
 		t.Fatalf("got %v, want 400 workspace.form_field_kept_by_rules", appErr)
+	}
+}
+
+func TestCreateFormKeepsAHiddenFieldTheTableRulesFill(t *testing.T) {
+	a, ws := formApp(workspaceAdminAccess(), true)
+	ws.rules = model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "budget"}}
+
+	fields := []model.WorkspaceFormField{{HeaderName: "budget", Label: "Invoice no.", Visible: false}}
+	if _, appErr := a.CreateForm(context.Background(), wsID, tbl1, model.WorkspaceForm{Name: "Signup"}, fields, workspaceAdmin); appErr != nil {
+		t.Fatalf("got %v, want the form saved: the builder sends hidden fields too", appErr)
 	}
 }
