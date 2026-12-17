@@ -22,11 +22,15 @@ func TestCheckAppUploadIsRateLimited(t *testing.T) {
 
 	var appErr *model.AppError
 	for range 31 {
-		_, appErr = a.CheckAppUpload(context.Background(), "tok", testAppUser, "9.9.9.9")
+		_, appErr = a.CheckAppUpload(context.Background(), "tok", testAppUser)
 	}
 
 	if appErr == nil || appErr.Status != http.StatusTooManyRequests {
 		t.Fatalf("31st upload within a minute: want 429, got %v", appErr)
+	}
+
+	if _, appErr = a.CheckAppUpload(context.Background(), "tok", &model.User{ID: "u2"}); appErr != nil {
+		t.Fatalf("another user shares the first one's limit: %v", appErr)
 	}
 }
 

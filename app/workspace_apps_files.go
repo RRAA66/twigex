@@ -34,7 +34,7 @@ type pendingAppFile struct {
 // CheckAppUpload answers the app a user may upload files to through its
 // link. It is asked before the files are read, so a request that would be
 // refused is not made to send them.
-func (a *App) CheckAppUpload(ctx context.Context, token string, user *model.User, clientIP string) (*model.WorkspaceApp, *model.AppError) {
+func (a *App) CheckAppUpload(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -47,7 +47,7 @@ func (a *App) CheckAppUpload(ctx context.Context, token string, user *model.User
 		return nil, appErr
 	}
 
-	if appErr := a.checkSubmitRateLimit(a.appUploadLimiter(), clientIP, token, "Failed to check app upload rate limit"); appErr != nil {
+	if appErr := a.checkSubmitRateLimit(a.appUploadLimiter(), user.ID, token, "Failed to check app upload rate limit"); appErr != nil {
 		return nil, appErr
 	}
 

@@ -3308,7 +3308,7 @@ func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	app, appErr := a.app.CheckAppUpload(r.Context(), mux.Vars(r)["token"], user, a.app.ClientIP(r))
+	app, appErr := a.app.CheckAppUpload(r.Context(), mux.Vars(r)["token"], user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
