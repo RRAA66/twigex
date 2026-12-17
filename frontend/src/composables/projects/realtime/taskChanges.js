@@ -176,17 +176,24 @@ export function taskChanges(ctx) {
     }
 
     // A change in another table, such as an option renamed in its dialog, is
-    // shown inside the rows and the open record that hold it.
-    function showEmbeddedChange(tableId, task) {
+    // shown inside the rows and the open record that hold it. This tab's own
+    // change is shown in place, as the grid's save may still hold one of the
+    // rows, such as a line whose parent the save changed.
+    function showEmbeddedChange(tableId, task, own = false) {
         const selected = getSelectedItem.value;
-
-        tableData.value = refreshEmbedded(
+        const rows = refreshEmbedded(
             tableData.value,
             tableHeaders.value,
             tableId,
             task,
             workspaceTables.value,
         );
+
+        if (own) {
+            patchShownInPlace(rows);
+        } else {
+            tableData.value = rows;
+        }
 
         if (!selected) return;
 
@@ -235,7 +242,8 @@ export function taskChanges(ctx) {
                 : rows.map((r, j) => (j === i ? { ...r, ...task } : r));
         });
         if (own) {
-            if (String(tableId) !== String(route.params.tid)) showEmbeddedChange(tableId, task);
+            if (String(tableId) !== String(route.params.tid))
+                showEmbeddedChange(tableId, task, true);
 
             reloadIfSortedFieldChanged(tableId, task, true);
             applyOwnCalculations(tableId, task);
@@ -370,18 +378,21 @@ export function taskChanges(ctx) {
         placeKanbanCard(merged, created);
     }
 
-    // This tab's own delete has already taken the task off the page it was
-    // on, but rows shown here may still link to it. They are patched in place,
-    // as the grid's save may hold one of them.
-    function clearOwnReferences(taskId, isOption) {
+    function patchShownInPlace(next) {
         const shown = tableData.value;
-        const cleared = clearReferences(shown, taskId, { isOption });
 
-        cleared.forEach((row, i) => {
+        next.forEach((row, i) => {
             if (row === shown[i]) return;
             Object.assign(shown[i], row);
             workspaceStore.markRowPatched(row.id);
         });
+    }
+
+    // This tab's own delete has already taken the task off the page it was
+    // on, but rows shown here may still link to it. They are patched in place,
+    // as the grid's save may hold one of them.
+    function clearOwnReferences(taskId, isOption) {
+        patchShownInPlace(clearReferences(tableData.value, taskId, { isOption }));
     }
 
     function removeTaskRow(tableId, taskId, isOption, own) {

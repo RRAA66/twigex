@@ -223,6 +223,33 @@ describe("useProjectRealtime", () => {
         expect(store.getTableData[0].status.name).toBe("Started");
     });
 
+    it("keeps the grid's own row object when its own change to the row's parent arrives before the save answers", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([
+            { name: "qty", header_usage: "number" },
+            { name: "order", linked_id: "orders" },
+        ]);
+        store.setTableData([{ id: "l1", qty: 2, order: { id: "o1", name: "Order 1" } }]);
+        const row = store.getTableData[0];
+
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "orders",
+                origin_client_id: "tab-1",
+                task: { id: "o1", name: "Order 1b" },
+            }),
+        );
+        row.qty = 5;
+
+        expect(store.getTableData[0]).toEqual({
+            id: "l1",
+            qty: 5,
+            order: { id: "o1", name: "Order 1b" },
+        });
+        expect(store.patchedRows.l1).toBe(1);
+    });
+
     it("leaves the grid's own delete to the grid", () => {
         store.setConnectionID("tab-1");
         store.setTableData([{ id: "b" }]);
