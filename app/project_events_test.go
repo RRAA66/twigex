@@ -364,6 +364,10 @@ func (fakeFieldDeleteStore) GetFieldParentInfo(string) (string, string, error) {
 
 func (fakeFieldDeleteStore) DeleteTableField(_, _, _, _ string) error { return nil }
 
+func (fakeFieldDeleteStore) GetRollupTables(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func TestDeletingAFieldPublishesItsIDNotAnyRows(t *testing.T) {
 	a, clients := changeApp([]string{"member"}, changeRoles{})
 	a.Store.Workspace = fakeFieldDeleteStore{a.Store.Workspace.(perUserRoleStore)}
@@ -379,6 +383,36 @@ func TestDeletingAFieldPublishesItsIDNotAnyRows(t *testing.T) {
 	}
 	if _, carriesRows := data["data"]; carriesRows {
 		t.Errorf("the change carries data it should not: %v", data["data"])
+	}
+}
+
+type fakeFieldReadersStore struct{ fakeFieldDeleteStore }
+
+func (fakeFieldReadersStore) GetRollupTables(_ context.Context, tableID string) ([]string, error) {
+	if tableID == "t-a" {
+		return []string{"t-parent"}, nil
+	}
+
+	return nil, nil
+}
+
+func TestDeletingAFieldRefreshesTheTablesWhoseRollupsOrLookupsReadIt(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeFieldReadersStore{fakeFieldDeleteStore{a.Store.Workspace.(perUserRoleStore)}}
+
+	if _, appErr := a.DeleteWorkspaceTableField(context.Background(), "ws-a", "t-a", "field-1", false, "", workspaceAdmin); appErr != nil {
+		t.Fatalf("DeleteWorkspaceTableField: %v", appErr)
+	}
+
+	var refreshed []any
+	for data := received(clients["member"]); data != nil; data = received(clients["member"]) {
+		if data["type"] == "stored_values_refreshed" {
+			refreshed = append(refreshed, data["table_id"])
+		}
+	}
+
+	if !slices.Contains(refreshed, any("t-parent")) {
+		t.Errorf("refreshed tables %v, want t-parent whose rollup read the deleted field", refreshed)
 	}
 }
 

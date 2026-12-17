@@ -5276,6 +5276,10 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_FIELD", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_id": fieldID, "linked_data": map[string]any{"parent_field_id": parentFieldID, "table_id": parentTableID}}})
 
+	// Rollups and lookups over the field now show nothing, so the screens of
+	// the tables that hold them read their rows again.
+	a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, nil)
+
 	return map[string]interface{}{
 		"parent_field_id": parentFieldID,
 		"table_id":        parentTableID,
