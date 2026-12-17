@@ -1378,3 +1378,31 @@ func TestRollupSourcesLeaveOutWhatTheUserCannotSee(t *testing.T) {
 		t.Fatalf("the clerk cannot read the lines table, so it should not be listed: %+v", sources)
 	}
 }
+
+// Which lines a member sees follows the orders they see, so reassigning an
+// order must bring its lines into or out of their grid without a reload.
+func TestAMembersLinesFollowAReassignedOrderLive(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	s.a.WorkspaceRoles = ownOrdersRoles{orders: s.orders}
+	member := createRealUser(t, s.a, "member", model.SystemUserRoleId)
+	s.addMember(member, "clerk")
+
+	hub := s.a.Server.NotificationHub
+	s.clients[member.ID] = &Client{hub: hub, user: member.ID, send: make(chan []byte, 100000)}
+	hub.clients[s.clients[member.ID]] = true
+
+	s.set(s.boss, s.orders, s.orderIDs[0], "assignee", member.ID)
+	held := map[string]grid{s.lines: s.load(member, s.lines), s.orders: s.load(member, s.orders)}
+	s.heard(member)
+
+	for _, step := range []struct{ name, order, assignee string }{
+		{"the member's order goes to the boss", s.orderIDs[0], s.boss.ID},
+		{"another order comes to the member", s.orderIDs[1], member.ID},
+	} {
+		s.set(s.boss, s.orders, step.order, "assignee", step.assignee)
+		s.apply(member, held, s.heard(member))
+		for tableID, rows := range held {
+			s.compare(step.name, member, tableID, rows, s.load(member, tableID))
+		}
+	}
+}

@@ -623,6 +623,32 @@ func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskI
 	if len(gained) > 0 {
 		a.publishProjectChange(ctx, projectChange{kind: "task_created", workspaceID: workspaceID, tableID: tableID, task: row, headers: headers, onlyUsers: gained})
 	}
+
+	changedHands := maps.Clone(lost)
+	maps.Copy(changedHands, gained)
+	if len(changedHands) > 0 {
+		a.publishLinesFollowing(ctx, workspaceID, tableID, changedHands)
+	}
+}
+
+// publishLinesFollowing has the users who came to see or stopped seeing a row
+// of tableID read its lines tables again, as the lines a user sees may follow
+// the parents they see.
+func (a *App) publishLinesFollowing(ctx context.Context, workspaceID, tableID string, users map[string]bool) {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to find the lines of a table whose row changed hands", "table_id", tableID, "error", err)
+		return
+	}
+
+	for _, r := range rules {
+		if r.LinesOfTableID != tableID || r.TableID == tableID {
+			continue
+		}
+
+		a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: r.TableID,
+			data: map[string]any{"fields": []string{}}, onlyUsers: users})
+	}
 }
 
 // ownRollups puts into task, a row as loadTaskRow gives it, its rollups as
