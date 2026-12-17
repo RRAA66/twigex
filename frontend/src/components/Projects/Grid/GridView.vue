@@ -2819,12 +2819,15 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
             : workspaces.value.find((t) => t.id === route.params.tid)?.headers || [];
 
         if (effectiveHeaders.length > 0 && base.length > 0) {
-            tableData.value = base.map((item) => normalizeTaskRow(item, effectiveHeaders));
+            const rows = base.map((item) => normalizeTaskRow(item, effectiveHeaders));
+
             if (props.isDialog) {
                 const selected = new Set(props.dialogSelectedIds);
 
-                tableData.value.forEach((row) => (row.itemSelected = selected.has(String(row.id))));
+                rows.forEach((row) => (row.itemSelected = selected.has(String(row.id))));
             }
+
+            tableData.value = rows;
 
             ensurePageUsers(tableData.value, effectiveHeaders);
         } else if (!props.isDialog || props.dialogSearch.trim()) {
