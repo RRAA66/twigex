@@ -571,6 +571,8 @@ func (a *App) ConvertLines(ctx context.Context, workspaceID, tableID string, req
 		a.indexAutoNumber(ctx, r.TableID, r.Rules)
 	}
 
+	a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, []string{})
+
 	c.preview.Took = time.Since(started).Milliseconds()
 
 	return &c.preview, nil

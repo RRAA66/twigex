@@ -1384,13 +1384,7 @@ func TestRollupSourcesLeaveOutWhatTheUserCannotSee(t *testing.T) {
 func TestAMembersLinesFollowAReassignedOrderLive(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, false)
 	s.a.WorkspaceRoles = ownOrdersRoles{orders: s.orders}
-	member := createRealUser(t, s.a, "member", model.SystemUserRoleId)
-	s.addMember(member, "clerk")
-
-	hub := s.a.Server.NotificationHub
-	s.clients[member.ID] = &Client{hub: hub, user: member.ID, send: make(chan []byte, 100000)}
-	hub.clients[s.clients[member.ID]] = true
-
+	member := s.onlineClerk("member")
 	s.set(s.boss, s.orders, s.orderIDs[0], "assignee", member.ID)
 	held := map[string]grid{s.lines: s.load(member, s.lines), s.orders: s.load(member, s.orders)}
 	s.heard(member)
@@ -1405,4 +1399,48 @@ func TestAMembersLinesFollowAReassignedOrderLive(t *testing.T) {
 			s.compare(step.name, member, tableID, rows, s.load(member, tableID))
 		}
 	}
+}
+
+// onlineClerk is another connected user with the clerk role.
+func (s *realtimeScene) onlineClerk(name string) model.User {
+	s.t.Helper()
+
+	user := createRealUser(s.t, s.a, name, model.SystemUserRoleId)
+	s.addMember(user, "clerk")
+
+	hub := s.a.Server.NotificationHub
+	s.clients[user.ID] = &Client{hub: hub, user: user.ID, send: make(chan []byte, 100000)}
+	hub.clients[s.clients[user.ID]] = true
+
+	return user
+}
+
+// Converting a table to lines changes which of its rows a member whose lines
+// follow their orders sees, so their grid must follow it without a reload.
+func TestAMembersGridFollowsATableConvertedToLines(t *testing.T) {
+	s := newRealtimeScene(t, 2, 0, false)
+	s.a.WorkspaceRoles = ownOrdersRoles{orders: s.orders}
+	member := s.onlineClerk("member")
+	s.set(s.boss, s.orders, s.orderIDs[0], "assignee", member.ID)
+
+	ctx := context.Background()
+	items := s.table("Items")
+	order := s.field(items, "link", s.orders, "Order", nil)
+	for i, orderID := range s.orderIDs {
+		item := s.task(items, fmt.Sprintf("Item %d", i+1))
+		if _, appErr := s.a.ChangeTaskLinks(ctx, s.ws, items, item, order, []string{orderID}, nil, s.boss, false); appErr != nil {
+			t.Fatalf("link item %d: %v", i+1, appErr)
+		}
+	}
+
+	held := map[string]grid{items: s.load(member, items)}
+	s.heard(member)
+
+	_, appErr := s.a.ConvertLines(ctx, s.ws, items, model.LinesConvertRequest{LinesOfTableID: s.orders, LinkField: order}, s.boss)
+	if appErr != nil {
+		t.Fatalf("convert lines: %v", appErr)
+	}
+
+	s.apply(member, held, s.heard(member))
+	s.compare("the items became lines", member, items, held[items], s.load(member, items))
 }
