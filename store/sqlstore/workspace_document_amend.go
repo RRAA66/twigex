@@ -232,6 +232,8 @@ func amendedValue(row *map[string]any, column string) any {
 // originalNumberTx is the number of the document the chain of amendments
 // started from, so that an amendment of X-1 is numbered X-2, not X-1-1. It is
 // the row's own number when the row is no amendment or the original is gone.
+// The original stays locked until the amendment is saved, so two amendments
+// of one chain at once do not take the same number.
 func originalNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, rowID, own string) (string, error) {
 	root := rowID
 	for range maxAmendments {
@@ -263,7 +265,7 @@ func originalNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, rowID, 
 	}
 
 	var number sql.NullString
-	err = tx.QueryRowContext(ctx, "SELECT "+column+" FROM "+table+" WHERE id = ? AND (deleted_at IS NULL OR deleted_at = 0)", root).Scan(&number)
+	err = tx.QueryRowContext(ctx, "SELECT "+column+" FROM "+table+" WHERE id = ? AND (deleted_at IS NULL OR deleted_at = 0) FOR UPDATE", root).Scan(&number)
 	if err == sql.ErrNoRows || (err == nil && number.String == "") {
 		return own, nil
 	}

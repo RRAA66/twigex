@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/model"
 )
@@ -270,5 +271,52 @@ func TestAnAmendedDocumentGetsCopiesOfItsFiles(t *testing.T) {
 
 	if got[amended.ID][0]["id"] == got["p1"][0]["id"] {
 		t.Error("the copy shares an attachment with the old row")
+	}
+}
+
+func TestTwoAmendmentsOfOneChainAtOnceGetTwoNumbers(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	cleanTables(t, "workspace_document_amendments")
+	mustExec(t, "UPDATE zz_inv SET number = 'INV-0001', name = 'INV-0001' WHERE id = 'p1'")
+	cancelled(t, w, "p1")
+
+	first, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cancelled(t, w, first.ID)
+
+	held, err := testDB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := held.Exec("SELECT id FROM zz_items FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+
+	names := make(chan string, 2)
+	for _, id := range []string{"p1", first.ID} {
+		go func() {
+			amended, err := w.AmendDocument(context.Background(), "ws", "t-inv", id, "u1", nil)
+			if err != nil {
+				names <- err.Error()
+				return
+			}
+
+			names <- amended.Name
+		}()
+	}
+
+	time.Sleep(time.Second)
+	if err := held.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	got := []string{<-names, <-names}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"INV-0001-2", "INV-0001-3"}) {
+		t.Errorf("amendments %v, want INV-0001-2 and INV-0001-3", got)
 	}
 }
