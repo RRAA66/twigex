@@ -583,6 +583,14 @@ func (a *App) rowScope(user model.User, workspaceID, tableID string) model.SQLFi
 // Written against the table aliased as main, with the owner column left
 // unqualified for the queries that read a single table.
 func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
+	if shared, ok := access.(*sharedAccess); ok {
+		return shared.scope(a, userID, tableID)
+	}
+
+	return a.scopeFilter(access, userID, tableID)
+}
+
+func (a *App) scopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
 	noMatch := model.SQLFilter{SQL: "1 = 0"}
 	if _, closed := access.(closedAccess); closed {
 		return noMatch

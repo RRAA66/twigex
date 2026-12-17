@@ -999,6 +999,34 @@ func TestEveryGridMatchesAReloadAfterAGridEdit(t *testing.T) {
 	s.settle("clerk edits a quantity", open)
 }
 
+// Two clerks online hold the same role, so they share the copy made for it:
+// each grid still matches what a reload shows its clerk.
+func TestEveryClerkOnlineMatchesAReloadAfterAGridEdit(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	second := createRealUser(t, s.a, "clerk2", model.SystemUserRoleId)
+	s.addMember(second, "clerk")
+
+	hub := s.a.Server.NotificationHub
+	s.clients[second.ID] = &Client{hub: hub, user: second.ID, send: make(chan []byte, 100000)}
+	hub.clients[s.clients[second.ID]] = true
+
+	open := s.open()
+	held := map[string]grid{s.lines: s.load(second, s.lines), s.orders: s.load(second, s.orders)}
+	s.heard(second)
+
+	s.set(s.boss, s.lines, s.lineIDs[0], s.price, "25")
+	s.set(s.boss, s.lines, s.lineIDs[1], s.qty, "5")
+	s.set(s.clerk, s.lines, s.lineIDs[0], s.qty, "3")
+	s.settle("edits with two clerks online", open)
+
+	changes := s.heard(second)
+	s.checkNothingHidden("the second clerk", changes)
+	s.apply(second, held, changes)
+	for tableID, rows := range held {
+		s.compare("the second clerk", second, tableID, rows, s.load(second, tableID))
+	}
+}
+
 // A product every line names gains one more line: only the product's own
 // rollups change, so the other lines are not sent again and no grid has to
 // read its rows again.
@@ -1032,6 +1060,31 @@ func TestALinkToARowAThousandRowsLinkToSendsOnlyWhatChanged(t *testing.T) {
 	if len(heard) > 6 {
 		t.Errorf("a link to the product sent %d changes, want the line and the product only", len(heard))
 	}
+}
+
+// A line's quantity changes its order's rollups and the calculations over
+// them, but not the order's name, so the other lines that look the name up
+// are not sent again.
+func TestAnEditSendsAgainOnlyTheRowsThatReadWhatItChanged(t *testing.T) {
+	s := newRealtimeScene(t, 1, 3, true)
+	orderName := s.field(s.lines, "calculations", "", "Order name", &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: s.orders}, {Type: "link", Value: s.order}, {Type: "source", Value: "name"}, {Type: "op", Value: "LOOKUP"},
+	}})
+	s.shown[s.lines] = append(s.shown[s.lines], orderName)
+	open := s.open()
+
+	s.set(s.boss, s.lines, s.lineIDs[0], s.qty, "4")
+
+	changes := s.heard(s.boss)
+	for _, change := range changes {
+		task, _ := change["task"].(map[string]any)
+		if change["table_id"] == s.lines && task != nil && task["id"] != s.lineIDs[0] {
+			t.Errorf("the line %v was sent again, though the order name it looks up did not change", task["name"])
+		}
+	}
+
+	s.apply(s.boss, open[s.boss.ID], changes)
+	s.settle("boss edits a quantity", open)
 }
 
 // A line joining an order changes a total the order stores, so the lines
