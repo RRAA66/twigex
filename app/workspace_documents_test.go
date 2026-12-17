@@ -467,3 +467,39 @@ func TestASetFieldRuleGivesTheDayTheBrowserShows(t *testing.T) {
 		})
 	}
 }
+
+type amendLinesStore struct {
+	*fakeDocumentStateStore
+	amended bool
+}
+
+func (f *amendLinesStore) GetLinesOf(context.Context, string, []string) ([]model.RowsDelete, error) {
+	return []model.RowsDelete{{TableID: "t-items", TaskIDs: []string{"item-1"}}}, nil
+}
+
+func (f *amendLinesStore) AmendDocument(ctx context.Context, workspaceID, tableID, taskID, userID string, files model.AttachmentCopier) (*model.DocumentRef, error) {
+	f.amended = true
+	return f.fakeDocumentStateStore.AmendDocument(ctx, workspaceID, tableID, taskID, userID, files)
+}
+
+type noCreateOnAccess struct {
+	openAccess
+	table string
+}
+
+func (n noCreateOnAccess) CanPerformRowAction(tableID, _, action string) bool {
+	return tableID != n.table || action != model.PermissionCreateTask
+}
+
+func TestAnAmendmentNeedsTheRightToAddItsLines(t *testing.T) {
+	a, base := taskWriteApp()
+	ws := &amendLinesStore{fakeDocumentStateStore: &fakeDocumentStateStore{fakeTaskWriteStore: base}}
+	a.Store.Workspace = ws
+	a.Store.Storage = &fakeFormStorageStore{}
+	a.WorkspaceRoles = fixedRoles{noCreateOnAccess{table: "t-items"}}
+
+	_, appErr := a.AmendDocument(context.Background(), "ws", "t-a", "task-1", workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusForbidden || ws.amended {
+		t.Errorf("got %v, amended %v; want 403 before the store copies the items", appErr, ws.amended)
+	}
+}

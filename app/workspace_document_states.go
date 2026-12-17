@@ -37,7 +37,7 @@ func (a *App) GetDocumentState(ctx context.Context, workspaceID, tableID, taskID
 }
 
 // AmendDocument makes a draft copy of a cancelled document, for whoever may
-// edit it and add rows to its table.
+// edit it and add rows to its table and to the tables of its lines.
 func (a *App) AmendDocument(ctx context.Context, workspaceID, tableID, taskID string, user model.User) (*model.DocumentRef, *model.AppError) {
 	if !a.canReadTable(ctx, user, workspaceID, tableID) ||
 		!a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionUpdateTask, model.PermissionUpdateTask) ||
@@ -46,6 +46,10 @@ func (a *App) AmendDocument(ctx context.Context, workspaceID, tableID, taskID st
 	}
 
 	if appErr := a.requireTaskAccess(user, workspaceID, tableID, taskID); appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := a.requireLinesCreate(ctx, user, workspaceID, tableID, taskID); appErr != nil {
 		return nil, appErr
 	}
 
@@ -139,4 +143,23 @@ func (a *App) MoveDocument(ctx context.Context, workspaceID, tableID, taskID, to
 
 	a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	return state, nil
+}
+
+func (a *App) requireLinesCreate(ctx context.Context, user model.User, workspaceID, tableID, taskID string) *model.AppError {
+	dbCtx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	lines, err := a.Store.Workspace.GetLinesOf(dbCtx, tableID, []string{taskID})
+	if err != nil {
+		tlog.Errorw("Failed to find the lines of a document to amend", "table_id", tableID, "task_id", taskID, "error", err)
+		return model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	for _, l := range lines {
+		if !a.CanPerformRowAction(user, workspaceID, l.TableID, model.PermissionCreateTask, model.PermissionCreateTask) {
+			return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+	}
+
+	return nil
 }
