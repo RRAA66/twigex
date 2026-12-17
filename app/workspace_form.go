@@ -162,7 +162,8 @@ func (a *App) UpdateForm(ctx context.Context, workspaceID, tableID, formID strin
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	if _, appErr := a.getTableForm(ctx, workspaceID, tableID, formID, user); appErr != nil {
+	current, appErr := a.getTableForm(ctx, workspaceID, tableID, formID, user)
+	if appErr != nil {
 		return nil, appErr
 	}
 
@@ -172,6 +173,22 @@ func (a *App) UpdateForm(ctx context.Context, workspaceID, tableID, formID strin
 
 	if appErr := a.validateForm(ctx, tableID, form, fields, "workspace.form_update_failed"); appErr != nil {
 		return nil, appErr
+	}
+
+	if !strings.EqualFold(form.Name, current.Name) {
+		exists, err := a.Store.Workspace.ViewExistsByName(tableID, form.Name)
+		if err != nil {
+			tlog.Errorw("Failed to check view name",
+				"workspace_id", workspaceID,
+				"table_id", tableID,
+				"error", err,
+			)
+			return nil, model.NewAppError("workspace.form_update_failed", http.StatusInternalServerError)
+		}
+
+		if exists {
+			return nil, model.NewAppError("workspace.view_already_exists", http.StatusConflict)
+		}
 	}
 
 	if appErr := a.checkFormDefaults(ctx, workspaceID, tableID, fields, user, "workspace.form_update_failed"); appErr != nil {
