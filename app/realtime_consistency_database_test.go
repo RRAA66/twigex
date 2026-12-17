@@ -738,6 +738,38 @@ func TestTheTableListCountsOnlyTheRowsAScopedMemberSees(t *testing.T) {
 	t.Fatal("the lines table was not listed")
 }
 
+func TestSortingOnALinkToAHiddenTableDoesNotOrderByItsNames(t *testing.T) {
+	s := newRealtimeScene(t, 3, 2, false)
+	roles := s.a.WorkspaceRoles.(*limitedRoles)
+	roles.orders = s.orderIDs
+
+	lineIDs := func(user model.User, direction string) []any {
+		table, appErr := s.a.GetFilteredTableData(context.Background(), s.ws, s.lines, "", model.FilterPayload{
+			Limit: 500,
+			Sort:  []model.SortParam{{Field: s.order, Direction: direction}},
+		}, user, false)
+		if appErr != nil {
+			s.t.Fatalf("GetFilteredTableData: %v", appErr)
+		}
+
+		var ids []any
+		for _, row := range table.DataBase {
+			ids = append(ids, row["id"])
+		}
+
+		return ids
+	}
+
+	if slices.Equal(lineIDs(s.boss, "asc"), lineIDs(s.boss, "desc")) {
+		t.Fatal("sorting on the link does not order the lines for someone who sees the orders")
+	}
+
+	roles.hideTable = s.orders
+	if got, reversed := lineIDs(s.clerk, "asc"), lineIDs(s.clerk, "desc"); !slices.Equal(got, reversed) {
+		t.Errorf("the clerk, who cannot see the orders, got %v ascending and %v descending, want the same order as the names must not decide it", got, reversed)
+	}
+}
+
 func TestEveryGridMatchesAReloadAfterAFormulaChanges(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()

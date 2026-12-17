@@ -3183,6 +3183,7 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 	filtered := len(filters.FlatFilters) > 0 || len(filters.Groups) > 0
 	if cErr == nil && (filtered || len(filters.Sort) > 0) {
 		headers = withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden)
+		filters = a.withoutUnseenLinkNames(ctx, user, workspaceID, headers, filters)
 		a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 	}
 
@@ -3846,6 +3847,7 @@ type gridQuery struct {
 	isColumn  func(string) bool
 	access    model.SQLFilter
 	filter    model.SQLFilter
+	sort      []model.SortParam
 
 	linkedSort map[string]string
 }
@@ -3873,7 +3875,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	offset := (page - 1) * limit
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort, rollupOrder(q.headers))
+	sortSQL := a.gridOrder(ctx, tableID, q.sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort, rollupOrder(q.headers))
 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -3985,6 +3987,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 	restricted := a.restrictedFieldsFor(user, workspaceID, tableID)
 	hidden := hiddenOnly(restricted)
 	headers := markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden), a.withKeptFields(ctx, tableID, restricted))
+	filters = a.withoutUnseenLinkNames(ctx, user, workspaceID, headers, filters)
 	if bad := filters.CheckFilters(headers); bad != nil {
 		return nil, filterConditionAppError(bad)
 	}
@@ -4008,6 +4011,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		isColumn:  columnSet(colTypes),
 		access:    a.rowScope(user, workspaceID, tableID),
 		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
+		sort:      filters.Sort,
 
 		linkedSort: linkSortExprs(headers, tableNames),
 	}, nil
@@ -5504,6 +5508,39 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 	filters.Sort = sorts
 
 	return filters
+}
+
+// withoutUnseenLinkNames leaves out the filters and sorts on a link field
+// whose linked table the user may not see, or whose names they may not read,
+// as ordering by those names would show how they compare.
+func (a *App) withoutUnseenLinkNames(ctx context.Context, user model.User, workspaceID string, headers []model.WorkspaceHeaders, filters model.FilterPayload) model.FilterPayload {
+	asked := map[string]bool{}
+	for _, f := range filters.FlatFilters {
+		asked[f.Field] = true
+	}
+
+	for _, g := range filters.Groups {
+		for _, f := range g.Filters {
+			asked[f.Field] = true
+		}
+	}
+
+	for _, s := range filters.Sort {
+		asked[s.Field] = true
+	}
+
+	unseen := map[string]bool{}
+	for _, h := range headers {
+		if !asked[h.Name] || h.ParentTableID == "" || h.SingleSelect {
+			continue
+		}
+
+		if !a.canReadTable(ctx, user, workspaceID, h.ParentTableID) || a.hiddenFieldsFor(user, workspaceID, h.ParentTableID)["name"] {
+			unseen[h.Name] = true
+		}
+	}
+
+	return withoutHiddenFilters(filters, unseen)
 }
 
 // A new row has no status yet, so only a move listed from any status can
