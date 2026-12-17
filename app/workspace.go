@@ -6868,6 +6868,9 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 	a.forgetRowFormulas(tableID, linkedTableID)
 	if fieldType == "calculations" && slices.Contains(a.rowFormulasOf(ctx, tableID), fieldName) {
 		a.refreshStoredValues(ctx, workspaceID, tableID, []string{fieldName})
+	} else if fieldType == "calculations" {
+		a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: tableID,
+			data: map[string]any{"fields": []string{}}})
 	}
 
 	return workspaceTableField, nil

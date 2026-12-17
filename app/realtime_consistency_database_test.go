@@ -696,6 +696,25 @@ func TestARenamedFieldReachesEveryoneWhoSeesItsTable(t *testing.T) {
 	}
 }
 
+func TestANewRollupFieldHasTheOrdersReadTheirRowsAgain(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	s.heard(s.boss)
+	s.heard(s.viewer)
+
+	s.field(s.orders, "calculations", "", "Prices", rollupOver(s.lines, s.linkBack(s.orders, s.lines), s.price, "SUM"))
+
+	for _, user := range []model.User{s.boss, s.viewer} {
+		var refreshed bool
+		for _, change := range s.heard(user) {
+			refreshed = refreshed || change["type"] == "stored_values_refreshed" && change["table_id"] == s.orders
+		}
+
+		if !refreshed {
+			t.Errorf("%s was not told to read the orders again after a rollup field was added", user.Username)
+		}
+	}
+}
+
 func TestEveryGridMatchesAReloadAfterAFormulaChanges(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	open := s.open()
