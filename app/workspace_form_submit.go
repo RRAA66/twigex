@@ -258,15 +258,26 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		}
 	}
 
-	var hidden []string
+	// The page never receives a field the role hides, so a rule watching one
+	// sees it empty there and must here, though its default is still stored.
+	seenByRules := maps.Clone(fields)
 	for name := range fields {
-		if !formFieldShown(name, fields, submitted) {
+		if restricted[name] == model.FieldAccessHidden {
+			delete(seenByRules, name)
+		}
+	}
+
+	var hidden []string
+	for name, f := range fields {
+		withSelf := maps.Clone(seenByRules)
+		withSelf[name] = f
+		if !formFieldShown(name, withSelf, submitted) {
 			hidden = append(hidden, name)
 		}
 	}
 
 	for name, f := range fileFields {
-		withFile := maps.Clone(fields)
+		withFile := maps.Clone(seenByRules)
 		withFile[name] = f
 		if !formFieldShown(name, withFile, submitted) {
 			delete(fileFields, name)

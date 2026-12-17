@@ -27,8 +27,10 @@ func validateFormConditions(fields []model.WorkspaceFormField) *model.AppError {
 	invalid := model.NewAppError("workspace.form_invalid_condition", http.StatusBadRequest)
 
 	rules := make(map[string]*model.VisibilityRule, len(fields))
+	byName := make(map[string]model.WorkspaceFormField, len(fields))
 	for _, f := range fields {
 		rules[f.HeaderName] = nil
+		byName[f.HeaderName] = f
 	}
 
 	for _, f := range fields {
@@ -38,6 +40,10 @@ func validateFormConditions(fields []model.WorkspaceFormField) *model.AppError {
 		}
 
 		if _, ok := rules[rule.TriggerField]; !ok || rule.TriggerField == f.HeaderName {
+			return invalid
+		}
+
+		if !canTriggerCondition(byName[rule.TriggerField]) {
 			return invalid
 		}
 
@@ -72,6 +78,12 @@ func validateFormConditions(fields []model.WorkspaceFormField) *model.AppError {
 	}
 
 	return nil
+}
+
+// canTriggerCondition is what the form builder offers to watch: a field the
+// form shows that is not a file or a calculation, which are never answered.
+func canTriggerCondition(f model.WorkspaceFormField) bool {
+	return f.Visible && !isFileField(f) && !isCalculationField(f)
 }
 
 // A field that is not shown has no value, so a rule watching it sees an empty

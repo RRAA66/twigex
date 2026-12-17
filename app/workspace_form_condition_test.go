@@ -163,3 +163,38 @@ func TestSubmitFormComparesLinksByID(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmitFormSeesARuleWatchingAFieldTheRoleHidesAsThePageDoes(t *testing.T) {
+	priority := formTextField("priority", false)
+	priority.DefaultValue = "High"
+	comment := shownWhen(formTextField("comment", true), "priority", "equals", "High")
+
+	a, ws, _ := submitApp(formTextField("name", false), priority, comment)
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"priority": model.FieldAccessHidden}}}
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
+		t.Fatalf("SubmitForm: %v, want the comment hidden as the page hides it, since the page has no priority", appErr)
+	}
+
+	if len(ws.created) != 1 {
+		t.Errorf("created %d rows, want 1", len(ws.created))
+	}
+}
+
+func TestFormConditionsRefuseTheTriggersTheBuilderForbids(t *testing.T) {
+	cases := map[string]model.WorkspaceFormField{
+		"a file field":      {HeaderName: "trigger", FieldType: "file", Visible: true},
+		"a calculation":     {HeaderName: "trigger", FieldType: "calculations", Visible: true},
+		"a field not shown": {HeaderName: "trigger", FieldType: "text"},
+	}
+
+	for name, trigger := range cases {
+		t.Run(name, func(t *testing.T) {
+			fields := []model.WorkspaceFormField{trigger, shownWhen(formTextField("notes", false), "trigger", "is_not_empty", "")}
+
+			if appErr := validateFormConditions(fields); appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Errorf("validateFormConditions: want 400, got %v", appErr)
+			}
+		})
+	}
+}
