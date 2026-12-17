@@ -888,6 +888,30 @@ describe("a rollup column", () => {
         expect(calculateRowValueForRow(unnamed, { billed: "14.5" })).toBe("14.5");
     });
 
+    it("shows a numeric rollup with two decimals, like other calculations", () => {
+        const rollupOf = (op) => ({
+            ...rollupHeader,
+            formula: {
+                type: "rollup",
+                name: "ROLLUP",
+                args: [
+                    { type: "table", value: "t" },
+                    { type: "link", value: "l" },
+                    { type: "source", value: "s" },
+                    { type: "op", value: op },
+                ],
+            },
+        });
+
+        for (const op of ["SUM", "AVERAGE", "MIN", "MAX"]) {
+            expect(formatCellValue("1512.5", rollupOf(op))).toBe("1512.50");
+            expect(formatCellValue("1377", rollupOf(op))).toBe("1377.00");
+        }
+
+        expect(formatCellValue("3", rollupOf("COUNT"))).toBe("3");
+        expect(formatCellValue("a, b", rollupOf("JOIN"))).toBe("a, b");
+    });
+
     it("leaves its total to the server", () => {
         expect(columnTotal(rollupHeader, [{ billed: "14.5" }, { billed: "3" }])).toBe("");
     });

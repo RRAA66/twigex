@@ -550,7 +550,25 @@ export const amountColumns = (headers) => {
     return new Set(headers.filter(readsDecimal).map(headerKey));
 };
 
+const NUMERIC_ROLLUP_OPS = ["SUM", "AVERAGE", "MIN", "MAX"];
+
+const isNumericRollup = (header) => {
+    const spec = normalizeFormulaSpec(header?.formula);
+
+    if (spec?.type !== "rollup") return false;
+
+    const op = (spec.args || []).find((a) => a?.type === "op");
+
+    return NUMERIC_ROLLUP_OPS.includes(String(op?.value || "").toUpperCase());
+};
+
 export const formatCellValue = (v, header) => {
+    // The server sends a rollup as text; a numeric one shows two decimals.
+    if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) {
+        if (isNumericRollup(header))
+            return roundDecimals(Number(v), shownDecimals(header)).toFixed(shownDecimals(header));
+    }
+
     if (v instanceof Date && !Number.isNaN(v.getTime())) {
         const dd = String(v.getDate()).padStart(2, "0");
         const mm = String(v.getMonth() + 1).padStart(2, "0");
