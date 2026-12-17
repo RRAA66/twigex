@@ -962,3 +962,79 @@ func TestOptionRowChangesFollowTheVisibleTableAndFieldTheOptionBelongsTo(t *test
 		t.Errorf("member whose role hides the field got %v", data)
 	}
 }
+
+// sharedRoleStore gives every member the same role, and counts the reads
+// that working out who hears of a change makes.
+type sharedRoleStore struct {
+	fakeScopedTaskStore
+	reads map[string]int
+}
+
+func (s sharedRoleStore) GetRoleNamesForUsers(_ context.Context, _ string, userIDs []string) (map[string][]string, error) {
+	out := make(map[string][]string, len(userIDs))
+	for _, id := range userIDs {
+		out[id] = []string{"role-clerk"}
+	}
+	return out, nil
+}
+
+func (s sharedRoleStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	s.reads["rules"]++
+	return nil, nil
+}
+
+func (s sharedRoleStore) RowsMatching(ctx context.Context, tableName string, ids []string, scope model.SQLFilter) (map[string]bool, error) {
+	s.reads["rows"]++
+	return s.fakeScopedTaskStore.RowsMatching(ctx, tableName, ids, scope)
+}
+
+// Members who hold the same role see a change alike, so the reads it takes do
+// not grow with how many of them are online.
+func TestATaskChangeReadsAsMuchForManyMembersOfARoleAsForOne(t *testing.T) {
+	readsFor := func(online int) map[string]int {
+		users := map[string]model.User{}
+		members := map[string]bool{}
+		hub := &Hub{clients: map[*Client]bool{}}
+		var clients []*Client
+		for i := range online {
+			id := fmt.Sprintf("clerk-%d", i)
+			users[id] = model.User{ID: id, Role: model.SystemUserRoleId}
+			members[id] = true
+			c := &Client{hub: hub, user: id, send: make(chan []byte, 4)}
+			hub.clients[c] = true
+			clients = append(clients, c)
+		}
+
+		reads := map[string]int{}
+		a := readAccessApp(&fakeReadAccessStore{})
+		a.Store = store.Store{User: fakeChangeUserStore{users: users}, Workspace: sharedRoleStore{
+			fakeScopedTaskStore: fakeScopedTaskStore{
+				fakeTaskRowStore: fakeTaskRowStore{
+					perUserRoleStore: perUserRoleStore{&fakeChangeWorkspaceStore{members: members}},
+					rows:             map[string]map[string]interface{}{"row-1": {"id": "row-1", "name": "Row"}},
+				},
+				visible: map[string]bool{"row-1": true},
+			},
+			reads: reads,
+		}}
+		a.Server.NotificationHub = hub
+		a.WorkspaceRoles = changeRoles{limits: map[string]map[string][]string{"clerk": {"t-tasks": {"row-1"}}}}
+
+		a.publishTaskRow(context.Background(), "task_updated", "ws-a", "t-tasks", "row-1")
+
+		for _, c := range clients {
+			if received(c) == nil {
+				t.Errorf("%s of %d online received nothing", c.user, online)
+			}
+		}
+
+		return reads
+	}
+
+	one, many := readsFor(1), readsFor(20)
+	for _, kind := range []string{"rules", "rows"} {
+		if many[kind] != one[kind] {
+			t.Errorf("%s reads with 20 members online = %d, with one = %d", kind, many[kind], one[kind])
+		}
+	}
+}

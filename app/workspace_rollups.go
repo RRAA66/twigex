@@ -413,6 +413,7 @@ func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before
 // calculations over rollups the change wrote again sends the rows whose
 // rollups read it too.
 func (a *App) publishRollupParents(ctx context.Context, workspaceID string, parents ...map[string][]string) {
+	ctx = withPublishAccess(ctx)
 	merged := map[string][]string{}
 	add := func(byTable map[string][]string) {
 		for tableID, ids := range byTable {

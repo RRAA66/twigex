@@ -27,7 +27,7 @@ func WithOriginClient(ctx context.Context, clientID string) context.Context {
 // change is already saved, and a client that moved away and cancelled its
 // request must not keep everyone else from hearing about it.
 func (a *App) eventCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	return a.dbCtx(context.WithoutCancel(ctx))
+	return a.dbCtx(context.WithoutCancel(withPublishAccess(ctx)))
 }
 
 func originClient(ctx context.Context) string {
@@ -69,8 +69,8 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 
-	recipients, ownTasksOnly, hiddenFields, rollupViews := a.projectChangeRecipients(ctx, change)
-	if len(recipients) == 0 {
+	audience := a.projectChangeRecipients(ctx, change)
+	if len(audience.recipients) == 0 {
 		return
 	}
 
@@ -94,49 +94,57 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		return
 	}
 
-	personal := make(map[string]bool, len(ownTasksOnly)+len(hiddenFields)+len(rollupViews))
-	for userID := range ownTasksOnly {
+	personal := make(map[string]bool, len(audience.ownTasksOnly)+len(audience.hiddenFields)+len(audience.rollupViews))
+	for userID := range audience.ownTasksOnly {
 		personal[userID] = true
 	}
 
-	for userID := range hiddenFields {
+	for userID := range audience.hiddenFields {
 		personal[userID] = true
 	}
 
-	for userID := range rollupViews {
+	for userID := range audience.rollupViews {
 		personal[userID] = true
 	}
 
-	hub.send(message, func(c *Client) bool { return recipients[c.user] && !personal[c.user] })
+	hub.send(message, func(c *Client) bool { return audience.recipients[c.user] && !personal[c.user] })
+
+	sameCopy := map[string][]string{}
+	for userID := range personal {
+		key := audience.copyOf[userID]
+		sameCopy[key] = append(sameCopy[key], userID)
+	}
 
 	// A user who sees only their own tasks in a linked table gets a copy
 	// whose links to others' tasks have no names, and one kept from some of
-	// the table's fields gets a copy without them.
-	for userID := range personal {
+	// the table's fields gets a copy without them. Users whose copies cannot
+	// differ share one.
+	for _, users := range sameCopy {
+		userID := users[0]
 		if change.task == nil {
-			data["fields"] = withoutHidden(change.data["fields"].([]string), hiddenFields[userID])
+			data["fields"] = withoutHidden(change.data["fields"].([]string), audience.hiddenFields[userID])
 			message, err := json.Marshal(model.WebsocketEvent{Event: model.NOTIFICATION_PROJECT_CHANGE, App: model.AppProjects, Data: data})
 			if err != nil {
 				tlog.Errorw("Failed to encode project change", "type", change.kind, "workspace_id", change.workspaceID, "error", err)
 				continue
 			}
 
-			hub.send(message, func(c *Client) bool { return c.user == userID })
+			hub.send(message, func(c *Client) bool { return slices.Contains(users, c.user) })
 			continue
 		}
 
 		task := maps.Clone(change.task)
-		if seesOwnOnly := ownTasksOnly[userID]; seesOwnOnly != nil {
+		if seesOwnOnly := audience.ownTasksOnly[userID]; seesOwnOnly != nil {
 			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
 		}
 
 		// The shared copy counts every linked row; this one counts those the
 		// user may see, and works out again the calculations that read them.
-		if access := rollupViews[userID]; access != nil {
+		if access := audience.rollupViews[userID]; access != nil {
 			a.ownRollups(withRollupAccess(ctx, access, userID), change.tableID, task)
 		}
 
-		stripHiddenValues([]map[string]interface{}{task}, hiddenFields[userID])
+		stripHiddenValues([]map[string]interface{}{task}, audience.hiddenFields[userID])
 		data["task"] = task
 
 		message, err := json.Marshal(model.WebsocketEvent{Event: model.NOTIFICATION_PROJECT_CHANGE, App: model.AppProjects, Data: data})
@@ -145,7 +153,7 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 			continue
 		}
 
-		hub.send(message, func(c *Client) bool { return c.user == userID })
+		hub.send(message, func(c *Client) bool { return slices.Contains(users, c.user) })
 	}
 }
 
@@ -158,16 +166,29 @@ func withoutHidden(fields []string, hidden map[string]bool) []string {
 	return slices.DeleteFunc(slices.Clone(fields), func(f string) bool { return hidden[f] })
 }
 
-// projectChangeRecipients returns who may hear of a change and, for the
-// recipients who see only their own tasks in a table the changed task links
-// to, which tables those are, so their copy hides the links to others' tasks.
-func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) (map[string]bool, map[string]func(string) model.SQLFilter, map[string]map[string]bool, map[string]interfaces.WorkspaceAccess) {
-	ownTasksOnly := map[string]func(string) model.SQLFilter{}
-	hiddenFields := map[string]map[string]bool{}
-	rollupViews := map[string]interfaces.WorkspaceAccess{}
+// changeAudience is who may hear of a change and, for the recipients who get
+// a copy of their own, what sets it apart: the tables the changed task links
+// to where they see only their own tasks, so their copy hides the links to
+// others' tasks, the fields kept from them, and the access their rollups are
+// worked out with. copyOf is the same for recipients whose copies are alike.
+type changeAudience struct {
+	recipients   map[string]bool
+	ownTasksOnly map[string]func(string) model.SQLFilter
+	hiddenFields map[string]map[string]bool
+	rollupViews  map[string]interfaces.WorkspaceAccess
+	copyOf       map[string]string
+}
+
+func (a *App) projectChangeRecipients(ctx context.Context, change projectChange) changeAudience {
+	audience := changeAudience{
+		recipients:   map[string]bool{},
+		ownTasksOnly: map[string]func(string) model.SQLFilter{},
+		hiddenFields: map[string]map[string]bool{},
+		rollupViews:  map[string]interfaces.WorkspaceAccess{},
+		copyOf:       map[string]string{},
+	}
 	members := a.connectedMembers(ctx, change.workspaceID)
 
-	recipients := make(map[string]bool)
 	var candidates []model.User
 	for _, user := range members {
 		if change.onlyUsers == nil || change.onlyUsers[user.ID] {
@@ -177,10 +198,10 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 
 	if change.tableID == "" {
 		for _, user := range candidates {
-			recipients[user.ID] = true
+			audience.recipients[user.ID] = true
 		}
 
-		return recipients, ownTasksOnly, hiddenFields, rollupViews
+		return audience
 	}
 
 	var rollups []tableRollup
@@ -191,14 +212,16 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 	}
 
 	shownTable := cmp.Or(change.optionOf, change.tableID)
-	inputs := a.buildAccessInputs(ctx, candidates, change.workspaceID)
+	copyTables := readTables(change.headers, rollups)
+	accessOf := a.membersAccess(ctx, candidates, change.workspaceID)
+	inScope := map[string]bool{}
 	for _, user := range candidates {
-		access := a.resolveAccess(inputs[user.ID])
+		access := accessOf[user.ID]
 		if len(access.VisibleTables([]model.WorkspaceTable{{ID: shownTable}})) == 0 {
 			continue
 		}
 
-		if change.task != nil && !a.taskInScope(ctx, change, access, user.ID) {
+		if change.task != nil && !a.taskInScope(ctx, change, access, user.ID, inScope) {
 			continue
 		}
 
@@ -207,22 +230,43 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			continue
 		}
 
-		recipients[user.ID] = true
+		audience.recipients[user.ID] = true
 		if (change.task != nil || namesFields(change)) && len(hidden) > 0 {
-			hiddenFields[user.ID] = hidden
+			audience.hiddenFields[user.ID] = hidden
 		}
 
 		if len(rollups) > 0 && a.rollupsDiffer(access, user.ID, rollups) {
-			rollupViews[user.ID] = access
+			audience.rollupViews[user.ID] = access
 		}
 
 		scoped := func(tableID string) bool { return len(access.RowScopes(tableID)) > 0 }
 		if change.task != nil && linksToOwnTasksOnly(change.headers, scoped) {
-			ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
+			audience.ownTasksOnly[user.ID] = func(tableID string) model.SQLFilter { return a.rowScopeFilter(access, user.ID, tableID) }
+		}
+
+		audience.copyOf[user.ID] = a.copyKey(access, user.ID, copyTables)
+	}
+
+	return audience
+}
+
+// readTables lists the tables whose rows a task's own copy reads: those its
+// links lead to and those its rollups read.
+func readTables(headers []model.WorkspaceHeaders, rollups []tableRollup) []string {
+	var tables []string
+	for _, h := range headers {
+		if h.LinkedID != "" && !h.SingleSelect && h.ParentTableID != "" {
+			tables = append(tables, h.ParentTableID)
 		}
 	}
 
-	return recipients, ownTasksOnly, hiddenFields, rollupViews
+	for _, r := range rollups {
+		tables = append(tables, r.spec.TableID)
+	}
+
+	slices.Sort(tables)
+
+	return slices.Compact(tables)
 }
 
 // connectedMembers returns the connected users who are members of the
@@ -262,8 +306,8 @@ func (a *App) connectedMembers(ctx context.Context, workspaceID string) []model.
 
 // The assignee travels with the change, so a user who sees only the tasks
 // assigned to them is decided from it; any other scope is checked against
-// the table.
-func (a *App) taskInScope(ctx context.Context, change projectChange, access interfaces.WorkspaceAccess, userID string) bool {
+// the table, once for each scope in inScope.
+func (a *App) taskInScope(ctx context.Context, change projectChange, access interfaces.WorkspaceAccess, userID string, inScope map[string]bool) bool {
 	scopes := access.RowScopes(change.tableID)
 	if len(scopes) == 0 {
 		return true
@@ -279,8 +323,19 @@ func (a *App) taskInScope(ctx context.Context, change projectChange, access inte
 		return true
 	}
 
-	taskID, _ := change.task["id"].(string)
-	tableName, err := a.Store.Workspace.GetTableName(change.tableID)
+	key := scopeKey(scope)
+	if seen, ok := inScope[key]; ok {
+		return seen
+	}
+
+	inScope[key] = a.rowInScope(ctx, change.tableID, change.task, scope)
+
+	return inScope[key]
+}
+
+func (a *App) rowInScope(ctx context.Context, tableID string, task map[string]any, scope model.SQLFilter) bool {
+	taskID, _ := task["id"].(string)
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil || taskID == "" {
 		return false
 	}
@@ -426,6 +481,7 @@ func (a *App) viewAudience(ctx context.Context, viewID string) (map[string]bool,
 // put it in place of the row they hold. Rows of single-select tables are
 // options, not tasks, so they go to everyone who can see the table.
 func (a *App) publishTaskRow(ctx context.Context, kind, workspaceID, tableID, taskID string) {
+	ctx = withPublishAccess(ctx)
 	a.publishRowChange(ctx, kind, workspaceID, tableID, taskID)
 	a.publishRollupParents(ctx, workspaceID, a.rollupParentsOf(ctx, tableID, []string{taskID}))
 }
@@ -480,9 +536,10 @@ func (a *App) scopedViewers(ctx context.Context, workspaceID, tableID string, ta
 	}
 
 	members := a.connectedMembers(ctx, workspaceID)
-	inputs := a.buildAccessInputs(ctx, members, workspaceID)
+	accessOf := a.membersAccess(ctx, members, workspaceID)
+	matched := map[string]map[string]bool{}
 	for _, user := range members {
-		access := a.resolveAccess(inputs[user.ID])
+		access := accessOf[user.ID]
 		if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 || len(access.RowScopes(tableID)) == 0 {
 			continue
 		}
@@ -492,10 +549,16 @@ func (a *App) scopedViewers(ctx context.Context, workspaceID, tableID string, ta
 			continue
 		}
 
-		visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, taskIDs, scope)
-		if err != nil {
-			tlog.Warnw("Failed to check who sees a changed task", "table_id", tableID, "user_id", user.ID, "error", err)
-			continue
+		visible, ok := matched[scopeKey(scope)]
+		if !ok {
+			var err error
+			visible, err = a.Store.Workspace.RowsMatching(ctx, tableName, taskIDs, scope)
+			if err != nil {
+				tlog.Warnw("Failed to check who sees a changed task", "table_id", tableID, "user_id", user.ID, "error", err)
+				continue
+			}
+
+			matched[scopeKey(scope)] = visible
 		}
 
 		for id := range visible {
