@@ -106,13 +106,16 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	engine := a.tableCalculationsOf(a.withRollupViewer(dbCtx, user, workspaceID), tableID)
+	viewerCtx := a.withRollupViewer(dbCtx, user, workspaceID)
+	engine := a.tableCalculationsOf(viewerCtx, tableID)
 	cols, _, _ := footerColumns(q, engine)
 	if len(cols) == 0 {
 		return map[string]any{}, nil
 	}
 
-	totals, err := a.footerTotalsOf(dbCtx, q, cols, engine)
+	totals, err := a.keptFooterOf(viewerCtx, tableID, q, engine, func() (map[string]any, error) {
+		return a.footerTotalsOf(dbCtx, q, cols, engine)
+	})
 	if err != nil {
 		if !clientLeft(ctx) {
 			tlog.Errorw("Failed to total a grid's columns", "workspace_id", workspaceID, "table_id", tableID, "error", err)
@@ -122,6 +125,34 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	}
 
 	return totals, nil
+}
+
+// keptFooterOf is the footer kept from an earlier request that read the same
+// rows, fields and rollups as the viewer under ctx, or one worked out by work.
+// A footer whose calculations read the clock changes without a write, so it
+// is always worked out.
+func (a *App) keptFooterOf(ctx context.Context, tableID string, q *gridQuery, engine *tableCalculations, work func() (map[string]any, error)) (map[string]any, error) {
+	if engine != nil && slices.ContainsFunc(engine.calcs, tableCalculation.readsTheClock) {
+		return work()
+	}
+
+	viewer, _ := ctx.Value(rollupViewerKey{}).(*rollupViewer)
+	tables := []string{tableID}
+	var rollups []any
+	if engine != nil {
+		for _, r := range engine.rollups {
+			tables = append(tables, r.spec.TableID)
+			rollups = append(rollups, viewer.sees(r.spec), a.rollupScope(viewer, r.spec.TableID))
+		}
+	}
+
+	hidden := slices.Sorted(maps.Keys(q.hidden))
+	key, err := a.footers.key(tables, []any{q.headers, hidden, q.access, q.filter, rollups})
+	if err != nil {
+		return work()
+	}
+
+	return a.footers.get(key, work)
 }
 
 // footerTotalsOf totals in the database the columns whose values are stored,

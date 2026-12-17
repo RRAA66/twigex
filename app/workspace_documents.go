@@ -369,6 +369,8 @@ func (a *App) storeRowFormulas(ctx context.Context) error {
 // again, and the viewers of the tables whose totals, rollups or lookups read
 // it, directly or through others, as what those show may have changed too.
 func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tableID string, fields []string) {
+	a.footers.tableWritten(tableID)
+
 	if a.Server.NotificationHub == nil {
 		return
 	}

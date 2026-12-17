@@ -49,6 +49,7 @@ type App struct {
 	// rowFormulas holds each table's row formulas by table id.
 	rowFormulas           sync.Map
 	rowFormulasGeneration atomic.Int64
+	footers               footerCache
 	agentReplies          agentReplyRegistry
 	testAgentProvider     agents.Provider
 	testAgentTools        []agentTool

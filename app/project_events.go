@@ -61,6 +61,8 @@ type projectChange struct {
 // system admins, and members of the workspace, directly or through a group,
 // whose roles show them the table.
 func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
+	a.footers.tableWritten(change.tableID, change.optionOf)
+
 	hub := a.Server.NotificationHub
 	if hub == nil {
 		return
@@ -433,6 +435,8 @@ func (a *App) publishTaskRow(ctx context.Context, kind, workspaceID, tableID, ta
 // publishRowChange publishes one row; the rows whose rollups read it are not
 // sent, so that a rollup's own update does not start another.
 func (a *App) publishRowChange(ctx context.Context, kind, workspaceID, tableID, taskID string) {
+	a.footers.tableWritten(tableID)
+
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 
@@ -515,6 +519,8 @@ func (a *App) scopedViewers(ctx context.Context, workspaceID, tableID string, ta
 // those who saw it before the change, before, are told to drop it, and those
 // who see it only now are sent it as a task they have not seen.
 func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskID string, before map[string]bool) {
+	a.footers.tableWritten(tableID)
+
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 

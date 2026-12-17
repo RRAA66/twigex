@@ -125,6 +125,12 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		}
 	}
 
+	footerAfterWrite := func() error {
+		a.footers.tableWritten(invoices)
+
+		return footerOf(model.FilterPayload{})()
+	}
+
 	paid := model.FilterPayload{FlatFilters: []model.Filter{{Field: status, Operator: "is", Value: "Paid", OperatorBetween: "AND"}}}
 	large := model.FilterPayload{FlatFilters: []model.Filter{{Field: amount, Operator: "greater_than", Value: "5000", OperatorBetween: "AND"}}}
 	searched := model.FilterPayload{FlatFilters: []model.Filter{{Field: "name", Operator: "contains", Value: "Row 0001", OperatorBetween: "AND"}}}
@@ -149,6 +155,7 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		{"search by name", perfBudgets.search, rowsOf(invoices, searched)},
 		{"footer totals", perfBudgets.footer, footerOf(model.FilterPayload{})},
 		{"footer totals filtered", perfBudgets.footerFiltered, footerOf(large)},
+		{"footer after a write", perfBudgets.footer, footerAfterWrite},
 		{"link picker search", perfBudgets.picker, rowsOf(customers, searched)},
 	}
 
