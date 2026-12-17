@@ -7065,37 +7065,8 @@ func (w *workspaceRepository) StreamTableRows(ctx context.Context, tableName str
 	}
 
 	defer rows.Close()
-	columns, err := rows.Columns()
-	if err != nil {
-		return err
-	}
 
-	values := make([]interface{}, len(columns))
-	ptrs := make([]interface{}, len(columns))
-	for i := range values {
-		ptrs[i] = &values[i]
-	}
-
-	for rows.Next() {
-		if err := rows.Scan(ptrs...); err != nil {
-			return err
-		}
-
-		row := make(map[string]interface{}, len(columns))
-		for i, col := range columns {
-			if b, ok := values[i].([]byte); ok {
-				row[col] = string(b)
-			} else {
-				row[col] = values[i]
-			}
-		}
-
-		if err := fn(row); err != nil {
-			return err
-		}
-	}
-
-	return rows.Err()
+	return handOverRows(rows, fn)
 }
 
 // GetTableRowsPage returns the first limit of a table's rows that match

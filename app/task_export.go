@@ -66,6 +66,7 @@ type TaskExport struct {
 	columns    []string
 	labels     []string
 	orderSQL   string
+	byDueDate  bool
 	loc        *time.Location
 	dateLayout string
 	tableNames map[string]string
@@ -95,9 +96,7 @@ func (a *App) PrepareTaskExport(ctx context.Context, workspaceIDs []string, user
 	// One order runs on every table in the report, so only the columns every
 	// task table has can be sorted on.
 	export.orderSQL = buildSortSQL(filters.Sort, func(name string) bool { return taskReportSortable[name] }, nil, nil, nil)
-	if export.orderSQL == buildSortSQL(nil, nil, nil, nil, nil) {
-		export.orderSQL = "ORDER BY main.due_date IS NULL, main.due_date, main.created_at, main.id"
-	}
+	export.byDueDate = export.orderSQL == buildSortSQL(nil, nil, nil, nil, nil)
 
 	seen := map[string]bool{}
 	for _, c := range taskReportColumns {
@@ -262,14 +261,22 @@ func (e *TaskExport) WriteCSV(ctx context.Context, w io.Writer, flush func()) er
 			return nil
 		}
 
-		err := e.a.Store.Workspace.StreamTableRows(ctx, t.table.Name, t.filter, e.orderSQL, func(row map[string]interface{}) error {
+		add := func(row map[string]interface{}) error {
 			chunk = append(chunk, row)
 			if len(chunk) < taskExportChunk {
 				return nil
 			}
 
 			return send()
-		})
+		}
+
+		var err error
+		if e.byDueDate {
+			err = e.a.Store.Workspace.StreamTasksByDueDate(ctx, t.table.Name, t.filter, add)
+		} else {
+			err = e.a.Store.Workspace.StreamTableRows(ctx, t.table.Name, t.filter, e.orderSQL, add)
+		}
+
 		if err == nil {
 			err = send()
 		}
