@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -224,5 +225,46 @@ func TestATextExpressionIsSortedAsTextNotByItsLeadingNumber(t *testing.T) {
 
 	if !calculated("num") || calculated("join") || calculated("pick") {
 		t.Errorf("num %v, join %v, pick %v; want true, false, false", calculated("num"), calculated("join"), calculated("pick"))
+	}
+}
+
+func TestAFooterWorksTheFilledDatesOutOncePerRowNotPerColumn(t *testing.T) {
+	q, engine, stream := footerFixture()
+	engine.read["pick"] = true
+	base := engine.calcs[slices.IndexFunc(engine.calcs, func(f tableCalculation) bool { return f.name == "amount" })]
+	for _, name := range []string{"double", "triple", "quad"} {
+		engine.calcs = append(engine.calcs, tableCalculation{name: name, spec: base.spec, ast: base.ast})
+		q.headers = append(q.headers, model.WorkspaceHeaders{Name: name, HeaderUsage: "calculations"})
+	}
+
+	engine.meta.Links = map[string]string{"pick": "L"}
+	engine.meta.LinkedTables = map[string]model.LinkedTableMeta{"L": {SingleSelect: true}}
+
+	inputs := 0
+	engine.options = func(string, string) (string, bool) {
+		inputs++
+		return "", false
+	}
+
+	rows, emptyDates := 0, 0
+	counted := func(fn func(map[string]any) error) error {
+		return stream(func(row map[string]any) error {
+			row["pick"] = "x"
+			rows++
+			if row["due"] == nil {
+				emptyDates++
+			}
+
+			return fn(row)
+		})
+	}
+
+	cols, _, dates := footerColumns(q, engine)
+	if _, err := footerTotals(counted, cols, engine, dates); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := rows + emptyDates; inputs > want {
+		t.Errorf("rows were worked out %d times, want at most %d: one pass per row and one more for an empty date", inputs, want)
 	}
 }

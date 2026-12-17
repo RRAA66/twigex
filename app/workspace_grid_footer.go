@@ -329,6 +329,17 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 	total := func(row map[string]any) {
 		var text map[string]string
 		var results map[string]any
+		var filled map[string]any
+		filledWorked := false
+		datesFilled := func() map[string]any {
+			if !filledWorked {
+				filled = engine.runWithDatesFilled(row, dates)
+				filledWorked = true
+			}
+
+			return filled
+		}
+
 		for _, c := range cols {
 			if c.unsupported || c.settled || c.inSQL && totalledInSQL(row[c.name]) {
 				continue
@@ -351,7 +362,7 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 				text, results = engine.run(row, engine.input(row))
 			}
 
-			c.addCalculated(engine, row, text, results, dates)
+			c.addCalculated(text, results, datesFilled)
 		}
 	}
 
@@ -395,7 +406,7 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 	return totals, nil
 }
 
-func (c *footerColumn) addCalculated(engine *tableCalculations, row map[string]any, text map[string]string, results map[string]any, dates []string) {
+func (c *footerColumn) addCalculated(text map[string]string, results map[string]any, datesFilled func() map[string]any) {
 	value, ok := text[c.name]
 	if c.calc.spec.Type == "expression" {
 		if !ok {
@@ -407,7 +418,7 @@ func (c *footerColumn) addCalculated(engine *tableCalculations, row map[string]a
 			c.holdsDates = true
 		}
 
-		c.checkFilledDates(engine, row, dates)
+		c.checkFilledDates(datesFilled)
 
 		if returnsText(c.calc.ast) {
 			c.holdsText = true
@@ -448,11 +459,20 @@ func (c *footerColumn) addCalculated(engine *tableCalculations, row map[string]a
 // checkFilledDates decides whether the column holds dates with every date
 // field filled in, so that a column whose rows all have an empty date is
 // still known to hold dates, which are not added up.
-func (c *footerColumn) checkFilledDates(engine *tableCalculations, row map[string]any, dates []string) {
+func (c *footerColumn) checkFilledDates(datesFilled func() map[string]any) {
 	if c.holdsDates {
 		return
 	}
 
+	results := datesFilled()
+	if _, isDate := results[c.name].(time.Time); isDate {
+		c.holdsDates = true
+	}
+}
+
+// runWithDatesFilled works a row out with its empty date fields filled in. It
+// gives nil when no date is empty.
+func (c *tableCalculations) runWithDatesFilled(row map[string]any, dates []string) map[string]any {
 	filled := false
 	copied := make(map[string]any, len(row))
 	for k, v := range row {
@@ -467,13 +487,12 @@ func (c *footerColumn) checkFilledDates(engine *tableCalculations, row map[strin
 	}
 
 	if !filled {
-		return
+		return nil
 	}
 
-	_, results := engine.run(copied, engine.input(copied))
-	if _, isDate := results[c.name].(time.Time); isDate {
-		c.holdsDates = true
-	}
+	_, results := c.run(copied, c.input(copied))
+
+	return results
 }
 
 // footerColumns picks the columns that get a footer and the table columns
