@@ -431,7 +431,7 @@ func (a *App) publishRollupParents(ctx context.Context, workspaceID string, pare
 
 	for _, tableID := range slices.Sorted(maps.Keys(merged)) {
 		if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && (len(engine.lookups()) > 0 || len(engine.fromRollups()) > 0) {
-			add(a.rollupParentsOf(ctx, tableID, merged[tableID]))
+			add(a.rollupParentsOfDerived(ctx, tableID, engine, merged[tableID]))
 		}
 	}
 
@@ -445,6 +445,59 @@ func (a *App) publishRollupParents(ctx context.Context, workspaceID string, pare
 			a.publishRowChange(ctx, "task_updated", workspaceID, tableID, id)
 		}
 	}
+}
+
+// rollupParentsOfDerived finds the rows whose rollups or lookups read a field
+// of the given rows that a change to their linked rows may write again: a
+// calculation, rollup or lookup, or a field the table's rules keep. A row
+// that reads only what people type there, such as a name, shows nothing new.
+func (a *App) rollupParentsOfDerived(ctx context.Context, tableID string, engine *tableCalculations, rowIDs []string) map[string][]string {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read the rules of a table whose rollups a change affects", "table_id", tableID, "error", err)
+		return a.rollupParentsOf(ctx, tableID, rowIDs)
+	}
+
+	var fields []string
+	if engine != nil {
+		for _, f := range engine.calcs {
+			fields = append(fields, f.name)
+		}
+
+		for _, r := range engine.rollups {
+			fields = append(fields, r.name)
+		}
+	}
+
+	for _, r := range rules {
+		if r.TableID != tableID {
+			continue
+		}
+
+		for _, total := range r.Rules.Totals {
+			fields = append(fields, total.TargetField)
+		}
+
+		for _, fetch := range r.Rules.FetchFrom {
+			fields = append(fields, fetch.Field)
+		}
+
+		for _, set := range r.Rules.SetFields {
+			fields = append(fields, set.Field)
+		}
+
+		if r.Rules.NameFrom != nil {
+			fields = append(fields, "name")
+		}
+	}
+
+	parents, err := a.Store.Workspace.GetRollupParentsReading(ctx, tableID, rowIDs, fields)
+	if err != nil {
+		tlog.Warnw("Failed to find the rows whose rollups a change affects", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	return parents
 }
 
 // rollupText shows a rollup's value: a number to two decimals at most, a SUM

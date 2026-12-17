@@ -1062,6 +1062,31 @@ func TestALinkToARowAThousandRowsLinkToSendsOnlyWhatChanged(t *testing.T) {
 	}
 }
 
+// A line's quantity changes its order's rollups and the calculations over
+// them, but not the order's name, so the other lines that look the name up
+// are not sent again.
+func TestAnEditSendsAgainOnlyTheRowsThatReadWhatItChanged(t *testing.T) {
+	s := newRealtimeScene(t, 1, 3, true)
+	orderName := s.field(s.lines, "calculations", "", "Order name", &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: s.orders}, {Type: "link", Value: s.order}, {Type: "source", Value: "name"}, {Type: "op", Value: "LOOKUP"},
+	}})
+	s.shown[s.lines] = append(s.shown[s.lines], orderName)
+	open := s.open()
+
+	s.set(s.boss, s.lines, s.lineIDs[0], s.qty, "4")
+
+	changes := s.heard(s.boss)
+	for _, change := range changes {
+		task, _ := change["task"].(map[string]any)
+		if change["table_id"] == s.lines && task != nil && task["id"] != s.lineIDs[0] {
+			t.Errorf("the line %v was sent again, though the order name it looks up did not change", task["name"])
+		}
+	}
+
+	s.apply(s.boss, open[s.boss.ID], changes)
+	s.settle("boss edits a quantity", open)
+}
+
 // A line joining an order changes a total the order stores, so the lines
 // that look that total up are sent again.
 func TestEveryGridMatchesAReloadAfterALineJoinsAnOrderItsLinesLookUp(t *testing.T) {

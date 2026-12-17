@@ -208,8 +208,11 @@ func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string,
 		return
 	}
 
+	documents := rules[i].LinesOfTableID
+	engine := a.tableCalculationsOf(ctx, documents)
 	for _, parent := range slices.Compact(slices.Sorted(maps.Values(parents))) {
-		a.publishTaskRow(ctx, "task_updated", workspaceID, rules[i].LinesOfTableID, parent)
+		a.publishRowChange(ctx, "task_updated", workspaceID, documents, parent)
+		a.publishRollupParents(ctx, workspaceID, a.rollupParentsOfDerived(ctx, documents, engine, []string{parent}))
 	}
 }
 
