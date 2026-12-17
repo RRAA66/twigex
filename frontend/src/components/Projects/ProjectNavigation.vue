@@ -539,12 +539,20 @@ const goToPath = (path) => {
 };
 
 watch(
-    () => route.params.id,
-    (newWorkspaceId) => {
+    [() => route.params.id, () => route.name],
+    ([newWorkspaceId]) => {
         if (route.name === "project-folder" && newWorkspaceId) {
-            // Skip if this workspace is already selected, prevents double fetch
-            // when selectWorkspace() itself pushes to project-folder
-            if (selectedWorkspace.value?.id === newWorkspaceId) return;
+            // Skip if this workspace is already selected and its tree loaded, prevents
+            // double fetch when selectWorkspace() itself pushes to project-folder. A
+            // table page opened directly leaves the tree unloaded for the folder page
+            // another tab's delete sends it to.
+            if (
+                selectedWorkspace.value?.id === newWorkspaceId &&
+                workspaceStore.getWorkspaceFolders.length
+            ) {
+                return;
+            }
+
             if (workspaces.value.length > 0) {
                 const workspace = workspaces.value.find((ws) => ws.id === newWorkspaceId);
 
