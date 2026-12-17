@@ -54,7 +54,10 @@ export function navigationChanges(ctx) {
         workspaceTables.value = workspaceTables.value.filter((t) => String(t.id) !== String(delId));
 
         if (route.params.tid === delId) {
-            router.push({ name: "project-folder", params: { id: fromSocket.workspace_id } });
+            router.push({
+                name: "project-folder",
+                params: { id: fromSocket.workspace_id, fid: fromSocket.workspace_id },
+            });
         }
     }
 

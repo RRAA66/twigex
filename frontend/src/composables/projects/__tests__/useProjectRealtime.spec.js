@@ -516,6 +516,14 @@ describe("useProjectRealtime", () => {
         expect(router.currentRoute.value.params.id).toBe("w1");
     });
 
+    it("leaves a deleted table for the workspace's root folder, which lists the other tables", async () => {
+        store.setWorkspaceTables([{ id: "t1" }, { id: "t2" }]);
+        deliver(change({ type: "DELETE_TABLE", delete_id: "t1" }));
+        await flushPromises();
+
+        expect(router.currentRoute.value.params.fid).toBe("w1");
+    });
+
     it("stays on the open table when another table is deleted", async () => {
         store.setWorkspaceTables([{ id: "t1" }, { id: "t2" }]);
         deliver(change({ type: "DELETE_TABLE", delete_id: "t2" }));
