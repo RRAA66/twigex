@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/csv"
@@ -176,10 +177,18 @@ func (a *App) GetWorkspaceApps(ctx context.Context, workspaceID string, user mod
 	filter := a.newAppSectionFilter(user)
 	filter.usable[workspaceID] = true
 
+	canUpdate := a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp)
+
 	visible := make([]model.WorkspaceApp, 0, len(apps))
 	for _, app := range apps {
 		if access.AppVisible(app.ID) {
 			app.Sections = filter.sections(app.Sections)
+			if !canUpdate {
+				for i, s := range app.Sections {
+					s.WorkspaceID = cmp.Or(s.WorkspaceID, app.WorkspaceID)
+					app.Sections[i].Fields = a.fieldsForUser(ctx, user, s)
+				}
+			}
 			visible = append(visible, app)
 		}
 	}
@@ -231,9 +240,7 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 
 		if usable {
 			needs[s.ID] = sectionDependencies(s, withWorkspace)
-			s.Fields = usableSectionFields(slices.Clone(s.Fields), a.restrictedFieldsFor(*user, s.WorkspaceID, s.TableID))
-			unseen := a.unseenLinkFields(ctx, *user, s)
-			s.Fields = slices.DeleteFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool { return unseen[f.HeaderName] })
+			s.Fields = a.fieldsForUser(ctx, *user, s)
 			kept = append(kept, s)
 		} else {
 			dropped[s.ID] = true
@@ -249,6 +256,14 @@ func (a *App) sectionsForUser(ctx context.Context, user *model.User, app *model.
 	}
 
 	return kept, false
+}
+
+func (a *App) fieldsForUser(ctx context.Context, user model.User, s model.WorkspaceAppSection) []model.WorkspaceAppSectionField {
+	fields := usableSectionFields(slices.Clone(s.Fields), a.restrictedFieldsFor(user, s.WorkspaceID, s.TableID))
+	s.Fields = fields
+	unseen := a.unseenLinkFields(ctx, user, s)
+
+	return slices.DeleteFunc(fields, func(f model.WorkspaceAppSectionField) bool { return unseen[f.HeaderName] })
 }
 
 func addsRowsWithStatus(s model.WorkspaceAppSection) bool {

@@ -221,3 +221,30 @@ func TestGetWorkspaceApp_WithoutUpdateAppGivesWhatFillingNeeds(t *testing.T) {
 		t.Fatalf("sections = %v, want both", got)
 	}
 }
+
+func TestGetWorkspaceApps_LeavesOutFieldsTheRoleHides(t *testing.T) {
+	ws := &countingAppListStore{fakeAppVisibilityStore: &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		apps: []model.WorkspaceApp{{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{{
+			ID: "s1", WorkspaceID: "ws1", TableID: "t1", SectionType: "form",
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "name", Label: "Name", Visible: true},
+				{HeaderName: "cost_price", Label: "Cost", Visible: true},
+			},
+		}}}},
+		workspaceMembers: map[string]bool{"u1": true},
+	}}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"cost_price": model.FieldAccessHidden}}}
+
+	apps, appErr := a.GetWorkspaceApps(context.Background(), "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetWorkspaceApps: %v", appErr)
+	}
+
+	fields := apps[0].Sections[0].Fields
+	if len(fields) != 1 || fields[0].HeaderName != "name" {
+		t.Errorf("fields = %+v, want only name", fields)
+	}
+}
