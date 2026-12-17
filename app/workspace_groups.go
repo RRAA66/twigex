@@ -102,6 +102,7 @@ func (a *App) detachProjectWorkspaceGroup(workspaceID, groupID string) *model.Ap
 // The built-in "assignee" column on main task tables isn't stored in
 // workspace_fields, so it's cleared separately from the custom person fields.
 func (a *App) clearAllPersonFields(rt model.WorkspaceTable, userID string) {
+	ctx := context.Background()
 	fieldNames := []string{}
 	// Built-in assignee column only exists on main task tables
 	if !rt.SingleSelect && rt.ParentTableID == "" {
@@ -111,7 +112,7 @@ func (a *App) clearAllPersonFields(rt model.WorkspaceTable, userID string) {
 	customFields, _ := a.Store.Workspace.GetPersonFieldNamesForTable(rt.ID)
 	fieldNames = append(fieldNames, customFields...)
 	for _, fieldName := range fieldNames {
-		_ = a.Store.Workspace.ClearAssigneeByUserID(rt.Name, fieldName, userID)
+		_ = a.Store.Workspace.ClearAssigneeByUserID(ctx, rt.Name, fieldName, userID)
 	}
 }
 

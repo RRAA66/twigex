@@ -362,7 +362,7 @@ func (fakeFieldDeleteStore) GetFieldParentInfo(string) (string, string, error) {
 	return "field-in-other-table", "t-other", nil
 }
 
-func (fakeFieldDeleteStore) DeleteTableField(_, _, _, _ string) error { return nil }
+func (fakeFieldDeleteStore) DeleteTableField(_ context.Context, _, _, _, _ string) error { return nil }
 
 func (fakeFieldDeleteStore) GetRollupTables(context.Context, string) ([]string, error) {
 	return nil, nil
@@ -846,7 +846,7 @@ func TestAnExpressionThatCannotWorkIsRefusedWithWhatTheEditorSays(t *testing.T) 
 
 type fakeRuledFieldDeleteStore struct{ fakeFieldDeleteStore }
 
-func (fakeRuledFieldDeleteStore) DeleteTableField(_, _, _, _ string) error {
+func (fakeRuledFieldDeleteStore) DeleteTableField(_ context.Context, _, _, _, _ string) error {
 	return fmt.Errorf("delete: %w", model.ErrFieldUsedByRules)
 }
 
@@ -865,7 +865,7 @@ func TestDeletingAFieldATableRuleUsesIsAConflict(t *testing.T) {
 
 type fakeMissingFieldDeleteStore struct{ fakeFieldDeleteStore }
 
-func (fakeMissingFieldDeleteStore) DeleteTableField(_, _, _, _ string) error {
+func (fakeMissingFieldDeleteStore) DeleteTableField(_ context.Context, _, _, _, _ string) error {
 	return model.ErrFieldNotFound
 }
 

@@ -67,7 +67,7 @@ func setupHistory(t *testing.T) *workspaceRepository {
 func TestALineEditKeepsOldAndNewValues(t *testing.T) {
 	w := setupHistory(t)
 
-	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "15", "15", true, false, false, model.RowWriteGuard{}, "u1"); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-items", "l1", "amount", "15", "15", true, false, false, model.RowWriteGuard{}, "u1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,7 +97,7 @@ func TestAParentKeepsTheLinesItGainsAndLoses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := w.DeleteTaskTx("t-items", "zz_items", "u2", false, []string{"l2"}, nil); err != nil {
+	if _, err := w.DeleteTaskTx(context.Background(), "t-items", "zz_items", "u2", false, []string{"l2"}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -151,7 +151,7 @@ func TestNoHistoryWithoutAUserOrADocument(t *testing.T) {
 
 	w, _ = setupDocuments(t, false)
 	cleanTables(t, "activity")
-	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "15", "15", true, false, false, model.RowWriteGuard{}, "u1"); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-items", "l1", "amount", "15", "15", true, false, false, model.RowWriteGuard{}, "u1"); err != nil {
 		t.Fatal(err)
 	}
 

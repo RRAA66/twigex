@@ -67,7 +67,7 @@ func (w *workspaceRepository) RenameTaskAndKanbanSectionTx(workspaceID, tableID,
 
 // CreateTask inserts a task and sets fields, columns the caller has checked,
 // in the same transaction, so the task is never seen without them.
-func (w *workspaceRepository) CreateTask(workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error) {
+func (w *workspaceRepository) CreateTask(ctx context.Context, workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error) {
 	var tableName string
 	if err := w.Db.QueryRow(`SELECT name FROM workspace_tables WHERE workspace_id = ? AND id = ?`, workspaceID, tableID).Scan(&tableName); err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func (w *workspaceRepository) CreateTask(workspaceID, tableID, name, userID, par
 
 	args = append(args, taskID)
 
-	tx, err := w.Db.BeginTx(context.Background(), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +115,6 @@ func (w *workspaceRepository) CreateTask(workspaceID, tableID, name, userID, par
 		}
 	}
 
-	ctx := context.Background()
 	doc := w.newDocSave()
 	if err = doc.add(ctx, tx, tableID, taskID, columns...); err != nil {
 		return nil, err
@@ -210,8 +209,7 @@ func (w *workspaceRepository) CreateTx(workspaceID, userID, name, description, p
 // UpdateTaskTx updates a task field and conditionally syncs kanban sections/colors in one transaction.
 // The row's document is locked first and worked out again after; the guard
 // is checked once the row is locked.
-func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error) {
-	ctx := context.Background()
+func (w *workspaceRepository) UpdateTaskTx(ctx context.Context, workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error) {
 	// Read committed, so the checks below and the document's totals read
 	// what an earlier save committed while this one waited for its lock.
 	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -789,7 +787,7 @@ func (w *workspaceRepository) TableHasColumn(tableName, column string) (bool, er
 	return count > 0, nil
 }
 
-func (w *workspaceRepository) CreateMemberToTask(workspaceID string, tableID string, taskID string, userID string, fieldName string) error {
+func (w *workspaceRepository) CreateMemberToTask(ctx context.Context, workspaceID string, tableID string, taskID string, userID string, fieldName string) error {
 	var tableName string
 	if err := w.Db.QueryRow(
 		"SELECT name FROM workspace_tables WHERE workspace_id = ? AND id = ?",
@@ -807,7 +805,6 @@ func (w *workspaceRepository) CreateMemberToTask(workspaceID string, tableID str
 		return err
 	}
 
-	ctx := context.Background()
 	doc := w.newDocSave()
 	if t, err := doc.table(ctx, w.Db, tableID); err != nil || t == nil {
 		if err != nil {
@@ -4163,8 +4160,7 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 	return true, nil
 }
 
-func (w *workspaceRepository) DeleteTableField(workspaceID string, tableID string, fieldID string, parentFieldID string) error {
-	ctx := context.Background()
+func (w *workspaceRepository) DeleteTableField(ctx context.Context, workspaceID string, tableID string, fieldID string, parentFieldID string) error {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return err
@@ -4339,8 +4335,7 @@ func (w *workspaceRepository) GetJunctionTablesForMainTable(tableID string) ([]s
 // clears what pointed at each of them.
 // The documents the tasks belong to are locked first, and a deleted line's
 // parent is worked out again.
-func (w *workspaceRepository) DeleteTaskTx(tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
-	ctx := context.Background()
+func (w *workspaceRepository) DeleteTaskTx(ctx context.Context, tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
 	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err
@@ -4447,7 +4442,7 @@ func deleteTaskTx(tx *sql.Tx, table string, isSingleSelect bool, taskID string, 
 	return nil
 }
 
-func (w *workspaceRepository) DeleteTable(workspaceID string, tableID string, deletedAt int64) ([]map[string]interface{}, error) {
+func (w *workspaceRepository) DeleteTable(ctx context.Context, workspaceID string, tableID string, deletedAt int64) ([]map[string]interface{}, error) {
 	tx, err := w.Db.Begin()
 	if err != nil {
 		return nil, err
@@ -4455,7 +4450,7 @@ func (w *workspaceRepository) DeleteTable(workspaceID string, tableID string, de
 
 	defer tx.Rollback()
 
-	if err := tableInRulesTx(context.Background(), tx, tableID); err != nil {
+	if err := tableInRulesTx(ctx, tx, tableID); err != nil {
 		return nil, err
 	}
 
@@ -7864,7 +7859,7 @@ func (w *workspaceRepository) GetPersonFieldNamesForTable(tableID string) ([]str
 	return names, rows.Err()
 }
 
-func (w *workspaceRepository) ClearAssigneeByUserID(tableName, fieldName, userID string) error {
+func (w *workspaceRepository) ClearAssigneeByUserID(ctx context.Context, tableName, fieldName, userID string) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {
 		return err
@@ -7875,7 +7870,6 @@ func (w *workspaceRepository) ClearAssigneeByUserID(tableName, fieldName, userID
 		return err
 	}
 
-	ctx := context.Background()
 	var tableID string
 	if err := w.Db.QueryRowContext(ctx, `SELECT id FROM workspace_tables WHERE name = ?`, tableName).Scan(&tableID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err

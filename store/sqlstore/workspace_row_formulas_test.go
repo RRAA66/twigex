@@ -79,7 +79,7 @@ func TestASaveStoresTheRowFormulasOfATableWithoutRulesAndARollupReadsThem(t *tes
 	w := setupRowFormulas(t)
 
 	for id, amount := range map[string]string{"i1": "5.25", "i2": "2"} {
-		_, err := w.UpdateTaskTx("ws", "t-i", id, "amount", amount, amount, false, false, false, model.RowWriteGuard{}, "u1")
+		_, err := w.UpdateTaskTx(context.Background(), "ws", "t-i", id, "amount", amount, amount, false, false, false, model.RowWriteGuard{}, "u1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +116,7 @@ func TestASaveStoresTheRowFormulasOfATableWithoutRulesAndARollupReadsThem(t *tes
 func TestANewRowStoresItsRowFormulas(t *testing.T) {
 	w := setupRowFormulas(t)
 
-	row, err := w.CreateTask("ws", "t-i", "invoice i9", "u1", "", "i9", time.Now().Unix(), map[string]any{"amount": "7"})
+	row, err := w.CreateTask(context.Background(), "ws", "t-i", "invoice i9", "u1", "", "i9", time.Now().Unix(), map[string]any{"amount": "7"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestANewRowStoresItsRowFormulas(t *testing.T) {
 func TestEveryRowOfATableWithoutRulesIsSortedAndFilteredByItsStoredRowFormula(t *testing.T) {
 	w := setupRowFormulas(t)
 	for id, amount := range map[string]string{"i1": "1", "i2": "5", "i4": "1.5"} {
-		if _, err := w.UpdateTaskTx("ws", "t-i", id, "amount", amount, amount, false, false, false, model.RowWriteGuard{}, ""); err != nil {
+		if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-i", id, "amount", amount, amount, false, false, false, model.RowWriteGuard{}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -204,7 +204,7 @@ func TestASaveEndsWhenTwoLookupsReadEachOtherThroughStoredCalculations(t *testin
 
 	saved := make(chan error, 1)
 	go func() {
-		_, err := w.UpdateTaskTx("ws", "t-c", "c1", "mark", "x", "x", false, false, false, model.RowWriteGuard{}, "u1")
+		_, err := w.UpdateTaskTx(context.Background(), "ws", "t-c", "c1", "mark", "x", "x", false, false, false, model.RowWriteGuard{}, "u1")
 		saved <- err
 	}()
 

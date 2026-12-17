@@ -4,6 +4,7 @@
 package sqlstore
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ func TestAnInjectedColumnNameNeverReachesTheTable(t *testing.T) {
 
 	w := &workspaceRepository{Db: testDB}
 	for _, field := range []string{"name` = 'injected', `name", "assignee` = '', `name"} {
-		if err := w.ClearAssigneeByUserID("zz_test_identifier", field, "u1"); err == nil {
+		if err := w.ClearAssigneeByUserID(context.Background(), "zz_test_identifier", field, "u1"); err == nil {
 			t.Errorf("clearing %q ran; want it refused", field)
 		}
 	}

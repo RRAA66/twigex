@@ -74,7 +74,7 @@ func (f *fakeTaskWriteStore) GetMemberUserIDs(_ context.Context, _ string, ids [
 
 // CreateMemberToTask counts the write and then fails, so a test sees whether
 // the checks let an assignment through without faking what follows it.
-func (f *fakeTaskWriteStore) CreateMemberToTask(_, _, _, _, _ string) error {
+func (f *fakeTaskWriteStore) CreateMemberToTask(_ context.Context, _, _, _, _, _ string) error {
 	f.writes++
 	return errors.New("stop after the write")
 }
@@ -95,7 +95,7 @@ func (f *fakeTaskWriteStore) GetTaskFieldValue(_, taskID, field string) (string,
 	return "a task", nil
 }
 
-func (f *fakeTaskWriteStore) CreateTask(_, _, _, _, _, _ string, _ int64, fields map[string]any) (*map[string]interface{}, error) {
+func (f *fakeTaskWriteStore) CreateTask(_ context.Context, _, _, _, _, _, _ string, _ int64, fields map[string]any) (*map[string]interface{}, error) {
 	f.writes++
 	f.created = fields
 	return nil, errors.New("stop after the write")
@@ -132,7 +132,7 @@ func (f *fakeTaskWriteStore) GetSingleSelectOptions(_ context.Context, _ string,
 	return out, nil
 }
 
-func (f *fakeTaskWriteStore) UpdateTaskTx(_, _, _, _, _ string, value interface{}, _, _, _ bool, _ model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
+func (f *fakeTaskWriteStore) UpdateTaskTx(_ context.Context, _, _, _, _, _ string, value interface{}, _, _, _ bool, _ model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
 	f.writes++
 	f.written = value
 	return &map[string]interface{}{}, nil
@@ -564,7 +564,7 @@ type kanbanSyncStore struct {
 	synced bool
 }
 
-func (k *kanbanSyncStore) CreateTask(_, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
+func (k *kanbanSyncStore) CreateTask(_ context.Context, _, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
 	return &map[string]interface{}{"id": "task-1"}, nil
 }
 

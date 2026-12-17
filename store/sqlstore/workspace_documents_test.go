@@ -115,7 +115,7 @@ func cell(t *testing.T, table, id, field string) string {
 }
 
 func setAmount(w *workspaceRepository, line, amount string) error {
-	_, err := w.UpdateTaskTx("ws", "t-items", line, "amount", amount, amount, true, false, false, model.RowWriteGuard{}, "")
+	_, err := w.UpdateTaskTx(context.Background(), "ws", "t-items", line, "amount", amount, amount, true, false, false, model.RowWriteGuard{}, "")
 	return err
 }
 
@@ -146,7 +146,7 @@ func TestALineEditSavesItsParent(t *testing.T) {
 func TestDeletingALineSavesItsParent(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 
-	if _, err := w.DeleteTaskTx("t-items", "zz_items", "", false, []string{"l2"}, nil); err != nil {
+	if _, err := w.DeleteTaskTx(context.Background(), "t-items", "zz_items", "", false, []string{"l2"}, nil); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 
@@ -159,13 +159,13 @@ func TestAFieldTheRulesKeepIsRefused(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 
 	for _, field := range []string{"net", "number"} {
-		_, err := w.UpdateTaskTx("ws", "t-inv", "p1", field, "5", "5", true, false, false, model.RowWriteGuard{}, "")
+		_, err := w.UpdateTaskTx(context.Background(), "ws", "t-inv", "p1", field, "5", "5", true, false, false, model.RowWriteGuard{}, "")
 		if !errors.Is(err, model.ErrFieldKeptByRules) {
 			t.Errorf("edit of %s: %v, want ErrFieldKeptByRules", field, err)
 		}
 	}
 
-	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}, ""); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-inv", "p1", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Errorf("edit of a field the rules leave alone: %v", err)
 	}
 }
@@ -174,7 +174,7 @@ func TestAParentAddedInTheGridIsNumbered(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 
 	for i, id := range []string{"p3", "p4"} {
-		if _, err := w.CreateTask("ws", "t-inv", "New", "u1", "", id, 1, nil); err != nil {
+		if _, err := w.CreateTask(context.Background(), "ws", "t-inv", "New", "u1", "", id, 1, nil); err != nil {
 			t.Fatalf("create %s: %v", id, err)
 		}
 
@@ -216,7 +216,7 @@ func TestARowOfATableOutsideDocumentsIsNumberedAndNamedInTheGrid(t *testing.T) {
 	}
 
 	for id, name := range map[string]string{"p3": "", "p4": "Typed"} {
-		if _, err := w.CreateTask("ws", "t-inv", name, "u1", "", id, 1, nil); err != nil {
+		if _, err := w.CreateTask(context.Background(), "ws", "t-inv", name, "u1", "", id, 1, nil); err != nil {
 			t.Fatalf("create %s: %v", id, err)
 		}
 	}
@@ -240,7 +240,7 @@ func TestAFetchAndANameFromALinkFillARowOfATableOutsideDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := w.CreateTask("ws", "t-items", "", "u1", "", "l5", 1, nil); err != nil {
+	if _, err := w.CreateTask(context.Background(), "ws", "t-items", "", "u1", "", "l5", 1, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -276,7 +276,7 @@ func TestATableOutsideDocumentsIsSavedAsBefore(t *testing.T) {
 		t.Errorf("net %q, want no totals for unmarked lines", got)
 	}
 
-	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "net", "5", "5", true, false, false, model.RowWriteGuard{}, ""); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-inv", "p1", "net", "5", "5", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Errorf("edit of net on an unmarked table: %v", err)
 	}
 }
@@ -286,23 +286,23 @@ func TestTheGuardIsCheckedWithTheRowLocked(t *testing.T) {
 	mustExec(t, "UPDATE zz_items SET status = 'open' WHERE id = 'l1'")
 	mustExec(t, "INSERT INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES ('k1', 'ws', 't-items', 'l1', 'amount', 1)")
 
-	_, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{RespectLocks: true}, "")
+	_, err := w.UpdateTaskTx(context.Background(), "ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{RespectLocks: true}, "")
 	if !errors.Is(err, model.ErrFieldLocked) {
 		t.Errorf("edit of a locked field: %v, want ErrFieldLocked", err)
 	}
 
-	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{}, ""); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-items", "l1", "amount", "1", "1", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Errorf("edit anyway: %v", err)
 	}
 
 	from := "done"
-	_, err = w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}, "")
+	_, err = w.UpdateTaskTx(context.Background(), "ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}, "")
 	if !errors.Is(err, model.ErrRowChanged) {
 		t.Errorf("move from a status the row no longer has: %v, want ErrRowChanged", err)
 	}
 
 	from = "open"
-	if _, err := w.UpdateTaskTx("ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}, ""); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-items", "l1", "status", "closed", "closed", true, false, false, model.RowWriteGuard{StatusFrom: &from}, ""); err != nil {
 		t.Errorf("move from the row's status: %v", err)
 	}
 }
@@ -412,7 +412,7 @@ func TestAnAppSubmissionTotalsBlankLinesToZero(t *testing.T) {
 		t.Errorf("net %q, want 0 over a line without an amount, as apps stored it", got)
 	}
 
-	if _, err := w.CreateTask("ws", "t-inv", "Grid", "u1", "", "p8", 1, nil); err != nil {
+	if _, err := w.CreateTask(context.Background(), "ws", "t-inv", "Grid", "u1", "", "p8", 1, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -539,7 +539,7 @@ func TestASetFieldRuleSetsTheDateOnEverySaveOfADraft(t *testing.T) {
 	}
 
 	mustExec(t, "UPDATE zz_inv SET due_date = '2020-01-01' WHERE id = 'p2'")
-	if _, err := w.UpdateTaskTx("ws", "t-inv", "p2", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}, ""); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-inv", "p2", "name", "Renamed", "Renamed", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -555,12 +555,12 @@ func TestASetFieldRuleSetsTheDateOnEverySaveOfADraft(t *testing.T) {
 		t.Errorf("p2 due %q once l3 is its line, want 2026-01-31", got)
 	}
 
-	_, err := w.UpdateTaskTx("ws", "t-inv", "p1", "due_date", "2026-05-05", "2026-05-05", true, false, false, model.RowWriteGuard{}, "")
+	_, err := w.UpdateTaskTx(context.Background(), "ws", "t-inv", "p1", "due_date", "2026-05-05", "2026-05-05", true, false, false, model.RowWriteGuard{}, "")
 	if !errors.Is(err, model.ErrFieldKeptByRules) {
 		t.Errorf("edit of the due date a rule sets: %v, want ErrFieldKeptByRules", err)
 	}
 
-	if _, err := w.UpdateTaskTx("ws", "t-inv", "p1", "start_date", "2026-01-02", "2026-01-02", true, false, false, model.RowWriteGuard{}, ""); err != nil {
+	if _, err := w.UpdateTaskTx(context.Background(), "ws", "t-inv", "p1", "start_date", "2026-01-02", "2026-01-02", true, false, false, model.RowWriteGuard{}, ""); err != nil {
 		t.Errorf("edit of the start date no rule sets: %v", err)
 	}
 
@@ -600,7 +600,7 @@ func TestASetFieldRuleKeepsTheDateOfATableOutsideDocuments(t *testing.T) {
 		t.Errorf("l1 due %q after its amount became 1, want 2026-01-02", got)
 	}
 
-	if _, err := w.CreateTask("ws", "t-items", "New", "u1", "", "l9", 1, map[string]any{"due_date": "2030-01-01"}); err != nil {
+	if _, err := w.CreateTask(context.Background(), "ws", "t-items", "New", "u1", "", "l9", 1, map[string]any{"due_date": "2030-01-01"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -608,7 +608,7 @@ func TestASetFieldRuleKeepsTheDateOfATableOutsideDocuments(t *testing.T) {
 		t.Errorf("a new row's due %q with no amount, want the rule's blank over the date sent", got)
 	}
 
-	_, err := w.UpdateTaskTx("ws", "t-items", "l1", "due_date", "2026-05-05", "2026-05-05", true, false, false, model.RowWriteGuard{}, "")
+	_, err := w.UpdateTaskTx(context.Background(), "ws", "t-items", "l1", "due_date", "2026-05-05", "2026-05-05", true, false, false, model.RowWriteGuard{}, "")
 	if !errors.Is(err, model.ErrFieldKeptByRules) {
 		t.Errorf("edit of the due date a rule sets: %v, want ErrFieldKeptByRules", err)
 	}

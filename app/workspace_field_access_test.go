@@ -256,7 +256,7 @@ type lockOnCreateStore struct {
 
 func (l *lockOnCreateStore) GetTableColumnTypes(string) ([]*sql.ColumnType, error) { return nil, nil }
 
-func (l *lockOnCreateStore) CreateTask(_, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
+func (l *lockOnCreateStore) CreateTask(_ context.Context, _, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
 	return &map[string]interface{}{}, nil
 }
 
@@ -289,11 +289,11 @@ func (h *hiddenRowStore) savedRow() *map[string]interface{} {
 	return &map[string]interface{}{"id": "task-1", "name": "Task", "cost": "900"}
 }
 
-func (h *hiddenRowStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool, _ model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
+func (h *hiddenRowStore) UpdateTaskTx(_ context.Context, _, _, _, _, _ string, _ interface{}, _, _, _ bool, _ model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
 	return h.savedRow(), nil
 }
 
-func (h *hiddenRowStore) CreateTask(_, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
+func (h *hiddenRowStore) CreateTask(_ context.Context, _, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
 	return h.savedRow(), nil
 }
 

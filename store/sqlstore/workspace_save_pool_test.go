@@ -135,11 +135,11 @@ func within(t *testing.T, limit time.Duration, work func() error) {
 // the amount to n+1.
 func saveDocument(w *workspaceRepository, n int) error {
 	invoice, line := fmt.Sprint("pp", n), fmt.Sprint("lp", n)
-	if _, err := w.CreateTask("ws", "t-inv", "", "u1", "", invoice, 1, nil); err != nil {
+	if _, err := w.CreateTask(context.Background(), "ws", "t-inv", "", "u1", "", invoice, 1, nil); err != nil {
 		return fmt.Errorf("create %s: %w", invoice, err)
 	}
 
-	if _, err := w.CreateTask("ws", "t-items", "Line", "u1", "", line, 1, map[string]any{"amount": n}); err != nil {
+	if _, err := w.CreateTask(context.Background(), "ws", "t-items", "Line", "u1", "", line, 1, map[string]any{"amount": n}); err != nil {
 		return fmt.Errorf("create %s: %w", line, err)
 	}
 
@@ -189,7 +189,7 @@ func TestEverySaveOfADocumentWorksOnOneConnection(t *testing.T) {
 			return fmt.Errorf("refresh: %w", err)
 		}
 
-		if _, err := w.DeleteTaskTx("t-items", "zz_items", "u1", false, []string{"l2"}, nil); err != nil {
+		if _, err := w.DeleteTaskTx(context.Background(), "t-items", "zz_items", "u1", false, []string{"l2"}, nil); err != nil {
 			return fmt.Errorf("delete: %w", err)
 		}
 
@@ -264,7 +264,7 @@ func TestParallelSavesOfARowFormulaFinishWithFewConnections(t *testing.T) {
 		for n := range saves {
 			wg.Go(func() {
 				line := fmt.Sprint("lp", n)
-				if _, err := w.CreateTask("ws", "t-items", "Line", "u1", "", line, 1, map[string]any{"amount": n}); err != nil {
+				if _, err := w.CreateTask(context.Background(), "ws", "t-items", "Line", "u1", "", line, 1, map[string]any{"amount": n}); err != nil {
 					errs <- err
 					return
 				}

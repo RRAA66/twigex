@@ -95,7 +95,7 @@ func TestDeleteTableFieldTakesTheColumnOutOfApps(t *testing.T) {
 	w := seedFieldDeleteTables(t)
 	seedFieldDeleteApp(t)
 
-	if err := w.DeleteTableField("w1", "inv", "f-note", ""); err != nil {
+	if err := w.DeleteTableField(context.Background(), "w1", "inv", "f-note", ""); err != nil {
 		t.Fatalf("DeleteTableField note: %v", err)
 	}
 
@@ -136,7 +136,7 @@ func TestDeleteTableFieldRefusesAColumnATableRuleUses(t *testing.T) {
 		{"inv", "f-amount"}, {"line", "f-qty"}, {"inv", "f-num"}, {"inv", "f-cmail"}, {"inv", "f-customer"},
 		{"cust", "f-email"}, {"inv", "f-days"}, {"line", "f-inv"}, {"other", "f-other-note"},
 	} {
-		if err := w.DeleteTableField("w1", f.table, f.id, ""); !errors.Is(err, model.ErrFieldUsedByRules) {
+		if err := w.DeleteTableField(context.Background(), "w1", f.table, f.id, ""); !errors.Is(err, model.ErrFieldUsedByRules) {
 			t.Errorf("%s: err %v, want ErrFieldUsedByRules", f.id, err)
 		}
 	}
@@ -147,7 +147,7 @@ func TestDeleteTableFieldRefusesAColumnATableRuleUses(t *testing.T) {
 
 	for _, id := range []string{"f-note", "f-other-email"} {
 		table := map[string]string{"f-note": "inv", "f-other-email": "other"}[id]
-		if err := w.DeleteTableField("w1", table, id, ""); err != nil {
+		if err := w.DeleteTableField(context.Background(), "w1", table, id, ""); err != nil {
 			t.Errorf("%s no rule uses: %v", id, err)
 		}
 	}
@@ -159,7 +159,7 @@ func TestDeleteTableFieldChecksTheLinkedFieldItTakes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := w.DeleteTableField("w1", "inv", "f-note", "f-inv"); !errors.Is(err, model.ErrFieldUsedByRules) {
+	if err := w.DeleteTableField(context.Background(), "w1", "inv", "f-note", "f-inv"); !errors.Is(err, model.ErrFieldUsedByRules) {
 		t.Errorf("err %v, want ErrFieldUsedByRules for the lines link deleted with it", err)
 	}
 }
@@ -220,15 +220,15 @@ func TestAppSkipsAndCleansFieldsOfDeletedColumns(t *testing.T) {
 func TestDeleteTableFieldOfAMissingOrDeletedFieldIsNotFound(t *testing.T) {
 	w := seedFieldDeleteTables(t)
 
-	if err := w.DeleteTableField("w1", "inv", "f-nope", ""); !errors.Is(err, model.ErrFieldNotFound) {
+	if err := w.DeleteTableField(context.Background(), "w1", "inv", "f-nope", ""); !errors.Is(err, model.ErrFieldNotFound) {
 		t.Fatalf("missing field: %v", err)
 	}
 
-	if err := w.DeleteTableField("w1", "inv", "f-note", ""); err != nil {
+	if err := w.DeleteTableField(context.Background(), "w1", "inv", "f-note", ""); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := w.DeleteTableField("w1", "inv", "f-note", ""); !errors.Is(err, model.ErrFieldNotFound) {
+	if err := w.DeleteTableField(context.Background(), "w1", "inv", "f-note", ""); !errors.Is(err, model.ErrFieldNotFound) {
 		t.Fatalf("deleted twice: %v", err)
 	}
 }

@@ -48,7 +48,7 @@ func TestARowsCalculationsReadTheDateAndNameItsSaveWorksOut(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := w.CreateTask("ws", "t-items", "", "u1", "", "l9", 1, map[string]any{"amount": "5"}); err != nil {
+	if _, err := w.CreateTask(context.Background(), "ws", "t-items", "", "u1", "", "l9", 1, map[string]any{"amount": "5"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,7 +103,7 @@ func TestATableTheRulesUseIsNotDeleted(t *testing.T) {
 
 	refused := func(tableID string, want model.TableUsedByRulesError) {
 		t.Helper()
-		_, err := w.DeleteTable("ws", tableID, 5)
+		_, err := w.DeleteTable(context.Background(), "ws", tableID, 5)
 		var used *model.TableUsedByRulesError
 		if !errors.As(err, &used) || *used != want {
 			t.Errorf("delete %s: %v, want it refused naming %+v", tableID, err, want)
@@ -131,7 +131,7 @@ func TestATableTheRulesUseIsNotDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := w.DeleteTable("ws", "t-inv", 5); err != nil {
+	if _, err := w.DeleteTable(context.Background(), "ws", "t-inv", 5); err != nil {
 		t.Errorf("delete of a table no rule uses: %v", err)
 	}
 }
@@ -152,7 +152,7 @@ func TestARowIsNamedAfterItsDropdownsOption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := w.CreateTask("ws", "t-items", "", "u1", "", "l9", 1, map[string]any{"kind": "o1"}); err != nil {
+	if _, err := w.CreateTask(context.Background(), "ws", "t-items", "", "u1", "", "l9", 1, map[string]any{"kind": "o1"}); err != nil {
 		t.Fatal(err)
 	}
 

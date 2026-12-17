@@ -187,7 +187,7 @@ type fakeGuardedWriteStore struct {
 	guard model.RowWriteGuard
 }
 
-func (f *fakeGuardedWriteStore) UpdateTaskTx(_, _, _, _, _ string, _ interface{}, _, _, _ bool, guard model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
+func (f *fakeGuardedWriteStore) UpdateTaskTx(_ context.Context, _, _, _, _, _ string, _ interface{}, _, _, _ bool, guard model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
 	f.guard = guard
 	return nil, f.err
 }

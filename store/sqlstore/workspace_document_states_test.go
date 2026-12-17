@@ -69,17 +69,17 @@ func TestASubmittedDocumentRefusesEveryChange(t *testing.T) {
 	for name, change := range map[string]func() error{
 		"edit of a line": func() error { return setAmount(w, "l1", "99") },
 		"edit of the document": func() error {
-			_, err := w.UpdateTaskTx("ws", "t-inv", "p1", "name", "X", "X", true, false, false, model.RowWriteGuard{}, "")
+			_, err := w.UpdateTaskTx(context.Background(), "ws", "t-inv", "p1", "name", "X", "X", true, false, false, model.RowWriteGuard{}, "")
 			return err
 		},
 		"a new line":       func() error { return linkLine(w, "l3", []string{"p1"}, nil) },
 		"a line taken out": func() error { return linkLine(w, "l2", nil, []string{"p1"}) },
 		"a line deleted": func() error {
-			_, err := w.DeleteTaskTx("t-items", "zz_items", "", false, []string{"l2"}, nil)
+			_, err := w.DeleteTaskTx(context.Background(), "t-items", "zz_items", "", false, []string{"l2"}, nil)
 			return err
 		},
 		"the document deleted": func() error {
-			_, err := w.DeleteTaskTx("t-inv", "zz_inv", "", false, []string{"p1"}, nil)
+			_, err := w.DeleteTaskTx(context.Background(), "t-inv", "zz_inv", "", false, []string{"p1"}, nil)
 			return err
 		},
 	} {
@@ -109,11 +109,11 @@ func TestOnlyACancelledDocumentIsDeleted(t *testing.T) {
 		}
 	}
 
-	if _, err := w.DeleteTaskTx("t-items", "zz_items", "", false, []string{"l1"}, nil); !errors.Is(err, model.ErrDocumentClosed) {
+	if _, err := w.DeleteTaskTx(context.Background(), "t-items", "zz_items", "", false, []string{"l1"}, nil); !errors.Is(err, model.ErrDocumentClosed) {
 		t.Errorf("delete of a cancelled document's line: %v, want ErrDocumentClosed", err)
 	}
 
-	if _, err := w.DeleteTaskTx("t-inv", "zz_inv", "", false, []string{"p1"}, nil); err != nil {
+	if _, err := w.DeleteTaskTx(context.Background(), "t-inv", "zz_inv", "", false, []string{"p1"}, nil); err != nil {
 		t.Errorf("delete of a cancelled document: %v", err)
 	}
 }
@@ -126,7 +126,7 @@ func TestAPersonLeavingKeepsTheirNameOnClosedDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := w.ClearAssigneeByUserID("zz_items", "owner", "u9"); err != nil {
+	if err := w.ClearAssigneeByUserID(context.Background(), "zz_items", "owner", "u9"); err != nil {
 		t.Fatal(err)
 	}
 

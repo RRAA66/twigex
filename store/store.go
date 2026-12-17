@@ -583,10 +583,10 @@ type WorkspaceStore interface {
 	ConvertTaskDatesToDays() error
 	MatchProjectTablesCollation() ([]string, error)
 	RenameTaskAndKanbanSectionTx(workspaceID, tableID, taskID, field, newName, oldName, linkedTableName, linkedTableID string) error
-	CreateTask(workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
+	CreateTask(ctx context.Context, workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
 	SyncTaskKanban(ctx context.Context, workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
 	CreateTx(workspaceID, userID, name, description, prefix string, adminRole, userRole model.ProjectWorkspaceRole, member model.WorkspaceMember) error
-	UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error)
+	UpdateTaskTx(ctx context.Context, workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error)
 	GenerateUniquePrefix() (string, error)
 	GetAll(ctx context.Context) ([]model.Workspace, error)
 	GetAllForUser(userID string) ([]model.Workspace, error)
@@ -669,16 +669,16 @@ type WorkspaceStore interface {
 	GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error)
 	AnyRowLocked(ctx context.Context, tableID string, rowIDs []string) (bool, error)
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error
-	CreateMemberToTask(workspaceID string, tableID string, taskID string, userID string, fieldName string) error
+	CreateMemberToTask(ctx context.Context, workspaceID string, tableID string, taskID string, userID string, fieldName string) error
 	Delete(workspaceID string) (bool, error)
-	DeleteTable(workspaceID string, tableID string, deletedAt int64) ([]map[string]interface{}, error)
+	DeleteTable(ctx context.Context, workspaceID string, tableID string, deletedAt int64) ([]map[string]interface{}, error)
 	GetTableMeta(tableID string) (tableName string, isSingleSelect bool, err error)
 	GetSingleSelectCascadeInfo(tableID string) (parentTableName, fieldName string, err error)
 	GetJunctionTablesForLinkedTable(tableID string) ([]string, error)
 	GetJunctionTablesForMainTable(tableID string) ([]string, error)
-	DeleteTaskTx(tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
+	DeleteTaskTx(ctx context.Context, tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
 	DeleteTableView(ctx context.Context, workspaceID string, tableID string, viewID string) (bool, error)
-	DeleteTableField(workspaceID string, tableID string, fieldID string, parentFieldID string) error
+	DeleteTableField(ctx context.Context, workspaceID string, tableID string, fieldID string, parentFieldID string) error
 	GetFieldParentInfo(fieldID string) (parentFieldID string, parentTableID string, err error)
 	DeleteTableSingleField(workspaceID string, tableID string, fieldID string, linkedTableID string, linkedTableName string) (bool, error)
 	GetTableMetasForUser(userID string) ([]model.WorkspaceTable, error)
@@ -739,7 +739,7 @@ type WorkspaceStore interface {
 	GetIDsForGroup(groupID string) ([]string, error)
 	UserHasOtherGroupAccess(workspaceID, groupID, userID string) (bool, error)
 	UserHasAnyGroupAccess(workspaceID, userID string) (bool, error)
-	ClearAssigneeByUserID(tableName, fieldName, userID string) error
+	ClearAssigneeByUserID(ctx context.Context, tableName, fieldName, userID string) error
 	GetPersonFieldNamesForTable(tableID string) ([]string, error)
 	GetFieldType(ctx context.Context, tableID, fieldName string) (string, error)
 	GetAllIDsForUser(userID string) ([]string, error)

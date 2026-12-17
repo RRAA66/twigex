@@ -2887,7 +2887,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		guard.StatusFrom = &current
 	}
 
-	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors, guard, user.ID)
+	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(ctx, workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors, guard, user.ID)
 	switch {
 	case errors.Is(err, model.ErrFieldLocked):
 		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
@@ -4598,7 +4598,7 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	taskID := model.NewID()
-	workspaceTask, err := a.Store.Workspace.CreateTask(workspaceID, tableID, name, user.ID, parentTaskID, taskID, time.Now().Unix(), values)
+	workspaceTask, err := a.Store.Workspace.CreateTask(ctx, workspaceID, tableID, name, user.ID, parentTaskID, taskID, time.Now().Unix(), values)
 	if err != nil {
 		tlog.Errorw("Failed to create task",
 			"workspace_id", workspaceID,
@@ -5082,7 +5082,7 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
-	err = a.Store.Workspace.CreateMemberToTask(workspaceID, tableID, taskID, userID, fieldName)
+	err = a.Store.Workspace.CreateMemberToTask(ctx, workspaceID, tableID, taskID, userID, fieldName)
 	if errors.Is(err, model.ErrDocumentClosed) {
 		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
 	}
@@ -5258,7 +5258,7 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 		}
 	}
 
-	if err := a.Store.Workspace.DeleteTableField(workspaceID, tableID, fieldID, parentFieldID); err != nil {
+	if err := a.Store.Workspace.DeleteTableField(ctx, workspaceID, tableID, fieldID, parentFieldID); err != nil {
 		if errors.Is(err, model.ErrFieldNotFound) {
 			return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
 		}
@@ -5849,7 +5849,7 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		rollupsBefore = append(rollupsBefore, parents)
 	}
 
-	ok, err := a.Store.Workspace.DeleteTaskTx(tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
+	ok, err := a.Store.Workspace.DeleteTaskTx(ctx, tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
 	if errors.Is(err, model.ErrDocumentClosed) {
 		return false, model.NewAppError("workspace.document_closed", http.StatusConflict)
 	}
@@ -5935,7 +5935,7 @@ func (a *App) DeleteTable(ctx context.Context, workspaceID string, tableID strin
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	table, err := a.Store.Workspace.DeleteTable(workspaceID, tableID, time.Now().Unix())
+	table, err := a.Store.Workspace.DeleteTable(ctx, workspaceID, tableID, time.Now().Unix())
 	if used := (*model.TableUsedByRulesError)(nil); errors.As(err, &used) {
 		params := map[string]any{"table": used.Table, "field": used.Field}
 		return nil, model.NewAppErrorWithParams("workspace.table_used_by_rules", http.StatusConflict, params)
