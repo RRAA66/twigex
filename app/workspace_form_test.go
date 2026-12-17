@@ -24,6 +24,7 @@ type fakeFormStore struct {
 	updateErr error
 	linkables []model.FormLinkTable
 	rules     model.TableRules
+	meta      *model.TableHeaderMeta
 }
 
 func (f *fakeFormStore) GetTableRules(_ context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error) {
@@ -51,6 +52,10 @@ func (f *fakeFormStore) GetColumnNames(_ context.Context, _ string) ([]string, e
 }
 
 func (f *fakeFormStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	if f.meta != nil {
+		return f.meta, nil
+	}
+
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
 		"status": {ID: "field-status"},
 		"budget": {ID: "field-budget"},

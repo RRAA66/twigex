@@ -34,14 +34,14 @@ func (a *App) CreateForm(ctx context.Context, workspaceID, tableID string, form 
 		return nil, appErr
 	}
 
-	if appErr := validateFormConditions(fields); appErr != nil {
-		return nil, appErr
-	}
-
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
 	if appErr := a.validateForm(ctx, tableID, form, fields, "workspace.form_create_failed"); appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := validateFormConditions(fields); appErr != nil {
 		return nil, appErr
 	}
 
@@ -167,11 +167,11 @@ func (a *App) UpdateForm(ctx context.Context, workspaceID, tableID, formID strin
 		return nil, appErr
 	}
 
-	if appErr := validateFormConditions(fields); appErr != nil {
+	if appErr := a.validateForm(ctx, tableID, form, fields, "workspace.form_update_failed"); appErr != nil {
 		return nil, appErr
 	}
 
-	if appErr := a.validateForm(ctx, tableID, form, fields, "workspace.form_update_failed"); appErr != nil {
+	if appErr := validateFormConditions(fields); appErr != nil {
 		return nil, appErr
 	}
 
@@ -332,6 +332,11 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 		}
 
 		fields[i].HeaderID = formHeaderID(meta, tableID, f.HeaderName)
+
+		if !meta.DescribeFormField(tableID, &fields[i]) {
+			fields[i].FieldType = ""
+		}
+
 		seen[f.HeaderName] = true
 	}
 

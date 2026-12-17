@@ -76,6 +76,34 @@ func TestSaveFormKeepsAValidCondition(t *testing.T) {
 	}
 }
 
+func TestSaveFormRefusesATriggerByTheTypeTheTableGivesIt(t *testing.T) {
+	for _, fieldType := range []string{"file", "calculations"} {
+		t.Run(fieldType, func(t *testing.T) {
+			a, ws := formApp(workspaceAdminAccess(), true)
+			ws.meta = &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+				"notes": {ID: "field-notes", FieldType: fieldType},
+			}}
+
+			notes := model.WorkspaceFormField{HeaderName: "notes", Visible: true}
+			fields := []model.WorkspaceFormField{notes, shownWhen(formTextField("name", false), "notes", "is_not_empty", "")}
+
+			_, appErr := a.UpdateForm(context.Background(), wsID, tbl1, "form-1", model.WorkspaceForm{Name: "Intake"}, fields, workspaceAdmin)
+			if appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("UpdateForm: want 400, got %v", appErr)
+			}
+
+			_, appErr = a.CreateForm(context.Background(), wsID, tbl1, model.WorkspaceForm{Name: "Signup"}, fields, workspaceAdmin)
+			if appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("CreateForm: want 400, got %v", appErr)
+			}
+
+			if ws.writes != 0 {
+				t.Errorf("wrote %d times, want none", ws.writes)
+			}
+		})
+	}
+}
+
 func TestSubmitFormRequiresAConditionalFieldOnlyWhileShown(t *testing.T) {
 	kind := formTextField("kind", false)
 	reason := shownWhen(formTextField("reason", true), "kind", "equals", "refund")
