@@ -563,10 +563,17 @@ const isNumericRollup = (header) => {
 };
 
 export const formatCellValue = (v, header) => {
-    // The server sends a rollup as text; a numeric one shows two decimals.
-    if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) {
-        if (isNumericRollup(header))
-            return roundDecimals(Number(v), shownDecimals(header)).toFixed(shownDecimals(header));
+    // The server sends a rollup as text and its footer total as a number; a
+    // numeric one shows two decimals.
+    const isNumeric =
+        typeof v === "number"
+            ? Number.isFinite(v)
+            : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v));
+
+    if (isNumeric && isNumericRollup(header)) {
+        const places = shownDecimals(header);
+
+        return roundDecimals(Number(v), places).toFixed(places);
     }
 
     if (v instanceof Date && !Number.isNaN(v.getTime())) {

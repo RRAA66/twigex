@@ -912,6 +912,26 @@ describe("a rollup column", () => {
         expect(formatCellValue("a, b", rollupOf("JOIN"))).toBe("a, b");
     });
 
+    it("shows a rollup total the server sends as a number with two decimals", () => {
+        const rollupOf = (op) => ({
+            ...rollupHeader,
+            formula: {
+                type: "rollup",
+                name: "ROLLUP",
+                args: [
+                    { type: "table", value: "t" },
+                    { type: "link", value: "l" },
+                    { type: "source", value: "s" },
+                    { type: "op", value: op },
+                ],
+            },
+        });
+
+        expect(formatCellValue(73.2, rollupOf("SUM"))).toBe("73.20");
+        expect(formatCellValue(23, rollupOf("MAX"))).toBe("23.00");
+        expect(formatCellValue(3, rollupOf("COUNT"))).toBe("3");
+    });
+
     it("leaves its total to the server", () => {
         expect(columnTotal(rollupHeader, [{ billed: "14.5" }, { billed: "3" }])).toBe("");
     });

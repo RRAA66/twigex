@@ -189,6 +189,30 @@ describe("AppSectionFieldInput", () => {
         expect(w.find("[aria-readonly='true']").text()).toBe("617.50");
     });
 
+    it("shows a numeric rollup with two decimals, a count whole", () => {
+        const rollupOf = (op) => ({
+            header_name: "total",
+            label: "Total",
+            field_type: "calculations",
+            formula: {
+                type: "rollup",
+                name: "ROLLUP",
+                args: [
+                    { type: "table", value: "t" },
+                    { type: "link", value: "l" },
+                    { type: "source", value: "s" },
+                    { type: "op", value: op },
+                ],
+            },
+        });
+
+        mountInput({ field: rollupOf("SUM"), modelValue: "13.5", cell: true });
+        expect(w.find("[aria-readonly='true']").text()).toBe("13.50");
+
+        mountInput({ field: rollupOf("COUNT"), modelValue: "3", cell: true });
+        expect(w.find("[aria-readonly='true']").text()).toBe("3");
+    });
+
     it("shows a Simple calculation of decimal fields with their two decimals", () => {
         const lineNet = {
             header_name: "line_net",
