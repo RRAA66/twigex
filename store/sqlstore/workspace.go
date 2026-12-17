@@ -3400,7 +3400,7 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		return nil, 0, 0, err
 	}
 
-	roots, rootArgs := effectiveRootsFrom(table, access, filter)
+	roots, rootArgs := effectiveRootsFrom(table, access, filter, model.TopLevelTaskSQL)
 	fullSort := sortSQL
 	roots, sortSQL = withOrderJoins(roots, table, sortSQL)
 
@@ -3495,7 +3495,7 @@ func (w *workspaceRepository) CountBranches(ctx context.Context, tableName strin
 		return 0, err
 	}
 
-	roots, args := effectiveRootsFrom(table, access, filter)
+	roots, args := effectiveRootsFrom(table, access, filter, model.TopLevelTaskIndexSQL)
 
 	var total int
 	err = w.Db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+roots, args...).Scan(&total)
@@ -3505,14 +3505,10 @@ func (w *workspaceRepository) CountBranches(ctx context.Context, tableName strin
 // StreamBranchRows calls fn with the given columns of every row of the
 // branches GetRootTasksPagedWithSubtasks pages by: the tasks that head one
 // under access and filter, and every task below them. It reads them as fn
-// takes them, so a table of any size is never held in memory.
-func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, fn func(map[string]interface{}) error) error {
-	table, err := quoteIdent(tableName)
-	if err != nil {
-		return err
-	}
-
-	if err := checkIdents(columns...); err != nil {
+// takes them, so a table of any size is never held in memory; with odd set,
+// only the rows it picks.
+func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, odd model.OddRows, fn func(map[string]interface{}) error) error {
+	if err := checkIdents(slices.Concat(columns, odd.Other, odd.Digits)...); err != nil {
 		return err
 	}
 
@@ -3521,24 +3517,22 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 		picked[i] = "main.`" + c + "`"
 	}
 
-	list := strings.Join(picked, ", ")
-	roots, args := effectiveRootsFrom(table, access, filter)
-
-	// Without a subtask the roots are every row, and the common table has none.
-	var hasSubtasks bool
-	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s AS main WHERE main.parent_task_id IS NOT NULL AND %s)", table, taskSourceWhere)).Scan(&hasSubtasks)
-	if err != nil {
-		return err
+	var where model.SQLFilter
+	var picks []string
+	for _, c := range odd.Other {
+		picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+c+"` NOT REGEXP ?)")
+		where.Args = append(where.Args, model.PlainNumberPattern)
 	}
 
-	query := fmt.Sprintf("SELECT %s FROM %s", list, roots)
-	if hasSubtasks {
-		// UNION, not UNION ALL, so that a parent cycle ends the walk.
-		query = fmt.Sprintf(`WITH RECURSIVE branch (id) AS (
-			SELECT main.id FROM %s
-			UNION
-			SELECT main.id FROM %s AS main JOIN branch ON main.parent_task_id = branch.id WHERE %s
-		) SELECT %s FROM %s AS main JOIN branch ON branch.id = main.id`, roots, table, taskSourceWhere, list, table)
+	for _, c := range odd.Digits {
+		picks = append(picks, "main.`"+c+"` REGEXP '[0-9]'")
+	}
+
+	where.SQL = strings.Join(picks, " OR ")
+
+	query, args, err := w.branchRowsQuery(ctx, tableName, access, filter, model.SQLFilter{SQL: strings.Join(picked, ", ")}, where)
+	if err != nil {
+		return err
 	}
 
 	rows, err := w.Db.QueryContext(ctx, query, args...)
@@ -3575,16 +3569,111 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 	return rows.Err()
 }
 
+// TotalBranchColumns totals the stored values of each column over the rows
+// StreamBranchRows reads, in the order columns names them.
+func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string) ([]model.ColumnTotals, error) {
+	if err := checkIdents(columns...); err != nil {
+		return nil, err
+	}
+
+	var list model.SQLFilter
+	for _, c := range columns {
+		col := "main.`" + c + "`"
+		number := "CASE WHEN " + col + " REGEXP ? THEN CAST(" + col + " AS DECIMAL(65,20)) END"
+		parts := []string{
+			"SUM(" + number + ")", "MIN(" + number + ")", "MAX(" + number + ")", "COUNT(" + number + ")",
+			"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + col + " NOT REGEXP ? THEN 1 END)",
+			"COUNT(CASE WHEN " + col + " REGEXP '[0-9]' THEN 1 END)",
+		}
+
+		if list.SQL != "" {
+			list.SQL += ", "
+		}
+
+		list.SQL += strings.Join(parts, ", ")
+		for range 5 {
+			list.Args = append(list.Args, model.PlainNumberPattern)
+		}
+	}
+
+	query, args, err := w.branchRowsQuery(ctx, tableName, access, filter, list, model.SQLFilter{})
+	if err != nil {
+		return nil, err
+	}
+
+	totals := make([]model.ColumnTotals, len(columns))
+	sums := make([]sql.NullString, 3*len(columns))
+	dest := make([]any, 0, 6*len(columns))
+	for i := range totals {
+		t := &totals[i]
+		dest = append(dest, &sums[3*i], &sums[3*i+1], &sums[3*i+2], &t.Count, &t.Other, &t.Digits)
+	}
+
+	if err := w.Db.QueryRowContext(ctx, query, args...).Scan(dest...); err != nil {
+		return nil, err
+	}
+
+	for i := range totals {
+		totals[i].Sum, totals[i].Min, totals[i].Max = sums[3*i].String, sums[3*i+1].String, sums[3*i+2].String
+	}
+
+	return totals, nil
+}
+
+// branchRowsQuery selects list over the rows StreamBranchRows reads that
+// where also matches, with the arguments in the order the query takes them.
+func (w *workspaceRepository) branchRowsQuery(ctx context.Context, tableName string, access, filter model.SQLFilter, list, where model.SQLFilter) (string, []any, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return "", nil, err
+	}
+
+	roots, rootArgs := effectiveRootsFrom(table, access, filter, model.TopLevelTaskIndexSQL)
+
+	// Without a subtask the roots are every row, and the common table has none.
+	var hasSubtasks bool
+	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s AS main WHERE main.parent_task_id IS NOT NULL AND %s)", table, taskSourceWhere)).Scan(&hasSubtasks)
+	if err != nil {
+		return "", nil, err
+	}
+
+	if !hasSubtasks {
+		query := fmt.Sprintf("SELECT %s FROM %s", list.SQL, roots)
+		args := append(slices.Clone(list.Args), rootArgs...)
+		if where.SQL != "" {
+			query += " AND (" + where.SQL + ")"
+			args = append(args, where.Args...)
+		}
+
+		return query, args, nil
+	}
+
+	// UNION, not UNION ALL, so that a parent cycle ends the walk.
+	query := fmt.Sprintf(`WITH RECURSIVE branch (id) AS (
+		SELECT main.id FROM %s
+		UNION
+		SELECT main.id FROM %s AS main JOIN branch ON main.parent_task_id = branch.id WHERE %s
+	) SELECT %s FROM %s AS main JOIN branch ON branch.id = main.id`, roots, table, taskSourceWhere, list.SQL, table)
+	args := append(slices.Clone(rootArgs), list.Args...)
+	if where.SQL != "" {
+		query += " WHERE " + where.SQL
+		args = append(args, where.Args...)
+	}
+
+	return query, args, nil
+}
+
 // effectiveRootsFrom returns the FROM and WHERE of a query over the tasks
 // that head a branch of the grid: those that pass access and filter and have
 // no parent the user may see. A subtask whose parent the filter hides is
 // hidden with it rather than shown on its own. A deleted task takes its
 // subtasks with it, so a task's parent is missing only when access hides it;
-// without access having no parent is enough, which the database counts from
-// the (parent_task_id, deleted_at) index alone. The joined derived table has
-// its own "main" alias, so access is applied to the parent row unchanged.
-// table is already quoted.
-func effectiveRootsFrom(table string, access, filter model.SQLFilter) (string, []any) {
+// without access having no parent is enough, written as topLevel:
+// model.TopLevelTaskIndexSQL where the rows are read in no order, which the
+// database counts from the (parent_task_id, deleted_at) index alone. The
+// joined derived table has its own "main" alias, so access is applied to the
+// parent row unchanged. table is already quoted.
+func effectiveRootsFrom(table string, access, filter model.SQLFilter, topLevel string) (string, []any) {
 	visible := "(main.deleted_at IS NULL OR main.deleted_at = 0)"
 	if access.SQL != "" {
 		visible += " AND " + access.SQL
@@ -3596,7 +3685,7 @@ func effectiveRootsFrom(table string, access, filter model.SQLFilter) (string, [
 	}
 
 	if access.SQL == "" {
-		return table + " AS main WHERE " + shown + " AND " + model.TopLevelTaskSQL, slices.Clone(filter.Args)
+		return table + " AS main WHERE " + shown + " AND " + topLevel, slices.Clone(filter.Args)
 	}
 
 	from := fmt.Sprintf(`%s AS main
@@ -3648,7 +3737,7 @@ func (w *workspaceRepository) GetBranchPosition(ctx context.Context, tableName, 
 		return 0, err
 	}
 
-	from, args := effectiveRootsFrom(table, access, filter)
+	from, args := effectiveRootsFrom(table, access, filter, model.TopLevelTaskSQL)
 	from, sortSQL = withOrderJoins(from, table, sortSQL)
 
 	return w.positionIn(from, args, root, sortSQL)

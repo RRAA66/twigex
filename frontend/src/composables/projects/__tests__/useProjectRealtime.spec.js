@@ -97,6 +97,16 @@ describe("useProjectRealtime", () => {
         expect(store.getGridCountToken).toBe(1);
     });
 
+    it("recounts an unfiltered grid, whose footer totals it, for a task off this page", async () => {
+        store.setTableData([{ id: "a" }]);
+        deliver(
+            change({ type: "task_updated", table_id: "t1", task: { id: "elsewhere", qty: 3 } }),
+        );
+        await flushPromises();
+
+        expect(store.getGridCountToken).toBe(1);
+    });
+
     it("does not recount an unfiltered grid for a changed task", async () => {
         store.setTableData([{ id: "a" }]);
         deliver(change({ type: "task_updated", table_id: "t1", task: { id: "a", name: "x" } }));

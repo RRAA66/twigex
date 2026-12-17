@@ -14,7 +14,7 @@ import (
 func streamedBranchIDs(t *testing.T, w *workspaceRepository, access, filter model.SQLFilter) []string {
 	t.Helper()
 	var ids []string
-	err := w.StreamBranchRows(context.Background(), filterTaskTable, access, filter, []string{"id", "name"}, func(row map[string]any) error {
+	err := w.StreamBranchRows(context.Background(), filterTaskTable, access, filter, []string{"id", "name"}, model.OddRows{}, func(row map[string]any) error {
 		ids = append(ids, row["id"].(string))
 		return nil
 	})
@@ -69,5 +69,35 @@ func TestStreamedBranchRowsOfATableWithoutSubtasksAndWithAParentCycle(t *testing
 	mustExec(t, "UPDATE `"+filterTaskTable+"` SET parent_task_id = CASE id WHEN 't3' THEN 't4' WHEN 't4' THEN 't3' ELSE NULL END")
 	if got := streamedBranchIDs(t, w, none, none); !slices.Equal(got, []string{"t1", "t2"}) {
 		t.Errorf("with a cycle streamed %v, want the walk to end with only the rows that head a branch", got)
+	}
+}
+
+func TestBranchColumnTotalsAddUpThePlainNumbersOfTheStreamedRows(t *testing.T) {
+	w := setupFilterTables(t)
+	mustExec(t, "UPDATE `"+filterTaskTable+"` SET status = 'open', name = CASE id WHEN 't1' THEN '1.5' WHEN 't2' THEN '-2' WHEN 't3' THEN 'x7' ELSE '' END")
+	mustExec(t, "INSERT INTO `"+filterTaskTable+"` (id, name, status, start_date, parent_task_id, deleted_at) VALUES ('t5', '10.25', 'done', '2026-01-10', 't4', 0), ('t6', '99', 'done', '2026-01-10', NULL, 0)")
+	open := model.SQLFilter{SQL: "(main.status IS NULL OR main.status NOT IN (?))", Args: []any{"done"}}
+
+	totals, err := w.TotalBranchColumns(context.Background(), filterTaskTable, model.SQLFilter{}, open, []string{"name"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := model.ColumnTotals{Sum: "9.75000000000000000000", Min: "-2.00000000000000000000", Max: "10.25000000000000000000", Count: 3, Other: 1, Digits: 4}
+	if totals[0] != want {
+		t.Errorf("totals %+v, want %+v", totals[0], want)
+	}
+
+	var odd []string
+	err = w.StreamBranchRows(context.Background(), filterTaskTable, model.SQLFilter{}, open, []string{"name"}, model.OddRows{Other: []string{"name"}}, func(row map[string]any) error {
+		odd = append(odd, row["name"].(string))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(odd, []string{"x7"}) {
+		t.Errorf("odd rows %q, want [x7]", odd)
 	}
 }

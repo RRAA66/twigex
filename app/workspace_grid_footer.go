@@ -6,9 +6,12 @@ package app
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +34,15 @@ type footerColumn struct {
 	// rollup is set for a column that comes from linked rows.
 	rollup *tableRollup
 	// stored is a calculated column that holds the value typed into it.
-	stored      bool
+	stored bool
+	// inSQL is a column whose stored values the database totals where they
+	// are plain numbers; only its other values are read here, row by row.
+	inSQL bool
+	// settled is a column whose total no row read here changes.
+	settled bool
+	// digits is a lookup whose rows count only where its stored value has a
+	// digit: the linked values the user may see are among those stored.
+	digits      bool
 	sum         float64
 	min, max    float64
 	count       int
@@ -96,22 +107,12 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	defer cancel()
 
 	engine := a.tableCalculationsOf(a.withRollupViewer(dbCtx, user, workspaceID), tableID)
-	cols, columns, dates := footerColumns(q, engine)
+	cols, _, _ := footerColumns(q, engine)
 	if len(cols) == 0 {
 		return map[string]any{}, nil
 	}
 
-	// A footer whose columns read nothing, such as a calculation without a
-	// formula, still walks the rows, and a query must select something.
-	if len(columns) == 0 {
-		columns = []string{"id"}
-	}
-
-	stream := func(fn func(map[string]any) error) error {
-		return a.Store.Workspace.StreamBranchRows(dbCtx, q.tableName, q.access, q.filter, columns, fn)
-	}
-
-	totals, err := footerTotals(stream, cols, engine, dates)
+	totals, err := a.footerTotalsOf(dbCtx, q, cols, engine)
 	if err != nil {
 		if !clientLeft(ctx) {
 			tlog.Errorw("Failed to total a grid's columns", "workspace_id", workspaceID, "table_id", tableID, "error", err)
@@ -121,6 +122,202 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	}
 
 	return totals, nil
+}
+
+// footerTotalsOf totals in the database the columns whose values are stored,
+// and reads here only the rows that are left: every row for a column the
+// server works out as the grid shows it, and for a stored one, the rows whose
+// value is not a plain number.
+func (a *App) footerTotalsOf(ctx context.Context, q *gridQuery, cols []*footerColumn, engine *tableCalculations) (map[string]any, error) {
+	inSQL := planFooterSQL(q, engine, cols)
+	if len(inSQL) > 0 {
+		names := make([]string, len(inSQL))
+		for i, c := range inSQL {
+			names[i] = c.name
+		}
+
+		stored, err := a.Store.Workspace.TotalBranchColumns(ctx, q.tableName, q.access, q.filter, names)
+		if err != nil {
+			return nil, err
+		}
+
+		for i, c := range inSQL {
+			c.addStored(stored[i])
+		}
+	}
+
+	everyRow := false
+	var odd model.OddRows
+	for _, c := range cols {
+		switch {
+		case c.unsupported || c.settled:
+		case c.inSQL:
+			odd.Other = append(odd.Other, c.name)
+		case c.digits:
+			odd.Digits = append(odd.Digits, c.name)
+		default:
+			everyRow = true
+		}
+	}
+
+	if !everyRow && len(odd.Other)+len(odd.Digits) == 0 {
+		return footerTotals(func(func(map[string]any) error) error { return nil }, cols, engine, nil)
+	}
+
+	if everyRow {
+		odd = model.OddRows{}
+	}
+
+	columns, dates := footerReads(q, engine, cols)
+
+	// A footer whose columns read nothing, such as a calculation without a
+	// formula, still walks the rows, and a query must select something.
+	if len(columns) == 0 {
+		columns = []string{"id"}
+	}
+
+	stream := func(fn func(map[string]any) error) error {
+		return a.Store.Workspace.StreamBranchRows(ctx, q.tableName, q.access, q.filter, columns, odd, fn)
+	}
+
+	return footerTotals(stream, cols, engine, dates)
+}
+
+// planFooterSQL marks the columns the database totals and settles those
+// whose total is known without reading a row. It lists the columns whose
+// stored values TotalBranchColumns is to read: a lookup among them is read
+// only to learn which rows hold a digit, as the others hold no number.
+func planFooterSQL(q *gridQuery, engine *tableCalculations, cols []*footerColumn) []*footerColumn {
+	if engine == nil {
+		return nil
+	}
+
+	stored := engine.rowFormulas()
+	var read []*footerColumn
+	for _, c := range cols {
+		if c.unsupported || !q.isColumn(c.name) || q.hidden[c.name] {
+			continue
+		}
+
+		switch {
+		case c.rollup != nil:
+			if c.rollup.isLookup() {
+				read = append(read, c)
+			}
+		case c.stored:
+			c.inSQL = true
+			read = append(read, c)
+		case c.calc.spec.Type == "expression" && returnsText(c.calc.ast):
+			c.holdsText = true
+			c.settled = true
+		case !slices.Contains(stored, c.name) || !readsOnlyItsRow(q, engine, c.name):
+		case c.calc.spec.Type == "expression":
+			c.inSQL = true
+			read = append(read, c)
+		case dateFunctions[strings.ToUpper(c.calc.spec.Name)]:
+		case !worksOut(c.calc.spec):
+		case c.ratio || c.holdsText:
+			c.settled = true
+		default:
+			c.inSQL = true
+			read = append(read, c)
+		}
+	}
+
+	return read
+}
+
+// readsOnlyItsRow is whether a stored calculation is worked out as the grid
+// shows it to this user from its row's own plain fields alone: not from a
+// field the user may not see, a date, or a rollup or lookup, which the user's
+// access to the linked rows changes.
+func readsOnlyItsRow(q *gridQuery, engine *tableCalculations, name string) bool {
+	for read := range readsOf(q, engine, name) {
+		if q.hidden[read] || engine.rollupOf(read) != nil || slices.ContainsFunc(q.headers, func(h model.WorkspaceHeaders) bool {
+			return h.Name == read && (h.HeaderType == "DATE" || h.HeaderUsage == "date")
+		}) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// readsOf names the fields a calculation reads, directly or through the
+// calculations it reads, among the grid's columns and those the user may
+// not see.
+func readsOf(q *gridQuery, engine *tableCalculations, name string) map[string]bool {
+	names := slices.Collect(maps.Keys(q.hidden))
+	for _, h := range q.headers {
+		names = append(names, h.Name)
+	}
+
+	reads := map[string]bool{}
+	var visit func(calc string)
+	visit = func(calc string) {
+		i := slices.IndexFunc(engine.calcs, func(f tableCalculation) bool { return f.name == calc })
+		if i < 0 {
+			return
+		}
+
+		for _, n := range names {
+			if !reads[n] && referencesField(engine.calcs[i].spec, n) {
+				reads[n] = true
+				visit(n)
+			}
+		}
+	}
+
+	visit(name)
+
+	return reads
+}
+
+// worksOut is whether the server works a function out at all, which does not
+// depend on the row.
+func worksOut(spec appFormula) bool {
+	_, ok := appCalculationOf(spec, nil, map[string]any{})
+
+	return ok
+}
+
+// addStored adds what the database totalled of the column's stored values.
+func (c *footerColumn) addStored(t model.ColumnTotals) {
+	if c.rollup != nil {
+		c.settled = t.Digits == 0
+		c.digits = !c.settled
+
+		return
+	}
+
+	c.settled = t.Other == 0
+	if t.Count == 0 {
+		return
+	}
+
+	sum, _ := strconv.ParseFloat(t.Sum, 64)
+	low, _ := strconv.ParseFloat(t.Min, 64)
+	high, _ := strconv.ParseFloat(t.Max, 64)
+	if c.count == 0 || low < c.min {
+		c.min = low
+	}
+
+	if c.count == 0 || high > c.max {
+		c.max = high
+	}
+
+	c.sum += sum
+	c.count += t.Count
+}
+
+var plainNumber = regexp.MustCompile(model.PlainNumberPattern)
+
+// totalledInSQL is whether the database has totalled a stored value: it is
+// blank or a plain number.
+func totalledInSQL(v any) bool {
+	text, ok := v.(string)
+
+	return v == nil || ok && (text == "" || plainNumber.MatchString(text))
 }
 
 // footerRollupRows is how many rows are read before their rollups are worked
@@ -133,7 +330,7 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 		var text map[string]string
 		var results map[string]any
 		for _, c := range cols {
-			if c.unsupported {
+			if c.unsupported || c.settled || c.inSQL && totalledInSQL(row[c.name]) {
 				continue
 			}
 
@@ -282,20 +479,6 @@ func (c *footerColumn) checkFilledDates(engine *tableCalculations, row map[strin
 // footerColumns picks the columns that get a footer and the table columns
 // their rows are read with.
 func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColumn, columns []string, dates []string) {
-	wanted := map[string]bool{}
-	want := func(name string) {
-		if q.isColumn(name) && !q.hidden[name] && !wanted[name] {
-			wanted[name] = true
-			columns = append(columns, name)
-		}
-	}
-
-	for _, h := range q.headers {
-		if h.HeaderType == "DATE" || h.HeaderUsage == "date" {
-			dates = append(dates, h.Name)
-		}
-	}
-
 	for _, h := range q.headers {
 		switch h.HeaderUsage {
 		case "calculations":
@@ -307,8 +490,6 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 				if c.fn == "" {
 					c.fn = "SUM"
 				}
-
-				want("id")
 
 				continue
 			}
@@ -335,39 +516,60 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 
 				c.stored = !readsFormulaFields(c.calc.spec)
 			}
-
-			if c.stored {
-				want(h.Name)
-			}
 		}
 	}
 
-	if engine != nil {
-		for _, f := range engine.calcs {
-			for _, h := range q.headers {
-				if referencesField(f.spec, h.Name) {
-					want(h.Name)
-				}
-			}
+	columns, dates = footerReads(q, engine, cols)
 
-			want(f.name)
-		}
-	}
+	return cols, columns, dates
+}
 
-	var usedDates []string
-	for _, d := range dates {
-		if wanted[d] {
-			usedDates = append(usedDates, d)
+// footerReads lists the table columns that the rows of the footer's columns
+// still worked out here are read with, and the dates among them.
+func footerReads(q *gridQuery, engine *tableCalculations, cols []*footerColumn) (columns []string, dates []string) {
+	wanted := map[string]bool{}
+	want := func(name string) {
+		if q.isColumn(name) && !q.hidden[name] && !wanted[name] {
+			wanted[name] = true
+			columns = append(columns, name)
 		}
 	}
 
 	for _, c := range cols {
-		if c.calc == nil && c.rollup == nil && !wanted[c.name] {
-			c.unsupported = true
+		if c.unsupported || c.settled {
+			continue
+		}
+
+		if c.rollup != nil {
+			want("id")
+			continue
+		}
+
+		want(c.name)
+		if c.stored {
+			continue
+		}
+
+		reads := readsOf(q, engine, c.name)
+		for _, h := range q.headers {
+			if !reads[h.Name] {
+				continue
+			}
+
+			want(h.Name)
+			if engine.rollupOf(h.Name) != nil {
+				want("id")
+			}
 		}
 	}
 
-	return cols, columns, usedDates
+	for _, h := range q.headers {
+		if (h.HeaderType == "DATE" || h.HeaderUsage == "date") && wanted[h.Name] {
+			dates = append(dates, h.Name)
+		}
+	}
+
+	return columns, dates
 }
 
 // readsFormulaFields is whether a function formula reads any field; a field

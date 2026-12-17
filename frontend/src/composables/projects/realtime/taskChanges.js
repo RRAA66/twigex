@@ -333,8 +333,10 @@ export function taskChanges(ctx) {
         const merged = i === -1 ? task : { ...tableData.value[i], ...task };
 
         // Under a filter, a change can move a task in or out of the total even
-        // when it is not on the page shown.
-        if (created || workspaceStore.getFilterActive) workspaceStore.bumpGridCountToken();
+        // when it is not on the page shown, and a task off the page changes
+        // the footer's totals unseen.
+        if (created || i === -1 || workspaceStore.getFilterActive)
+            workspaceStore.bumpGridCountToken();
 
         if (!matches) {
             if (i !== -1) tableData.value = tableData.value.filter((_, j) => j !== i);

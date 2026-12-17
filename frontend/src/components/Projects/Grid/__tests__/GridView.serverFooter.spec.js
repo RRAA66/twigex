@@ -6,6 +6,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
 import { useUserStore } from "@/store/user";
+import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 
 const headers = [
@@ -88,5 +89,66 @@ it("shows a column's total over every row the filter shows, not the loaded page"
         timeout: 5000,
     });
     expect(w.find(".new-task-row-sticky").text()).not.toContain("7.00");
+    w.unmount();
+}, 30000);
+
+const footerCalls = () =>
+    workspaceService.getFilteredTableData.mock.calls.filter(([req]) => req.footer_only).length;
+
+it("asks for the footer again after a change, once per burst, and not for a new order", async () => {
+    const pinia = createPinia();
+
+    setActivePinia(pinia);
+    useUserStore().setUser({ id: "u1", name: "Test", lastname: "User", username: "test" });
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            {
+                path: "/p/:id/grid/:tid/view/:fid?",
+                name: "grid-view",
+                component: { template: "<div/>" },
+            },
+        ],
+    });
+
+    await router.push("/p/w1/grid/t1/view/v1");
+    await router.isReady();
+    const GridView = (await import("@/components/Projects/Grid/GridView.vue")).default;
+    const w = mount(GridView, {
+        props: { isDialog: false, tableHeaders: [], tableData: [], columnWidths: [] },
+        global: { plugins: [pinia, router] },
+        attachTo: document.body,
+    });
+    const store = useWorkspaceStore();
+
+    await vi.waitFor(() => expect(w.find(".new-task-row-sticky").text()).toContain("450"), {
+        timeout: 5000,
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 900));
+    const rowsCalls = () =>
+        workspaceService.getFilteredTableData.mock.calls.filter(([req]) => req.skip_count).length;
+
+    let asked = footerCalls();
+    let pages = rowsCalls();
+
+    store.getSortOptions.push({ field: "name", direction: "desc" });
+    store.bumpGridReloadToken();
+    await vi.waitFor(() => expect(rowsCalls()).toBe(pages + 1), { timeout: 5000 });
+    await settle();
+    expect(footerCalls()).toBe(asked);
+    expect(w.find(".new-task-row-sticky").text()).toContain("450");
+
+    pages = rowsCalls();
+    store.bumpGridReloadToken();
+    await vi.waitFor(() => expect(footerCalls()).toBe(asked + 1), { timeout: 5000 });
+    expect(rowsCalls()).toBe(pages + 1);
+
+    asked = footerCalls();
+    store.bumpGridCountToken();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    store.bumpGridCountToken();
+    store.bumpGridCountToken();
+    await settle();
+    expect(footerCalls()).toBe(asked + 1);
     w.unmount();
 }, 30000);

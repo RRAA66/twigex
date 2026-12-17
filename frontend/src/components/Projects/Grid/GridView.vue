@@ -2693,11 +2693,39 @@ async function loadFooter(request, { keepShown = false } = {}) {
     }
 }
 
+// Sorting or moving to a row's page orders the same rows, so their totals stay.
+// The request is kept as text, as the sort it holds changes in place.
+let footerRequest = "";
+let footerRows = "";
+const rowsOf = (request) =>
+    JSON.stringify({ ...request, filters: { ...request.filters, page: 0, sort: [] } });
+
+let footerTimer = null;
+
+// The changes of one edit, from this tab and the others, come in a burst: the
+// footer is asked for once after it.
+function scheduleFooter() {
+    clearTimeout(footerTimer);
+    footerTimer = setTimeout(
+        () => loadFooter(countedRequest, { keepShown: true }),
+        RECOUNT_DELAY_MS,
+    );
+}
+
 async function loadCount(request, { keepShown = false } = {}) {
     const req = countLoad.start();
 
+    const sent = JSON.stringify(request);
+    const reordered = footerRequest !== sent && footerRows === rowsOf(request);
+
+    footerRequest = sent;
+    footerRows = rowsOf(request);
+    if (keepShown || !(reordered && serverTotals.value)) {
+        clearTimeout(footerTimer);
+        loadFooter(request, { keepShown });
+    }
+
     countedRequest = request;
-    loadFooter(request, { keepShown });
     if (!keepShown) {
         totalRows.value = null;
         rootTotalRows.value = null;
@@ -3475,17 +3503,11 @@ watch(
 const RECOUNT_DELAY_MS = 300;
 let recountTimer = null;
 
-let footerTimer = null;
-
 // A cell edited on the page changes its totals, so they are asked for again.
 watch(pageTotalsKey, (key) => {
     if (props.isDialog || !countedRequest || key === settledTotalsKey) return;
     settledTotalsKey = key;
-    clearTimeout(footerTimer);
-    footerTimer = setTimeout(
-        () => loadFooter(countedRequest, { keepShown: true }),
-        RECOUNT_DELAY_MS,
-    );
+    scheduleFooter();
 });
 
 onBeforeUnmount(() => clearTimeout(footerTimer));
