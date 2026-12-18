@@ -15,6 +15,13 @@ vi.mock("@/services/workspaceService", () => ({
     },
 }));
 
+// The dialog watches its size, which jsdom cannot.
+globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+};
+
 async function perTableEditor(appBuilder) {
     const pinia = createPinia();
 
