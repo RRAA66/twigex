@@ -72,6 +72,11 @@ The golden rule: each layer only talks to the layer directly below it.
 - Return raw data or errors — no wrapping, no logging
 - Never contain business logic
 - Never call App layer functions
+- Exception: a rule that must be judged as a row stands once it is locked,
+  such as which state a document may move to, belongs to the App layer and
+  reaches the store as `model.DocumentRules`, which the store calls inside
+  its transaction. The store itself refuses a write to a submitted or
+  cancelled document, as a guard of the data under the same lock.
 
 ---
 

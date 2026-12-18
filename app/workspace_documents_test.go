@@ -503,3 +503,48 @@ func TestAnAmendmentNeedsTheRightToAddItsLines(t *testing.T) {
 		t.Errorf("got %v, amended %v; want 403 before the store copies the items", appErr, ws.amended)
 	}
 }
+
+func TestADocumentIsSubmittedThenCancelledAndNothingElse(t *testing.T) {
+	for _, tc := range []struct {
+		from, to string
+		closed   bool
+		activity string
+		err      error
+	}{
+		{model.DocumentDraft, model.DocumentSubmitted, false, model.ActivityDocumentSubmitted, nil},
+		{model.DocumentSubmitted, model.DocumentCancelled, false, model.ActivityDocumentCancelled, nil},
+		{model.DocumentDraft, model.DocumentCancelled, false, "", model.ErrDocumentStateMove},
+		{model.DocumentSubmitted, model.DocumentSubmitted, false, "", model.ErrDocumentStateMove},
+		{model.DocumentSubmitted, model.DocumentDraft, false, "", model.ErrDocumentStateMove},
+		{model.DocumentCancelled, model.DocumentDraft, false, "", model.ErrDocumentStateMove},
+		{model.DocumentCancelled, model.DocumentSubmitted, false, "", model.ErrDocumentStateMove},
+		{model.DocumentDraft, model.DocumentSubmitted, true, "", model.ErrDocumentClosed},
+	} {
+		activity, err := documentRules{}.MoveDocument(tc.from, tc.to, tc.closed)
+		if activity != tc.activity || !errors.Is(err, tc.err) {
+			t.Errorf("%s -> %s (closed %v): %q, %v; want %q, %v", tc.from, tc.to, tc.closed, activity, err, tc.activity, tc.err)
+		}
+	}
+}
+
+func TestOnlyACancelledDocumentIsAmendedKeepingBothNumbers(t *testing.T) {
+	for _, state := range []string{"", model.DocumentDraft, model.DocumentSubmitted} {
+		if err := (documentRules{}).AmendDocument(state); !errors.Is(err, model.ErrDocumentNotCancelled) {
+			t.Errorf("amend of a document %q: %v, want ErrDocumentNotCancelled", state, err)
+		}
+	}
+
+	if err := (documentRules{}).AmendDocument(model.DocumentCancelled); err != nil {
+		t.Errorf("amend of a cancelled document: %v", err)
+	}
+
+	got := documentRules{}.AmendActivities(model.DocumentRef{ID: "p1", Name: "INV-1"}, model.DocumentRef{ID: "p2", Name: "INV-1-1"})
+	want := []model.DocumentActivity{
+		{ItemID: "p2", Kind: model.ActivityDocumentAmended, Param: "from", Value: "INV-1"},
+		{ItemID: "p1", Kind: model.ActivityDocumentAmendedInto, Param: "to", Value: "INV-1-1"},
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("amendment history %+v, want %+v", got, want)
+	}
+}

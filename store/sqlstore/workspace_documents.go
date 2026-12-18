@@ -1282,12 +1282,10 @@ func (w *workspaceRepository) GetDocumentState(ctx context.Context, tableID, row
 	return got, nil
 }
 
-// documentMoves is the one state each state may move to.
-var documentMoves = map[string]string{model.DocumentDraft: model.DocumentSubmitted, model.DocumentSubmitted: model.DocumentCancelled}
-
-// SetDocumentState moves a document on: a draft is submitted, a submitted
-// one cancelled. A submit works the document out once more, so it closes
-// with the values its rules give.
+// SetDocumentState moves a document on as the document rules allow from the
+// state it is in once locked, and keeps the move in its history. A submit
+// works the document out once more, so it closes with the values its rules
+// give.
 func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error) {
 	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -1330,13 +1328,13 @@ func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, row
 		return nil, err
 	}
 
-	from := cmp.Or(states[rowID], model.DocumentDraft)
-	if from == model.DocumentDraft && d.closed[rowID] {
-		return nil, model.ErrDocumentClosed
+	if w.documentRules == nil {
+		return nil, model.ErrDocumentStateMove
 	}
 
-	if documentMoves[from] != to {
-		return nil, model.ErrDocumentStateMove
+	activity, err := w.documentRules.MoveDocument(cmp.Or(states[rowID], model.DocumentDraft), to, d.closed[rowID])
+	if err != nil {
+		return nil, err
 	}
 
 	if to == model.DocumentSubmitted {
@@ -1360,7 +1358,6 @@ func (w *workspaceRepository) SetDocumentState(ctx context.Context, tableID, row
 		return nil, err
 	}
 
-	activity := map[string]string{model.DocumentSubmitted: model.ActivityDocumentSubmitted, model.DocumentCancelled: model.ActivityDocumentCancelled}[to]
 	if _, err := tx.ExecContext(ctx, `INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, '{}', ?)`,
 		model.NewID(), model.AppProjects, activity, userID, userID, rowID, tableID, got.ChangedAt); err != nil {
 		return nil, err

@@ -85,8 +85,12 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 		return nil, err
 	}
 
-	if states[rowID] != model.DocumentCancelled {
+	if w.documentRules == nil {
 		return nil, model.ErrDocumentNotCancelled
+	}
+
+	if err := w.documentRules.AmendDocument(states[rowID]); err != nil {
+		return nil, err
 	}
 
 	now := time.Now().Unix()
@@ -154,12 +158,10 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 		return nil, err
 	}
 
-	for _, a := range []struct{ item, kind, param, name string }{
-		{newID, model.ActivityDocumentAmended, "from", oldNumber},
-		{rowID, model.ActivityDocumentAmendedInto, "to", newNumber},
-	} {
+	from, into := model.DocumentRef{ID: rowID, Name: oldNumber}, model.DocumentRef{ID: newID, Name: newNumber}
+	for _, a := range w.documentRules.AmendActivities(from, into) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			model.NewID(), model.AppProjects, a.kind, userID, userID, a.item, tableID, fmt.Sprintf(`{%q:%q}`, a.param, a.name), now); err != nil {
+			model.NewID(), model.AppProjects, a.Kind, userID, userID, a.ItemID, tableID, fmt.Sprintf(`{%q:%q}`, a.Param, a.Value), now); err != nil {
 			return nil, err
 		}
 	}

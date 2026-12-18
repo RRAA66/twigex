@@ -13,6 +13,46 @@ import (
 	"github.com/twigex/twigex/tlog"
 )
 
+// documentMoves is the one state each state may move to, and the entry the
+// move keeps in the document's history.
+var documentMoves = map[string]struct{ to, activity string }{
+	model.DocumentDraft:     {model.DocumentSubmitted, model.ActivityDocumentSubmitted},
+	model.DocumentSubmitted: {model.DocumentCancelled, model.ActivityDocumentCancelled},
+}
+
+// MoveDocument submits a draft and cancels a submitted document, but for a
+// draft closed with a document it belongs to.
+func (documentRules) MoveDocument(from, to string, closed bool) (string, error) {
+	if from == model.DocumentDraft && closed {
+		return "", model.ErrDocumentClosed
+	}
+
+	move, ok := documentMoves[from]
+	if !ok || move.to != to {
+		return "", model.ErrDocumentStateMove
+	}
+
+	return move.activity, nil
+}
+
+// AmendDocument lets only a cancelled document be amended.
+func (documentRules) AmendDocument(state string) error {
+	if state != model.DocumentCancelled {
+		return model.ErrDocumentNotCancelled
+	}
+
+	return nil
+}
+
+// AmendActivities keep on the amendment the number it was amended from, and
+// on the document the number it was amended into.
+func (documentRules) AmendActivities(from, into model.DocumentRef) []model.DocumentActivity {
+	return []model.DocumentActivity{
+		{ItemID: into.ID, Kind: model.ActivityDocumentAmended, Param: "from", Value: from.Name},
+		{ItemID: from.ID, Kind: model.ActivityDocumentAmendedInto, Param: "to", Value: into.Name},
+	}
+}
+
 // GetDocumentState gives the state of the document a row is, or is a line
 // of.
 func (a *App) GetDocumentState(ctx context.Context, workspaceID, tableID, taskID string, user model.User) (*model.DocumentState, *model.AppError) {

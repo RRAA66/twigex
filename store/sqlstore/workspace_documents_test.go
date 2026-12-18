@@ -51,6 +51,38 @@ func (r sumRules) RowFormulas(context.Context, string) []string {
 	return nil
 }
 
+// MoveDocument, AmendDocument and AmendActivities allow the moves and keep
+// the entries the App Builder's rules do.
+func (r sumRules) MoveDocument(from, to string, closed bool) (string, error) {
+	if from == model.DocumentDraft && closed {
+		return "", model.ErrDocumentClosed
+	}
+
+	switch {
+	case from == model.DocumentDraft && to == model.DocumentSubmitted:
+		return model.ActivityDocumentSubmitted, nil
+	case from == model.DocumentSubmitted && to == model.DocumentCancelled:
+		return model.ActivityDocumentCancelled, nil
+	}
+
+	return "", model.ErrDocumentStateMove
+}
+
+func (r sumRules) AmendDocument(state string) error {
+	if state != model.DocumentCancelled {
+		return model.ErrDocumentNotCancelled
+	}
+
+	return nil
+}
+
+func (r sumRules) AmendActivities(from, into model.DocumentRef) []model.DocumentActivity {
+	return []model.DocumentActivity{
+		{ItemID: into.ID, Kind: model.ActivityDocumentAmended, Param: "from", Value: from.Name},
+		{ItemID: from.ID, Kind: model.ActivityDocumentAmendedInto, Param: "to", Value: into.Name},
+	}
+}
+
 // SetFields reads a rule's formula as the field whose number of days after
 // 2026-01-01 is the date; a blank gives none.
 func (r sumRules) SetFields(_ context.Context, _ string, rules []model.TableSetField, rows []map[string]any) []map[string]any {

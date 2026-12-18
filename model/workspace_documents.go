@@ -22,9 +22,10 @@ var (
 )
 
 // DocumentRules works out what a save of a document stores besides what was
-// written: its rows' calculated fields and its totals over the lines. The
-// store calls it inside the save's transaction, so one engine gives every
-// path the same values.
+// written: its rows' calculated fields and its totals over the lines, and
+// which moves of its state are allowed. The store calls it inside the
+// save's transaction, so one engine gives every path the same values, and a
+// state is judged as it is once the document is locked.
 type DocumentRules interface {
 	// Calculate gives each row's calculated fields, by field.
 	Calculate(ctx context.Context, tableID string, rows []map[string]any) []map[string]string
@@ -36,6 +37,24 @@ type DocumentRules interface {
 	// RowFormulas names the calculated fields of a table that read nothing
 	// but their own row, which a save stores on any table.
 	RowFormulas(ctx context.Context, tableID string) []string
+	// MoveDocument refuses the move of a document from one state to
+	// another, or gives the kind of the entry the move keeps in its history;
+	// closed is set when a document it belongs to is closed.
+	MoveDocument(from, to string, closed bool) (activity string, err error)
+	// AmendDocument refuses the amendment of a document in state.
+	AmendDocument(state string) error
+	// AmendActivities are the entries an amendment keeps in the history of
+	// the document and of its amendment.
+	AmendActivities(from, into DocumentRef) []DocumentActivity
+}
+
+// DocumentActivity is an entry a document's move keeps in the history of
+// the row ItemID, with one parameter.
+type DocumentActivity struct {
+	ItemID string
+	Kind   string
+	Param  string
+	Value  string
 }
 
 // RowWriteGuard is what a cell edit checks again once its row is locked,
