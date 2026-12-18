@@ -217,7 +217,8 @@ func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string,
 }
 
 // withKeptFields adds to restricted, read-only, the fields a document
-// table's rules keep, so the grid offers no edit its save would refuse.
+// table's rules keep or fetch, so the grid offers no edit its save would
+// refuse.
 func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map[string]string) map[string]string {
 	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
 	if err != nil {
@@ -237,6 +238,10 @@ func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map
 
 	if n := rules[i].Rules.AutoNumber; n != nil && n.Field != "" {
 		kept = append(kept, n.Field)
+	}
+
+	for _, f := range rules[i].Rules.FetchFrom {
+		kept = append(kept, f.Field)
 	}
 
 	for _, t := range rules[i].Rules.Totals {

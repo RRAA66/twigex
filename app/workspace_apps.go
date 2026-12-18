@@ -297,6 +297,30 @@ func usableSectionFields(fields []model.WorkspaceAppSectionField, restricted map
 	return kept
 }
 
+// withFetchedFields adds to restricted, read-only, the fields a fetch rule
+// of the table copies from the record a link picks: the server copies them,
+// as it does for a field the role keeps read-only.
+func withFetchedFields(restricted map[string]string, fields []model.WorkspaceAppSectionField) map[string]string {
+	merged := maps.Clone(restricted)
+	for _, f := range fields {
+		if f.FetchFromField == "" || f.FetchFromCol == "" {
+			continue
+		}
+
+		if _, limited := merged[f.HeaderName]; limited {
+			continue
+		}
+
+		if merged == nil {
+			merged = map[string]string{}
+		}
+
+		merged[f.HeaderName] = model.FieldAccessReadOnly
+	}
+
+	return merged
+}
+
 // unseenLinkFields are the section's link fields to a table the user does
 // not see in Grid: the app neither shows them nor takes them from the user.
 func (a *App) unseenLinkFields(ctx context.Context, user model.User, s model.WorkspaceAppSection) map[string]bool {

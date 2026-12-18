@@ -180,6 +180,7 @@ func (a *App) appOptionNames(ctx context.Context) func(linkedID, id string) (str
 // nor required of them, and neither is a link to a table they do not see.
 // What the server works out is still written there.
 func newAppSubmitSection(s model.WorkspaceAppSection, restricted map[string]string, unseen map[string]bool) *appSubmitSection {
+	restricted = withFetchedFields(restricted, s.Fields)
 	section := &appSubmitSection{
 		WorkspaceAppSection: s,
 		allowed:             map[string]bool{"name": true},

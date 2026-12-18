@@ -2441,11 +2441,11 @@
   },
   {
     "id": "workspace.field_kept_by_rules",
-    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu lub data z formuły), nie można go wpisać."
+    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu, wartość z powiązanego rekordu lub data z formuły), nie można go wpisać."
   },
   {
     "id": "workspace.form_field_kept_by_rules",
-    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu lub data z formuły), więc nie można go dodać do formularza. Usuń je z formularza."
+    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu, wartość z powiązanego rekordu lub data z formuły), więc nie można go dodać do formularza. Usuń je z formularza."
   },
   {
     "id": "workspace.name_field_required",

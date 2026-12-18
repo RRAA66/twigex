@@ -79,6 +79,7 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 	}
 
 	doc := w.newDocSave()
+	doc.fetch = true
 	if err := doc.add(ctx, tx, tableID, task.ID, slices.Collect(maps.Keys(task.Values))...); err != nil {
 		return nil, err
 	}

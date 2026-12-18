@@ -1701,15 +1701,15 @@ func TestSubmitPublicApp_FetchesNothingTheRoleHidesInTheLinkedTable(t *testing.T
 	}
 }
 
-func TestSubmitPublicApp_KeepsTheTypedValueOfAnOpenFetchField(t *testing.T) {
+func TestSubmitPublicApp_FetchesIntoAFieldNobodyRestrictsWhateverIsTyped(t *testing.T) {
 	a, ws := fetchFromApp(nil)
 
 	if appErr := submitForm(a, map[string]interface{}{"client": "c1", "city": "Jurmala"}); appErr != nil {
 		t.Fatalf("unexpected error: %+v", appErr)
 	}
 
-	if got := ws.rows[0]["city"]; got != "Jurmala" {
-		t.Errorf("city = %v, want the submitter's own Jurmala", got)
+	if got := ws.rows[0]["city"]; got != "Riga" {
+		t.Errorf("city = %v, want Riga fetched from the client, not the typed Jurmala", got)
 	}
 }
 

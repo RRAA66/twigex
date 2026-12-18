@@ -2441,11 +2441,11 @@
   },
   {
     "id": "workspace.field_kept_by_rules",
-    "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs vai datums no formulas), to nevar ievadīt."
+    "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs, vērtība no saistītā ieraksta vai datums no formulas), to nevar ievadīt."
   },
   {
     "id": "workspace.form_field_kept_by_rules",
-    "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs vai datums no formulas), tāpēc to nevar likt formā. Noņemiet to no formas."
+    "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs, vērtība no saistītā ieraksta vai datums no formulas), tāpēc to nevar likt formā. Noņemiet to no formas."
   },
   {
     "id": "workspace.name_field_required",

@@ -67,6 +67,7 @@ func applyTableRules(app *model.WorkspaceApp) {
 		for j := range fields {
 			r := fetch[fields[j].HeaderName]
 			fields[j].FetchFromField, fields[j].FetchFromCol = r.LinkField, r.Col
+			fields[j].ReadOnly = fields[j].ReadOnly || r.Field != ""
 		}
 
 		s.Fields = fields

@@ -231,14 +231,17 @@ func (d *docSave) table(ctx context.Context, q querier, tableID string) (*docTab
 	return t, nil
 }
 
-// keptField answers whether the rules of a document table keep the field.
+// keptField answers whether the rules of a document table keep the field,
+// or copy it from the record a link picks.
 func (d *docSave) keptField(ctx context.Context, q querier, tableID, field string) (bool, error) {
 	t, err := d.table(ctx, q, tableID)
 	if err != nil || t == nil {
 		return false, err
 	}
 
-	return t.kept(field), nil
+	fetched := slices.ContainsFunc(t.rules.FetchFrom, func(r model.TableFetchRule) bool { return r.Field == field })
+
+	return t.kept(field) || fetched, nil
 }
 
 // lockTx locks the documents the rows are or belong to, each once and all in

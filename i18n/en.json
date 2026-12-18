@@ -2501,11 +2501,11 @@
   },
   {
     "id": "workspace.field_kept_by_rules",
-    "translation": "This field is kept by the table's rules (a total, the document number or a date set by a formula) and can't be typed."
+    "translation": "This field is kept by the table's rules (a total, the document number, a value copied from a linked record or a date set by a formula) and can't be typed."
   },
   {
     "id": "workspace.form_field_kept_by_rules",
-    "translation": "The table's rules fill this field (a total, the document number or a date set by a formula), so it can't be put on a form. Take it off the form."
+    "translation": "The table's rules fill this field (a total, the document number, a value copied from a linked record or a date set by a formula), so it can't be put on a form. Take it off the form."
   },
   {
     "id": "workspace.name_field_required",
