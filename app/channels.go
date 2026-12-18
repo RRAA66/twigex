@@ -208,7 +208,41 @@ func (a *App) CreateChannel(user model.User, name, channelType, description, use
 
 	ch.ChannelMembers = channelMembers
 
+	if channelType == model.ChannelTypeDirect && userID != user.ID {
+		a.hideDirectChannel(ch.ID, userID)
+	}
+
 	return &ch, nil
+}
+
+// A new DM stays out of the other person's sidebar until it has a message.
+func (a *App) hideDirectChannel(channelID, userID string) {
+	hidden := model.Preference{
+		UserID:   userID,
+		Category: model.PreferencesCategoryDirectChannelShow,
+		Name:     channelID,
+		Value:    "false",
+	}
+
+	if err := a.Store.Preferences.Update([]model.Preference{hidden}); err != nil {
+		tlog.Errorw("Failed to hide direct channel", "channel_id", channelID, "user_id", userID, "error", err)
+	}
+}
+
+// A message brings a closed DM back for both people.
+func (a *App) showDirectChannel(channel *model.Channel) {
+	if channel.Type != model.ChannelTypeDirect {
+		return
+	}
+
+	err := a.Store.Preferences.DeleteForUsers(
+		model.PreferencesCategoryDirectChannelShow,
+		channel.ID,
+		channel.DirectMemberIDs(),
+	)
+	if err != nil {
+		tlog.Errorw("Failed to show direct channel", "channel_id", channel.ID, "error", err)
+	}
 }
 
 func (a *App) UpdateChannel(user model.User, channelID string, patch model.ChannelPatch) (*model.Channel, *model.AppError) {
@@ -979,6 +1013,8 @@ func (a *App) CreatePost(
 
 	post.PendingPostID = pendingPostID
 
+	a.showDirectChannel(channel)
+
 	if replyPostID != "" {
 		replyPost, _ := a.Store.Posts.Get(ctx, replyPostID)
 		post.Reply = replyPost
@@ -1180,8 +1216,10 @@ func (a *App) ForwardChannelPost(ctx context.Context, user model.User, channelID
 				return model.NewAppError("post.forward_failed", http.StatusInternalServerError)
 			}
 
+			a.showDirectChannel(newChannel)
 			channels = append(channels, newChannel.ID)
 		} else {
+			a.showDirectChannel(ch)
 			channels = append(channels, ch.ID)
 		}
 	}
@@ -2219,6 +2257,7 @@ func (a *App) expireDirectCall(channelID, callerID string) {
 	delete(a.directCalls.calls, channelID)
 	a.directCalls.mu.Unlock()
 	a.NotifyCallCancelled(channelID, "")
+	a.NotifyCallMissed(callerID, channelID)
 }
 
 // The two DM members are the access list, so there are no invitees, scheduling or email.
@@ -2320,11 +2359,16 @@ func (a *App) CancelDirectCall(ctx context.Context, user model.User, channelID s
 		return model.NewAppError("channel.not_direct", http.StatusBadRequest)
 	}
 
-	if _, ok := a.clearRinging(channelID); !ok {
+	caller, ok := a.clearRinging(channelID)
+	if !ok {
 		return nil
 	}
 
-	go a.NotifyCallCancelled(channelID, user.ID)
+	go func() {
+		a.NotifyCallCancelled(channelID, user.ID)
+		a.NotifyCallMissed(caller, channelID)
+	}()
+
 	return nil
 }
 

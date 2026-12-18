@@ -4,9 +4,14 @@
 import { describe, it, expect, vi } from "vitest";
 import constructNotificationMessage, { postNotificationText } from "@/utils/notifications.js";
 
+const users = {
+    u1: { name: "Ada", lastname: "Abele" },
+    "user-caller": { id: "user-caller", name: "Anna", lastname: "Ozola" },
+};
+
 vi.mock("@/store/user", () => ({
     useUserStore: () => ({
-        getUserById: () => ({ name: "Ada", lastname: "Abele" }),
+        getUserById: (id) => users[id],
         ensureUsers: () => {},
     }),
 }));
@@ -46,5 +51,21 @@ describe("constructNotificationMessage", () => {
         });
 
         expect(typeof message).toBe("string");
+    });
+});
+
+describe("missed call notification", () => {
+    const missedCall = {
+        app: "chat",
+        sender: "user-caller",
+        details: { notificationType: "call_missed" },
+    };
+
+    it("names the caller where no name is shown above it", () => {
+        expect(constructNotificationMessage(missedCall, true)).toBe("Missed call from Anna Ozola");
+    });
+
+    it("does not repeat the caller under their name in the bell", () => {
+        expect(constructNotificationMessage(missedCall)).toBe("Missed call");
     });
 });

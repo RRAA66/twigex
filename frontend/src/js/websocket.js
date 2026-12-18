@@ -286,6 +286,9 @@ export function handleEvent(msg) {
         case "meeting_cancelled":
             handleMeetingNotification(msg);
             break;
+        case "call_missed":
+            handleMissedCall(msg);
+            break;
         case "post":
             handlePost(msg);
             break;
@@ -435,6 +438,16 @@ function handleMeetingNotification(msg) {
     });
 }
 
+function handleMissedCall(msg) {
+    addToNotifications(msg.data.message);
+
+    sendDesktopNotification("chat", constructNotificationMessage(msg.data.message, true), {
+        app: "chat",
+        channel_id: msg.data.channel_id,
+        id: msg.data.message.id,
+    });
+}
+
 function handleFileNotifications(msg) {
     addToNotifications(msg.data.message);
 
@@ -461,6 +474,18 @@ function handlePost(msg) {
     let contains = msg.data.mention_all === true || mentions.includes(userStore.user.id);
 
     let channel = channelsStore.getChannelById(msg.data.post.channel_id);
+
+    if (!channel) {
+        addNewChannelFromPost(msg, message, data);
+
+        return;
+    }
+
+    channel.last_post = msg.data.post.created;
+
+    if (channel.type == channelTypes.Direct) {
+        userStore.setDirectChannelShown(channel.id, true);
+    }
 
     if (
         route.name == "messages" &&
@@ -532,6 +557,26 @@ function handlePost(msg) {
             channelsStore.setLastPost(msg.data.post.channel_id);
         }
     }
+}
+
+// The first message in a DM someone else started is how this client learns the DM exists.
+function addNewChannelFromPost(msg, message, data) {
+    chatService.getChannels().then((response) => {
+        channelsStore.setChannels(response.data);
+
+        const channel = channelsStore.getChannelById(msg.data.post.channel_id);
+        const fromSomeoneElse = userStore.user?.id != msg.data.post.user_id;
+
+        if (channel?.type != channelTypes.Direct) {
+            return;
+        }
+
+        userStore.setDirectChannelShown(channel.id, true);
+
+        if (fromSomeoneElse) {
+            sendDesktopNotification(msg.data.app, message, data);
+        }
+    });
 }
 
 function handlePostUpdate(msg) {

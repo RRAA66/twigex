@@ -2124,6 +2124,10 @@
     "translation": "Wspomniano o Tobie na czacie"
   },
   {
+    "id": "email.notification.subject.call_missed",
+    "translation": "Masz nieodebrane połączenie"
+  },
+  {
     "id": "email.notification.subject.meeting_scheduled",
     "translation": "Zaplanowano spotkanie"
   },
@@ -2142,6 +2146,10 @@
   {
     "id": "email.notification.mention",
     "translation": "{{.sender}} wspomniał(a) o Tobie w kanale \"{{.channel}}\"."
+  },
+  {
+    "id": "email.notification.call_missed",
+    "translation": "Nieodebrane połączenie od {{.sender}}."
   },
   {
     "id": "email.registration.subject",
