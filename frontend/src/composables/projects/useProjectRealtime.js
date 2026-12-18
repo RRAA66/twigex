@@ -174,7 +174,8 @@ export function useProjectRealtime() {
         loaded,
         reloadTable: tableReload.request,
     };
-    const { onTaskCreated, applyTaskRow, removeTaskRow, removeKanbanCard } = taskChanges(ctx);
+    const { onTaskCreated, applyTaskRow, removeTaskRow, removeKanbanCard, showsLaterPage } =
+        taskChanges(ctx);
     const {
         newFieldHeader,
         applyFieldFormula,
@@ -256,6 +257,7 @@ export function useProjectRealtime() {
                     );
                     removeKanbanCard(change.task_id);
                     workspaceStore.bumpGridCountToken();
+                    if (showsLaterPage()) tableReload.request(change.table_id);
                 }
 
                 break;

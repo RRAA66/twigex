@@ -482,6 +482,50 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("reads a later page again once when other tabs add and delete rows that shift it", async () => {
+        vi.useFakeTimers();
+        store.gridPage = 2;
+        store.setTableData([{ id: "c" }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_created", table_id: "t1", task: { id: "a" } }));
+        deliver(change({ type: "task_deleted", table_id: "t1", task: { id: "x" } }));
+        deliver(change({ type: "task_created", table_id: "t1", task: { id: "b" } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        expect(store.gridReloadPage).toBe(2);
+        expect(store.getTableData.map((r) => r.id)).toEqual(["c"]);
+        vi.useRealTimers();
+    });
+
+    it("reads a later page again when a row leaves the rows the user may see", async () => {
+        vi.useFakeTimers();
+        store.gridPage = 2;
+        store.setTableData([{ id: "c" }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_unassigned", table_id: "t1", task_id: "a" }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        expect(store.gridReloadPage).toBe(2);
+        vi.useRealTimers();
+    });
+
+    it("adds another tab's new row to the first page without reading it again", async () => {
+        vi.useFakeTimers();
+        store.setTableData([{ id: "c" }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_created", table_id: "t1", task: { id: "a" } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before);
+        expect(store.getTableData.map((r) => r.id)).toEqual(["c", "a"]);
+        vi.useRealTimers();
+    });
+
     it("reads a sorted grid again for this tab's own change even when the save has already put the value in the row", () => {
         vi.useFakeTimers();
         store.setConnectionID("tab-1");

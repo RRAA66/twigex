@@ -330,6 +330,9 @@ export function taskChanges(ctx) {
         workspaceStore.getSortActive &&
         (workspaceStore.getSortOptions || []).some(({ field }) => field && field in task);
 
+    // A row added to or taken from an earlier page shifts every later one.
+    const showsLaterPage = () => route.name === "grid-view" && workspaceStore.gridPage > 1;
+
     const shownFilter = useShownFilter();
     const matchesShownFilter = (tableId, taskId) =>
         shownFilter.matchesShownFilter(route.params.id, tableId, taskId);
@@ -377,6 +380,8 @@ export function taskChanges(ctx) {
             tableData.value = tableData.value.map((t, j) => (j === i ? merged : t));
         } else if (created && belongsOnShownPage(merged)) {
             tableData.value = [...tableData.value, merged];
+        } else if (created && showsLaterPage()) {
+            reloadTable(tableId);
         } else if (
             !created &&
             route.name === "grid-view" &&
@@ -432,6 +437,7 @@ export function taskChanges(ctx) {
             rows = rows.filter((t) => String(t.id) !== String(taskId));
             removeKanbanCard(taskId);
             workspaceStore.bumpGridCountToken();
+            if (showsLaterPage()) reloadTable(tableId);
         }
 
         tableData.value = clearReferences(rows, taskId, { isOption });
@@ -444,6 +450,7 @@ export function taskChanges(ctx) {
         removeKanbanCard,
         patchCachedOptions,
         belongsOnShownPage,
+        showsLaterPage,
         onTaskCreated,
         applyTaskRow,
         applyShownTask,
