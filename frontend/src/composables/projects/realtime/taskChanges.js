@@ -4,6 +4,9 @@
 import { useShownFilter } from "@/composables/projects/useShownFilter";
 import { normalizeTaskRow, clearReferences, refreshEmbedded } from "@/utils/projects/rows";
 
+// As many rows as the grid asks the server for per page.
+const GRID_PAGE_ROWS = 100;
+
 // taskChanges applies changes to a table's tasks: rows created, changed or
 // deleted, on the grid page shown and as cards on the board.
 export function taskChanges(ctx) {
@@ -336,6 +339,10 @@ export function taskChanges(ctx) {
     // A row added to or taken from an earlier page shifts every later one.
     const showsLaterPage = () => route.name === "grid-view" && workspaceStore.gridPage > 1;
 
+    // A full page takes its next row from the page after it when one leaves.
+    const refillsShownPage = (rowsBefore) =>
+        route.name === "grid-view" && rowsBefore >= GRID_PAGE_ROWS;
+
     const shownFilter = useShownFilter();
     const matchesShownFilter = (tableId, taskId) =>
         shownFilter.matchesShownFilter(route.params.id, tableId, taskId);
@@ -428,19 +435,26 @@ export function taskChanges(ctx) {
             if (cleared !== selected) workspaceStore.setSelectedItem(cleared);
         }
 
+        const shownHere = String(tableId) === String(route.params.tid);
+
         if (own) {
+            const refill = shownHere && refillsShownPage(tableData.value.length + 1);
+
             clearOwnReferences(taskId, isOption);
+            if (refill) reloadTable(tableId);
 
             return;
         }
 
         let rows = tableData.value;
 
-        if (String(tableId) === String(route.params.tid)) {
+        if (shownHere) {
+            const refill = showsLaterPage() || refillsShownPage(rows.length);
+
             rows = rows.filter((t) => String(t.id) !== String(taskId));
             removeKanbanCard(taskId);
             workspaceStore.bumpGridCountToken();
-            if (showsLaterPage()) reloadTable(tableId);
+            if (refill) reloadTable(tableId);
         }
 
         tableData.value = clearReferences(rows, taskId, { isOption });

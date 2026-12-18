@@ -526,6 +526,47 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("fills a full first page again from the next when this tab deletes one of its rows", async () => {
+        vi.useFakeTimers();
+        store.setConnectionID("tab-1");
+        store.setTableData(Array.from({ length: 99 }, (_, i) => ({ id: `r${i}` })));
+        const before = store.getGridReloadToken;
+
+        deliver(
+            change({
+                type: "task_deleted",
+                table_id: "t1",
+                origin_client_id: "tab-1",
+                task: { id: "gone" },
+            }),
+        );
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        expect(store.gridReloadPage).toBe(1);
+        vi.useRealTimers();
+    });
+
+    it("fills a full first page again when another tab deletes one of its rows, and leaves a short one alone", async () => {
+        vi.useFakeTimers();
+        store.setTableData(Array.from({ length: 100 }, (_, i) => ({ id: `r${i}` })));
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_deleted", table_id: "t1", task: { id: "r5" } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getTableData).toHaveLength(99);
+        expect(store.getGridReloadToken).toBe(before + 1);
+
+        store.setTableData([{ id: "a" }, { id: "b" }]);
+        deliver(change({ type: "task_deleted", table_id: "t1", task: { id: "a" } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getTableData.map((r) => r.id)).toEqual(["b"]);
+        expect(store.getGridReloadToken).toBe(before + 1);
+        vi.useRealTimers();
+    });
+
     it("shows on this tab a value its own change had the table's rules fill in", () => {
         store.setConnectionID("tab-1");
         store.setTableHeaders([
