@@ -147,30 +147,26 @@ func TestARollupFilterAndSortWorkWithPlainFilters(t *testing.T) {
 	}
 }
 
-func TestAMemberCannotSortOrFilterByARollupOfAFieldHiddenFromThem(t *testing.T) {
+// A rollup of a field the member's role hides shows its value, so the member
+// sorts and filters by it as the boss does.
+func TestAMemberSortsAndFiltersByARollupOfAFieldHiddenFromThem(t *testing.T) {
 	s := newRollupGridScene(t)
-	all := []string{"Order 1", "Order 2", "Order 3", "Order 4"}
 
 	filtered := model.FilterPayload{FlatFilters: []model.Filter{{Field: s.priced, Operator: "greater_than", Value: "20"}}}
-	if got := sortedNames(s.orderNames(s.clerk, filtered)); !slices.Equal(got, all) {
-		t.Errorf("clerk filtered by the hidden prices: rows = %v, want every order", got)
+	if got, want := sortedNames(s.orderNames(s.clerk, filtered)), []string{"Order 3", "Order 4"}; !slices.Equal(got, want) {
+		t.Errorf("clerk filtered by the prices: rows = %v, want %v", got, want)
 	}
 
-	if got, want := sortedNames(s.orderNames(s.boss, filtered)), []string{"Order 3", "Order 4"}; !slices.Equal(got, want) {
-		t.Errorf("boss filtered by prices: rows = %v, want %v", got, want)
-	}
-
-	unsorted := s.orderNames(s.clerk, model.FilterPayload{})
 	for _, dir := range []string{"asc", "desc"} {
 		sorted := model.FilterPayload{Sort: []model.SortParam{{Field: s.priced, Direction: dir}}}
-		if got := s.orderNames(s.clerk, sorted); !slices.Equal(got, unsorted) {
-			t.Errorf("clerk sorted %s by the hidden prices: rows = %v, want the unsorted %v", dir, got, unsorted)
+		if got, want := s.orderNames(s.clerk, sorted), s.orderNames(s.boss, sorted); !slices.Equal(got, want) {
+			t.Errorf("clerk sorted %s by the prices: rows = %v, the boss's %v", dir, got, want)
 		}
 	}
 
 	counted := model.FilterPayload{FlatFilters: []model.Filter{{Field: s.count, Operator: "greater_than", Value: "1"}}}
 	if got, want := s.orderNames(s.clerk, counted), []string{"Order 4"}; !slices.Equal(got, want) {
-		t.Errorf("clerk filtered by the count, which reads nothing hidden: rows = %v, want %v", got, want)
+		t.Errorf("clerk filtered by the count: rows = %v, want %v", got, want)
 	}
 }
 

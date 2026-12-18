@@ -7419,7 +7419,7 @@ func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAcces
 	}
 
 	if a.WorkspaceRoles != nil {
-		return a.withLineParents(a.withRevealingFields(in, a.WorkspaceRoles.Resolve(in)))
+		return a.withLineParents(a.WorkspaceRoles.Resolve(in))
 	}
 
 	return newBasicAccess(in)

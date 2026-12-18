@@ -150,9 +150,10 @@ func TestTheFillStoresTheCalculationsOverRollupsOfRowsSavedBefore(t *testing.T) 
 	}
 }
 
-// A member the price is hidden from neither sees the total with tax, which
-// reads the rollup of the amounts the price gives, nor finds orders by it.
-func TestACalculationOverARollupOfAHiddenFieldStaysHiddenOnceStored(t *testing.T) {
+// A member the price is hidden from sees the total with tax, which reads the
+// rollup of the amounts the price gives, as the boss does, and finds orders
+// by it.
+func TestACalculationOverARollupOfAHiddenFieldShowsItsValueOnceStored(t *testing.T) {
 	s := newTaxScene(t)
 	clerk := createRealUser(t, s.a, "clerk", model.SystemUserRoleId)
 
@@ -173,14 +174,15 @@ func TestACalculationOverARollupOfAHiddenFieldStaysHiddenOnceStored(t *testing.T
 	s.a.WorkspaceRoles = fieldOnlyRoles{&limitedRoles{}}
 	s.addMember(clerk, "clerk")
 
-	for _, row := range s.load(clerk, s.orders) {
-		if v, ok := row[s.tax]; ok && v != nil && v != "" {
-			t.Errorf("the clerk sees the total with tax %v of %v, which reads the hidden price", v, row["name"])
+	boss := s.load(s.boss, s.orders)
+	for id, row := range s.load(clerk, s.orders) {
+		if got, want := fmt.Sprint(row[s.tax]), fmt.Sprint(boss[id][s.tax]); got != want || want == "<nil>" {
+			t.Errorf("the clerk sees the total with tax %s of %v, the boss %s", got, row["name"], want)
 		}
 	}
 
-	if got := s.orderNames(clerk, "greater_than", "100", "asc"); slices.Equal(got, []string{"ORD-1"}) {
-		t.Errorf("the clerk found the orders by the total with tax the hidden price gives")
+	if got := s.orderNames(clerk, "greater_than", "100", "asc"); !slices.Equal(got, []string{"ORD-1"}) {
+		t.Errorf("the clerk found %v by the total with tax, want ORD-1", got)
 	}
 }
 

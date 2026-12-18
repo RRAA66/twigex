@@ -154,7 +154,7 @@ func TestARowNamesNoFieldTheRoleHides(t *testing.T) {
 	s := newRealtimeScene(t, 1, 1, false)
 	s.heard(s.clerk)
 	s.submitLine(s.orderIDs[0], "4", "5")
-	hidden := []string{s.price, s.amount, s.doubled}
+	hidden := []string{s.price}
 
 	changes := s.heard(s.clerk)
 	if len(changes) == 0 {
@@ -387,9 +387,10 @@ func TestAScopedRollupFiltersByTheViewersOwnValue(t *testing.T) {
 	}
 }
 
-// An app's calculation over a field the role hides shows the clerk nothing,
-// in a submission's detail and in the app's export.
-func TestAnAppCalculationOverAHiddenFieldShowsTheClerkNothing(t *testing.T) {
+// An app's calculation over a field the role hides shows the clerk the value
+// the server works out with that field, in a submission's detail and in the
+// app's export, and never the hidden field itself.
+func TestAnAppCalculationOverAHiddenFieldShowsTheClerkItsValue(t *testing.T) {
 	s := newRealtimeScene(t, 1, 0, false)
 	preferences, err := sqlstore.NewPreferencesRepository(s.db)
 	if err != nil {
@@ -439,9 +440,13 @@ func TestAnAppCalculationOverAHiddenFieldShowsTheClerkNothing(t *testing.T) {
 		for _, row := range sec.Tasks {
 			rows++
 			for key, v := range row {
-				if text := fmt.Sprint(v); strings.Contains(text, "1700") || strings.Contains(text, "5100") || strings.Contains(text, "10200") {
-					t.Errorf("the clerk's detail shows %s = %v, which reads the hidden price", key, v)
+				if strings.Contains(fmt.Sprint(v), "1700") {
+					t.Errorf("the clerk's detail shows %s = %v, the hidden price", key, v)
 				}
+			}
+
+			if got := fmt.Sprint(row[s.amount], " ", row[s.doubled]); got != "5100 10200" {
+				t.Errorf("the clerk's detail shows amount and doubled %s, want 5100 10200", got)
 			}
 		}
 	}
@@ -464,7 +469,7 @@ func TestAnAppCalculationOverAHiddenFieldShowsTheClerkNothing(t *testing.T) {
 		t.Fatalf("the clerk's export %q has no row, so the test shows nothing", out.String())
 	}
 
-	if text := out.String(); strings.Contains(text, "5100") || strings.Contains(text, "10200") || strings.Contains(text, "1700") {
-		t.Errorf("the clerk's export %q shows what reads the hidden price", text)
+	if text := out.String(); strings.Contains(text, "1700") || !strings.Contains(text, "5100") || !strings.Contains(text, "10200") {
+		t.Errorf("the clerk's export %q shows the hidden price or lacks the amounts worked out from it", text)
 	}
 }

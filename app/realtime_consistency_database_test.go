@@ -31,6 +31,7 @@ type limitedRoles struct {
 	orderField string
 	orders     []string
 	hideTable  string
+	granted    []string // when set, the only tables the clerk sees, as a per-table role grants them
 }
 
 func (r *limitedRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
@@ -58,7 +59,7 @@ type clerkAccess struct {
 
 func (c clerkAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
 	return slices.DeleteFunc(slices.Clone(tables), func(t model.WorkspaceTable) bool {
-		return c.roles.hideTable != "" && t.ID == c.roles.hideTable
+		return c.roles.hideTable != "" && t.ID == c.roles.hideTable || c.roles.granted != nil && !slices.Contains(c.roles.granted, t.ID)
 	})
 }
 
@@ -471,7 +472,7 @@ func (s *realtimeScene) addProducts(names ...string) []string {
 }
 
 // settle applies what everyone heard and checks each grid against a reload,
-// and that the clerk never heard a value the price would give away.
+// and that the clerk never heard the hidden price.
 func (s *realtimeScene) settle(step string, open map[string]map[string]grid) {
 	s.t.Helper()
 
@@ -491,10 +492,7 @@ func (s *realtimeScene) settle(step string, open map[string]map[string]grid) {
 func (s *realtimeScene) checkNothingHidden(step string, changes []map[string]any) {
 	s.t.Helper()
 
-	hidden := map[string][]string{
-		s.lines:  {s.price, s.amount, s.doubled},
-		s.orders: {s.priced, s.perLine, s.net},
-	}
+	hidden := map[string][]string{s.lines: {s.price}}
 
 	for _, change := range changes {
 		rows, _ := change["rows"].([]map[string]any)
@@ -506,7 +504,7 @@ func (s *realtimeScene) checkNothingHidden(step string, changes []map[string]any
 		for _, row := range rows {
 			for _, field := range hidden[tableID] {
 				if v, ok := row[field]; ok {
-					s.t.Errorf("%s: the clerk was sent %s = %v of %v, which reads the hidden price", step, field, v, row["name"])
+					s.t.Errorf("%s: the clerk was sent the hidden %s = %v of %v", step, field, v, row["name"])
 				}
 			}
 		}
@@ -1443,4 +1441,122 @@ func TestAMembersGridFollowsATableConvertedToLines(t *testing.T) {
 
 	s.apply(member, held, s.heard(member))
 	s.compare("the items became lines", member, items, held[items], s.load(member, items))
+}
+
+// A field the clerk's role shows shows him its value, even when it is worked
+// out from the price his role hides, counting only the lines he may see.
+func TestAClerkSeesWhatIsWorkedOutFromAFieldHisRoleHides(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+
+	boss, clerk := s.load(s.boss, s.lines), s.load(s.clerk, s.lines)
+	for id, row := range clerk {
+		if _, sent := row[s.price]; sent {
+			t.Errorf("the clerk was sent the hidden price of %v", row["name"])
+		}
+
+		for _, f := range []string{s.amount, s.doubled} {
+			if got, want := fmt.Sprint(row[f]), fmt.Sprint(boss[id][f]); got != want || want == "" || want == "<nil>" {
+				t.Errorf("the clerk's %v has %s = %s, the boss sees %s", row["name"], f, got, want)
+			}
+		}
+	}
+
+	first := s.orderIDs[0]
+	bossOrders, clerkOrders := s.load(s.boss, s.orders), s.load(s.clerk, s.orders)
+	for _, f := range []string{s.net, s.priced, s.perLine} {
+		if got, want := fmt.Sprint(clerkOrders[first][f]), fmt.Sprint(bossOrders[first][f]); got != want || want == "" || want == "<nil>" {
+			t.Errorf("the clerk's first order has %s = %s, the boss sees %s", f, got, want)
+		}
+	}
+
+	footer, appErr := s.a.GetFilteredTableFooter(context.Background(), s.ws, s.lines, "", model.FilterPayload{}, s.clerk)
+	if appErr != nil {
+		t.Fatalf("footer: %v", appErr)
+	}
+
+	if _, sent := footer[s.price]; sent {
+		t.Errorf("the clerk's footer totals the hidden price")
+	}
+
+	if got := fmt.Sprint(footer[s.amount]); got != "42" {
+		t.Errorf("the clerk's footer of amounts is %s, want 42 for the 2 lines of the first order (2 x 10 + 2 x 11)", got)
+	}
+
+	open := s.open()
+	s.set(s.boss, s.lines, s.lineIDs[0], s.price, "20")
+	s.settle("boss prices a line the clerk sees", open)
+
+	if got := fmt.Sprint(open[s.clerk.ID][s.lines][s.lineIDs[0]][s.amount]); got != "40" {
+		t.Errorf("the clerk's live amount is %s, want 40", got)
+	}
+}
+
+// A price the lines fetch from their product shows to a clerk who may see
+// it, whether or not his role lets him read the products, and so do the
+// amounts and the order's total worked out from it.
+func TestAClerkSeesAPriceFetchedFromAProductWhetherOrNotHeSeesTheProducts(t *testing.T) {
+	s := newRealtimeScene(t, 1, 2, false)
+	products := s.addProducts("Widget", "Gadget")
+	ctx := context.Background()
+
+	if _, appErr := s.a.SetFieldSingleLink(ctx, s.ws, s.lines, s.productLink, true, true, s.boss); appErr != nil {
+		t.Fatalf("one product a line: %v", appErr)
+	}
+
+	unit := s.field(s.lines, "decimal", "", "Unit", nil)
+	worth := s.field(s.lines, "calculations", "", "Worth", &model.FormulaSpec{Type: "expression", Source: "[" + s.qty + "] * [" + unit + "]"})
+	total := s.field(s.orders, "decimal", "", "Total", nil)
+
+	if _, appErr := s.a.SaveTableRules(ctx, s.ws, s.lines, model.TableRules{FetchFrom: []model.TableFetchRule{
+		{Field: unit, LinkField: s.productLink, Col: s.listPrice},
+	}}, s.boss); appErr != nil {
+		t.Fatalf("fetch rule: %v", appErr)
+	}
+
+	if _, appErr := s.a.SaveTableRules(ctx, s.ws, s.orders, model.TableRules{Totals: []model.TableTotalRule{
+		{TargetField: s.net, LinesTableID: s.lines, SourceField: s.amount, Op: "SUM"},
+		{TargetField: total, LinesTableID: s.lines, SourceField: worth, Op: "SUM"},
+	}}, s.boss); appErr != nil {
+		t.Fatalf("totals: %v", appErr)
+	}
+
+	s.shown[s.lines] = append(s.shown[s.lines], unit, worth)
+	s.shown[s.orders] = append(s.shown[s.orders], total)
+	s.set(s.boss, s.products, products[0], s.listPrice, "5")
+	s.set(s.boss, s.products, products[1], s.listPrice, "6")
+
+	roles := s.a.WorkspaceRoles.(*limitedRoles)
+	for i, hide := range []string{"", s.products} {
+		roles.granted = []string{s.orders, s.lines}
+		if hide == "" {
+			roles.granted = append(roles.granted, s.products)
+		}
+
+		from, to := products[i], products[1-i]
+		price, want := []string{"6.00", "5.00"}[i], []string{"24", "20"}[i]
+		open := s.open()
+
+		for _, line := range s.lineIDs {
+			if _, appErr := s.a.ChangeTaskLinks(ctx, s.ws, s.lines, line, s.productLink, []string{to}, []string{from}, s.boss, false); appErr != nil {
+				t.Fatalf("relink %s: %v", line, appErr)
+			}
+		}
+
+		s.settle("boss gives the lines another product", open)
+
+		for _, row := range open[s.clerk.ID][s.lines] {
+			if fmt.Sprint(row[unit]) != price || fmt.Sprint(row[worth]) == "" {
+				t.Errorf("products hidden %v: the clerk's %v has unit %v and worth %v, want unit %s", hide != "", row["name"], row[unit], row[worth], price)
+			}
+		}
+
+		if got := fmt.Sprint(open[s.clerk.ID][s.orders][s.orderIDs[0]][total]); got != want+".00" && got != want {
+			t.Errorf("products hidden %v: the clerk's order total is %s, want %s", hide != "", got, want)
+		}
+
+		_, appErr := s.a.GetFilteredTableData(ctx, s.ws, s.products, "", model.FilterPayload{Limit: 10}, s.clerk, false)
+		if hide != "" && appErr == nil {
+			t.Errorf("the clerk read the products his role hides")
+		}
+	}
 }

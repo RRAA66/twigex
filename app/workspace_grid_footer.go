@@ -291,11 +291,11 @@ func planFooterSQL(q *gridQuery, engine *tableCalculations, cols []*footerColumn
 
 // readsOnlyItsRow is whether a stored calculation is worked out as the grid
 // shows it to this user from its row's own plain fields alone: not from a
-// field the user may not see, a date, or a rollup or lookup, which the user's
-// access to the linked rows changes.
+// date, or a rollup or lookup, which the user's access to the linked rows
+// changes.
 func readsOnlyItsRow(q *gridQuery, engine *tableCalculations, name string) bool {
 	for read := range readsOf(q, engine, name) {
-		if q.hidden[read] || engine.rollupOf(read) != nil || slices.ContainsFunc(q.headers, func(h model.WorkspaceHeaders) bool {
+		if engine.rollupOf(read) != nil || slices.ContainsFunc(q.headers, func(h model.WorkspaceHeaders) bool {
 			return h.Name == read && (h.HeaderType == "DATE" || h.HeaderUsage == "date")
 		}) {
 			return false
@@ -615,7 +615,7 @@ func footerColumns(q *gridQuery, engine *tableCalculations) (cols []*footerColum
 func footerReads(q *gridQuery, engine *tableCalculations, cols []*footerColumn) (columns []string, dates []string) {
 	wanted := map[string]bool{}
 	want := func(name string) {
-		if q.isColumn(name) && !q.hidden[name] && !wanted[name] {
+		if q.isColumn(name) && !wanted[name] {
 			wanted[name] = true
 			columns = append(columns, name)
 		}
@@ -636,14 +636,9 @@ func footerReads(q *gridQuery, engine *tableCalculations, cols []*footerColumn) 
 			continue
 		}
 
-		reads := readsOf(q, engine, c.name)
-		for _, h := range q.headers {
-			if !reads[h.Name] {
-				continue
-			}
-
-			want(h.Name)
-			if engine.rollupOf(h.Name) != nil {
+		for _, read := range slices.Sorted(maps.Keys(readsOf(q, engine, c.name))) {
+			want(read)
+			if engine.rollupOf(read) != nil {
 				want("id")
 			}
 		}

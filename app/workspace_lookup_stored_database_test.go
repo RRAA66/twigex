@@ -173,9 +173,9 @@ func TestTheFillStoresTheLookupsOfRowsSavedBefore(t *testing.T) {
 	}
 }
 
-// A member the price is hidden from neither sees what reads it nor finds
-// the lines by it.
-func TestALookupOfAHiddenFieldStaysHiddenOnceStored(t *testing.T) {
+// A member the price is hidden from sees what reads it, as the boss does, and
+// finds the lines by it, but never the price itself.
+func TestALookupOfAHiddenFieldShowsItsValueOnceStored(t *testing.T) {
 	l := newLookupScene(t)
 	clerk := createRealUser(t, l.a, "clerk", model.SystemUserRoleId)
 
@@ -196,19 +196,24 @@ func TestALookupOfAHiddenFieldStaysHiddenOnceStored(t *testing.T) {
 	l.a.WorkspaceRoles = fieldOnlyRoles{&limitedRoles{}}
 	l.addMember(clerk, "clerk")
 
-	for _, row := range l.load(clerk, l.lines) {
+	boss := l.load(l.boss, l.lines)
+	for id, row := range l.load(clerk, l.lines) {
 		for _, field := range []string{l.unit, l.amount} {
-			if v, ok := row[field]; ok && v != nil && v != "" {
-				t.Errorf("the clerk sees %s = %v of %v, which reads the hidden price", field, v, row["name"])
+			if got, want := fmt.Sprint(row[field]), fmt.Sprint(boss[id][field]); got != want || want == "<nil>" {
+				t.Errorf("the clerk sees %s = %s of %v, the boss %s", field, got, row["name"], want)
 			}
 		}
 	}
 
-	if got := l.bigLines(clerk); slices.Equal(got, []string{"Line 2"}) {
-		t.Errorf("the clerk found the lines by the amount the hidden price gives")
+	if _, sent := l.load(clerk, l.products)[l.widget][l.listPrice]; sent {
+		t.Errorf("the clerk was sent the hidden price")
 	}
 
-	if got := fmt.Sprint(l.load(clerk, l.orders)[l.orderIDs[0]][l.total]); got != "<nil>" && got != "" {
-		t.Errorf("the clerk sees the order's total %s, which reads the hidden price", got)
+	if got := l.bigLines(clerk); !slices.Equal(got, []string{"Line 2"}) {
+		t.Errorf("the clerk found %v by the amount, want Line 2", got)
+	}
+
+	if got := fmt.Sprint(l.load(clerk, l.orders)[l.orderIDs[0]][l.total]); got != "138.75" {
+		t.Errorf("the clerk sees the order's total %s, want 138.75", got)
 	}
 }

@@ -152,33 +152,22 @@ func TestARollupCountsOnlyTheLinkedRowsTheViewerMaySee(t *testing.T) {
 	}
 }
 
-func TestARollupIsEmptyWhereTheViewerMayNotReadItsSource(t *testing.T) {
-	cases := map[string]rollupAccess{
+// A rollup shows its value even when it reads a field or a table the viewer's
+// roles hide, and is empty only on a path that names no viewer.
+func TestARollupIsEmptyOnlyWithoutAViewer(t *testing.T) {
+	for name, access := range map[string]rollupAccess{
 		"hidden field":     {hidden: map[string]string{"total": model.FieldAccessHidden}},
 		"unreadable table": {unreadable: true},
-		"no viewer":        {},
+	} {
+		row, _ := rollupRowsFor(access)
+		if fmt.Sprint(row["billed"], " ", row["last"], " ", row["invoices"]) != "14.5 2026-05-01 2" {
+			t.Errorf("%s: billed = %v, last = %v, invoices = %v, want 14.5, 2026-05-01 and 2", name, row["billed"], row["last"], row["invoices"])
+		}
 	}
 
-	for name, access := range cases {
-		var row map[string]any
-		var s *rollupStore
-		if name == "no viewer" {
-			row, s = rollupRowsFor(nil)
-		} else {
-			row, s = rollupRowsFor(access)
-		}
-
-		if row["billed"] != "" || row["last"] != "" {
-			t.Errorf("%s: billed = %v, last = %v, want both empty", name, row["billed"], row["last"])
-		}
-
-		if name == "hidden field" && row["invoices"] != "2" {
-			t.Errorf("%s: a count of the rows visible reads no hidden field, got %v", name, row["invoices"])
-		}
-
-		if name != "hidden field" && s.asked != 0 {
-			t.Errorf("%s: the linked rows were read", name)
-		}
+	row, s := rollupRowsFor(nil)
+	if row["billed"] != "" || row["last"] != "" || s.asked != 0 {
+		t.Errorf("no viewer: billed = %v, last = %v, read %d times; want both empty and nothing read", row["billed"], row["last"], s.asked)
 	}
 }
 
@@ -194,8 +183,8 @@ func TestARollupsViewDiffersOnlyForAViewerWithLessThanEveryRow(t *testing.T) {
 	}{
 		{"sees every row", rollupAccess{}, false},
 		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, true},
-		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, true},
-		{"unreadable table", rollupAccess{unreadable: true}, true},
+		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, false},
+		{"unreadable table", rollupAccess{unreadable: true}, false},
 	}
 
 	for _, c := range cases {
@@ -362,8 +351,9 @@ func TestAChangeToALinkedRowSendsTheRowsWhoseRollupsReadIt(t *testing.T) {
 }
 
 // A rollup whose rows a row rule limits is sorted and filtered by what the
-// viewer's own rows give.
-func TestARollupIsSortedAndFilteredByOnlyWhereItsViewerSeesAllItReads(t *testing.T) {
+// viewer's own rows give, and one that reads a field or a table the viewer's
+// roles hide by what every row gives.
+func TestARollupIsSortedAndFilteredByWhatItsViewersRowsGive(t *testing.T) {
 	cases := []struct {
 		name   string
 		access rollupAccess
@@ -373,8 +363,8 @@ func TestARollupIsSortedAndFilteredByOnlyWhereItsViewerSeesAllItReads(t *testing
 		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, map[string]string{
 			"billed": "number_SUM within `created_by` = 'anna'", "invoices": "number_COUNT within `created_by` = 'anna'",
 		}},
-		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, map[string]string{"billed": "", "invoices": "number_COUNT"}},
-		{"unreadable table", rollupAccess{unreadable: true}, map[string]string{"billed": "", "invoices": ""}},
+		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, map[string]string{"billed": "number_SUM", "invoices": "number_COUNT"}},
+		{"unreadable table", rollupAccess{unreadable: true}, map[string]string{"billed": "number_SUM", "invoices": "number_COUNT"}},
 	}
 
 	for _, c := range cases {

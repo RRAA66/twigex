@@ -28,8 +28,7 @@ type tableRollup struct {
 }
 
 // rollupViewer is who a rollup is worked out for. It counts only the linked
-// rows the viewer may see, by the table's roles and row rules, and is empty
-// when the viewer may not read the table or the field it reads.
+// rows the viewer may see, by the table's row rules.
 type rollupViewer struct {
 	userID string
 	all    bool
@@ -69,22 +68,11 @@ func (v *rollupViewer) accessOf() interfaces.WorkspaceAccess {
 	return v.access
 }
 
-// sees reports whether the viewer may read what the rollup reads.
-func (v *rollupViewer) sees(spec model.RollupSpec) bool {
-	if v == nil {
-		return false
-	}
-
-	if v.all {
-		return true
-	}
-
-	access := v.accessOf()
-	if len(access.VisibleTables([]model.WorkspaceTable{{ID: spec.TableID}})) == 0 {
-		return false
-	}
-
-	return spec.Op == "COUNT" || !hiddenOnly(access.RestrictedFields(spec.TableID))[spec.SourceField]
+// sees reports whether the rollup is worked out for the viewer: whenever there
+// is one, even when it reads a field or a table the viewer's roles hide, as a
+// field's own visibility decides what the viewer sees.
+func (v *rollupViewer) sees(model.RollupSpec) bool {
+	return v != nil
 }
 
 func (a *App) rollupScope(v *rollupViewer, tableID string) model.SQLFilter {

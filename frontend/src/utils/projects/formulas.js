@@ -497,6 +497,47 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     }
 };
 
+const fieldsRead = (spec) => {
+    if (spec.type !== "expression") {
+        return (spec.args || [])
+            .filter((a) => a?.type === "field")
+            .map((a) => String(stripQuotes(a.value ?? "")).trim());
+    }
+
+    const names = [];
+
+    mapFieldRefs(String(spec.source || ""), (ref) => {
+        names.push(ref.trim());
+
+        return ref;
+    });
+
+    return names;
+};
+
+// A calculation that reads a field the user's role hides is worked out by the
+// server, which has that field, so its row brings the result to show.
+const readsUnseenField = (header, spec, allHeaders) => {
+    if (!headerKey(header) || !allHeaders?.length) return false;
+
+    const seen = new Set(allHeaders.map(headerKey));
+
+    return fieldsRead(spec).some((name) => name !== "" && !seen.has(name));
+};
+
+const servedResult = (header, row) => {
+    const v = row?.[headerKey(header)];
+
+    if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+
+    return v ?? "";
+};
+
+const rowResult = (header, spec, row, allHeaders) =>
+    readsUnseenField(header, spec, allHeaders)
+        ? servedResult(header, row)
+        : evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+
 export const calculateRowValueForRow = (header, row, allHeaders = []) => {
     if (!row) return "";
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
@@ -505,7 +546,7 @@ export const calculateRowValueForRow = (header, row, allHeaders = []) => {
 
     if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
 
-    return evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+    return rowResult(header, spec, row, allHeaders);
 };
 
 // The decimals a number shows in: as many as its field names, or up to two.
@@ -643,7 +684,7 @@ const combineTotals = (name, nums) => {
 
 // A row's result as its cell shows it, so the total adds up what is shown.
 const shownResult = (header, spec, row, allHeaders) => {
-    const v = evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+    const v = rowResult(header, spec, row, allHeaders);
 
     return typeof v === "number" && Number.isFinite(v)
         ? roundDecimals(v, shownDecimals(header))
@@ -666,9 +707,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
     if (spec.type === "rollup") return "";
 
     if (spec.type === "expression") {
-        const values = rows.map((row) =>
-            evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders),
-        );
+        const values = rows.map((row) => rowResult(header, spec, row, allHeaders));
 
         // Whether the result is a date is decided with every date field filled in,
         // so a column whose rows all have an empty date is still known to hold

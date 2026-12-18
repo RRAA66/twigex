@@ -1030,3 +1030,37 @@ describe("the four added Simple functions", () => {
         expect(columnTotal(counted, rows)).toBe(7);
     });
 });
+
+describe("a calculation over a field the role hides", () => {
+    const amount = calc({ type: "expression", source: "[qty] * [price]" }, { name: "amount" });
+    const simple = calc({ name: "PRODUCT", args: fields("qty", "price") }, { name: "amount" });
+    const doubled = calc({ type: "expression", source: "[amount] * 2" }, { name: "doubled" });
+    const seen = [{ name: "qty" }, amount, doubled];
+    const rows = [
+        { qty: 2, amount: "20" },
+        { qty: 3, amount: 33 },
+    ];
+
+    it("shows the value the server worked out with the hidden price", () => {
+        expect(calculateRowValueForRow(amount, rows[0], seen)).toBe(20);
+        expect(calculateRowValueForRow(simple, rows[1], seen)).toBe(33);
+        expect(formatCellValue(calculateRowValueForRow(amount, rows[0], seen), amount)).toBe(
+            "20.00",
+        );
+    });
+
+    it("works out what reads that value in the browser", () => {
+        expect(calculateRowValueForRow(doubled, rows[0], seen)).toBe(40);
+    });
+
+    it("totals the values the server worked out", () => {
+        expect(columnTotal(amount, rows, seen)).toBe(53);
+        expect(columnTotal(simple, rows, seen)).toBe(53);
+    });
+
+    it("still works it out when every field it reads is shown", () => {
+        const all = [...seen, { name: "price" }];
+
+        expect(calculateRowValueForRow(amount, { qty: 2, price: 5, amount: "20" }, all)).toBe(10);
+    });
+});
