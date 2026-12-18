@@ -324,6 +324,12 @@ export function taskChanges(ctx) {
         if (moved) reloadTable(tableId);
     }
 
+    // A row of another page whose sorted field changes may move onto the page
+    // shown, or push one of its rows off it.
+    const changesSortedField = (task) =>
+        workspaceStore.getSortActive &&
+        (workspaceStore.getSortOptions || []).some(({ field }) => field && field in task);
+
     const shownFilter = useShownFilter();
     const matchesShownFilter = (tableId, taskId) =>
         shownFilter.matchesShownFilter(route.params.id, tableId, taskId);
@@ -371,7 +377,11 @@ export function taskChanges(ctx) {
             tableData.value = tableData.value.map((t, j) => (j === i ? merged : t));
         } else if (created && belongsOnShownPage(merged)) {
             tableData.value = [...tableData.value, merged];
-        } else if (!created && route.name === "grid-view" && belongsOnShownPage(merged)) {
+        } else if (
+            !created &&
+            route.name === "grid-view" &&
+            (belongsOnShownPage(merged) || changesSortedField(task))
+        ) {
             reloadTable(tableId);
         }
 

@@ -450,6 +450,38 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("reads the shown page again once when changes may move rows from another page into it", async () => {
+        vi.useFakeTimers();
+        store.setSortActive(true);
+        store.setSortOptions([{ field: "qty", direction: "asc" }]);
+        store.gridPage = 2;
+        store.setTableData([{ id: "c", qty: 50 }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_updated", table_id: "t1", task: { id: "a", qty: 125 } }));
+        deliver(change({ type: "task_updated", table_id: "t1", task: { id: "b", qty: 90 } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        expect(store.gridReloadPage).toBe(2);
+        vi.useRealTimers();
+    });
+
+    it("leaves a later page alone for a change to a row of another page that the sort does not read", async () => {
+        vi.useFakeTimers();
+        store.setSortActive(true);
+        store.setSortOptions([{ field: "qty", direction: "asc" }]);
+        store.gridPage = 2;
+        store.setTableData([{ id: "c", qty: 50 }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_updated", table_id: "t1", task: { id: "a", note: "x" } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before);
+        vi.useRealTimers();
+    });
+
     it("reads a sorted grid again for this tab's own change even when the save has already put the value in the row", () => {
         vi.useFakeTimers();
         store.setConnectionID("tab-1");
