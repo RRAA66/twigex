@@ -20,6 +20,16 @@ vi.mock("@/services/workspaceService", () => ({
     default: { getItemForTableByID: vi.fn() },
 }));
 
+let deliver = () => {};
+
+vi.mock("@/js/websocket", () => ({
+    onProjectChange: (listener) => {
+        deliver = listener;
+
+        return () => {};
+    },
+}));
+
 async function mountBar(state, { appBuilder = true, canEdit = true } = {}) {
     setActivePinia(createPinia());
     useSettingsStore().setConfig({
@@ -172,5 +182,35 @@ describe("DocumentStateBar", () => {
 
         expect(showError).toHaveBeenCalled();
         expect(w.emitted("update:closed").at(-1)).toEqual([true]);
+    });
+    it("follows a move made on another screen, for the document and for its lines", async () => {
+        const w = await mountBar({ kind: "document", state: "draft" });
+
+        appService.getDocumentState.mockResolvedValue({
+            data: { kind: "document", state: "submitted" },
+        });
+        deliver({ type: "task_updated", table_id: "t-other", task: { id: "p1" } });
+        deliver({ type: "task_updated", table_id: "t-inv", task: { id: "p9" } });
+        await flushPromises();
+
+        expect(appService.getDocumentState).toHaveBeenCalledTimes(1);
+
+        deliver({ type: "task_updated", table_id: "t-inv", task: { id: "p1" } });
+        await flushPromises();
+
+        expect(w.find("[data-test=document-cancel]").exists()).toBe(true);
+        expect(w.emitted("update:closed").at(-1)).toEqual([true]);
+
+        const line = await mountBar({ kind: "line", state: "draft", parent_id: "d1" });
+
+        expect(line.find("[data-test=document-state]").exists()).toBe(false);
+
+        appService.getDocumentState.mockResolvedValue({
+            data: { kind: "line", state: "submitted", parent_id: "d1" },
+        });
+        deliver({ type: "task_updated", table_id: "t-docs", row: { id: "d1" } });
+        await flushPromises();
+
+        expect(line.find("[data-test=document-state]").exists()).toBe(true);
     });
 });
