@@ -164,6 +164,8 @@ func (a *App) UpdateProjectWorkspaceRole(user model.User, workspaceID, roleID st
 		return nil, model.NewAppError("workspace.role_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return role, nil
 }
 
@@ -194,6 +196,8 @@ func (a *App) CreateProjectWorkspaceRole(user model.User, workspaceID string, ro
 		)
 		return nil, model.NewAppError("workspace.role_create_failed", http.StatusInternalServerError)
 	}
+
+	a.roleRulesChanged()
 
 	return r, nil
 }
@@ -243,6 +247,8 @@ func (a *App) DeleteProjectWorkspaceRole(ctx context.Context, user model.User, w
 		)
 		return false, model.NewAppError("workspace.role_delete_failed", http.StatusInternalServerError)
 	}
+
+	a.roleRulesChanged()
 
 	return true, nil
 }
@@ -6116,6 +6122,8 @@ func (a *App) UpdateRoleTablePermissions(user model.User, workspaceID, roleID st
 		return model.NewAppError("workspace.table_permissions_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return nil
 }
 
@@ -6318,6 +6326,8 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 		return model.NewAppError("workspace.field_permissions_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return nil
 }
 
@@ -6429,6 +6439,8 @@ func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, worksp
 		return model.NewAppError("workspace.status_moves_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return nil
 }
 
@@ -6514,6 +6526,8 @@ func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspace
 		tlog.Errorw("Failed to set row rules for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.row_rules_update_failed", http.StatusInternalServerError)
 	}
+
+	a.roleRulesChanged()
 
 	return nil
 }
@@ -7225,7 +7239,9 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 		}
 	}
 
-	roles, err := a.Store.Workspace.GetRolesByName(allNames, workspaceID)
+	roles, err := a.roleRules.roles(workspaceID, allNames, func() ([]model.ProjectWorkspaceRole, error) {
+		return a.Store.Workspace.GetRolesByName(allNames, workspaceID)
+	})
 	if err != nil {
 		return unread(err)
 	}
@@ -7253,28 +7269,17 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 		}
 	}
 
-	var tablePerms []model.TablePermission
-	var rowRules []model.RowRule
-	var fieldPerms []model.FieldPermission
-	var statusMoves []model.StatusMove
+	var held roleRules
 	if len(perTableRoleIDs) > 0 {
 		roleIDs := slices.Collect(maps.Keys(perTableRoleIDs))
-		if tablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
-			return unread(err)
-		}
-
-		if rowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
-			return unread(err)
-		}
-
-		if fieldPerms, err = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, roleIDs); err != nil {
-			return unread(err)
-		}
-
-		if statusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs); err != nil {
+		if held, err = a.roleRules.rules(workspaceID, roleIDs, func() (roleRules, error) {
+			return a.readRoleRules(ctx, workspaceID, roleIDs)
+		}); err != nil {
 			return unread(err)
 		}
 	}
+
+	tablePerms, rowRules, fieldPerms, statusMoves := held.tablePerms, held.rowRules, held.fieldPerms, held.statusMoves
 
 	for userID := range roleNames {
 		rs := userRoles[userID]
@@ -7317,6 +7322,26 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 	}
 
 	return inputs
+}
+
+func (a *App) readRoleRules(ctx context.Context, workspaceID string, roleIDs []string) (roleRules, error) {
+	var rules roleRules
+	var err error
+	if rules.tablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
+		return rules, err
+	}
+
+	if rules.rowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
+		return rules, err
+	}
+
+	if rules.fieldPerms, err = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, roleIDs); err != nil {
+		return rules, err
+	}
+
+	rules.statusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs)
+
+	return rules, err
 }
 
 type basicAccess struct {

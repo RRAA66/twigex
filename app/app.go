@@ -50,6 +50,7 @@ type App struct {
 	rowFormulas           sync.Map
 	rowFormulasGeneration atomic.Int64
 	footers               footerCache
+	roleRules             roleRulesCache
 	agentReplies          agentReplyRegistry
 	testAgentProvider     agents.Provider
 	testAgentTools        []agentTool
