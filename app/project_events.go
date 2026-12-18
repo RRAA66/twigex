@@ -68,6 +68,17 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 		return
 	}
 
+	if a.publishes != nil {
+		ctx = context.WithoutCancel(ctx)
+		a.publishes.add(func() { a.sendProjectChange(ctx, hub, change) })
+
+		return
+	}
+
+	a.sendProjectChange(ctx, hub, change)
+}
+
+func (a *App) sendProjectChange(ctx context.Context, hub *Hub, change projectChange) {
 	ctx, cancel := a.eventCtx(ctx)
 	defer cancel()
 

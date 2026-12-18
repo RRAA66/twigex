@@ -40,13 +40,16 @@ func TestAnEditStaysFastWithManyMembersOnline(t *testing.T) {
 		hub.clients[&Client{hub: hub, user: user.ID, send: make(chan []byte, 100000)}] = true
 	}
 
+	s.a.publishes = newPublishQueue()
+
 	var took []time.Duration
 	for i := range perfRuns + 1 {
 		queriesBefore := s.questions()
 		started := time.Now()
 		s.set(s.boss, s.lines, s.lineIDs[0], s.qty, fmt.Sprint(3+i))
 		took = append(took, time.Since(started))
-		t.Logf("edit %d: %v, %d queries", i, took[i], s.questions()-queriesBefore)
+		s.a.publishes.wait()
+		t.Logf("edit %d: %v, sent to all by %v, %d queries", i, took[i], time.Since(started), s.questions()-queriesBefore)
 	}
 
 	slices.Sort(took[1:])

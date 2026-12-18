@@ -853,6 +853,26 @@ func TestEveryGridMatchesAReloadWhenAChangeReachesManyRows(t *testing.T) {
 	s.settle("boss prices the product all 60 lines look up", open)
 }
 
+// Changes sent apart from the writes, one after another, still leave every
+// grid as a reload shows it, and still send the clerk no hidden value.
+func TestEveryGridMatchesAReloadWhenChangesAreSentApartFromTheWrites(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, true)
+	products := s.addProducts("Widget", "Gadget")
+	s.a.publishes = newPublishQueue()
+	open := s.open()
+
+	for i, line := range s.lineIDs {
+		s.set(s.boss, s.lines, line, s.qty, fmt.Sprint(5+i))
+	}
+
+	s.set(s.boss, s.products, products[0], s.listPrice, "7")
+	line := s.task(s.lines, "Line 1.3")
+	s.link(s.boss, line, s.orderIDs[0])
+	s.deleteLine(s.lineIDs[1])
+	s.a.publishes.wait()
+	s.settle("boss edits, prices, adds and deletes while the changes are sent apart", open)
+}
+
 // The clerk sees only some lines, so the orders' rollups count fewer for
 // the clerk, and a calculation over them must follow the clerk's count.
 func TestARestrictedGridFollowsItsOwnRollupsAfterALineIsAdded(t *testing.T) {

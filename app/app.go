@@ -51,6 +51,7 @@ type App struct {
 	rowFormulasGeneration atomic.Int64
 	footers               footerCache
 	roleRules             roleRulesCache
+	publishes             *publishQueue
 	agentReplies          agentReplyRegistry
 	testAgentProvider     agents.Provider
 	testAgentTools        []agentTool
@@ -149,6 +150,7 @@ func NewApp() *App {
 	}
 
 	a.Server.NotificationHub.app = a
+	a.publishes = newPublishQueue()
 	return a
 }
 

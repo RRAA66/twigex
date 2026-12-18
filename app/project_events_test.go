@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
@@ -1035,6 +1036,55 @@ func TestATaskChangeReadsAsMuchForManyMembersOfARoleAsForOne(t *testing.T) {
 	for _, kind := range []string{"rules", "rows"} {
 		if many[kind] != one[kind] {
 			t.Errorf("%s reads with 20 members online = %d, with one = %d", kind, many[kind], one[kind])
+		}
+	}
+}
+
+// gatedRoles holds every member's access until the gate opens.
+type gatedRoles struct {
+	changeRoles
+	gate chan struct{}
+}
+
+func (g gatedRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	<-g.gate
+	return g.changeRoles.Resolve(in)
+}
+
+// A write does not wait while its change is worked out for every online
+// member, and the changes still reach them in the order they were saved.
+func TestChangesAreSentAfterTheWritesReturnInTheOrderTheyWereSaved(t *testing.T) {
+	gate := make(chan struct{})
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	a.WorkspaceRoles = gatedRoles{gate: gate}
+	a.publishes = newPublishQueue()
+
+	returned := make(chan struct{})
+	go func() {
+		for i := range 3 {
+			a.publishProjectChange(context.Background(), projectChange{kind: fmt.Sprintf("change-%d", i), workspaceID: "ws-a", tableID: "t-tasks"})
+		}
+
+		close(returned)
+	}()
+
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the writes waited for their changes to be worked out for the members")
+	}
+
+	if data := received(clients["member"]); data != nil {
+		t.Errorf("member got %v before it was worked out who may hear of it", data)
+	}
+
+	close(gate)
+	a.publishes.wait()
+
+	for i := range 3 {
+		data := received(clients["member"])
+		if want := fmt.Sprintf("change-%d", i); data == nil || data["type"] != want {
+			t.Errorf("change %d heard = %v, want %s", i, data, want)
 		}
 	}
 }
