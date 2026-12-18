@@ -65,6 +65,6 @@ describe("time slot labels", () => {
 
         const result = labels(["2026-09-01"], "month", SEPTEMBER_TO_OCTOBER);
 
-        expect(result).toEqual(["2026. gada 15.–30. sept."]);
+        expect(result).toEqual(["2026. gada 15. – 30. sept."]);
     });
 });
