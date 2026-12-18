@@ -46,6 +46,27 @@ type DocumentRules interface {
 	// AmendActivities are the entries an amendment keeps in the history of
 	// the document and of its amendment.
 	AmendActivities(from, into DocumentRef) []DocumentActivity
+	// SaveActivities are the entries a save keeps in the history of the rows
+	// it changed, in the order of rows.
+	SaveActivities(rows []SavedRow) ([]SaveActivity, error)
+}
+
+// SavedRow is what one save did to a row: whether it added the row, and
+// what it changed in it.
+type SavedRow struct {
+	TableID string
+	ID      string
+	Added   bool
+	Changes RowChanges
+}
+
+// SaveActivity is an entry a save keeps in the history of the row ItemID
+// of the table TableID, with its parameters as JSON.
+type SaveActivity struct {
+	TableID    string
+	ItemID     string
+	Kind       string
+	Parameters string
 }
 
 // DocumentActivity is an entry a document's move keeps in the history of

@@ -527,6 +527,23 @@ func TestADocumentIsSubmittedThenCancelledAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestASaveKeepsOneHistoryEntryForEachRowItChangedButNotForANewOne(t *testing.T) {
+	got, err := documentRules{}.SaveActivities([]model.SavedRow{
+		{TableID: "t-inv", ID: "p1", Changes: model.RowChanges{LinesAdded: []string{"L2"}}},
+		{TableID: "t-items", ID: "l1", Changes: model.RowChanges{Fields: []model.FieldChange{{Field: "qty", Old: "1", New: "2"}}}},
+		{TableID: "t-items", ID: "l2", Added: true, Changes: model.RowChanges{Fields: []model.FieldChange{{Field: "qty", Old: nil, New: "1"}}}},
+		{TableID: "t-items", ID: "l3"},
+	})
+	want := []model.SaveActivity{
+		{TableID: "t-inv", ItemID: "p1", Kind: model.ActivityTaskChanged, Parameters: `{"lines_added":["L2"]}`},
+		{TableID: "t-items", ItemID: "l1", Kind: model.ActivityTaskChanged, Parameters: `{"fields":[{"field":"qty","old":"1","new":"2"}]}`},
+	}
+
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("history entries %+v (%v), want %+v", got, err, want)
+	}
+}
+
 func TestOnlyACancelledDocumentIsAmendedKeepingBothNumbers(t *testing.T) {
 	for _, state := range []string{"", model.DocumentDraft, model.DocumentSubmitted} {
 		if err := (documentRules{}).AmendDocument(state); !errors.Is(err, model.ErrDocumentNotCancelled) {

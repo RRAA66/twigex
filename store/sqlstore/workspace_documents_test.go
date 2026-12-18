@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -85,6 +86,25 @@ func (r sumRules) AmendActivities(from, into model.DocumentRef) []model.Document
 
 // SetFields reads a rule's formula as the field whose number of days after
 // 2026-01-01 is the date; a blank gives none.
+func (r sumRules) SaveActivities(rows []model.SavedRow) ([]model.SaveActivity, error) {
+	var entries []model.SaveActivity
+	for _, row := range rows {
+		changes := row.Changes
+		if row.Added || len(changes.Fields) == 0 && len(changes.LinesAdded) == 0 && len(changes.LinesRemoved) == 0 {
+			continue
+		}
+
+		parameters, err := json.Marshal(changes)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, model.SaveActivity{TableID: row.TableID, ItemID: row.ID, Kind: model.ActivityTaskChanged, Parameters: string(parameters)})
+	}
+
+	return entries, nil
+}
+
 func (r sumRules) SetFields(_ context.Context, _ string, rules []model.TableSetField, rows []map[string]any) []map[string]any {
 	out := make([]map[string]any, len(rows))
 	for i, row := range rows {

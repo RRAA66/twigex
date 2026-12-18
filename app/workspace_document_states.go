@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -51,6 +52,27 @@ func (documentRules) AmendActivities(from, into model.DocumentRef) []model.Docum
 		{ItemID: into.ID, Kind: model.ActivityDocumentAmended, Param: "from", Value: from.Name},
 		{ItemID: from.ID, Kind: model.ActivityDocumentAmendedInto, Param: "to", Value: into.Name},
 	}
+}
+
+// SaveActivities keep a save's changes in the history of each row it
+// changed, but of a row it added, whose creation is its history.
+func (documentRules) SaveActivities(rows []model.SavedRow) ([]model.SaveActivity, error) {
+	var entries []model.SaveActivity
+	for _, row := range rows {
+		changes := row.Changes
+		if row.Added || len(changes.Fields) == 0 && len(changes.LinesAdded) == 0 && len(changes.LinesRemoved) == 0 {
+			continue
+		}
+
+		parameters, err := json.Marshal(changes)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, model.SaveActivity{TableID: row.TableID, ItemID: row.ID, Kind: model.ActivityTaskChanged, Parameters: string(parameters)})
+	}
+
+	return entries, nil
 }
 
 // GetDocumentState gives the state of the document a row is, or is a line

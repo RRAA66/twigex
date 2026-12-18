@@ -819,10 +819,10 @@ func (d *docSave) keepChanges(tableID, id string, row map[string]any, written ma
 	}
 }
 
-// writeHistoryTx adds one entry to the history of each row the save
-// changed, in one statement.
+// writeHistoryTx adds the entries the rules give for the rows the save
+// changed to their history, in one statement.
 func (d *docSave) writeHistoryTx(ctx context.Context, tx *sql.Tx) error {
-	if d.by == "" || len(d.history) == 0 {
+	if d.by == "" || len(d.history) == 0 || d.w.documentRules == nil {
 		return nil
 	}
 
@@ -830,29 +830,26 @@ func (d *docSave) writeHistoryTx(ctx context.Context, tx *sql.Tx) error {
 		return cmp.Or(strings.Compare(a.tableID, b.tableID), strings.Compare(a.id, b.id))
 	})
 
-	var values []string
-	var args []any
+	rows := make([]model.SavedRow, 0, len(keys))
 	for _, key := range keys {
-		changes := d.history[key]
-		if d.added[key.tableID+"/"+key.id] || len(changes.Fields) == 0 && len(changes.LinesAdded) == 0 && len(changes.LinesRemoved) == 0 {
-			continue
-		}
-
-		parameters, err := json.Marshal(changes)
-		if err != nil {
-			return err
-		}
-
-		values = append(values, "(?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())")
-		args = append(args, model.NewID(), model.AppProjects, model.ActivityTaskChanged, d.by, d.by, key.id, key.tableID, string(parameters))
+		rows = append(rows, model.SavedRow{TableID: key.tableID, ID: key.id, Added: d.added[key.tableID+"/"+key.id], Changes: *d.history[key]})
 	}
 
 	d.history = map[rowKey]*model.RowChanges{}
-	if len(values) == 0 {
-		return nil
+
+	entries, err := d.w.documentRules.SaveActivities(rows)
+	if err != nil || len(entries) == 0 {
+		return err
 	}
 
-	_, err := tx.ExecContext(ctx, `INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES `+
+	values := make([]string, 0, len(entries))
+	args := make([]any, 0, 8*len(entries))
+	for _, e := range entries {
+		values = append(values, "(?, ?, ?, ?, ?, ?, ?, ?, UNIX_TIMESTAMP())")
+		args = append(args, model.NewID(), model.AppProjects, e.Kind, d.by, d.by, e.ItemID, e.TableID, e.Parameters)
+	}
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at) VALUES `+
 		strings.Join(values, ", "), args...)
 
 	return err
