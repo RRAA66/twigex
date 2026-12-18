@@ -144,6 +144,15 @@ func (r *jobsRepository) UpdateStatus(id string, status string, result string) e
 	return nil
 }
 
+// RequeueRunning puts the jobs of a type a stopped server left running back
+// in the queue, for a job that may safely run again.
+func (r *jobsRepository) RequeueRunning(jobType string) error {
+	_, err := r.Db.Exec(`UPDATE jobs SET status = ?, updated_at = ? WHERE type = ? AND status = ?`,
+		model.JobStatusPending, time.Now().Unix(), jobType, model.JobStatusRunning)
+
+	return err
+}
+
 func (r *jobsRepository) IsCancelled(jobID string) (bool, error) {
 	var status string
 	err := r.Db.QueryRow(

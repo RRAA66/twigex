@@ -442,6 +442,11 @@ func (d *docSave) noteReaders(ctx context.Context, q querier, tableID, rowID str
 	return nil
 }
 
+// maxReadersInSave is how many rows a save stores again itself for their
+// lookups and rollups; more, such as every invoice of a renamed customer,
+// are stored by a job once the save is committed.
+const maxReadersInSave = lineBatch
+
 // storeReadersTx stores again the row formulas of the rows noteReaders
 // found, which include their lookups. Rows of a submitted or cancelled
 // document keep theirs.
@@ -450,6 +455,15 @@ func (d *docSave) storeReadersTx(ctx context.Context, tx *sql.Tx) error {
 	d.readers = map[string]map[string]bool{}
 	if d.w.documentRules == nil || d.depth >= model.MaxDocumentDepth {
 		return nil
+	}
+
+	count := 0
+	for _, ids := range readers {
+		count += len(ids)
+	}
+
+	if count > maxReadersInSave {
+		return queueReadersTx(ctx, tx, readers, d.depth+1)
 	}
 
 	for _, tableID := range slices.Sorted(maps.Keys(readers)) {
@@ -476,6 +490,67 @@ func (d *docSave) storeReadersTx(ctx context.Context, tx *sql.Tx) error {
 	}
 
 	return nil
+}
+
+// queueReadersTx has a job store the readers again, in the save's
+// transaction, so the job runs only if the save is committed and is still
+// there to run after a restart.
+func queueReadersTx(ctx context.Context, tx *sql.Tx, readers map[string]map[string]bool, depth int) error {
+	payload := model.StoreReadersPayload{Readers: map[string][]string{}, Depth: depth}
+	for tableID, ids := range readers {
+		payload.Readers[tableID] = slices.Sorted(maps.Keys(ids))
+	}
+
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	_, err = tx.ExecContext(ctx, "INSERT INTO jobs ("+jobColumns+") VALUES (?, ?, ?, NULL, ?, 0, NULL, ?, 0, 0, ?, NULL)",
+		model.NewID(), model.JobTypeStoreReaders, model.JobStatusPending, data, now, now)
+
+	return err
+}
+
+// RefreshReaders stores again the row formulas of a batch of a table's rows
+// whose lookups or rollups read a row a save wrote; depth is how many such
+// stores led to it.
+func (w *workspaceRepository) RefreshReaders(ctx context.Context, tableID string, ids []string, depth int) error {
+	if w.documentRules == nil || len(ids) == 0 {
+		return nil
+	}
+
+	fields := w.documentRules.RowFormulas(ctx, tableID)
+	if len(fields) == 0 {
+		return nil
+	}
+
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	var name string
+	if err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+
+		return err
+	}
+
+	if err := checkIdents(name); err != nil {
+		return err
+	}
+
+	if err := w.storeAgainTx(ctx, tx, tableID, name, fields, ids, depth); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 // remember keeps a row as it is before the caller writes it, so its history

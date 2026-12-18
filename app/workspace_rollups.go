@@ -412,10 +412,16 @@ func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before
 func (a *App) publishRollupParents(ctx context.Context, workspaceID string, parents ...map[string][]string) {
 	ctx = withPublishAccess(ctx)
 	merged := map[string][]string{}
+	seen := map[string]map[string]bool{}
 	add := func(byTable map[string][]string) {
 		for tableID, ids := range byTable {
+			if seen[tableID] == nil {
+				seen[tableID] = map[string]bool{}
+			}
+
 			for _, id := range ids {
-				if !slices.Contains(merged[tableID], id) {
+				if !seen[tableID][id] {
+					seen[tableID][id] = true
 					merged[tableID] = append(merged[tableID], id)
 				}
 			}

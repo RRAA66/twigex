@@ -257,3 +257,28 @@ func assertJobGone(t *testing.T, repo *jobsRepository, id, what string) {
 		t.Errorf("cleanup kept %s (%s)", what, id)
 	}
 }
+
+func TestRequeueRunning_QueuesAgainOnlyTheRunningJobsOfItsType(t *testing.T) {
+	db := requireDB(t)
+	cleanTables(t, "jobs")
+
+	repo := &jobsRepository{Db: db}
+	running := seedJob(t, repo, model.JobTypeStoreReaders, model.JobStatusRunning, "", 100, 0)
+	done := seedJob(t, repo, model.JobTypeStoreReaders, model.JobStatusCompleted, "", 100, 200)
+	other := seedJob(t, repo, model.JobTypeMoveFiles, model.JobStatusRunning, "user-1", 100, 0)
+
+	if err := repo.RequeueRunning(model.JobTypeStoreReaders); err != nil {
+		t.Fatalf("RequeueRunning: %v", err)
+	}
+
+	for id, want := range map[string]string{running: model.JobStatusPending, done: model.JobStatusCompleted, other: model.JobStatusRunning} {
+		job, err := repo.Get(id)
+		if err != nil {
+			t.Fatalf("Get %s: %v", id, err)
+		}
+
+		if job.Status != want {
+			t.Errorf("job %s is %s, want %s", id, job.Status, want)
+		}
+	}
+}

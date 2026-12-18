@@ -158,6 +158,7 @@ func (a *App) InitJobs() error {
 		jobs.NewMoveFilesJob(a.Store.File, a),
 		jobs.NewCleanupJob(a.Store.Jobs, a.pendingFileSweeps()...),
 		jobs.NewDeleteChannelJob(a),
+		storeReadersJob{a},
 	}
 
 	if a.LDAPAuth != nil {
@@ -166,6 +167,10 @@ func (a *App) InitJobs() error {
 
 	if a.graphEnabled() {
 		handlers = append(handlers, jobs.NewGraphRebuildJob(a, a.Store.Jobs))
+	}
+
+	if err := a.Store.Jobs.RequeueRunning(model.JobTypeStoreReaders); err != nil {
+		tlog.Errorw("Failed to queue again the stores of readers a stopped server left running", "error", err)
 	}
 
 	jobs.NewRegistry(a.Store.Jobs, handlers...).Start(a.ctx)

@@ -841,6 +841,9 @@ type WorkspaceStore interface {
 	// the row id after again and stores what changed; last is "" when no
 	// row is left.
 	RefreshStoredValues(ctx context.Context, tableID string, fields []string, after string, limit int) (last string, err error)
+	// RefreshReaders stores again the row formulas of a batch of rows whose
+	// lookups or rollups read what a save wrote, as its queued job asks.
+	RefreshReaders(ctx context.Context, tableID string, ids []string, depth int) error
 	// GetCalculatedTableIDs lists the live tables that have a calculated
 	// field.
 	GetCalculatedTableIDs(ctx context.Context) ([]string, error)
@@ -887,6 +890,7 @@ type UploadSessionStore interface {
 type JobsStore interface {
 	Create(job model.Job) (*model.Job, error)
 	ClaimNextPending() (*model.Job, error)
+	RequeueRunning(jobType string) error
 	UpdateStatus(id string, status string, result string) error
 	IsCancelled(jobID string) (bool, error)
 	UpdateProgress(id string, progress int) error

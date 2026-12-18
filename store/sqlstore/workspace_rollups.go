@@ -407,6 +407,7 @@ func (w *workspaceRepository) rollupParents(ctx context.Context, sourceTableID s
 		return nil, err
 	}
 
+	seen := map[string]map[string]bool{}
 	for _, h := range holders {
 		if fields != nil && (h.spec.Op == "COUNT" || !slices.Contains(fields, h.spec.SourceField)) {
 			continue
@@ -417,8 +418,13 @@ func (w *workspaceRepository) rollupParents(ctx context.Context, sourceTableID s
 			return nil, err
 		}
 
+		if seen[h.tableID] == nil {
+			seen[h.tableID] = map[string]bool{}
+		}
+
 		for _, id := range ids {
-			if !slices.Contains(parents[h.tableID], id) {
+			if !seen[h.tableID][id] {
+				seen[h.tableID][id] = true
 				parents[h.tableID] = append(parents[h.tableID], id)
 			}
 		}
