@@ -567,6 +567,22 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("reads a sorted first page again to put a new row in its place", async () => {
+        vi.useFakeTimers();
+        store.setSortActive(true);
+        store.setSortOptions([{ field: "qty", direction: "asc" }]);
+        store.setTableData([{ id: "c", qty: 5 }]);
+        const before = store.getGridReloadToken;
+
+        deliver(change({ type: "task_created", table_id: "t1", task: { id: "a", qty: 1 } }));
+        await vi.advanceTimersByTimeAsync(RELOAD_QUIET_MS);
+
+        expect(store.getGridReloadToken).toBe(before + 1);
+        expect(store.gridReloadPage).toBe(1);
+        expect(store.getTableData.map((r) => r.id)).toEqual(["c"]);
+        vi.useRealTimers();
+    });
+
     it("shows on this tab a value its own change had the table's rules fill in", () => {
         store.setConnectionID("tab-1");
         store.setTableHeaders([

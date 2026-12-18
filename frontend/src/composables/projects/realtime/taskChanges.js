@@ -336,6 +336,13 @@ export function taskChanges(ctx) {
         workspaceStore.getSortActive &&
         (workspaceStore.getSortOptions || []).some(({ field }) => field && field in task);
 
+    // Only the server knows where a sort puts a new row among the pages; a
+    // subtask still goes under its parent.
+    const placedBySort = (task) =>
+        route.name === "grid-view" &&
+        workspaceStore.getSortActive &&
+        (!task.parent_task_id || String(task.parent_task_id) === String(task.id));
+
     // A row added to or taken from an earlier page shifts every later one.
     const showsLaterPage = () => route.name === "grid-view" && workspaceStore.gridPage > 1;
 
@@ -388,9 +395,9 @@ export function taskChanges(ctx) {
         if (i !== -1) {
             reloadIfSortedFieldChanged(tableId, task);
             tableData.value = tableData.value.map((t, j) => (j === i ? merged : t));
-        } else if (created && belongsOnShownPage(merged)) {
+        } else if (created && belongsOnShownPage(merged) && !placedBySort(merged)) {
             tableData.value = [...tableData.value, merged];
-        } else if (created && showsLaterPage()) {
+        } else if (created && (showsLaterPage() || placedBySort(merged))) {
             reloadTable(tableId);
         } else if (
             !created &&
