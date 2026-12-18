@@ -526,6 +526,28 @@ describe("useProjectRealtime", () => {
         vi.useRealTimers();
     });
 
+    it("shows on this tab a value its own change had the table's rules fill in", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([
+            { name: "product", header_usage: "link" },
+            { name: "price", header_usage: "decimal", read_only: true },
+            { name: "note", header_usage: "text" },
+        ]);
+        store.setTableData([{ id: "a", product: ["p1"], price: 4.5, note: "typed" }]);
+
+        deliver(
+            change({
+                type: "task_updated",
+                table_id: "t1",
+                origin_client_id: "tab-1",
+                task: { id: "a", product: ["p2"], price: 12, note: "old" },
+            }),
+        );
+
+        expect(store.getTableData[0].price).toBe(12);
+        expect(store.getTableData[0].note).toBe("typed");
+    });
+
     it("reads a sorted grid again for this tab's own change even when the save has already put the value in the row", () => {
         vi.useFakeTimers();
         store.setConnectionID("tab-1");

@@ -267,15 +267,18 @@ export function taskChanges(ctx) {
     }
 
     // This tab's own save answers with the fields it changed, but a lookup or
-    // rollup through a link it picked is only worked out for the event. Only
-    // calculations are taken from it, as nobody types into them. The panel may
-    // show a record of a linked table, and a calculation over a calculation
-    // there is only right once the server has worked it out.
+    // rollup through a link it picked, or a value the table's rules fetch
+    // through it, is only worked out for the event. Only calculations and
+    // read-only fields are taken from it, as nobody here types into them. The
+    // panel may show a record of a linked table, and a calculation over a
+    // calculation there is only right once the server has worked it out.
     function applyOwnCalculations(tableId, task) {
         const calculationsOf = (headers) =>
             Object.fromEntries(
                 (headers || [])
-                    .filter((h) => h.header_usage === "calculations" && h.name in task)
+                    .filter(
+                        (h) => (h.header_usage === "calculations" || h.read_only) && h.name in task,
+                    )
                     .map((h) => [h.name, task[h.name]]),
             );
 
