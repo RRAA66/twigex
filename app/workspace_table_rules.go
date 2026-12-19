@@ -1013,10 +1013,33 @@ func (a *App) CountLinesDeletedWith(ctx context.Context, workspaceID, tableID st
 
 	count := 0
 	for _, l := range lines {
-		count += len(l.TaskIDs)
+		seen, err := a.seenLines(ctx, user, workspaceID, l)
+		if err != nil {
+			tlog.Errorw("Failed to count the lines of rows", "workspace_id", workspaceID, "table_id", l.TableID, "error", err)
+			return 0, model.NewAppError("workspace.item_retrieval_failed", http.StatusInternalServerError)
+		}
+
+		count += seen
 	}
 
 	return count, nil
+}
+
+// seenLines counts the lines among l the user may see: none of a table their
+// roles do not show them, and of one they see, those their row rules leave.
+func (a *App) seenLines(ctx context.Context, user model.User, workspaceID string, l model.RowsDelete) (int, error) {
+	if !a.canReadTable(ctx, user, workspaceID, l.TableID) {
+		return 0, nil
+	}
+
+	scope := a.rowScope(user, workspaceID, l.TableID)
+	if scope.SQL == "" {
+		return len(l.TaskIDs), nil
+	}
+
+	rows, err := a.Store.Workspace.GetTasksByIDs(ctx, l.TableName, l.TaskIDs, scope)
+
+	return len(rows), err
 }
 
 // BackfillLinePositionDates dates the places that came before their parent's

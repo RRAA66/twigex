@@ -335,6 +335,40 @@ func TestTheLinesADeleteTakesAreCounted(t *testing.T) {
 	}
 }
 
+// A member's delete dialog counts only the lines they may see: those their
+// row rule leaves, and none of a table their role hides.
+func TestAMembersDeleteDialogCountsOnlyTheLinesTheySee(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	ctx := context.Background()
+
+	count := func(user model.User, order string) int {
+		t.Helper()
+		got, appErr := s.a.CountLinesDeletedWith(ctx, s.ws, s.orders, []string{order}, user)
+		if appErr != nil {
+			t.Fatalf("count: %v", appErr)
+		}
+
+		return got
+	}
+
+	if got := count(s.boss, s.orderIDs[1]); got != 2 {
+		t.Fatalf("the boss counts %d lines of the second order, want 2", got)
+	}
+
+	if got := count(s.clerk, s.orderIDs[0]); got != 2 {
+		t.Errorf("the clerk counts %d lines of the order whose lines he sees, want 2", got)
+	}
+
+	if got := count(s.clerk, s.orderIDs[1]); got != 0 {
+		t.Errorf("the clerk counts %d lines of an order whose lines his rule hides, want 0", got)
+	}
+
+	s.a.WorkspaceRoles = &limitedRoles{linesTable: s.lines, orderField: s.order, orders: s.orderIDs, hideTable: s.lines}
+	if got := count(s.clerk, s.orderIDs[0]); got != 0 {
+		t.Errorf("the clerk counts %d lines in a table his role hides, want 0", got)
+	}
+}
+
 // A footer whose every column has nothing to total, such as a calculation
 // left without a formula, answers with no totals rather than failing.
 func TestAFooterWithNothingToTotalAnswers(t *testing.T) {
