@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
@@ -55,6 +56,9 @@ type projectChange struct {
 	// of. Who may hear of an option is judged by that table and field, as the
 	// option table is in no role.
 	optionOf string
+	// viewType is the type of the view the change names, so users whose
+	// roles show them no tab of that type are left out.
+	viewType string
 }
 
 // publishProjectChange pushes a change to the connected users who may see it:
@@ -240,6 +244,10 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 
 		hidden := hiddenOnly(access.RestrictedFields(shownTable))
 		if hidden[change.revealsField] {
+			continue
+		}
+
+		if change.viewType != "" && !a.seesViewType(user, change.workspaceID, change.viewType) {
 			continue
 		}
 
@@ -455,8 +463,8 @@ func (a *App) publishViewAccessChange(ctx context.Context, workspaceID, tableID,
 
 // publishViewRenamed tells those who see a view its new name, so their tab
 // lists follow without a reload.
-func (a *App) publishViewRenamed(ctx context.Context, workspaceID, tableID, viewID, name string) {
-	change := projectChange{kind: "VIEW_RENAMED", workspaceID: workspaceID, tableID: tableID,
+func (a *App) publishViewRenamed(ctx context.Context, workspaceID, tableID, viewID, viewType, name string) {
+	change := projectChange{kind: "VIEW_RENAMED", workspaceID: workspaceID, tableID: tableID, viewType: viewType,
 		data: map[string]any{"view_id": viewID, "name": name}}
 
 	audience, err := a.viewAudience(ctx, viewID)
@@ -467,6 +475,39 @@ func (a *App) publishViewRenamed(ctx context.Context, workspaceID, tableID, view
 
 	change.onlyUsers = audience
 	a.publishProjectChange(ctx, change)
+}
+
+// seesViewType is whether the user's roles show them the tabs of a view
+// type, as the tab bar decides: every type for roles that name none, and a
+// grid's default tab always, so grids are not judged here.
+func (a *App) seesViewType(user model.User, workspaceID, viewType string) bool {
+	if viewType == "grid" || user.Role == model.SystemAdminRoleId {
+		return true
+	}
+
+	names, ok := a.effectiveWorkspaceRoleNames(user.ID, workspaceID)
+	if !ok {
+		return false
+	}
+
+	roles, err := a.Store.Workspace.GetRolesByName(names, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get roles from database", "user_id", user.ID, "workspace_id", workspaceID, "error", err)
+		return false
+	}
+
+	namesAny := false
+	for _, role := range roles {
+		for _, permission := range role.Permissions {
+			if permission == "views_"+viewType {
+				return true
+			}
+
+			namesAny = namesAny || strings.HasPrefix(permission, "views_")
+		}
+	}
+
+	return !namesAny
 }
 
 // viewAudience returns nil for a public view, and otherwise the creator of the

@@ -916,7 +916,7 @@ func TestRenamingAViewReachesOnlyThoseWhoSeeIt(t *testing.T) {
 	a.Store.Workspace = fakeViewVisibilityStore{a.Store.Workspace.(perUserRoleStore),
 		map[string]bool{"v": false}, map[string][]string{"v": {"assigned"}}}
 
-	a.publishViewRenamed(context.Background(), "ws-a", "t-a", "v", "Sprint board")
+	a.publishViewRenamed(context.Background(), "ws-a", "t-a", "v", "grid", "Sprint board")
 
 	for _, id := range []string{"member", "assigned"} {
 		data := received(clients[id])

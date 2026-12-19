@@ -2531,7 +2531,7 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 	}
 
 	if name != current.Name {
-		a.publishViewRenamed(ctx, workspaceID, tableID, itemID, name)
+		a.publishViewRenamed(ctx, workspaceID, tableID, itemID, viewType, name)
 	}
 
 	return view, nil
