@@ -495,13 +495,14 @@ func (a *App) viewAudience(ctx context.Context, viewID string) (map[string]bool,
 // options, not tasks, so they go to everyone who can see the table.
 func (a *App) publishTaskRow(ctx context.Context, kind, workspaceID, tableID, taskID string) {
 	ctx = withPublishAccess(ctx)
-	a.publishRowChange(ctx, kind, workspaceID, tableID, taskID)
+	a.publishRowChange(ctx, kind, workspaceID, tableID, taskID, nil)
 	a.publishRollupParents(ctx, workspaceID, a.rollupParentsOf(ctx, tableID, []string{taskID}))
 }
 
 // publishRowChange publishes one row; the rows whose rollups read it are not
-// sent, so that a rollup's own update does not start another.
-func (a *App) publishRowChange(ctx context.Context, kind, workspaceID, tableID, taskID string) {
+// sent, so that a rollup's own update does not start another. onlyUsers, when
+// set, limits it to those users.
+func (a *App) publishRowChange(ctx context.Context, kind, workspaceID, tableID, taskID string, onlyUsers map[string]bool) {
 	a.footers.tableWritten(tableID)
 
 	ctx, cancel := a.eventCtx(ctx)
@@ -512,7 +513,7 @@ func (a *App) publishRowChange(ctx context.Context, kind, workspaceID, tableID, 
 		return
 	}
 
-	change := projectChange{kind: kind, workspaceID: workspaceID, tableID: tableID}
+	change := projectChange{kind: kind, workspaceID: workspaceID, tableID: tableID, onlyUsers: onlyUsers}
 	if isSingleSelect {
 		change.data = map[string]any{"row": row}
 		change.optionOf, change.revealsField = a.optionOwner(ctx, tableID)
@@ -591,7 +592,8 @@ func (a *App) scopedViewers(ctx context.Context, workspaceID, tableID string, ta
 // out of what some users see, such as a new assignee or new links. Users whose
 // roles limit the rows they see never hear about a task they cannot see, so
 // those who saw it before the change, before, are told to drop it, and those
-// who see it only now are sent it as a task they have not seen.
+// who see it only now are sent it as a task they have not seen. Both are sent
+// again the rows whose rollups read it, as those count only the rows they see.
 func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskID string, before map[string]bool) {
 	a.footers.tableWritten(tableID)
 
@@ -639,6 +641,7 @@ func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskI
 	maps.Copy(changedHands, gained)
 	if len(changedHands) > 0 {
 		a.publishLinesFollowing(ctx, workspaceID, tableID, changedHands)
+		a.publishRollupParentsTo(ctx, workspaceID, changedHands, a.rollupParentsOf(ctx, tableID, []string{taskID}))
 	}
 }
 

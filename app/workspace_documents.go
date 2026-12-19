@@ -211,7 +211,7 @@ func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string,
 	documents := rules[i].LinesOfTableID
 	engine := a.tableCalculationsOf(ctx, documents)
 	for _, parent := range slices.Compact(slices.Sorted(maps.Values(parents))) {
-		a.publishRowChange(ctx, "task_updated", workspaceID, documents, parent)
+		a.publishRowChange(ctx, "task_updated", workspaceID, documents, parent, nil)
 		a.publishRollupParents(ctx, workspaceID, a.rollupParentsOfDerived(ctx, documents, engine, []string{parent}))
 	}
 }
@@ -379,6 +379,12 @@ func (a *App) storeRowFormulas(ctx context.Context) error {
 // again, and the viewers of the tables whose totals, rollups or lookups read
 // it, directly or through others, as what those show may have changed too.
 func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tableID string, fields []string) {
+	a.publishStoredValuesRefreshedTo(ctx, workspaceID, tableID, fields, nil)
+}
+
+// publishStoredValuesRefreshedTo is publishStoredValuesRefreshed for only
+// onlyUsers, or everyone when it is nil.
+func (a *App) publishStoredValuesRefreshedTo(ctx context.Context, workspaceID, tableID string, fields []string, onlyUsers map[string]bool) {
 	a.footers.tableWritten(tableID)
 
 	if a.Server.NotificationHub == nil {
@@ -386,7 +392,7 @@ func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tab
 	}
 
 	a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: tableID,
-		data: map[string]any{"fields": fields}})
+		data: map[string]any{"fields": fields}, onlyUsers: onlyUsers})
 
 	reached := map[string]bool{tableID: true}
 	next := []string{tableID}
@@ -402,7 +408,7 @@ func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tab
 			reached[dependent] = true
 			next = append(next, dependent)
 			a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: dependent,
-				data: map[string]any{"fields": []string{}}})
+				data: map[string]any{"fields": []string{}}, onlyUsers: onlyUsers})
 		}
 	}
 }

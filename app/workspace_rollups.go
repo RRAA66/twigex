@@ -683,6 +683,12 @@ func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before
 // calculations over rollups the change wrote again sends the rows whose
 // rollups read it too.
 func (a *App) publishRollupParents(ctx context.Context, workspaceID string, parents ...map[string][]string) {
+	a.publishRollupParentsTo(ctx, workspaceID, nil, parents...)
+}
+
+// publishRollupParentsTo is publishRollupParents for only onlyUsers, or
+// everyone when it is nil.
+func (a *App) publishRollupParentsTo(ctx context.Context, workspaceID string, onlyUsers map[string]bool, parents ...map[string][]string) {
 	ctx = withPublishAccess(ctx)
 	merged := map[string][]string{}
 	seen := map[string]map[string]bool{}
@@ -713,12 +719,12 @@ func (a *App) publishRollupParents(ctx context.Context, workspaceID string, pare
 
 	for tableID, ids := range merged {
 		if len(ids) > maxRollupPushes {
-			a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, nil)
+			a.publishStoredValuesRefreshedTo(ctx, workspaceID, tableID, nil, onlyUsers)
 			continue
 		}
 
 		for _, id := range ids {
-			a.publishRowChange(ctx, "task_updated", workspaceID, tableID, id)
+			a.publishRowChange(ctx, "task_updated", workspaceID, tableID, id, onlyUsers)
 		}
 	}
 }

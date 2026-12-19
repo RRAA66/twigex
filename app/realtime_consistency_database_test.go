@@ -1419,6 +1419,44 @@ func TestAMembersLinesFollowAReassignedOrderLive(t *testing.T) {
 	}
 }
 
+// A customer's rollups over the orders count, for a member who sees only
+// their own orders, the orders assigned to them, so an order's new assignee
+// must reach the member's customers without a reload.
+func TestAMembersRollupsFollowAReassignedOrderLive(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	s.a.WorkspaceRoles = ownOrdersRoles{orders: s.orders}
+	member := s.onlineClerk("member")
+
+	customers := s.table("Customers")
+	customer := s.field(s.orders, "link", customers, "Customer", nil)
+	back := s.linkBack(customers, s.orders)
+	count := s.field(customers, "calculations", "", "Orders", rollupOver(s.orders, back, "", "COUNT"))
+	spend := s.field(customers, "calculations", "", "Spend", rollupOver(s.orders, back, s.net, "SUM"))
+	s.shown[customers] = []string{"name", count, spend}
+
+	buyer := s.task(customers, "Customer 1")
+	for _, order := range s.orderIDs {
+		if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.orders, order, customer, []string{buyer}, nil, s.boss, false); appErr != nil {
+			t.Fatalf("link %s to its customer: %v", order, appErr)
+		}
+	}
+
+	s.set(s.boss, s.orders, s.orderIDs[0], "assignee", member.ID)
+	held := map[string]grid{customers: s.load(member, customers), s.orders: s.load(member, s.orders)}
+	s.heard(member)
+
+	for _, step := range []struct{ name, order, assignee string }{
+		{"another order comes to the member", s.orderIDs[1], member.ID},
+		{"the member's first order goes to the boss", s.orderIDs[0], s.boss.ID},
+	} {
+		s.set(s.boss, s.orders, step.order, "assignee", step.assignee)
+		s.apply(member, held, s.heard(member))
+		for tableID, rows := range held {
+			s.compare(step.name, member, tableID, rows, s.load(member, tableID))
+		}
+	}
+}
+
 // onlineClerk is another connected user with the clerk role.
 func (s *realtimeScene) onlineClerk(name string) model.User {
 	s.t.Helper()
