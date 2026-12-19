@@ -37,7 +37,7 @@ func TestANumericCalculationGetsATypedColumnThatNoOneIsSent(t *testing.T) {
 	for _, user := range []model.User{s.boss, s.clerk, s.viewer} {
 		for _, frame := range s.heard(user) {
 			text, _ := json.Marshal(frame)
-			if strings.Contains(string(text), "__n") {
+			if strings.Contains(string(text), "__n") || strings.Contains(string(text), "__p") {
 				t.Errorf("%s was sent a typed column: %s", user.Username, text)
 			}
 		}
@@ -50,7 +50,7 @@ func TestANumericCalculationGetsATypedColumnThatNoOneIsSent(t *testing.T) {
 
 			for _, row := range data.DataBase {
 				for name := range row {
-					if strings.HasSuffix(name, "__n") {
+					if strings.HasSuffix(name, "__n") || strings.HasSuffix(name, "__p") {
 						t.Errorf("%s's grid of %s holds the typed column %s", user.Username, tableID, name)
 					}
 				}

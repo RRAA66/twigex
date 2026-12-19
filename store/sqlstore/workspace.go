@@ -3628,12 +3628,16 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 		picked[i] = "main.`" + c + "`"
 	}
 
+	typed, err := w.typedColumnsOf(ctx, tableName)
+	if err != nil {
+		return err
+	}
+
 	var where model.SQLFilter
 	var picks []string
 	for _, c := range odd.Other {
-		if slices.Contains(odd.Typed, c) {
-			typedCol := "main.`" + c + typedSuffix + "`"
-			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND ("+typedCol+" IS NULL OR NOT "+typedPlainSQL(typedCol)+"))")
+		if typed.plain[c] {
+			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+c+plainSuffix+"` IS NULL)")
 			continue
 		}
 
@@ -3693,7 +3697,7 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 		return nil, err
 	}
 
-	typed, err := w.TypedColumns(ctx, tableName)
+	typed, err := w.typedColumnsOf(ctx, tableName)
 	if err != nil {
 		return nil, err
 	}
@@ -3702,23 +3706,26 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 	for _, c := range columns {
 		col := "main.`" + c + "`"
 		number := "CASE WHEN " + col + " REGEXP ? THEN CAST(" + col + " AS DECIMAL(65,20)) END"
-		other := "COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + col + " NOT REGEXP ? THEN 1 END)"
+		parts := []string{
+			"SUM(" + number + ")", "MIN(" + number + ")", "MAX(" + number + ")", "COUNT(" + number + ")",
+			"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + col + " NOT REGEXP ? THEN 1 END)",
+		}
+
 		var args []any
 		for range 5 {
 			args = append(args, model.PlainNumberPattern)
 		}
 
-		if typed[c] {
-			typedCol := "main.`" + c + typedSuffix + "`"
-			number = "CASE WHEN " + typedPlainSQL(typedCol) + " THEN CAST(" + typedCol + " AS DECIMAL(65,20)) END"
-			other = "COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND (" + typedCol + " IS NULL OR NOT " + typedPlainSQL(typedCol) + ") THEN 1 END)"
+		if typed.plain[c] {
+			plain := "main.`" + c + plainSuffix + "`"
+			parts = []string{
+				"CAST(SUM(" + plain + ") AS DECIMAL(65,20))", "CAST(MIN(" + plain + ") AS DECIMAL(65,20))", "CAST(MAX(" + plain + ") AS DECIMAL(65,20))", "COUNT(" + plain + ")",
+				"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + plain + " IS NULL THEN 1 END)",
+			}
 			args = nil
 		}
 
-		parts := []string{
-			"SUM(" + number + ")", "MIN(" + number + ")", "MAX(" + number + ")", "COUNT(" + number + ")", other,
-			"COUNT(CASE WHEN " + col + " REGEXP '[0-9]' THEN 1 END)",
-		}
+		parts = append(parts, "COUNT(CASE WHEN "+col+" REGEXP '[0-9]' THEN 1 END)")
 
 		if list.SQL != "" {
 			list.SQL += ", "
@@ -3747,7 +3754,6 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 
 	for i := range totals {
 		totals[i].Sum, totals[i].Min, totals[i].Max = sums[3*i].String, sums[3*i+1].String, sums[3*i+2].String
-		totals[i].Typed = typed[columns[i]]
 	}
 
 	return totals, nil

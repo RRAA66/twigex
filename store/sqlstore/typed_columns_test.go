@@ -72,12 +72,7 @@ func branchTotalsAndOddRows(t *testing.T, w *workspaceRepository) (model.ColumnT
 	}
 
 	var odd []string
-	pick := model.OddRows{Other: []string{"name"}}
-	if totals[0].Typed {
-		pick.Typed = pick.Other
-	}
-
-	err = w.StreamBranchRows(context.Background(), filterTaskTable, model.SQLFilter{}, model.SQLFilter{}, []string{"name"}, pick, func(row map[string]any) error {
+	err = w.StreamBranchRows(context.Background(), filterTaskTable, model.SQLFilter{}, model.SQLFilter{}, []string{"name"}, model.OddRows{Other: []string{"name"}}, func(row map[string]any) error {
 		odd = append(odd, fmt.Sprint(row["name"]))
 		return nil
 	})
@@ -119,11 +114,6 @@ func TestATypedColumnReadsTheNumberOfItsTextAndTotalsAsTheTextDid(t *testing.T) 
 	}
 
 	after, oddAfter := branchTotalsAndOddRows(t, w)
-	if !after.Typed {
-		t.Errorf("the totals were not read from the typed column: %+v", after)
-	}
-
-	after.Typed = false
 	if after != before || !slices.Equal(oddAfter, oddBefore) {
 		t.Errorf("with the typed column the totals are %+v and the odd rows %q, want %+v and %q as without it", after, oddAfter, before, oddBefore)
 	}
@@ -134,12 +124,13 @@ func TestATypedColumnReadsTheNumberOfItsTextAndTotalsAsTheTextDid(t *testing.T) 
 	}
 
 	names, err := w.GetColumnNames(context.Background(), filterTaskTable)
-	if err != nil || slices.Contains(names, "name__n") || !slices.Contains(names, "name") {
+	if err != nil || slices.Contains(names, "name__n") || slices.Contains(names, "name__p") || !slices.Contains(names, "name") {
 		t.Errorf("the table's columns are %v (%v), want name and not its typed column", names, err)
 	}
 
 	row, err := w.GetTableRowByID(filterTaskTable, "r08")
-	if _, shown := row["name__n"]; err != nil || shown {
+	_, shownPlain := row["name__p"]
+	if _, shown := row["name__n"]; err != nil || shown || shownPlain {
 		t.Errorf("a row read whole is %v (%v), want it without the typed column", row, err)
 	}
 }

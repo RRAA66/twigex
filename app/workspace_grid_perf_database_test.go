@@ -552,7 +552,7 @@ func TestTheStartupJobsCostOnALargeTable(t *testing.T) {
 
 	drop(table, "SEQ_IN_INDEX = 2 AND COLUMN_NAME = 'id'")
 	drop(table, "COLUMN_NAME = '"+amount+"__n'")
-	if _, err := database.Exec("ALTER TABLE `" + table + "` DROP COLUMN `" + amount + "__n`"); err != nil {
+	if _, err := database.Exec("ALTER TABLE `" + table + "` DROP COLUMN `" + amount + "__n`, DROP COLUMN `" + amount + "__p`"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
+
+	"github.com/twigex/twigex/model"
 )
 
 // visibleColumnSQL leaves the invisible columns, which the server keeps for
@@ -18,15 +20,25 @@ import (
 const visibleColumnSQL = " AND EXTRA NOT LIKE '%INVISIBLE%'"
 
 // typedSuffix ends the name of the column that holds a calculated field's
-// text as a number, so a sort, a filter or a total reads it from an index
-// rather than casting the text of every row.
+// text as a number, so a sort or a filter reads it from an index rather than
+// casting the text of every row.
 const typedSuffix = "__n"
+
+// plainSuffix ends the name of the column that holds a calculated field's
+// text as a number where it is a plain one, model.PlainNumberPattern, which
+// a footer totals: the database works it out once a row read however many
+// totals take it.
+const plainSuffix = "__p"
 
 // typedNumberPattern is the text a typed column reads as a number: a plain
 // decimal, as wide as DECIMAL(65,30) holds. Anything else, blank or text, is
 // NULL. It is written into the column's definition, so the backslash is
 // doubled for the SQL string.
 const typedNumberPattern = `^-?[0-9]{1,35}([.][0-9]{1,30})?\\z`
+
+// plainNumberPattern is model.PlainNumberPattern as written into a column's
+// definition.
+var plainNumberPattern = strings.ReplaceAll(model.PlainNumberPattern, `\`, `\\`)
 
 // maxTypedIndexes is the most typed columns of one table that are indexed,
 // so the table's indexes stay well under the 64 a table may have.
@@ -41,40 +53,50 @@ const maxTableIndexes = 60
 // later rather than holding up the table's writes behind it.
 const typedDDLWait = 5
 
-// typedPlainSQL is whether a typed column holds a number the footer totals
-// in SQL: one that rounding to cents keeps, with at most 13 digits before the
-// point, as model.TypedPlain has it.
-func typedPlainSQL(typed string) string {
-	return "(" + typed + " = ROUND(" + typed + ", 2) AND ABS(" + typed + ") < 10000000000000)"
+// typedSet is the fields of a table that have a typed column, and those that
+// have a plain one.
+type typedSet struct {
+	number, plain map[string]bool
 }
 
-// TypedColumns names the fields of a table that have a typed column. It is
-// kept until EnsureTypedColumns adds one.
+// TypedColumns names the fields of a table that have a typed column.
 func (w *workspaceRepository) TypedColumns(ctx context.Context, tableName string) (map[string]bool, error) {
+	typed, err := w.typedColumnsOf(ctx, tableName)
+
+	return typed.number, err
+}
+
+// typedColumnsOf is kept until EnsureTypedColumns adds a column.
+func (w *workspaceRepository) typedColumnsOf(ctx context.Context, tableName string) (typedSet, error) {
 	if kept, ok := w.typedColumns.Load(tableName); ok {
-		return kept.(map[string]bool), nil
+		return kept.(typedSet), nil
 	}
 
+	typed := typedSet{number: map[string]bool{}, plain: map[string]bool{}}
 	rows, err := w.Db.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME LIKE ?`, tableName, "%"+likeEscaper.Replace(typedSuffix))
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND (COLUMN_NAME LIKE ? OR COLUMN_NAME LIKE ?)`,
+		tableName, "%"+likeEscaper.Replace(typedSuffix), "%"+likeEscaper.Replace(plainSuffix))
 	if err != nil {
-		return nil, err
+		return typed, err
 	}
 
 	defer rows.Close()
 
-	typed := map[string]bool{}
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			return nil, err
+			return typed, err
 		}
 
-		typed[strings.TrimSuffix(name, typedSuffix)] = true
+		if field, ok := strings.CutSuffix(name, typedSuffix); ok {
+			typed.number[field] = true
+		} else {
+			typed.plain[strings.TrimSuffix(name, plainSuffix)] = true
+		}
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return typed, err
 	}
 
 	w.typedColumns.Store(tableName, typed)
@@ -83,8 +105,9 @@ func (w *workspaceRepository) TypedColumns(ctx context.Context, tableName string
 }
 
 // EnsureTypedColumns gives each of fields that is a column of the table a
-// typed column, invisible to SELECT *, and indexes it while the table has
-// room. Both are made without copying the table or stopping its writes.
+// typed and a plain column, invisible to SELECT *, and indexes the typed one
+// while the table has room. They are made without copying the table or
+// stopping its writes.
 func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName string, fields []string) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {
@@ -131,14 +154,21 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 			continue
 		}
 
-		if !columns[typed] {
-			add := fmt.Sprintf("ALTER TABLE %s ADD COLUMN `%s` DECIMAL(65,30) AS (CASE WHEN `%s` REGEXP '%s' THEN CAST(`%s` AS DECIMAL(65,30)) END) VIRTUAL INVISIBLE",
-				table, typed, field, typedNumberPattern, field)
+		for _, c := range []struct{ name, kind, pattern string }{
+			{typed, "DECIMAL(65,30)", typedNumberPattern},
+			{field + plainSuffix, "DECIMAL(15,2)", plainNumberPattern},
+		} {
+			if columns[c.name] {
+				continue
+			}
+
+			add := fmt.Sprintf("ALTER TABLE %s ADD COLUMN `%s` %s AS (CASE WHEN `%s` REGEXP '%s' THEN CAST(`%s` AS %s) END) VIRTUAL INVISIBLE",
+				table, c.name, c.kind, field, c.pattern, field, c.kind)
 			if err := ignoreDuplicate(execEither(ctx, conn, add+", ALGORITHM=INSTANT", add+", ALGORITHM=INPLACE, LOCK=NONE")); err != nil {
 				return fmt.Errorf("typed column of %s: %w", field, err)
 			}
 
-			columns[typed] = true
+			columns[c.name] = true
 		}
 
 		if indexes.first[typed] || typedIndexes >= maxTypedIndexes || indexes.count >= maxTableIndexes {
