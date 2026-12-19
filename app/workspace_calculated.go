@@ -173,6 +173,42 @@ func (c *tableCalculations) rollupOf(name string) *tableRollup {
 	return &c.rollups[i]
 }
 
+// rollupsRead lists the rollups and lookups a field is, or reads directly or
+// through other calculations.
+func (c *tableCalculations) rollupsRead(name string) []tableRollup {
+	if r := c.rollupOf(name); r != nil {
+		return []tableRollup{*r}
+	}
+
+	var read []tableRollup
+	seen := map[string]bool{}
+	var visit func(calc string)
+	visit = func(calc string) {
+		i := slices.IndexFunc(c.calcs, func(f tableCalculation) bool { return f.name == calc })
+		if i < 0 || seen[calc] {
+			return
+		}
+
+		seen[calc] = true
+		for _, r := range c.rollups {
+			if !seen[r.name] && referencesField(c.calcs[i].spec, r.name) {
+				seen[r.name] = true
+				read = append(read, r)
+			}
+		}
+
+		for _, f := range c.calcs {
+			if referencesField(c.calcs[i].spec, f.name) {
+				visit(f.name)
+			}
+		}
+	}
+
+	visit(name)
+
+	return read
+}
+
 // fromRollups lists the calculations that read a rollup, directly or through
 // other calculations.
 func (c *tableCalculations) fromRollups() []string {

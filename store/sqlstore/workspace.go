@@ -3484,6 +3484,28 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 	return all, total, total, nil
 }
 
+// GetBranchRoots reads, in sortSQL order, the first limit tasks that head the
+// branches GetRootTasksPagedWithSubtasks pages by, without the tasks below
+// them.
+func (w *workspaceRepository) GetBranchRoots(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit int) ([]map[string]interface{}, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	roots, args := effectiveRootsFrom(table, access, filter, model.TopLevelTaskSQL)
+	roots, sortSQL = withOrderJoins(roots, table, sortSQL)
+
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT main.* FROM %s %s LIMIT %d", roots, sortSQL, limit), args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	return scanRowsToMaps(rows)
+}
+
 // CountBranches returns how many branches GetRootTasksPagedWithSubtasks pages
 // by under access and filter.
 func (w *workspaceRepository) CountBranches(ctx context.Context, tableName string, access, filter model.SQLFilter) (int, error) {

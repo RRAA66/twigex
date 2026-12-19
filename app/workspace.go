@@ -3894,7 +3894,16 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	items, total, rootTotal, err := a.Store.Workspace.GetRootTasksPagedWithSubtasks(dbCtx, q.tableName, q.access, q.filter, sortSQL, limit, offset, withCount)
+	items, total, sortedHere, err := a.pageSortedHere(a.withRollupViewer(dbCtx, user, workspaceID), tableID, q, sortSQL, limit, offset)
+	rootTotal := total
+	if err == nil && !sortedHere {
+		items, total, rootTotal, err = a.Store.Workspace.GetRootTasksPagedWithSubtasks(dbCtx, q.tableName, q.access, q.filter, sortSQL, limit, offset, withCount)
+	}
+
+	if !withCount {
+		total, rootTotal = 0, 0
+	}
+
 	if err != nil {
 		if !clientLeft(ctx) {
 			tlog.Errorw("Failed to retrieve filtered table data",
@@ -3927,6 +3936,129 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 	}
 
 	return data, nil
+}
+
+// maxRowsSortedHere is the most rows a grid sorts here, rather than in the
+// database, by a column withRollupSQL gave no SQL; with more, the column is
+// left out of the sort.
+var maxRowsSortedHere = 5000
+
+// pageSortedHere reads the page of a grid sorted by a column whose value the
+// viewer under ctx sees differently from what is stored, such as a
+// calculation over a rollup their row rules limit: it works the column out
+// for each of their rows and sorts them here. It reports false, and reads
+// nothing, when no sorted column needs it or there are too many rows.
+func (a *App) pageSortedHere(ctx context.Context, tableID string, q *gridQuery, sortSQL string, limit, offset int) ([]map[string]any, int, bool, error) {
+	known := headerSet(q.headers)
+	if !slices.ContainsFunc(q.sort, func(s model.SortParam) bool { return known(s.Field) && heldBackSort(q.headers, s.Field) }) {
+		return nil, 0, false, nil
+	}
+
+	count, err := a.Store.Workspace.CountBranches(ctx, q.tableName, q.access, q.filter)
+	if err != nil || count > maxRowsSortedHere {
+		return nil, 0, false, err
+	}
+
+	roots, err := a.Store.Workspace.GetBranchRoots(ctx, q.tableName, q.access, q.filter, sortSQL, maxRowsSortedHere)
+	if err != nil {
+		return nil, 0, false, err
+	}
+
+	a.withCalculatedValues(ctx, tableID, q.headers, roots)
+	slices.SortStableFunc(roots, func(x, y map[string]any) int { return compareSortedRows(x, y, q.sort, known) })
+
+	var ids []string
+	for _, row := range roots[min(offset, len(roots)):min(offset+limit, len(roots))] {
+		ids = append(ids, fmt.Sprint(row["id"]))
+	}
+
+	if len(ids) == 0 {
+		return []map[string]any{}, count, true, nil
+	}
+
+	onPage := model.SQLFilter{SQL: "main.id IN (" + placeholders(len(ids)) + ")", Args: stringArgs(ids)}
+	page, _, _, err := a.Store.Workspace.GetRootTasksPagedWithSubtasks(ctx, q.tableName, q.access, q.filter.And(onPage), "ORDER BY main.id ASC", len(ids), 0, false)
+	if err != nil {
+		return nil, 0, false, err
+	}
+
+	place := make(map[string]int, len(ids))
+	for i, id := range ids {
+		place[id] = i
+	}
+
+	slices.SortStableFunc(page, func(x, y map[string]any) int {
+		px, inX := place[fmt.Sprint(x["id"])]
+		py, inY := place[fmt.Sprint(y["id"])]
+		switch {
+		case inX && inY:
+			return px - py
+		case inX:
+			return -1
+		case inY:
+			return 1
+		}
+
+		return 0
+	})
+
+	return page, count, true, nil
+}
+
+// heldBackSort is whether withRollupSQL left a sorted field without the SQL
+// it would be ordered by.
+func heldBackSort(headers []model.WorkspaceHeaders, field string) bool {
+	i := slices.IndexFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == field })
+
+	return i >= 0 && headers[i].Rollup != nil && cmp.Or(headers[i].Rollup.Number, headers[i].Rollup.Expr) == ""
+}
+
+// compareSortedRows orders two rows as the sort asks, the id breaking ties the
+// way the last field runs, as buildSortSQL does.
+func compareSortedRows(x, y map[string]any, sort []model.SortParam, known func(string) bool) int {
+	last := 1
+	for _, s := range sort {
+		if !known(s.Field) {
+			continue
+		}
+
+		last = 1
+		if strings.EqualFold(s.Direction, "desc") {
+			last = -1
+		}
+
+		if c := compareCells(x[s.Field], y[s.Field]); c != 0 {
+			return c * last
+		}
+	}
+
+	return last * strings.Compare(fmt.Sprint(x["id"]), fmt.Sprint(y["id"]))
+}
+
+// compareCells orders two cells as a sort by a number does: numbers by their
+// value, after any blank or text, which the database puts first as it puts
+// NULL first.
+func compareCells(x, y any) int {
+	nx, numberX := rollupNumber(cellText(x))
+	ny, numberY := rollupNumber(cellText(y))
+	switch {
+	case numberX && numberY:
+		return cmp.Compare(nx, ny)
+	case numberX:
+		return 1
+	case numberY:
+		return -1
+	}
+
+	return strings.Compare(strings.ToLower(cellText(x)), strings.ToLower(cellText(y)))
+}
+
+func cellText(v any) string {
+	if v == nil {
+		return ""
+	}
+
+	return fmt.Sprint(v)
 }
 
 // GetFilteredTableCount returns how many branches a grid's filter shows. The

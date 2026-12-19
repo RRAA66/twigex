@@ -42,7 +42,10 @@ type footerColumn struct {
 	settled bool
 	// digits is a lookup whose rows count only where its stored value has a
 	// digit: the linked values the user may see are among those stored.
-	digits      bool
+	digits bool
+	// live is a rollup worked out from rows the viewer's row rules limit, so
+	// what is stored tells nothing of its value.
+	live        bool
 	sum         float64
 	min, max    float64
 	count       int
@@ -113,6 +116,11 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 		return map[string]any{}, nil
 	}
 
+	viewer, _ := viewerCtx.Value(rollupViewerKey{}).(*rollupViewer)
+	for _, c := range cols {
+		c.live = c.rollup != nil && a.limitsRollup(viewerCtx, viewer, *c.rollup)
+	}
+
 	totals, err := a.keptFooterOf(viewerCtx, tableID, q, engine, func() (map[string]any, error) {
 		return a.footerTotalsOf(dbCtx, q, cols, engine)
 	})
@@ -143,6 +151,10 @@ func (a *App) keptFooterOf(ctx context.Context, tableID string, q *gridQuery, en
 		for _, r := range engine.rollups {
 			tables = append(tables, r.spec.TableID)
 			rollups = append(rollups, viewer.sees(r.spec), a.rollupScope(viewer, r.spec.TableID))
+			for _, read := range a.rollupSourceTables(ctx, r) {
+				tables = append(tables, read)
+				rollups = append(rollups, a.rollupScope(viewer, read))
+			}
 		}
 	}
 
@@ -263,7 +275,7 @@ func planFooterSQL(q *gridQuery, engine *tableCalculations, cols []*footerColumn
 
 		switch {
 		case c.rollup != nil:
-			if c.rollup.isLookup() {
+			if c.rollup.isLookup() && !c.live {
 				read = append(read, c)
 			}
 		case c.stored:

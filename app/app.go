@@ -49,13 +49,17 @@ type App struct {
 	// rowFormulas holds each table's row formulas by table id.
 	rowFormulas           sync.Map
 	rowFormulasGeneration atomic.Int64
-	footers               footerCache
-	roleRules             roleRulesCache
-	publishes             *publishQueue
-	agentReplies          agentReplyRegistry
-	testAgentProvider     agents.Provider
-	testAgentTools        []agentTool
-	agentContextSizes     agentContextSizes
+	// rollupSources holds, by a rollup's table and source field, the tables
+	// whose rows its source reads through rollups, as of a rowFormulas
+	// generation.
+	rollupSources     sync.Map
+	footers           footerCache
+	roleRules         roleRulesCache
+	publishes         *publishQueue
+	agentReplies      agentReplyRegistry
+	testAgentProvider agents.Provider
+	testAgentTools    []agentTool
+	agentContextSizes agentContextSizes
 
 	testAgentContextTokens int
 }

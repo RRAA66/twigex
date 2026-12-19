@@ -67,44 +67,114 @@ func (w *workspaceRepository) GetRollupValues(ctx context.Context, q model.Rollu
 	return out, nil
 }
 
-func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQuery, which []int, out []model.RollupValues) error {
-	first := q.Rollups[which[0]]
-	lookup := first.Op == "LOOKUP"
+// rollupRead is how the rows a rollup reads are joined to the rows it is
+// worked out for: through the junction j, by its key, to the source table s
+// by its linked column.
+type rollupRead struct {
+	key, linked, table, junction, junctionID, collation string
+}
 
-	owner, key, linked := first.TableID, "parent_table_item_id", "table_item_id"
-	want := q.TableID
-	if lookup {
-		owner, key, linked = q.TableID, "table_item_id", "parent_table_item_id"
-		want = first.TableID
+// rollupReadOf is how tableID's rollup r reads its rows; false when the link
+// it reads is gone.
+func (w *workspaceRepository) rollupReadOf(ctx context.Context, tableID string, r model.RollupSpec) (rollupRead, bool, error) {
+	read := rollupRead{key: "parent_table_item_id", linked: "table_item_id"}
+	owner, want := r.TableID, tableID
+	if r.Op == "LOOKUP" {
+		read.key, read.linked = "table_item_id", "parent_table_item_id"
+		owner, want = tableID, r.TableID
 	}
 
-	link, err := w.rollupLinkOf(ctx, owner, first.LinkField)
+	link, err := w.rollupLinkOf(ctx, owner, r.LinkField)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && link.parentID != want) {
-		return nil
+		return read, false, nil
 	}
 
 	if err != nil {
-		return err
+		return read, false, err
 	}
 
 	var source string
-	err = w.reader(ctx).QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, first.TableID).Scan(&source)
+	err = w.reader(ctx).QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, r.TableID).Scan(&source)
 	if err != nil {
-		return err
+		return read, false, err
 	}
 
-	table, err := quoteIdent(source)
-	if err != nil {
-		return err
+	if read.table, err = quoteIdent(source); err != nil {
+		return read, false, err
 	}
 
-	junction, err := quoteIdent(link.junction)
-	if err != nil {
-		return err
+	if read.junction, err = quoteIdent(link.junction); err != nil {
+		return read, false, err
 	}
 
-	collation, err := w.rowIDCollation(ctx, source)
-	if err != nil {
+	if read.collation, err = w.rowIDCollation(ctx, source); err != nil {
+		return read, false, err
+	}
+
+	read.junctionID = link.junctionID
+
+	return read, true, nil
+}
+
+// scopeOf limits the rows joined as s to those the scope of their table in q
+// matches. It is checked per joined row, so a rule costs what the linked rows
+// do, not the source table.
+func (r rollupRead) scopeOf(q model.RollupQuery, tableID string) (string, []any) {
+	f := q.Scope[tableID]
+	if f.SQL == "" {
+		return "", nil
+	}
+
+	return " AND EXISTS (SELECT 1 FROM " + r.table + " main WHERE main.id = s.id AND (" + f.SQL + "))", f.Args
+}
+
+// GetRollupRows gives, for each row asked that has any, the ids of the rows
+// the first rollup of q reads, under q's scope of their table, in id order.
+func (w *workspaceRepository) GetRollupRows(ctx context.Context, q model.RollupQuery) (map[string][]string, error) {
+	out := map[string][]string{}
+	if len(q.Rollups) == 0 {
+		return out, nil
+	}
+
+	first := q.Rollups[0]
+	read, ok, err := w.rollupReadOf(ctx, q.TableID, first)
+	if err != nil || !ok {
+		return out, err
+	}
+
+	scope, scopeArgs := read.scopeOf(q, first.TableID)
+	for chunk := range slices.Chunk(q.RowIDs, rollupBatch) {
+		args := append([]any{read.junctionID}, toInterfaceSlice(chunk)...)
+		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+read.key+", s.id FROM "+read.junction+" j JOIN "+read.table+" s ON s.id = j."+read.linked+" COLLATE "+read.collation+
+			" WHERE j.parent_table_id = ? AND j."+read.key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"+scope+" ORDER BY s.id",
+			append(args, scopeArgs...)...)
+		if err != nil {
+			return nil, err
+		}
+
+		for rows.Next() {
+			var owner, id string
+			if err := rows.Scan(&owner, &id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+
+			out[owner] = append(out[owner], id)
+		}
+
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	return out, nil
+}
+
+func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQuery, which []int, out []model.RollupValues) error {
+	first := q.Rollups[which[0]]
+	read, ok, err := w.rollupReadOf(ctx, q.TableID, first)
+	if err != nil || !ok {
 		return err
 	}
 
@@ -116,19 +186,11 @@ func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQ
 		}
 	}
 
-	// Checked per joined row, so a rule costs what the linked rows do, not the
-	// source table.
-	var scope string
-	var scopeArgs []any
-	if f := q.Scope[first.TableID]; f.SQL != "" {
-		scope = " AND EXISTS (SELECT 1 FROM " + table + " main WHERE main.id = s.id AND (" + f.SQL + "))"
-		scopeArgs = f.Args
-	}
-
+	scope, scopeArgs := read.scopeOf(q, first.TableID)
 	for chunk := range slices.Chunk(q.RowIDs, rollupBatch) {
-		args := append([]any{link.junctionID}, toInterfaceSlice(chunk)...)
-		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+key+", "+strings.Join(aggregates, ", ")+" FROM "+junction+" j JOIN "+table+" s ON s.id = j."+linked+" COLLATE "+collation+
-			" WHERE j.parent_table_id = ? AND j."+key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"+scope+" GROUP BY j."+key,
+		args := append([]any{read.junctionID}, toInterfaceSlice(chunk)...)
+		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+read.key+", "+strings.Join(aggregates, ", ")+" FROM "+read.junction+" j JOIN "+read.table+" s ON s.id = j."+read.linked+" COLLATE "+read.collation+
+			" WHERE j.parent_table_id = ? AND j."+read.key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"+scope+" GROUP BY j."+read.key,
 			append(args, scopeArgs...)...)
 		if err != nil {
 			return err

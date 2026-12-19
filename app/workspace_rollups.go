@@ -6,6 +6,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"net/http"
@@ -168,7 +169,7 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 		}
 
 		differs := slices.ContainsFunc(engine.rollups, func(r tableRollup) bool {
-			return !viewer.sees(r.spec) || a.rollupScope(viewer, r.spec.TableID).SQL != ""
+			return !viewer.sees(r.spec) || a.rollupScope(viewer, r.spec.TableID).SQL != "" || a.limitsRollup(ctx, viewer, r)
 		})
 		if differs {
 			for _, name := range engine.fromRollups() {
@@ -195,7 +196,7 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 
 		h.Rollup = &model.RollupSQL{}
 		spec, ok := h.Formula.Rollup()
-		if !ok || !viewer.sees(spec) {
+		if !ok || !viewer.sees(spec) || a.limitsRollup(ctx, viewer, tableRollup{name: h.Name, spec: spec}) {
 			continue
 		}
 
@@ -245,11 +246,13 @@ func inlineScope(scope model.SQLFilter) (string, bool) {
 }
 
 // rollupOrder is what buildSortSQL orders each rollup header by: its number,
-// else its text, else nothing.
+// else its text, else nothing. A calculation that withRollupSQL gave no SQL
+// is ordered by nothing too, as its stored value counts rows the viewer
+// cannot see.
 func rollupOrder(headers []model.WorkspaceHeaders) map[string]string {
 	order := map[string]string{}
 	for _, h := range headers {
-		if h.Formula == nil || h.Formula.Type != model.FormulaRollup {
+		if h.Formula == nil || h.Formula.Type != model.FormulaRollup && h.Rollup == nil {
 			continue
 		}
 
@@ -304,8 +307,30 @@ func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRo
 		return nil
 	}
 
-	specs := make([]model.RollupSpec, len(shown))
-	for i, r := range shown {
+	var stored []tableRollup
+	for _, r := range shown {
+		if !a.limitsRollup(ctx, viewer, r) {
+			stored = append(stored, r)
+			continue
+		}
+
+		values, numeric, err := a.liveRollupValues(ctx, tableID, r, ids, scope[r.spec.TableID])
+		if err != nil {
+			return err
+		}
+
+		for _, row := range rows {
+			id, _ := row["id"].(string)
+			row[r.name] = rollupText(r.spec.Op, values[id], numeric)
+		}
+	}
+
+	if len(stored) == 0 {
+		return nil
+	}
+
+	specs := make([]model.RollupSpec, len(stored))
+	for i, r := range stored {
 		specs[i] = r.spec
 	}
 
@@ -314,7 +339,7 @@ func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRo
 		return err
 	}
 
-	for i, r := range shown {
+	for i, r := range stored {
 		for _, row := range rows {
 			id, _ := row["id"].(string)
 			row[r.name] = rollupText(r.spec.Op, got[i].Values[id], got[i].Numeric)
@@ -323,6 +348,254 @@ func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRo
 
 	return nil
 }
+
+// limitsRollup is whether the rollup's value for the viewer is not what the
+// database gives over the stored values it reads: they are a calculation or
+// lookup of the read table that reads rows the viewer's row rules limit.
+func (a *App) limitsRollup(ctx context.Context, v *rollupViewer, r tableRollup) bool {
+	if v == nil || v.all {
+		return false
+	}
+
+	for _, tableID := range a.rollupSourceTables(ctx, r) {
+		if a.rollupScope(v, tableID).SQL != "" {
+			return true
+		}
+	}
+
+	return false
+}
+
+type keptRollupSources struct {
+	generation int64
+	tables     []string
+}
+
+// rollupSourceTables names the tables whose rows the rollup's source field
+// reads through the rollups and lookups of the table it is in, and the
+// tables theirs read in turn. It is kept until a field changes.
+func (a *App) rollupSourceTables(ctx context.Context, r tableRollup) []string {
+	if r.spec.SourceField == "" {
+		return nil
+	}
+
+	key := r.spec.TableID + "|" + r.spec.SourceField
+	generation := a.rowFormulasGeneration.Load()
+	if kept, ok := a.rollupSources.Load(key); ok && kept.(keptRollupSources).generation == generation {
+		return kept.(keptRollupSources).tables
+	}
+
+	tables := a.findRollupSourceTables(ctx, r, map[string]bool{})
+	a.rollupSources.Store(key, keptRollupSources{generation: generation, tables: tables})
+
+	return tables
+}
+
+func (a *App) findRollupSourceTables(ctx context.Context, r tableRollup, seen map[string]bool) []string {
+	key := r.spec.TableID + "|" + r.spec.SourceField
+	if r.spec.SourceField == "" || seen[key] {
+		return nil
+	}
+
+	seen[key] = true
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, r.spec.TableID)
+	if err != nil || meta == nil {
+		return nil
+	}
+
+	source := a.calculationsFrom(ctx, r.spec.TableID, meta)
+	if source == nil {
+		return nil
+	}
+
+	var tables []string
+	for _, read := range source.rollupsRead(r.spec.SourceField) {
+		tables = append(tables, read.spec.TableID)
+		tables = append(tables, a.findRollupSourceTables(ctx, read, seen)...)
+	}
+
+	return tables
+}
+
+type liveRollupDepthKey struct{}
+
+// maxLiveRollupDepth is how many rollups deep a rollup is worked out from
+// the rows it reads; a deeper one is left empty rather than read from what is
+// stored.
+const maxLiveRollupDepth = 4
+
+// liveRollupValues works the rollup out for rowIDs from the rows it reads,
+// within scope, their source field worked out for the viewer under ctx as
+// their own grid would show it. It gives the values by row as the database
+// would, and whether they are numbers.
+func (a *App) liveRollupValues(ctx context.Context, tableID string, r tableRollup, rowIDs []string, scope model.SQLFilter) (map[string]string, bool, error) {
+	depth, _ := ctx.Value(liveRollupDepthKey{}).(int)
+	if depth >= maxLiveRollupDepth {
+		return map[string]string{}, false, nil
+	}
+
+	ctx = context.WithValue(ctx, liveRollupDepthKey{}, depth+1)
+	source := a.tableCalculationsOf(ctx, r.spec.TableID)
+	if source == nil {
+		return map[string]string{}, false, nil
+	}
+
+	fieldType := source.meta.Fields[r.spec.SourceField].FieldType
+	numeric := r.spec.Op != "LOOKUP" && slices.Contains([]string{"number", "decimal", "calculations"}, fieldType)
+
+	linked, err := a.Store.Workspace.GetRollupRows(ctx, model.RollupQuery{TableID: tableID, Rollups: []model.RollupSpec{r.spec}, RowIDs: rowIDs,
+		Scope: map[string]model.SQLFilter{r.spec.TableID: scope}})
+	if err != nil {
+		return nil, false, err
+	}
+
+	var sourceIDs []string
+	for _, ids := range linked {
+		sourceIDs = append(sourceIDs, ids...)
+	}
+
+	slices.Sort(sourceIDs)
+	sourceIDs = slices.Compact(sourceIDs)
+
+	sourceTable, err := a.Store.Workspace.GetTableName(r.spec.TableID)
+	if err != nil {
+		return nil, false, err
+	}
+
+	values := make(map[string]any, len(sourceIDs))
+	for chunk := range slices.Chunk(sourceIDs, footerRollupRows) {
+		rows, err := a.Store.Workspace.GetTasksByIDs(ctx, sourceTable, chunk, model.SQLFilter{})
+		if err != nil {
+			return nil, false, err
+		}
+
+		if len(source.rollups) > 0 {
+			if err := source.fillRollups(rows); err != nil {
+				return nil, false, err
+			}
+		}
+
+		for _, row := range rows {
+			source.fill(row)
+			values[fmt.Sprint(row["id"])] = row[r.spec.SourceField]
+		}
+	}
+
+	out := make(map[string]string, len(linked))
+	for owner, ids := range linked {
+		read := make([]any, 0, len(ids))
+		for _, id := range ids {
+			if v, ok := values[id]; ok {
+				read = append(read, v)
+			}
+		}
+
+		if value, ok := aggregateRollup(r.spec.Op, read, numeric); ok {
+			out[owner] = value
+		}
+	}
+
+	return out, numeric, nil
+}
+
+// aggregateRollup works a rollup out from the values of the rows it reads, in
+// id order, as rollupAggregate's SQL does; false where the SQL gives NULL.
+func aggregateRollup(op string, values []any, numeric bool) (string, bool) {
+	var filled []string
+	for _, v := range values {
+		if v == nil {
+			continue
+		}
+
+		if text := fmt.Sprint(v); text != "" {
+			filled = append(filled, text)
+		}
+	}
+
+	switch op {
+	case "COUNT":
+		return strconv.Itoa(len(values)), true
+	case "COUNTA":
+		return strconv.Itoa(len(filled)), true
+	case "COUNT_DISTINCT":
+		distinct := map[string]bool{}
+		for _, text := range filled {
+			distinct[strings.ToLower(text)] = true
+		}
+
+		return strconv.Itoa(len(distinct)), true
+	case "JOIN":
+		if len(filled) == 0 {
+			return "", false
+		}
+
+		slices.SortStableFunc(filled, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
+		joined := []rune(strings.Join(filled, ", "))
+
+		return string(joined[:min(len(joined), rollupJoinLength)]), true
+	}
+
+	if !numeric {
+		var texts []string
+		for _, v := range values {
+			if v != nil {
+				texts = append(texts, fmt.Sprint(v))
+			}
+		}
+
+		if len(texts) == 0 {
+			return "", false
+		}
+
+		pick := slices.MinFunc(texts, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
+		if op == "MAX" {
+			pick = slices.MaxFunc(texts, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
+		}
+
+		return pick, true
+	}
+
+	if len(filled) == 0 {
+		return "", false
+	}
+
+	numbers := make([]float64, len(filled))
+	for i, text := range filled {
+		numbers[i] = castNumber(text)
+	}
+
+	var result float64
+	switch op {
+	case "MIN":
+		result = slices.Min(numbers)
+	case "MAX":
+		result = slices.Max(numbers)
+	default:
+		for _, n := range numbers {
+			result += n
+		}
+
+		if op == "AVERAGE" {
+			result /= float64(len(numbers))
+		}
+	}
+
+	return strconv.FormatFloat(result, 'f', -1, 64), true
+}
+
+var castNumberPattern = regexp.MustCompile(`^\s*[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)`)
+
+// castNumber reads text as the database casts it to a decimal: the number it
+// starts with, else 0.
+func castNumber(text string) float64 {
+	n, _ := strconv.ParseFloat(strings.TrimSpace(castNumberPattern.FindString(text)), 64)
+
+	return n
+}
+
+// rollupJoinLength is the most characters a JOIN rollup shows, as the store
+// cuts it.
+const rollupJoinLength = 1000
 
 // maxRollupPushes is how many rows of one table a change sends again for
 // their rollups; a change that reaches more, such as a customer's name read

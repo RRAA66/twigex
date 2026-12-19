@@ -609,6 +609,7 @@ type WorkspaceStore interface {
 	GetTableRowsFiltered(ctx context.Context, tableName string, filter model.SQLFilter) ([]map[string]interface{}, error)
 	GetRootTasksPagedWithSubtasks(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit, offset int, count bool) ([]map[string]interface{}, int, int, error)
 	CountBranches(ctx context.Context, tableName string, access, filter model.SQLFilter) (int, error)
+	GetBranchRoots(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit int) ([]map[string]interface{}, error)
 	StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, odd model.OddRows, fn func(map[string]interface{}) error) error
 	TotalBranchColumns(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string) ([]model.ColumnTotals, error)
 	GetTableRowByID(tableName, itemID string) (map[string]interface{}, error)
@@ -689,6 +690,7 @@ type WorkspaceStore interface {
 	GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error)
 	AmendDocument(ctx context.Context, workspaceID, tableID, rowID, userID string, files model.AttachmentCopier) (*model.DocumentRef, error)
 	GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error)
+	GetRollupRows(ctx context.Context, q model.RollupQuery) (map[string][]string, error)
 	GetRollupSQL(ctx context.Context, tableID string, spec model.RollupSpec, sourceScope string) (model.RollupSQL, error)
 	GetRollupSources(ctx context.Context, tableID string) ([]model.RollupSource, error)
 	GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error)
