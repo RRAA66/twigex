@@ -74,7 +74,7 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 		return nil, err
 	}
 
-	if err := insertFormTaskTx(ctx, tx, tableName, task); err != nil {
+	if err := w.insertFormTaskTx(ctx, tx, tableName, task); err != nil {
 		return nil, err
 	}
 
@@ -135,7 +135,7 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 	return *row, nil
 }
 
-func insertFormTaskTx(ctx context.Context, tx *sql.Tx, tableName string, task model.FormTask) error {
+func (w *workspaceRepository) insertFormTaskTx(ctx context.Context, tx *sql.Tx, tableName string, task model.FormTask) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {
 		return err
@@ -154,7 +154,11 @@ func insertFormTaskTx(ctx context.Context, tx *sql.Tx, tableName string, task mo
 		args = append(args, task.Values[column])
 	}
 
-	_, err = tx.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(columns, ", ")+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+	err = w.totalsAroundTx(ctx, tx, tableName, []string{task.ID}, nil, func() error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(columns, ", ")+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+
+		return err
+	})
 
 	var mysqlErr *mysql.MySQLError
 	if errors.As(err, &mysqlErr) && slices.Contains(rejectedValueErrors, mysqlErr.Number) {

@@ -781,7 +781,7 @@ func (d *docSave) saveRowTx(ctx context.Context, tx *sql.Tx, t *docTable, id str
 		return err
 	}
 
-	return updateRowTx(ctx, tx, t.name, id, changed)
+	return d.w.updateRowTx(ctx, tx, t.name, id, changed)
 }
 
 func (d *docSave) changesOf(tableID, id string) *model.RowChanges {
@@ -855,7 +855,7 @@ func (d *docSave) writeHistoryTx(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
-func updateRowTx(ctx context.Context, tx *sql.Tx, table, id string, values map[string]any) error {
+func (w *workspaceRepository) updateRowTx(ctx context.Context, tx *sql.Tx, table, id string, values map[string]any) error {
 	if len(values) == 0 {
 		return nil
 	}
@@ -873,7 +873,11 @@ func updateRowTx(ctx context.Context, tx *sql.Tx, table, id string, values map[s
 		args = append(args, values[f])
 	}
 
-	_, err := tx.ExecContext(ctx, "UPDATE `"+table+"` SET "+strings.Join(set, ", ")+" WHERE id = ?", append(args, id)...)
+	err := w.totalsAroundTx(ctx, tx, table, []string{id}, fields, func() error {
+		_, err := tx.ExecContext(ctx, "UPDATE `"+table+"` SET "+strings.Join(set, ", ")+" WHERE id = ?", append(args, id)...)
+
+		return err
+	})
 
 	var mysqlErr *mysql.MySQLError
 	if errors.As(err, &mysqlErr) && slices.Contains(rejectedValueErrors, mysqlErr.Number) {
@@ -1480,7 +1484,7 @@ func (w *workspaceRepository) storeAgainTx(ctx context.Context, tx *sql.Tx, tabl
 
 	changed := map[string][]string{}
 	for _, field := range slices.Sorted(maps.Keys(changes)) {
-		if err := updateColumnTx(ctx, tx, name, field, changes[field]); err != nil {
+		if err := w.updateColumnTx(ctx, tx, name, field, changes[field]); err != nil {
 			return err
 		}
 
@@ -1559,7 +1563,7 @@ func (d *docSave) saveParentsTx(ctx context.Context, tx *sql.Tx, tableID string,
 
 // updateColumnTx sets one column of many rows, each to its own value, in
 // one statement.
-func updateColumnTx(ctx context.Context, tx *sql.Tx, table, field string, values map[string]any) error {
+func (w *workspaceRepository) updateColumnTx(ctx context.Context, tx *sql.Tx, table, field string, values map[string]any) error {
 	column, err := quoteIdent(field)
 	if err != nil {
 		return err
@@ -1573,7 +1577,11 @@ func updateColumnTx(ctx context.Context, tx *sql.Tx, table, field string, values
 	}
 
 	args = append(args, toInterfaceSlice(ids)...)
-	_, err = tx.ExecContext(ctx, "UPDATE `"+table+"` SET "+column+" = CASE id"+cases+" END WHERE id IN ("+sqlPlaceholders(len(ids))+")", args...)
+	err = w.totalsAroundTx(ctx, tx, table, ids, []string{field}, func() error {
+		_, err := tx.ExecContext(ctx, "UPDATE `"+table+"` SET "+column+" = CASE id"+cases+" END WHERE id IN ("+sqlPlaceholders(len(ids))+")", args...)
+
+		return err
+	})
 
 	var mysqlErr *mysql.MySQLError
 	if errors.As(err, &mysqlErr) && slices.Contains(rejectedValueErrors, mysqlErr.Number) {

@@ -944,6 +944,9 @@ func (w *workspaceRepository) writeTotals(ctx context.Context, parentTableID, pa
 		}
 
 		parents = slices.DeleteFunc(slices.Clone(parents), func(id string) bool { return closed[id] })
+		if err := w.staleTotalsTx(ctx, tx, parentTable); err != nil {
+			return err
+		}
 
 		fields := map[string]bool{}
 		for _, id := range parents {

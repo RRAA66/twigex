@@ -31,6 +31,13 @@ type ColumnTotals struct {
 	Digits        int
 }
 
+// StatusFilter picks rows by status alone: those whose status is among
+// Values or, with Not, those whose status is not.
+type StatusFilter struct {
+	Values []string
+	Not    bool
+}
+
 // OddRows picks the rows a total still reads one by one: those where an
 // Other column holds a value that is neither blank nor a plain number, or a
 // Digits column holds a digit. Left empty, it picks every row.

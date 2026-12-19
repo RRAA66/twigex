@@ -170,7 +170,7 @@ func autoNumberKey(v string) string {
 }
 
 func (w *workspaceRepository) createAppRowTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite, doc *docSave) error {
-	if err := insertAppRowTx(ctx, tx, row); err != nil {
+	if err := w.insertAppRowTx(ctx, tx, row); err != nil {
 		return err
 	}
 
@@ -203,7 +203,7 @@ func (w *workspaceRepository) createAppRowTx(ctx context.Context, tx *sql.Tx, ro
 	return nil
 }
 
-func insertAppRowTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite) error {
+func (w *workspaceRepository) insertAppRowTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite) error {
 	table, err := quoteIdent(row.TableName)
 	if err != nil {
 		return err
@@ -222,7 +222,11 @@ func insertAppRowTx(ctx context.Context, tx *sql.Tx, row model.AppRowWrite) erro
 		args = append(args, row.Values[column])
 	}
 
-	_, err = tx.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(columns, ", ")+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+	err = w.totalsAroundTx(ctx, tx, row.TableName, []string{row.ID}, nil, func() error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(columns, ", ")+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+
+		return err
+	})
 
 	var mysqlErr *mysql.MySQLError
 	if errors.As(err, &mysqlErr) && slices.Contains(rejectedValueErrors, mysqlErr.Number) {

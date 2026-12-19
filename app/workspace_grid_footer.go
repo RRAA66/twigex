@@ -210,7 +210,7 @@ func (a *App) footerTotalsOf(ctx context.Context, q *gridQuery, cols []*footerCo
 			names[i] = c.name
 		}
 
-		stored, err := a.Store.Workspace.TotalBranchColumns(ctx, q.tableName, q.access, q.filter, names)
+		stored, err := a.columnTotalsOf(ctx, q, inSQL, names)
 		if err != nil {
 			return nil, err
 		}
@@ -255,6 +255,29 @@ func (a *App) footerTotalsOf(ctx context.Context, q *gridQuery, cols []*footerCo
 	}
 
 	return footerTotals(stream, cols, engine, dates)
+}
+
+// columnTotalsOf totals the stored values of the columns in the database:
+// from the table's kept totals where they serve the grid's rows, else over
+// its rows.
+func (a *App) columnTotalsOf(ctx context.Context, q *gridQuery, cols []*footerColumn, names []string) ([]model.ColumnTotals, error) {
+	if q.access.SQL == "" && q.onlyStatus && !slices.ContainsFunc(cols, func(c *footerColumn) bool { return c.rollup != nil }) {
+		extremes := make([]bool, len(cols))
+		for i, c := range cols {
+			extremes[i] = c.fn == "MIN" || c.fn == "MAX"
+		}
+
+		kept, ok, err := a.Store.Workspace.KeptColumnTotals(ctx, q.tableName, q.byStatus, names, extremes)
+		if err != nil {
+			tlog.Warnw("Failed to read a table's kept totals; totalling its rows", "table", q.tableName, "error", err)
+		}
+
+		if ok {
+			return kept, nil
+		}
+	}
+
+	return a.Store.Workspace.TotalBranchColumns(ctx, q.tableName, q.access, q.filter, names)
 }
 
 // planFooterSQL marks the columns the database totals and settles those

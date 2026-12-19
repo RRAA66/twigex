@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/signal"
@@ -69,6 +70,8 @@ func startServer(cmd *cobra.Command, args []string) {
 		a.EnsureTypedColumnsOnce()
 		a.EnsureGridIndexesOnce()
 	}()
+	go a.KeepTableTotals(context.Background())
+	go a.KeepTableSizes(context.Background())
 
 	a.RecordVersion()
 

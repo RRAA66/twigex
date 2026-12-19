@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strconv"
@@ -121,6 +122,16 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 	perfCopy(t, s, database, invoices, visits, price, fee)
 	s.ws = shop
 
+	started = time.Now()
+	a.countTableRows(ctx)
+	a.keepTableTotalsOnce(ctx, time.Now())
+	var kept int
+	if err := database.QueryRow("SELECT COUNT(*) FROM workspace_table_stats WHERE totals_state = 'ready'").Scan(&kept); err != nil {
+		t.Fatalf("kept totals: %v", err)
+	}
+
+	t.Logf("counted the rows and built the kept totals of %d tables in %s", kept, time.Since(started).Round(time.Millisecond))
+
 	view := func(filters model.FilterPayload) model.FilterPayload {
 		filters.Limit = perfPageSize
 
@@ -180,6 +191,19 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		}
 	}
 
+	edits := 0
+	editThen := func(ids []string, field string, fn func() error) func() error {
+		return func() error {
+			edits++
+			id := ids[edits*7919%len(ids)]
+			if _, appErr := a.UpdateWorkspaceTask(ctx, s.ws, invoices, id, field, strconv.Itoa(1+edits%20), s.boss, "", false); appErr != nil {
+				return fmt.Errorf("%s", appErr.ID)
+			}
+
+			return fn()
+		}
+	}
+
 	export := func(toTheEnd bool) func() error {
 		return func() error {
 			prepared, appErr := a.PrepareTaskExport(ctx, []string{shop}, s.boss, model.FilterPayload{}, "UTC", "24h", nil)
@@ -231,6 +255,7 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		{"footer totals", perfBudgets.footer, perfRuns, footerOf(model.FilterPayload{})},
 		{"footer totals filtered", perfBudgets.footerFiltered, perfRuns, afterWrite([]string{invoices}, footerOf(large))},
 		{"footer after a write", perfBudgets.footer, perfRuns, afterWrite([]string{invoices}, footerOf(model.FilterPayload{}))},
+		{"edit and footer", perfBudgets.footerFiltered, perfRuns, editThen(invoiceIDs, qty, footerOf(model.FilterPayload{}))},
 		{"link picker search", perfBudgets.picker, perfRuns, rowsOf(customers, searched)},
 		{"customers first page", perfBudgets.page, perfRuns, rowsOf(customers, model.FilterPayload{})},
 		{"customers footer", perfBudgets.footerFiltered, perfRuns, afterWrite([]string{invoices, customers}, footerFor(s.boss, s.ws, customers, model.FilterPayload{}))},
@@ -360,7 +385,7 @@ func perfSeed(t *testing.T, s *realtimeScene, database *sql.DB, tableID string, 
 			args = append(args, id, fmt.Sprintf("Row %06d", n), now-int64(rows-n), now, s.boss.ID)
 			if len(valueColumns) > 0 {
 				q, p := 1+n*7%20, 5+float64(n*131%49500)/100
-				args = append(args, strconv.Itoa(q), strconv.FormatFloat(p, 'f', 2, 64), statuses[n%len(statuses)], strconv.FormatFloat(float64(q)*p, 'f', -1, 64))
+				args = append(args, strconv.Itoa(q), strconv.FormatFloat(p, 'f', 2, 64), statuses[n%len(statuses)], jsNumber(roundDecimals(float64(q)*p, 2, math.Round)))
 			}
 
 			values = append(values, marks)

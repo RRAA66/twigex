@@ -34,6 +34,10 @@ type workspaceRepository struct {
 	// typedColumns holds, by table name, the fields that have a typed column.
 	typedColumns sync.Map
 
+	// totalsTables holds, by table name, the id of the task table whose
+	// totals a write keeps, "" for a table that keeps none.
+	totalsTables sync.Map
+
 	documentRules model.DocumentRules
 }
 
@@ -113,8 +117,13 @@ func (w *workspaceRepository) CreateTask(ctx context.Context, workspaceID, table
 	}
 
 	if len(fields) > 0 {
-		if _, err = tx.Exec(`UPDATE `+table+` SET `+strings.Join(set, ", ")+
-			`, updated_at = UNIX_TIMESTAMP() WHERE id = ?`, args...); err != nil {
+		err = w.totalsAroundTx(ctx, tx, tableName, []string{taskID}, columns, func() error {
+			_, err := tx.Exec(`UPDATE `+table+` SET `+strings.Join(set, ", ")+
+				`, updated_at = UNIX_TIMESTAMP() WHERE id = ?`, args...)
+
+			return err
+		})
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -323,7 +332,12 @@ func (w *workspaceRepository) UpdateTaskFieldTx(tx *sql.Tx, workspaceID, tableID
 		args = []interface{}{typedValue, taskID}
 	}
 
-	if _, err = tx.Exec(updateQuery, args...); err != nil {
+	err = w.totalsAroundTx(context.Background(), tx, tableName, []string{taskID}, []string{field}, func() error {
+		_, err := tx.Exec(updateQuery, args...)
+
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -344,8 +358,12 @@ func (w *workspaceRepository) InsertTaskTx(tx *sql.Tx, tableName, newID, name, u
 	}
 
 	query := `INSERT INTO ` + table + ` (id, name, created_at, created_by, parent_task_id) VALUES (?, ?, ?, ?, ?)`
-	_, err = tx.Exec(query, newID, name, timestamp, userID, parent)
-	return err
+
+	return w.totalsAroundTx(context.Background(), tx, tableName, []string{newID}, nil, func() error {
+		_, err := tx.Exec(query, newID, name, timestamp, userID, parent)
+
+		return err
+	})
 }
 
 func (w *workspaceRepository) SelectTaskByIDTx(tx *sql.Tx, tableName, taskID string) (*map[string]interface{}, error) {
@@ -3628,7 +3646,7 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 		picked[i] = "main.`" + c + "`"
 	}
 
-	typed, err := w.typedColumnsOf(ctx, tableName)
+	typed, err := w.typedColumnsOf(ctx, w.Db, tableName)
 	if err != nil {
 		return err
 	}
@@ -3697,7 +3715,7 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 		return nil, err
 	}
 
-	typed, err := w.typedColumnsOf(ctx, tableName)
+	typed, err := w.typedColumnsOf(ctx, w.Db, tableName)
 	if err != nil {
 		return nil, err
 	}
@@ -4251,6 +4269,10 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 			return false, err
 		}
 
+		if err = w.staleTotalsTx(context.Background(), tx, parentTable); err != nil {
+			return false, err
+		}
+
 		_, err = tx.Exec(fmt.Sprintf("UPDATE %s SET %s = NULL WHERE %s = ?", quotedParent, quotedColumn, quotedColumn), fieldID)
 		if err != nil {
 			return false, err
@@ -4485,8 +4507,7 @@ func (w *workspaceRepository) DeleteTaskTx(ctx context.Context, tableID, tableNa
 
 	defer tx.Rollback()
 
-	table, err := quoteIdent(tableName)
-	if err != nil {
+	if _, err := quoteIdent(tableName); err != nil {
 		return false, err
 	}
 
@@ -4502,7 +4523,7 @@ func (w *workspaceRepository) DeleteTaskTx(ctx context.Context, tableID, tableNa
 			return false, err
 		}
 
-		if err := deleteTaskTx(tx, table, isSingleSelect, taskID, cascades); err != nil {
+		if err := w.deleteTaskTx(ctx, tx, tableName, isSingleSelect, taskID, cascades); err != nil {
 			return false, err
 		}
 
@@ -4512,13 +4533,8 @@ func (w *workspaceRepository) DeleteTaskTx(ctx context.Context, tableID, tableNa
 	}
 
 	for _, rows := range also {
-		other, err := quoteIdent(rows.TableName)
-		if err != nil {
-			return false, err
-		}
-
 		for _, id := range rows.TaskIDs {
-			if err := deleteTaskTx(tx, other, false, id, rows.Cascades); err != nil {
+			if err := w.deleteTaskTx(ctx, tx, rows.TableName, false, id, rows.Cascades); err != nil {
 				return false, err
 			}
 		}
@@ -4535,7 +4551,12 @@ func (w *workspaceRepository) DeleteTaskTx(ctx context.Context, tableID, tableNa
 	return true, nil
 }
 
-func deleteTaskTx(tx *sql.Tx, table string, isSingleSelect bool, taskID string, cascades []model.DeleteCascade) error {
+func (w *workspaceRepository) deleteTaskTx(ctx context.Context, tx *sql.Tx, tableName string, isSingleSelect bool, taskID string, cascades []model.DeleteCascade) error {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return err
+	}
+
 	var q string
 	if isSingleSelect {
 		q = fmt.Sprintf("DELETE FROM %s WHERE id = ?", table)
@@ -4543,7 +4564,12 @@ func deleteTaskTx(tx *sql.Tx, table string, isSingleSelect bool, taskID string, 
 		q = fmt.Sprintf("UPDATE %s SET deleted_at = UNIX_TIMESTAMP() WHERE id = ?", table)
 	}
 
-	if _, err := tx.Exec(q, taskID); err != nil {
+	err = w.totalsAroundTx(ctx, tx, tableName, []string{taskID}, nil, func() error {
+		_, err := tx.Exec(q, taskID)
+
+		return err
+	})
+	if err != nil {
 		return err
 	}
 
@@ -4561,6 +4587,9 @@ func deleteTaskTx(tx *sql.Tx, table string, isSingleSelect bool, taskID string, 
 			}
 
 			q = fmt.Sprintf("UPDATE %s SET %s = NULL WHERE %s = ?", cascadeTable, field, field)
+			if err := w.staleTotalsTx(ctx, tx, c.TableName); err != nil {
+				return err
+			}
 		} else {
 			// Linked table: remove junction rows by the appropriate column
 			col := c.JunctionColumn

@@ -579,6 +579,28 @@ func normalizeStatusFilters(filters model.FilterPayload) model.FilterPayload {
 	return filters
 }
 
+// statusOnlyFilter reads filters, which give the SQL filter, as one that
+// picks rows by their status alone: none, or one status filter whose values
+// are all filled in. ok is false for any other filter.
+func statusOnlyFilter(filters model.FilterPayload, filter model.SQLFilter) (byStatus *model.StatusFilter, ok bool) {
+	all := slices.Clone(filters.FlatFilters)
+	for _, group := range filters.Groups {
+		all = append(all, group.Filters...)
+	}
+
+	if len(all) == 0 {
+		return nil, filter.SQL == ""
+	}
+
+	f := all[0]
+	op := strings.ToLower(f.Operator)
+	if len(all) > 1 || f.Field != "status" || op != "is" && op != "is_not" || len(f.Values) == 0 || slices.Contains(f.Values, "") {
+		return nil, false
+	}
+
+	return &model.StatusFilter{Values: f.Values, Not: op == "is_not"}, true
+}
+
 // rowScope limits rows to those the user's roles show them in the table:
 // their own where a role shows only those, rows meeting a row rule, and rows
 // within record limits. Roles that cannot be read show no row.
@@ -3864,6 +3886,11 @@ type gridQuery struct {
 	filter    model.SQLFilter
 	sort      []model.SortParam
 
+	// byStatus is the filter as a status filter, nil for none; onlyStatus
+	// is whether it picks rows by their status alone.
+	byStatus   *model.StatusFilter
+	onlyStatus bool
+
 	linkedSort map[string]string
 }
 
@@ -4152,14 +4179,20 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		return nil, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
+	filter := a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames)
+	byStatus, onlyStatus := statusOnlyFilter(filters, filter)
+
 	return &gridQuery{
 		tableName: tableName,
 		headers:   headers,
 		hidden:    hidden,
 		isColumn:  columnSet(colTypes),
 		access:    a.rowScope(user, workspaceID, tableID),
-		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
+		filter:    filter,
 		sort:      filters.Sort,
+
+		byStatus:   byStatus,
+		onlyStatus: onlyStatus,
 
 		linkedSort: linkSortExprs(headers, tableNames),
 	}, nil

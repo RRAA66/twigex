@@ -612,6 +612,12 @@ type WorkspaceStore interface {
 	GetBranchRoots(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit int) ([]map[string]interface{}, error)
 	StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, odd model.OddRows, fn func(map[string]interface{}) error) error
 	TotalBranchColumns(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string) ([]model.ColumnTotals, error)
+	KeptColumnTotals(ctx context.Context, tableName string, statuses *model.StatusFilter, columns []string, extremes []bool) ([]model.ColumnTotals, bool, error)
+	BuildTableTotals(ctx context.Context, tableID string) (bool, error)
+	FoldTableTotals(ctx context.Context, tableID string) error
+	TotalsWork(ctx context.Context, minRows, builtBefore int64) (build, fold []string, err error)
+	CountTableRows(ctx context.Context) (map[string]int64, error)
+	MarkEveryTableTotalsStale(ctx context.Context) error
 	GetTableRowByID(tableName, itemID string) (map[string]interface{}, error)
 	GetBranchPosition(ctx context.Context, tableName, taskID string, access, filter model.SQLFilter, sortSQL string) (int, error)
 	GetSubtaskIDs(ctx context.Context, tableName, taskID string, skipStatusIDs []string, access model.SQLFilter) ([]string, error)

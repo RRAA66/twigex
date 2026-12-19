@@ -64,7 +64,7 @@ func TestInsertAppRowRefusesAColumnThatIsNotAName(t *testing.T) {
 	defer tx.Rollback()
 
 	row := model.AppRowWrite{ID: "r1", TableName: "zz_app_sec_tasks", CreatedAt: 1, Values: map[string]any{"name`, `status": "x"}}
-	if err := insertAppRowTx(context.Background(), tx, row); err == nil {
+	if err := (&workspaceRepository{Db: testDB}).insertAppRowTx(context.Background(), tx, row); err == nil {
 		t.Error("a crafted column was written")
 	}
 }

@@ -61,19 +61,19 @@ type typedSet struct {
 
 // TypedColumns names the fields of a table that have a typed column.
 func (w *workspaceRepository) TypedColumns(ctx context.Context, tableName string) (map[string]bool, error) {
-	typed, err := w.typedColumnsOf(ctx, tableName)
+	typed, err := w.typedColumnsOf(ctx, w.Db, tableName)
 
 	return typed.number, err
 }
 
 // typedColumnsOf is kept until EnsureTypedColumns adds a column.
-func (w *workspaceRepository) typedColumnsOf(ctx context.Context, tableName string) (typedSet, error) {
+func (w *workspaceRepository) typedColumnsOf(ctx context.Context, db querier, tableName string) (typedSet, error) {
 	if kept, ok := w.typedColumns.Load(tableName); ok {
 		return kept.(typedSet), nil
 	}
 
 	typed := typedSet{number: map[string]bool{}, plain: map[string]bool{}}
-	rows, err := w.Db.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+	rows, err := db.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
 		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND (COLUMN_NAME LIKE ? OR COLUMN_NAME LIKE ?)`,
 		tableName, "%"+likeEscaper.Replace(typedSuffix), "%"+likeEscaper.Replace(plainSuffix))
 	if err != nil {
@@ -108,7 +108,7 @@ func (w *workspaceRepository) typedColumnsOf(ctx context.Context, tableName stri
 // typed and a plain column, invisible to SELECT *, and indexes the typed one
 // while the table has room. They are made without copying the table or
 // stopping its writes.
-func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName string, fields []string) error {
+func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName string, fields []string) (err error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {
 		return err
@@ -141,6 +141,13 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 		return err
 	}
 
+	added := false
+	defer func() {
+		if added {
+			err = errors.Join(err, w.staleTotalsTx(ctx, w.Db, tableName))
+		}
+	}()
+
 	typedIndexes := 0
 	for column := range indexes.first {
 		if strings.HasSuffix(column, typedSuffix) {
@@ -169,6 +176,7 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 			}
 
 			columns[c.name] = true
+			added = true
 		}
 
 		if indexes.first[typed] || typedIndexes >= maxTypedIndexes || indexes.count >= maxTableIndexes {
