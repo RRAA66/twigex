@@ -397,3 +397,7 @@ func TestGanttAndCalendarRefuseATableTheRolesHide(t *testing.T) {
 		t.Errorf("gantt of a shown table: %v", appErr)
 	}
 }
+
+func (fakeAssignedOnlyStore) TypedColumns(context.Context, string) (map[string]bool, error) {
+	return nil, nil
+}

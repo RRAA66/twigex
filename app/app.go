@@ -52,7 +52,9 @@ type App struct {
 	// rollupSources holds, by a rollup's table and source field, the tables
 	// whose rows its source reads through rollups, as of a rowFormulas
 	// generation.
-	rollupSources     sync.Map
+	rollupSources sync.Map
+	// typedTries holds when each table's typed columns were last added.
+	typedTries        sync.Map
 	footers           footerCache
 	roleRules         roleRulesCache
 	publishes         *publishQueue

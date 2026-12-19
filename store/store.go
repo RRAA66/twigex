@@ -838,6 +838,8 @@ type WorkspaceStore interface {
 	// column is gone.
 	DeleteSectionFieldsOfDeletedColumns(ctx context.Context) error
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
+	TypedColumns(ctx context.Context, tableName string) (map[string]bool, error)
+	EnsureTypedColumns(ctx context.Context, tableName string, fields []string) error
 	SetDocumentRules(rules model.DocumentRules)
 	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
 	// RefreshStoredValues works out fields of up to limit live rows after

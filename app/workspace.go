@@ -3199,6 +3199,7 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		headers = withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden)
 		filters = a.withoutUnseenLinkNames(ctx, user, workspaceID, headers, filters)
 		a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
+		a.markTypedHeaders(ctx, tableID, tableName, headers)
 	}
 
 	if cErr == nil && filtered {
@@ -3211,7 +3212,7 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		linkedSort = linkSortExprs(headers, names)
 	}
 
-	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers), linkedSort, rollupOrder(headers))
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers), linkedSort, sortOrders(headers))
 	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
@@ -3889,7 +3890,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	offset := (page - 1) * limit
 
-	sortSQL := a.gridOrder(ctx, tableID, q.sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort, rollupOrder(q.headers))
+	sortSQL := a.gridOrder(ctx, tableID, q.sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort, sortOrders(q.headers))
 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
@@ -4139,6 +4140,7 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 	}
 
 	a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
+	a.markTypedHeaders(ctx, tableID, tableName, headers)
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {
@@ -5152,6 +5154,10 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 	}
 
 	a.forgetRowFormulas(tableID)
+	if err := a.ensureTypedColumns(ctx, tableID); err != nil {
+		tlog.Warnw("Failed to add a table's typed number columns; a later read tries again", "table_id", tableID, "error", err)
+	}
+
 	a.publishProjectChange(ctx, projectChange{kind: "field_formula_updated", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_name": fieldName, "formula": formula}, revealsField: fieldName})
 
@@ -7057,6 +7063,12 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 		}, revealsField: fieldName})
 
 	a.forgetRowFormulas(tableID, linkedTableID)
+	if fieldType == "calculations" {
+		if err := a.ensureTypedColumns(ctx, tableID); err != nil {
+			tlog.Warnw("Failed to add a table's typed number columns; a later read tries again", "table_id", tableID, "error", err)
+		}
+	}
+
 	if fieldType == "calculations" && slices.Contains(a.rowFormulasOf(ctx, tableID), fieldName) {
 		a.refreshStoredValues(ctx, workspaceID, tableID, []string{fieldName})
 	} else if fieldType == "calculations" {

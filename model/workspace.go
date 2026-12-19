@@ -337,6 +337,10 @@ type WorkspaceHeaders struct {
 	// so it can be sorted and filtered by; it never leaves the server. An
 	// empty one, on a rollup or a calculation over one, is neither.
 	Rollup *RollupSQL `json:"-"`
+	// Typed marks a calculated field whose number the table also holds in a
+	// typed column, which a number filter compares; it never leaves the
+	// server.
+	Typed bool `json:"-"`
 	// RollupResult is what a rollup gives: "number", "date" or "text".
 	RollupResult string `json:"rollup_result,omitempty"`
 }

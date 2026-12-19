@@ -1088,3 +1088,7 @@ func TestChangesAreSentAfterTheWritesReturnInTheOrderTheyWereSaved(t *testing.T)
 		}
 	}
 }
+
+func (f *fakeRefreshStore) GetTableName(tableID string) (string, error) { return "t_" + tableID, nil }
+
+func (f *fakeRefreshStore) EnsureTypedColumns(context.Context, string, []string) error { return nil }

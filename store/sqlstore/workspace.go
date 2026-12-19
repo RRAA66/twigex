@@ -30,6 +30,9 @@ type workspaceRepository struct {
 	// table keeps the one it was created with.
 	rowIDCollations sync.Map
 
+	// typedColumns holds, by table name, the fields that have a typed column.
+	typedColumns sync.Map
+
 	documentRules model.DocumentRules
 }
 
@@ -751,10 +754,24 @@ func (w *workspaceRepository) GetTaskFieldValue(tableName, taskID, fieldName str
 	return value.String, nil
 }
 
-// GetColumnNames returns a table's column names as the table spells them.
+// GetColumnNames returns a table's column names as the table spells them,
+// without the invisible ones the server keeps for itself.
 func (w *workspaceRepository) GetColumnNames(ctx context.Context, tableName string) ([]string, error) {
-	rows, err := w.Db.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`, tableName)
+	return w.columnNames(ctx, tableName, false)
+}
+
+// allColumnNames is GetColumnNames with the invisible columns.
+func (w *workspaceRepository) allColumnNames(ctx context.Context, tableName string) ([]string, error) {
+	return w.columnNames(ctx, tableName, true)
+}
+
+func (w *workspaceRepository) columnNames(ctx context.Context, tableName string, invisible bool) ([]string, error) {
+	query := `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`
+	if !invisible {
+		query += visibleColumnSQL
+	}
+
+	rows, err := w.Db.QueryContext(ctx, query, tableName)
 	if err != nil {
 		return nil, err
 	}
@@ -3536,9 +3553,19 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 		picked[i] = "main.`" + c + "`"
 	}
 
+	typed, err := w.TypedColumns(ctx, tableName)
+	if err != nil {
+		return err
+	}
+
 	var where model.SQLFilter
 	var picks []string
 	for _, c := range odd.Other {
+		if typed[c] {
+			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND NOT "+typedPlainSQL("main.`"+c+"`")+")")
+			continue
+		}
+
 		picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+c+"` NOT REGEXP ?)")
 		where.Args = append(where.Args, model.PlainNumberPattern)
 	}
@@ -3595,13 +3622,30 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 		return nil, err
 	}
 
+	typed, err := w.TypedColumns(ctx, tableName)
+	if err != nil {
+		return nil, err
+	}
+
 	var list model.SQLFilter
 	for _, c := range columns {
 		col := "main.`" + c + "`"
 		number := "CASE WHEN " + col + " REGEXP ? THEN CAST(" + col + " AS DECIMAL(65,20)) END"
+		other := "COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + col + " NOT REGEXP ? THEN 1 END)"
+		var args []any
+		for range 5 {
+			args = append(args, model.PlainNumberPattern)
+		}
+
+		if typed[c] {
+			plain := typedPlainSQL(col)
+			number = "CASE WHEN " + plain + " THEN CAST(main.`" + c + typedSuffix + "` AS DECIMAL(65,20)) END"
+			other = "COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND NOT " + plain + " THEN 1 END)"
+			args = nil
+		}
+
 		parts := []string{
-			"SUM(" + number + ")", "MIN(" + number + ")", "MAX(" + number + ")", "COUNT(" + number + ")",
-			"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + col + " NOT REGEXP ? THEN 1 END)",
+			"SUM(" + number + ")", "MIN(" + number + ")", "MAX(" + number + ")", "COUNT(" + number + ")", other,
 			"COUNT(CASE WHEN " + col + " REGEXP '[0-9]' THEN 1 END)",
 		}
 
@@ -3610,9 +3654,7 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 		}
 
 		list.SQL += strings.Join(parts, ", ")
-		for range 5 {
-			list.Args = append(list.Args, model.PlainNumberPattern)
-		}
+		list.Args = append(list.Args, args...)
 	}
 
 	query, args, err := w.branchRowsQuery(ctx, tableName, access, filter, list, model.SQLFilter{})
@@ -9193,7 +9235,7 @@ func tableColumnsTx(ctx context.Context, tx *sql.Tx, tableID string) (map[string
 	}
 
 	rows, err := tx.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`, tableName)
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`+visibleColumnSQL, tableName)
 	if err != nil {
 		return nil, err
 	}
