@@ -23,6 +23,10 @@ type fakeDocumentStore struct {
 	meta *model.TableHeaderMeta
 }
 
+func (f *fakeDocumentStore) TableClock(context.Context, string) (string, int64, error) {
+	return model.ClockRead, 0, nil
+}
+
 func (f *fakeDocumentStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return f.meta, nil
 }

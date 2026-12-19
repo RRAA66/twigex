@@ -35,6 +35,11 @@ type tableCalculations struct {
 	// chained is whether a calculation reads another, so they are worked out
 	// twice.
 	chained bool
+	// clockStored is whether the table stores its calculations that read the
+	// clock, model.ClockStored; kept names them, and a read shows what is
+	// stored rather than working them out.
+	clockStored bool
+	kept        map[string]bool
 }
 
 type tableCalculation struct {
@@ -111,7 +116,23 @@ func (a *App) calculationsFrom(ctx context.Context, tableID string, meta *model.
 		}
 	}
 
+	if slices.ContainsFunc(calcs, tableCalculation.readsTheClock) && a.clockMode(ctx, tableID) == model.ClockStored {
+		c.clockStored = true
+		c.kept = map[string]bool{}
+		for _, name := range c.clockReaders() {
+			c.kept[name] = true
+		}
+	}
+
 	return c
+}
+
+// clockReaders names the calculations that a table stores only when it
+// stores those that read the clock: these and the ones that read them.
+func (c *tableCalculations) clockReaders() []string {
+	read := c.storedFormulas(false)
+
+	return slices.DeleteFunc(c.storedFormulas(true), func(name string) bool { return slices.Contains(read, name) })
 }
 
 // inDependencyOrder puts each calculation after the ones it reads, in name
@@ -246,6 +267,12 @@ func (c *tableCalculations) fromRollups() []string {
 // they change only with the row or the rows it looks up or rolls up, whose
 // saves store them again.
 func (c *tableCalculations) rowFormulas() []string {
+	return c.storedFormulas(c.clockStored)
+}
+
+// storedFormulas is rowFormulas with the calculations that read the clock
+// among them when clockStored is set.
+func (c *tableCalculations) storedFormulas(clockStored bool) []string {
 	outside := map[string]bool{}
 	for name, linkedID := range c.meta.Links {
 		if !c.meta.LinkedTables[linkedID].SingleSelect {
@@ -254,7 +281,7 @@ func (c *tableCalculations) rowFormulas() []string {
 	}
 
 	for _, f := range c.calcs {
-		if f.readsTheClock() {
+		if f.readsTheClock() && !clockStored {
 			outside[f.name] = true
 		}
 	}
@@ -519,7 +546,9 @@ func (c *tableCalculations) work(row map[string]any) map[string]string {
 // fill puts the values work gives into row.
 func (c *tableCalculations) fill(row map[string]any) {
 	for name, value := range c.work(row) {
-		row[name] = value
+		if !c.kept[name] {
+			row[name] = value
+		}
 	}
 }
 

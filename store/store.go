@@ -618,6 +618,8 @@ type WorkspaceStore interface {
 	TotalsWork(ctx context.Context, minRows, builtBefore int64) (build, fold []string, err error)
 	CountTableRows(ctx context.Context) (map[string]int64, error)
 	MarkEveryTableTotalsStale(ctx context.Context) error
+	TableClock(ctx context.Context, tableID string) (mode string, refreshedAt int64, err error)
+	SetTableClock(ctx context.Context, tableID, mode string, refreshedAt int64) (busy bool, err error)
 	GetTableRowByID(tableName, itemID string) (map[string]interface{}, error)
 	GetBranchPosition(ctx context.Context, tableName, taskID string, access, filter model.SQLFilter, sortSQL string) (int, error)
 	GetSubtaskIDs(ctx context.Context, tableName, taskID string, skipStatusIDs []string, access model.SQLFilter) ([]string, error)

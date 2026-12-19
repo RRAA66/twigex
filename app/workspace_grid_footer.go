@@ -137,10 +137,10 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 
 // keptFooterOf is the footer kept from an earlier request that read the same
 // rows, fields and rollups as the viewer under ctx, or one worked out by work.
-// A footer whose calculations read the clock changes without a write, so it
-// is always worked out.
+// A footer whose calculations read the clock as it is read changes without a
+// write, so it is always worked out.
 func (a *App) keptFooterOf(ctx context.Context, tableID string, q *gridQuery, engine *tableCalculations, work func() (map[string]any, error)) (map[string]any, error) {
-	if engine != nil && slices.ContainsFunc(engine.calcs, tableCalculation.readsTheClock) {
+	if engine != nil && slices.ContainsFunc(engine.calcs, func(f tableCalculation) bool { return f.readsTheClock() && !engine.kept[f.name] }) {
 		return work()
 	}
 

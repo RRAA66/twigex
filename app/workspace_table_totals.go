@@ -44,7 +44,8 @@ func (a *App) KeepTableTotals(ctx context.Context) {
 }
 
 // KeepTableSizes counts the rows of every table at the start of each hour,
-// which decides whose totals are kept, until ctx ends.
+// which decides whose totals are kept, and keeps their calculations that
+// read the clock, until ctx ends.
 func (a *App) KeepTableSizes(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
@@ -53,7 +54,7 @@ func (a *App) KeepTableSizes(ctx context.Context) {
 	for {
 		if now := time.Now(); now.Truncate(time.Hour) != counted {
 			counted = now.Truncate(time.Hour)
-			a.countTableRows(ctx)
+			a.keepClockCalculations(ctx, a.countTableRows(ctx), now, clockStoredFrom, clockReadBelow)
 		}
 
 		select {

@@ -910,3 +910,28 @@ func (w *workspaceRepository) typedExtremes(ctx context.Context, table, field st
 
 	return low, high, nil
 }
+
+// TableClock gives how a table's calculations that read the clock are kept,
+// model.ClockRead when none is set, and when they were last stored again.
+func (w *workspaceRepository) TableClock(ctx context.Context, tableID string) (mode string, refreshedAt int64, err error) {
+	err = w.Db.QueryRowContext(ctx, `SELECT clock_mode, clock_refreshed_at FROM workspace_table_stats WHERE table_id = ?`, tableID).Scan(&mode, &refreshedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.ClockRead, 0, nil
+	}
+
+	return mode, refreshedAt, err
+}
+
+// SetTableClock keeps how a table's calculations that read the clock are
+// kept and when they were last stored again. busy is true when the table's
+// writes kept its stats row; nothing changed.
+func (w *workspaceRepository) SetTableClock(ctx context.Context, tableID, mode string, refreshedAt int64) (busy bool, err error) {
+	if err := w.ensureStatsRow(ctx, tableID); err != nil {
+		return false, err
+	}
+
+	return lockStatsTx(ctx, w.Db, tableID, func(tx *sql.Tx, _ int64, _ string) error {
+		_, err := tx.ExecContext(ctx, `UPDATE workspace_table_stats SET clock_mode = ?, clock_refreshed_at = ? WHERE table_id = ?`, mode, refreshedAt, tableID)
+		return err
+	})
+}

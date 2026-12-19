@@ -123,14 +123,14 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 	s.ws = shop
 
 	started = time.Now()
-	a.countTableRows(ctx)
+	a.keepClockCalculations(ctx, a.countTableRows(ctx), time.Now(), clockStoredFrom, clockReadBelow)
 	a.keepTableTotalsOnce(ctx, time.Now())
 	var kept int
 	if err := database.QueryRow("SELECT COUNT(*) FROM workspace_table_stats WHERE totals_state = 'ready'").Scan(&kept); err != nil {
 		t.Fatalf("kept totals: %v", err)
 	}
 
-	t.Logf("counted the rows and built the kept totals of %d tables in %s", kept, time.Since(started).Round(time.Millisecond))
+	t.Logf("counted the rows, stored the clock calculations and built the kept totals of %d tables in %s", kept, time.Since(started).Round(time.Millisecond))
 
 	view := func(filters model.FilterPayload) model.FilterPayload {
 		filters.Limit = perfPageSize

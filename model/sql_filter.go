@@ -31,6 +31,14 @@ type ColumnTotals struct {
 	Digits        int
 }
 
+// How a table's calculations that read the clock, TODAY() or NOW(), are
+// kept: worked out whenever a row is read, or stored with the row and again
+// every hour, for a table too large to work them all out for a footer.
+const (
+	ClockRead   = "read"
+	ClockStored = "stored"
+)
+
 // StatusFilter picks rows by status alone: those whose status is among
 // Values or, with Not, those whose status is not.
 type StatusFilter struct {
