@@ -12,6 +12,7 @@ const (
 	JobTypeDeleteChannel = "delete_channel"
 	JobTypeGraphRebuild  = "graph_rebuild"
 	JobTypeStoreReaders  = "store_readers"
+	JobTypeTaskExport    = "task_export"
 
 	JobStatusPending   = "pending"
 	JobStatusRunning   = "running"
@@ -153,4 +154,16 @@ func (r *Job) GetDeleteChannelPayload() (*DeleteChannelPayload, error) {
 type StoreReadersPayload struct {
 	Readers map[string][]string `json:"readers"`
 	Depth   int                 `json:"depth"`
+}
+
+// TaskExportPayload is a task report export written to a file in the
+// background, for the user who asked for it.
+type TaskExportPayload struct {
+	UserID       string            `json:"user_id"`
+	WorkspaceIDs []string          `json:"workspace_ids"`
+	Filters      FilterPayload     `json:"filters"`
+	Timezone     string            `json:"timezone"`
+	Clock        string            `json:"clock"`
+	Labels       map[string]string `json:"labels"`
+	FileName     string            `json:"file_name"`
 }

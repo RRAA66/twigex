@@ -8,6 +8,7 @@ import { useNotificationsStore } from "@/store/notifications";
 import { useMeetingsStore } from "@/store/meetings";
 import { useCallsStore } from "@/store/calls";
 import { useAlertStore } from "@/store/alerts";
+import { t } from "@/i18n/index.js";
 import { useAgentsStore } from "@/store/agents";
 import useChatOperations from "@/composables/chat/useChatOperations";
 import useNotificationOperations from "../composables/useNotifications";
@@ -249,6 +250,14 @@ export function handleEvent(msg) {
             return;
         case "call_handled":
             handleCallHandled(msg);
+
+            return;
+        case "task_export_ready":
+            useAlertStore().showLink(
+                t.value("projects.task_export.ready"),
+                `/api/workspaces/all-workspace-tasks/export/jobs/${encodeURIComponent(msg.data.job_id)}`,
+                t.value("projects.task_export.download"),
+            );
 
             return;
     }

@@ -42,6 +42,15 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <p class="text-sm text-gray-500">
                                     {{ alertStore.message }}
                                 </p>
+                                <a
+                                    v-if="alertStore.link"
+                                    :href="alertStore.link"
+                                    download
+                                    class="mt-2 inline-block text-sm font-medium text-indigo-600 hover:text-indigo-500"
+                                    @click="close"
+                                >
+                                    {{ alertStore.linkLabel }}
+                                </a>
                             </div>
                             <div class="ml-4 flex flex-shrink-0">
                                 <button
@@ -73,7 +82,7 @@ const alertStore = useAlertStore();
 watch(
     () => alertStore.show,
     (show) => {
-        if (show) {
+        if (show && !alertStore.link) {
             setTimeout(() => {
                 alertStore.show = false;
             }, 5000);
@@ -86,5 +95,6 @@ function close() {
     alertStore.title = "";
     alertStore.message = "";
     alertStore.type = "";
+    alertStore.link = "";
 }
 </script>

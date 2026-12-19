@@ -168,9 +168,10 @@ func (a *App) InitJobs() error {
 
 	handlers := []jobs.Job{
 		jobs.NewMoveFilesJob(a.Store.File, a),
-		jobs.NewCleanupJob(a.Store.Jobs, a.pendingFileSweeps()...),
+		jobs.NewCleanupJob(a.Store.Jobs, append(a.pendingFileSweeps(), a.sweepTaskExports)...),
 		jobs.NewDeleteChannelJob(a),
 		storeReadersJob{a},
+		taskExportJob{a},
 	}
 
 	if a.LDAPAuth != nil {
@@ -183,6 +184,10 @@ func (a *App) InitJobs() error {
 
 	if err := a.Store.Jobs.RequeueRunning(model.JobTypeStoreReaders); err != nil {
 		tlog.Errorw("Failed to queue again the stores of readers a stopped server left running", "error", err)
+	}
+
+	if err := a.Store.Jobs.RequeueRunning(model.JobTypeTaskExport); err != nil {
+		tlog.Errorw("Failed to queue again the task exports a stopped server left running", "error", err)
 	}
 
 	jobs.NewRegistry(a.Store.Jobs, handlers...).Start(a.ctx)

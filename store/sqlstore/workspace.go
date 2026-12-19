@@ -7221,6 +7221,24 @@ func (w *workspaceRepository) TaskOrParentMatches(ctx context.Context, tableName
 // the order orderSQL gives, reading them from the database as fn takes them
 // so a table of any size is never held in memory. orderSQL may be a lines
 // order, as LinesOrderSQL gives it.
+// CountTableRowsWhere counts the rows StreamTableRows reads.
+func (w *workspaceRepository) CountTableRowsWhere(ctx context.Context, tableName string, filter model.SQLFilter) (int, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return 0, err
+	}
+
+	where := taskSourceWhere
+	if filter.SQL != "" {
+		where += " AND " + filter.SQL
+	}
+
+	var n int
+	err = w.Db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" AS main WHERE "+where, filter.Args...).Scan(&n)
+
+	return n, err
+}
+
 func (w *workspaceRepository) StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {

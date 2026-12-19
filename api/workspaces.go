@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 
 	// "log"
 	"net/http"
@@ -63,6 +64,8 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/assigned-to-me", a.assignedToMe)
 	a.BaseRoutes.Workspaces.HandleFunc("/all-workspace-tasks", a.getAllWorkspaceTasks)
 	a.BaseRoutes.Workspaces.HandleFunc("/all-workspace-tasks/export", a.exportAllWorkspaceTasks).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/all-workspace-tasks/export/jobs", a.startTaskExport).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/all-workspace-tasks/export/jobs/{job_id}", a.downloadTaskExport).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/all-workspace-tasks/members", a.searchTaskReportMembers).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/page", a.getTaskPage).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/matches", a.taskShownByFilter).Methods("POST")
@@ -1311,25 +1314,10 @@ func (a *API) exportAllWorkspaceTasks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q := r.URL.Query()
-	var filters model.FilterPayload
-	if raw := q.Get("filters"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &filters); err != nil {
-			respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
-			return
-		}
-	}
-
-	var labels map[string]string
-	if raw := q.Get("labels"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &labels); err != nil {
-			respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
-			return
-		}
-	}
-
-	var workspaceIDs []string
-	if raw := q.Get("workspace_ids"); raw != "" {
-		workspaceIDs = strings.Split(raw, ",")
+	workspaceIDs, filters, labels, appErr := taskExportQuery(q)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
 	}
 
 	export, appErr := a.app.PrepareTaskExport(r.Context(), workspaceIDs, *user, filters, q.Get("tz"), q.Get("clock"), labels)
@@ -1351,6 +1339,93 @@ func (a *API) exportAllWorkspaceTasks(w http.ResponseWriter, r *http.Request) {
 
 	if err := export.WriteCSV(r.Context(), w, flush); err != nil {
 		tlog.Errorw("Failed to export tasks", "user_id", user.ID, "error", err)
+	}
+}
+
+// taskExportQuery reads what a task report export covers from its query.
+func taskExportQuery(q url.Values) (workspaceIDs []string, filters model.FilterPayload, labels map[string]string, appErr *model.AppError) {
+	if raw := q.Get("filters"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &filters); err != nil {
+			return nil, filters, nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+		}
+	}
+
+	if raw := q.Get("labels"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &labels); err != nil {
+			return nil, filters, nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+		}
+	}
+
+	if raw := q.Get("workspace_ids"); raw != "" {
+		workspaceIDs = strings.Split(raw, ",")
+	}
+
+	return workspaceIDs, filters, labels, nil
+}
+
+// startTaskExport answers 200 with no job for an export the browser may
+// download at once from exportAllWorkspaceTasks, and 202 with the job that
+// writes a larger one in the background.
+func (a *API) startTaskExport(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	if !a.app.SessionHasPermission(*user, model.ProjectSectionPermissions.PermissionViewProjects) {
+		respondAppError(w, r, model.NewAppError("permission.forbidden", http.StatusForbidden))
+		return
+	}
+
+	q := r.URL.Query()
+	workspaceIDs, filters, labels, appErr := taskExportQuery(q)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	jobID, appErr := a.app.StartTaskExport(r.Context(), workspaceIDs, *user, filters, q.Get("tz"), q.Get("clock"), labels)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	status := http.StatusOK
+	if jobID != "" {
+		status = http.StatusAccepted
+	}
+
+	respondJSON(w, status, map[string]string{"job_id": jobID})
+}
+
+// downloadTaskExport streams the file of an export written in the
+// background, to the user who asked for it.
+func (a *API) downloadTaskExport(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	if !a.app.SessionHasPermission(*user, model.ProjectSectionPermissions.PermissionViewProjects) {
+		respondAppError(w, r, model.NewAppError("permission.forbidden", http.StatusForbidden))
+		return
+	}
+
+	file, name, appErr := a.app.OpenTaskExport(r.Context(), mux.Vars(r)["job_id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	defer file.Close()
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, sanitizeHeaderFilename(name), url.PathEscape(name)))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if _, err := io.Copy(w, file); err != nil {
+		tlog.Warnw("Failed to send a task export", "user_id", user.ID, "error", err)
 	}
 }
 

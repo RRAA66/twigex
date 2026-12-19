@@ -17,6 +17,7 @@ import (
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store/sqlstore"
 )
 
 const (
@@ -64,6 +65,8 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 	database := openMigratedDatabase(t)
 	a := realTaskApp(t, database)
 	a.Store.Workspace.SetDocumentRules(documentRules{a})
+	a.Store.Jobs = sqlstore.NewJobsRepository(database)
+	t.Chdir(t.TempDir())
 	a.Server.License = &model.License{
 		StartsAt:  time.Now().Add(-time.Hour).Unix(),
 		ExpiresAt: time.Now().Add(time.Hour).Unix(),
@@ -191,6 +194,37 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		}
 	}
 
+	var exportJobs []string
+	startExport := func() error {
+		jobID, appErr := a.StartTaskExport(ctx, []string{shop}, s.boss, model.FilterPayload{}, "UTC", "24h", nil)
+		if appErr != nil {
+			return fmt.Errorf("%s", appErr.ID)
+		}
+
+		if jobID == "" && rows > taskExportDirectRows {
+			return fmt.Errorf("an export of %d rows queued no job", rows)
+		}
+
+		exportJobs = append(exportJobs, jobID)
+
+		return nil
+	}
+
+	exportJob := func() error {
+		if len(exportJobs) == 0 || exportJobs[0] == "" {
+			return startExport()
+		}
+
+		job, err := a.Store.Jobs.Get(exportJobs[0])
+		if err != nil {
+			return err
+		}
+
+		exportJobs = exportJobs[1:]
+
+		return taskExportJob{a}.Run(ctx, job)
+	}
+
 	edits := 0
 	editThen := func(ids []string, field string, fn func() error) func() error {
 		return func() error {
@@ -267,6 +301,8 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		{"footer with TODAY()", perfBudgets.footerFiltered, perfRuns, footerFor(s.boss, clock.ID, visits, model.FilterPayload{})},
 		{"export first byte", perfBudgets.exportStart, perfRuns, export(false)},
 		{"export to the end", perfBudgets.exportEnd, 2, export(true)},
+		{"export answer", perfBudgets.exportStart, perfRuns, startExport},
+		{"export job to the end", perfBudgets.exportEnd, 2, exportJob},
 	}
 
 	for _, c := range checks {

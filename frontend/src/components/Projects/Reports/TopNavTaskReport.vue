@@ -151,6 +151,8 @@ import FilterMenu from "../Menu/FilterMenu.vue";
 import TaskSort from "@/components/Projects/Filters/TaskSort.vue";
 import BaseButton from "@/components/BaseButton.vue";
 import { useUserStore } from "@/store/user";
+import { useAlertStore } from "@/store/alerts";
+import workspaceService from "@/services/workspaceService";
 import { withoutFilterOptions } from "@/utils/projects/filterCombine";
 import {
     Listbox,
@@ -171,6 +173,7 @@ import {
 } from "@heroicons/vue/24/outline";
 
 const userStore = useUserStore();
+const alertStore = useAlertStore();
 const workspaceStore = useWorkspaceStore();
 const isListboxOpen = ref(false);
 const listboxWrapper = ref(null);
@@ -223,8 +226,9 @@ const selectedWorkspaceIds = computed(() => {
 });
 
 // The server streams the file and the browser saves it straight to disk, so
-// an export of any size never passes through the page.
-function downloadCSV() {
+// an export never passes through the page. A large one is written in the
+// background and its link comes over the socket when it is ready.
+async function downloadCSV() {
     const params = new URLSearchParams();
 
     params.set(
@@ -260,6 +264,20 @@ function downloadCSV() {
             Object.fromEntries(columns.map((c) => [c, t.value(`projects.assigned_to_me.${c}`)])),
         ),
     );
+
+    try {
+        const response = await workspaceService.startTaskExport(params.toString());
+
+        if (response.status === 202) {
+            alertStore.showSuccess(t.value("projects.task_export.background"));
+
+            return;
+        }
+    } catch (error) {
+        alertStore.showError(error?.response?.data || error);
+
+        return;
+    }
 
     const a = document.createElement("a");
 
