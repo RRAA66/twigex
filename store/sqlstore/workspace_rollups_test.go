@@ -143,6 +143,24 @@ func TestARollupLookupShowsTheFieldOfTheRowPicked(t *testing.T) {
 	}
 }
 
+func TestALookupOfARowLinkedToSeveralShowsEachOfTheirValues(t *testing.T) {
+	w := setupRollups(t)
+	mustExec(t, "INSERT INTO zz_roll_ic (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES (UUID(), 't-i', 'i1', 'l-ic', 'c3')")
+	mustExec(t, "UPDATE zz_roll_c SET name = 'Acme' WHERE id = 'c3'")
+
+	all, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+		TableID: "t-i", Rollups: []model.RollupSpec{{TableID: "t-c", LinkField: "customer", SourceField: "name", Op: "LOOKUP"}}, RowIDs: []string{"i1", "i4"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := all[0].Values
+	if got["i1"] != "Acme, customer c1" || got["i4"] != "customer c2" {
+		t.Errorf("lookup = %v; want both customers of i1, joined in order, and i4's one", got)
+	}
+}
+
 func TestRollupSourcesListTheTablesThatLinkHereAndTheOnesLinkedTo(t *testing.T) {
 	w := setupRollups(t)
 

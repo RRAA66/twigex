@@ -512,6 +512,10 @@ func aggregateRollup(op string, values []any, numeric bool) (string, bool) {
 		}
 	}
 
+	if op == "LOOKUP" && len(values) > 1 {
+		op = "JOIN"
+	}
+
 	switch op {
 	case "COUNT":
 		return strconv.Itoa(len(values)), true

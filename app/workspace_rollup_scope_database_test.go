@@ -187,12 +187,16 @@ func TestARollupWorkedOutHereGivesWhatItsSQLGives(t *testing.T) {
 		{"MIN", true, "0", true},
 		{"MAX", true, "10", true},
 		{"JOIN", false, "10, 10, 2.5, abc", true},
-		{"LOOKUP", false, "", true},
+		{"LOOKUP", false, "10, 10, 2.5, abc", true},
 	} {
 		got, ok := aggregateRollup(c.op, values, c.numeric)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s = %q, %v; want %q, %v", c.op, got, ok, c.want, c.ok)
 		}
+	}
+
+	if got, ok := aggregateRollup("LOOKUP", []any{"abc"}, false); got != "abc" || !ok {
+		t.Errorf("LOOKUP of one row = %q, %v; want its value", got, ok)
 	}
 
 	if got, ok := aggregateRollup("SUM", []any{nil, ""}, true); ok {

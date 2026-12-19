@@ -412,13 +412,17 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 
 	value := "s." + column
 	filled := "NULLIF(CAST(s." + column + " AS CHAR), '')"
+	joined := "LEFT(GROUP_CONCAT(" + filled + " ORDER BY " + filled + ", s.id SEPARATOR ', '), " + strconv.Itoa(rollupJoinLength) + ")"
 	switch r.Op {
 	case "COUNTA":
 		return "COUNT(" + filled + ")", true, nil
 	case "COUNT_DISTINCT":
 		return "COUNT(DISTINCT " + filled + ")", true, nil
 	case "JOIN":
-		return "LEFT(GROUP_CONCAT(" + filled + " ORDER BY " + filled + ", s.id SEPARATOR ', '), " + strconv.Itoa(rollupJoinLength) + ")", false, nil
+		return joined, false, nil
+	case "LOOKUP":
+		// A row linked to several shows each of their values, as a JOIN does.
+		return "CASE WHEN COUNT(*) > 1 THEN " + joined + " ELSE CAST(MIN(" + value + ") AS CHAR) END", false, nil
 	}
 
 	numeric := r.Op != "LOOKUP" && slices.Contains([]string{"number", "decimal", "calculations"}, fieldType)

@@ -326,10 +326,57 @@ func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID strin
 // calculations over rollups are among them, and again since changing a
 // lookup's or rollup's formula left what reads it as it was, and again since
 // a blank date gives a blank, not #VALUE!. It runs beside the server; a run cut short runs again at the next start.
+// Then it stores again the lookups, and what reads them, once since a row
+// linked to several rows looks up each of their values.
 func (a *App) StoreRowFormulasOnce() {
 	a.runMigration("app_row_formulas_stored_with_blank_dates", func() error {
 		return a.storeRowFormulas(context.Background())
 	})
+
+	a.runMigration("lookups_of_every_linked_row", func() error {
+		return a.storeLookups(context.Background())
+	})
+}
+
+// storeLookups stores again the lookups of every table and the row formulas
+// that read them.
+func (a *App) storeLookups(ctx context.Context) error {
+	tables, err := a.Store.Workspace.GetCalculatedTableIDs(ctx)
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+	for _, tableID := range tables {
+		engine := a.tableCalculationsOf(ctx, tableID)
+		if engine == nil {
+			continue
+		}
+
+		stored := a.rowFormulasOf(ctx, tableID)
+		var fields []string
+		for _, lookup := range engine.lookups() {
+			for _, name := range engine.readers(lookup.name) {
+				if slices.Contains(stored, name) && !slices.Contains(fields, name) {
+					fields = append(fields, name)
+				}
+			}
+		}
+
+		for after := ""; len(fields) > 0; {
+			if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, refreshBatch); err != nil {
+				failed = append(failed, fmt.Errorf("table %s: %w", tableID, err))
+				break
+			}
+
+			if after == "" {
+				a.footers.tableWritten(tableID)
+				break
+			}
+		}
+	}
+
+	return errors.Join(failed...)
 }
 
 func (a *App) storeRowFormulas(ctx context.Context) error {
