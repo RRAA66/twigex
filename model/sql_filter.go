@@ -3,6 +3,11 @@
 
 package model
 
+import (
+	"regexp"
+	"strings"
+)
+
 // TopLevelTaskSQL matches the tasks of a task table that have no parent. A
 // top-level task holds NULL, but the condition is written so that no index
 // on parent_task_id can serve it: most tasks are top-level, and MySQL would
@@ -29,13 +34,33 @@ type ColumnTotals struct {
 	Count         int
 	Other         int
 	Digits        int
+	// Typed is set when the totals came from the column's typed number, so
+	// its plain numbers are those TypedPlain picks.
+	Typed bool
 }
 
 // OddRows picks the rows a total still reads one by one: those where an
 // Other column holds a value that is neither blank nor a plain number, or a
-// Digits column holds a digit. Left empty, it picks every row.
+// Digits column holds a digit. Left empty, it picks every row. Typed names
+// the Other columns whose plain numbers are those TypedPlain picks.
 type OddRows struct {
-	Other, Digits []string
+	Other, Digits, Typed []string
+}
+
+var typedNumber = regexp.MustCompile(`^-?[0-9]{1,35}([.][0-9]{1,30})?\z`)
+
+// TypedPlain is whether a total takes a value from a column's typed number:
+// a number its typed column holds, at most 13 digits before the point, that
+// rounding to cents keeps. Such a value is the same number read as text or
+// as a SQL DECIMAL.
+func TypedPlain(text string) bool {
+	if !typedNumber.MatchString(text) {
+		return false
+	}
+
+	whole, fraction, _ := strings.Cut(strings.TrimPrefix(text, "-"), ".")
+
+	return len(strings.TrimLeft(whole, "0")) <= 13 && len(strings.TrimRight(fraction, "0")) <= 2
 }
 
 // SQLFilter is a WHERE fragment with ? placeholders and the values bound to

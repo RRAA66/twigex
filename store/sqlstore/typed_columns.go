@@ -41,15 +41,11 @@ const maxTableIndexes = 60
 // later rather than holding up the table's writes behind it.
 const typedDDLWait = 5
 
-// typedPlainSQL is whether a typed column's text is a plain number as
-// model.PlainNumberPattern has it, at most 13 digits before the point and 2
-// after, worked out from the typed column and the text's length rather than
-// a second regular expression.
-func typedPlainSQL(col string) string {
-	typed := col[:len(col)-1] + typedSuffix + "`"
-
-	return "(" + typed + " IS NOT NULL AND CHAR_LENGTH(SUBSTRING_INDEX(TRIM(LEADING '-' FROM " + col + "), '.', 1)) <= 13" +
-		" AND CHAR_LENGTH(" + col + ") - CHAR_LENGTH(SUBSTRING_INDEX(" + col + ", '.', 1)) <= 3)"
+// typedPlainSQL is whether a typed column holds a number the footer totals
+// in SQL: one that rounding to cents keeps, with at most 13 digits before the
+// point, as model.TypedPlain has it.
+func typedPlainSQL(typed string) string {
+	return "(" + typed + " = ROUND(" + typed + ", 2) AND ABS(" + typed + ") < 10000000000000)"
 }
 
 // TypedColumns names the fields of a table that have a typed column. It is

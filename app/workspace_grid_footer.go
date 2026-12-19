@@ -45,7 +45,9 @@ type footerColumn struct {
 	digits bool
 	// live is a rollup worked out from rows the viewer's row rules limit, so
 	// what is stored tells nothing of its value.
-	live        bool
+	live bool
+	// typed is a column the database totalled by its typed number.
+	typed       bool
 	sum         float64
 	min, max    float64
 	count       int
@@ -227,6 +229,9 @@ func (a *App) footerTotalsOf(ctx context.Context, q *gridQuery, cols []*footerCo
 		case c.unsupported || c.settled:
 		case c.inSQL:
 			odd.Other = append(odd.Other, c.name)
+			if c.typed {
+				odd.Typed = append(odd.Typed, c.name)
+			}
 		case c.digits:
 			odd.Digits = append(odd.Digits, c.name)
 		default:
@@ -365,6 +370,7 @@ func (c *footerColumn) addStored(t model.ColumnTotals) {
 	}
 
 	c.settled = t.Other == 0
+	c.typed = t.Typed
 	if t.Count == 0 {
 		return
 	}
@@ -387,9 +393,12 @@ func (c *footerColumn) addStored(t model.ColumnTotals) {
 var plainNumber = regexp.MustCompile(model.PlainNumberPattern)
 
 // totalledInSQL is whether the database has totalled a stored value: it is
-// blank or a plain number.
-func totalledInSQL(v any) bool {
+// blank or a plain number, by the column's typed number when typed.
+func totalledInSQL(v any, typed bool) bool {
 	text, ok := v.(string)
+	if typed {
+		return v == nil || ok && (text == "" || model.TypedPlain(text))
+	}
 
 	return v == nil || ok && (text == "" || plainNumber.MatchString(text))
 }
@@ -415,7 +424,7 @@ func footerTotals(stream func(func(map[string]any) error) error, cols []*footerC
 		}
 
 		for _, c := range cols {
-			if c.unsupported || c.settled || c.inSQL && totalledInSQL(row[c.name]) {
+			if c.unsupported || c.settled || c.inSQL && totalledInSQL(row[c.name], c.typed) {
 				continue
 			}
 

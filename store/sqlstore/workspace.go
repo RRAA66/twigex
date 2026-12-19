@@ -3553,16 +3553,12 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 		picked[i] = "main.`" + c + "`"
 	}
 
-	typed, err := w.TypedColumns(ctx, tableName)
-	if err != nil {
-		return err
-	}
-
 	var where model.SQLFilter
 	var picks []string
 	for _, c := range odd.Other {
-		if typed[c] {
-			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND NOT "+typedPlainSQL("main.`"+c+"`")+")")
+		if slices.Contains(odd.Typed, c) {
+			typedCol := "main.`" + c + typedSuffix + "`"
+			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND ("+typedCol+" IS NULL OR NOT "+typedPlainSQL(typedCol)+"))")
 			continue
 		}
 
@@ -3638,9 +3634,9 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 		}
 
 		if typed[c] {
-			plain := typedPlainSQL(col)
-			number = "CASE WHEN " + plain + " THEN CAST(main.`" + c + typedSuffix + "` AS DECIMAL(65,20)) END"
-			other = "COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND NOT " + plain + " THEN 1 END)"
+			typedCol := "main.`" + c + typedSuffix + "`"
+			number = "CASE WHEN " + typedPlainSQL(typedCol) + " THEN CAST(" + typedCol + " AS DECIMAL(65,20)) END"
+			other = "COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND (" + typedCol + " IS NULL OR NOT " + typedPlainSQL(typedCol) + ") THEN 1 END)"
 			args = nil
 		}
 
@@ -3676,6 +3672,7 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 
 	for i := range totals {
 		totals[i].Sum, totals[i].Min, totals[i].Max = sums[3*i].String, sums[3*i+1].String, sums[3*i+2].String
+		totals[i].Typed = typed[columns[i]]
 	}
 
 	return totals, nil

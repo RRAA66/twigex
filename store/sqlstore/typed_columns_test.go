@@ -72,7 +72,12 @@ func branchTotalsAndOddRows(t *testing.T, w *workspaceRepository) (model.ColumnT
 	}
 
 	var odd []string
-	err = w.StreamBranchRows(context.Background(), filterTaskTable, model.SQLFilter{}, model.SQLFilter{}, []string{"name"}, model.OddRows{Other: []string{"name"}}, func(row map[string]any) error {
+	pick := model.OddRows{Other: []string{"name"}}
+	if totals[0].Typed {
+		pick.Typed = pick.Other
+	}
+
+	err = w.StreamBranchRows(context.Background(), filterTaskTable, model.SQLFilter{}, model.SQLFilter{}, []string{"name"}, pick, func(row map[string]any) error {
 		odd = append(odd, fmt.Sprint(row["name"]))
 		return nil
 	})
@@ -114,6 +119,11 @@ func TestATypedColumnReadsTheNumberOfItsTextAndTotalsAsTheTextDid(t *testing.T) 
 	}
 
 	after, oddAfter := branchTotalsAndOddRows(t, w)
+	if !after.Typed {
+		t.Errorf("the totals were not read from the typed column: %+v", after)
+	}
+
+	after.Typed = false
 	if after != before || !slices.Equal(oddAfter, oddBefore) {
 		t.Errorf("with the typed column the totals are %+v and the odd rows %q, want %+v and %q as without it", after, oddAfter, before, oddBefore)
 	}
