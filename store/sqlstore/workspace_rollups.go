@@ -72,6 +72,8 @@ func (w *workspaceRepository) GetRollupValues(ctx context.Context, q model.Rollu
 // by its linked column.
 type rollupRead struct {
 	key, linked, table, junction, junctionID, collation string
+	// linkedCollation is the collation of the junction's linked column.
+	linkedCollation string
 }
 
 // rollupReadOf is how tableID's rollup r reads its rows; false when the link
@@ -111,21 +113,61 @@ func (w *workspaceRepository) rollupReadOf(ctx context.Context, tableID string, 
 		return read, false, err
 	}
 
+	err = w.reader(ctx).QueryRowContext(ctx, `SELECT COLLATION_NAME FROM information_schema.COLUMNS
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`, link.junction, read.linked).Scan(&read.linkedCollation)
+	if err != nil {
+		return read, false, err
+	}
+
+	if !identifierPattern.MatchString(read.linkedCollation) {
+		return read, false, fmt.Errorf("unexpected collation %q", read.linkedCollation)
+	}
+
 	read.junctionID = link.junctionID
 
 	return read, true, nil
 }
 
-// scopeOf limits the rows joined as s to those the scope of their table in q
-// matches. It is checked per joined row, so a rule costs what the linked rows
-// do, not the source table.
-func (r rollupRead) scopeOf(q model.RollupQuery, tableID string) (string, []any) {
+// fewScopedRows is the most rows a scope may match for a rollup to be read
+// from them: it then reads only the links of the rows the viewer sees, where
+// the database would otherwise read every link of the rows asked for first.
+var fewScopedRows = 50000
+
+// join is the FROM and WHERE of a query over the rows a rollup reads,
+// joined as s to the junction j, for rowIDs, with their arguments. Under a
+// scope of the read table in q that matches few rows, the query starts from
+// those rows; otherwise the scope is checked per joined row, so a rule costs
+// what the linked rows do, not the source table.
+func (r rollupRead) join(q model.RollupQuery, tableID string, rowIDs []string, few bool) (string, []any) {
+	ids := sqlPlaceholders(len(rowIDs))
+	args := append([]any{r.junctionID}, toInterfaceSlice(rowIDs)...)
+	where := " WHERE j.parent_table_id = ? AND j." + r.key + " IN (" + ids + ") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"
+
 	f := q.Scope[tableID]
-	if f.SQL == "" {
-		return "", nil
+	switch {
+	case f.SQL == "":
+		return " FROM " + r.junction + " j JOIN " + r.table + " s ON s.id = j." + r.linked + " COLLATE " + r.collation + where, args
+	case few:
+		return " FROM (SELECT main.id FROM " + r.table + " main WHERE " + f.SQL + ") v STRAIGHT_JOIN " + r.table + " s ON s.id = v.id" +
+			" STRAIGHT_JOIN " + r.junction + " j ON j." + r.linked + " = s.id COLLATE " + r.linkedCollation + where, append(slices.Clone(f.Args), args...)
 	}
 
-	return " AND EXISTS (SELECT 1 FROM " + r.table + " main WHERE main.id = s.id AND (" + f.SQL + "))", f.Args
+	return " FROM " + r.junction + " j JOIN " + r.table + " s ON s.id = j." + r.linked + " COLLATE " + r.collation + where +
+		" AND EXISTS (SELECT 1 FROM " + r.table + " main WHERE main.id = s.id AND (" + f.SQL + "))", append(args, f.Args...)
+}
+
+// fewRowsScoped is whether the scope of tableID in q matches at most
+// fewScopedRows rows.
+func (w *workspaceRepository) fewRowsScoped(ctx context.Context, q model.RollupQuery, r rollupRead, tableID string) (bool, error) {
+	f := q.Scope[tableID]
+	if f.SQL == "" {
+		return false, nil
+	}
+
+	var n int
+	err := w.reader(ctx).QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM (SELECT 1 FROM %s main WHERE %s LIMIT %d) x", r.table, f.SQL, fewScopedRows+1), f.Args...).Scan(&n)
+
+	return n <= fewScopedRows, err
 }
 
 // GetRollupRows gives, for each row asked that has any, the ids of the rows
@@ -142,12 +184,14 @@ func (w *workspaceRepository) GetRollupRows(ctx context.Context, q model.RollupQ
 		return out, err
 	}
 
-	scope, scopeArgs := read.scopeOf(q, first.TableID)
+	few, err := w.fewRowsScoped(ctx, q, read, first.TableID)
+	if err != nil {
+		return nil, err
+	}
+
 	for chunk := range slices.Chunk(q.RowIDs, rollupBatch) {
-		args := append([]any{read.junctionID}, toInterfaceSlice(chunk)...)
-		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+read.key+", s.id FROM "+read.junction+" j JOIN "+read.table+" s ON s.id = j."+read.linked+" COLLATE "+read.collation+
-			" WHERE j.parent_table_id = ? AND j."+read.key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"+scope+" ORDER BY s.id",
-			append(args, scopeArgs...)...)
+		from, args := read.join(q, first.TableID, chunk, few)
+		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+read.key+", s.id"+from+" ORDER BY s.id", args...)
 		if err != nil {
 			return nil, err
 		}
@@ -186,12 +230,14 @@ func (w *workspaceRepository) readRollupsTx(ctx context.Context, q model.RollupQ
 		}
 	}
 
-	scope, scopeArgs := read.scopeOf(q, first.TableID)
+	few, err := w.fewRowsScoped(ctx, q, read, first.TableID)
+	if err != nil {
+		return err
+	}
+
 	for chunk := range slices.Chunk(q.RowIDs, rollupBatch) {
-		args := append([]any{read.junctionID}, toInterfaceSlice(chunk)...)
-		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+read.key+", "+strings.Join(aggregates, ", ")+" FROM "+read.junction+" j JOIN "+read.table+" s ON s.id = j."+read.linked+" COLLATE "+read.collation+
-			" WHERE j.parent_table_id = ? AND j."+read.key+" IN ("+sqlPlaceholders(len(chunk))+") AND (s.deleted_at IS NULL OR s.deleted_at = 0)"+scope+" GROUP BY j."+read.key,
-			append(args, scopeArgs...)...)
+		from, args := read.join(q, first.TableID, chunk, few)
+		rows, err := w.reader(ctx).QueryContext(ctx, "SELECT j."+read.key+", "+strings.Join(aggregates, ", ")+from+" GROUP BY j."+read.key, args...)
 		if err != nil {
 			return err
 		}

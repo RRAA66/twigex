@@ -6,6 +6,7 @@ package sqlstore
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
@@ -289,22 +290,29 @@ func TestARollupCountsOnlyTheLinkedRowsTheScopeKeeps(t *testing.T) {
 		"nothing shown":             {model.SQLFilter{SQL: "1 = 0"}, "", ""},
 	}
 
-	for name, tc := range cases {
-		got, err := w.GetRollupValues(context.Background(), model.RollupQuery{
-			TableID: "t-c", Rollups: rollups, RowIDs: []string{"c1"}, Scope: map[string]model.SQLFilter{"t-i": tc.scope},
-		})
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
+	kept := fewScopedRows
+	t.Cleanup(func() { fewScopedRows = kept })
 
-		if g := got[0].Values["c1"]; g != tc.sum {
-			if f, err := strconv.ParseFloat(g, 64); tc.sum == "" || err != nil || strconv.FormatFloat(f, 'f', -1, 64) != tc.sum {
-				t.Errorf("%s: sum = %q, want %q", name, g, tc.sum)
+	for _, few := range []int{kept, 0} {
+		fewScopedRows = few
+		for name, tc := range cases {
+			name = fmt.Sprintf("%s, read from at most %d scoped rows", name, few)
+			got, err := w.GetRollupValues(context.Background(), model.RollupQuery{
+				TableID: "t-c", Rollups: rollups, RowIDs: []string{"c1"}, Scope: map[string]model.SQLFilter{"t-i": tc.scope},
+			})
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
 			}
-		}
 
-		if g := got[1].Values["c1"]; g != tc.count {
-			t.Errorf("%s: count = %q, want %q", name, g, tc.count)
+			if g := got[0].Values["c1"]; g != tc.sum {
+				if f, err := strconv.ParseFloat(g, 64); tc.sum == "" || err != nil || strconv.FormatFloat(f, 'f', -1, 64) != tc.sum {
+					t.Errorf("%s: sum = %q, want %q", name, g, tc.sum)
+				}
+			}
+
+			if g := got[1].Values["c1"]; g != tc.count {
+				t.Errorf("%s: count = %q, want %q", name, g, tc.count)
+			}
 		}
 	}
 }
