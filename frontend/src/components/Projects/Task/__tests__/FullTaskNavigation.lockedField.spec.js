@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import FullTaskNavigation from "@/components/Projects/Task/FullTaskNavigation.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import DatePickerPopover from "@/components/Projects/Menu/DatePickerPopover.vue";
 import workspaceService from "@/services/workspaceService";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
@@ -130,6 +131,68 @@ describe("FullTaskNavigation locked fields", () => {
         );
 
         expect(w.findAll("svg.text-red-400")).toHaveLength(1);
+        w.unmount();
+    });
+
+    it("opens the date picker of a locked date once an edit of it is confirmed", async () => {
+        vi.useFakeTimers();
+        const w = await mountTask(
+            ["update_task", "edit_locked_fields"],
+            [header("name"), { ...header("when"), header_usage: "date", header_type: "DATE" }],
+            { id: "r1", name: "A", when: null, locked_fields: ["when"] },
+        );
+
+        await lockButton(w).trigger("click");
+
+        const dialog = w
+            .findAllComponents(ConfirmDialog)
+            .find((d) => d.props("title") === "Edit a locked field?");
+
+        dialog.vm.$emit("confirm");
+        dialog.vm.$emit("after-leave");
+        vi.runAllTimers();
+        await flushPromises();
+
+        const picker = w.findComponent(DatePickerPopover);
+
+        expect(picker.props("visible")).toBe(true);
+        expect(picker.props("anchor")).toBe(lockButton(w).element);
+        vi.useRealTimers();
+        w.unmount();
+    });
+
+    it("opens a locked option's picker once an edit of it is confirmed, saving it as an override", async () => {
+        vi.useFakeTimers();
+        const w = await mountTask(
+            ["update_task", "edit_locked_fields"],
+            [
+                header("name"),
+                {
+                    ...header("pick"),
+                    header_usage: "single select",
+                    single_select: true,
+                    linked_id: "o1",
+                },
+            ],
+            { id: "r1", name: "A", pick: null, locked_fields: ["pick"] },
+        );
+
+        await lockButton(w).trigger("click");
+
+        const dialog = w
+            .findAllComponents(ConfirmDialog)
+            .find((d) => d.props("title") === "Edit a locked field?");
+
+        dialog.vm.$emit("confirm");
+        dialog.vm.$emit("after-leave");
+        vi.runAllTimers();
+        await flushPromises();
+
+        const picker = w.findComponent({ name: "LinkedTableDialog" });
+
+        expect(picker.props("open")).toBe(true);
+        expect(picker.props("lockOverride")).toBe(true);
+        vi.useRealTimers();
         w.unmount();
     });
 });

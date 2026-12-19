@@ -6,6 +6,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import GridView from "@/components/Projects/Grid/GridView.vue";
+import DatePickerPopover from "@/components/Projects/Menu/DatePickerPopover.vue";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 
 vi.mock("@/services/workspaceService", () => ({
@@ -87,6 +88,31 @@ describe("GridView", () => {
         document.removeEventListener("click", heard);
 
         expect(heard).toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it("opens the date picker at a locked date's cell once an edit of it is confirmed", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "when", header_type: "DATE", header_usage: "date", linked_id: "" },
+        ].map((h) => ({ ...h, display_name: h.name, visible: true }));
+        const row = { id: "r1", name: "A", when: null, locked_fields: ["when"] };
+        const w = await mountGrid(headers, row, ["update_task", "edit_locked_fields"]);
+        const cell = w.find("[data-id='r1'] button[title='Pick a date']");
+
+        await cell.trigger("click");
+        await flushPromises();
+
+        const editAnyway = [...document.body.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Edit anyway",
+        );
+
+        editAnyway.click();
+        await vi.waitFor(() => {
+            expect(w.findComponent(DatePickerPopover).props("visible")).toBe(true);
+        });
+
+        expect(w.findComponent(DatePickerPopover).props("anchor")).toBe(cell.element);
         w.unmount();
     });
 });

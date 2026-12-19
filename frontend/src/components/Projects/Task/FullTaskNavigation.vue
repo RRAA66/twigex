@@ -753,6 +753,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :currentLocalTableID="currentLocalTableID"
                 :linkedItemsForCheckbox="linkedItemsForCheckbox"
                 :title="linkedTitle"
+                :lockOverride="linkLockOverride"
             />
         </div>
 
@@ -889,10 +890,24 @@ const {
 });
 
 function unlockField(header, index, event) {
+    // A confirmed edit opens after the event is over, when its currentTarget is null.
+    const anchored = { currentTarget: event?.currentTarget };
+
     guardLockedField(header, getSelectedItem.value, event, () => {
         unlockedField.value = header.name;
 
-        if (isRegularInput(header) || isNumberInput(header)) {
+        const item = getSelectedItem.value;
+        const usage = header.header_usage;
+
+        if (["start_date", "due_date"].includes(header.name) || usage === "date") {
+            toggleDatePickerPopover(anchored, item, index);
+        } else if (["status", "single select", "link"].includes(usage)) {
+            openLinkedTableDialog(fieldValues[header.name], header.name, header.linked_id);
+        } else if (["assignee", "default_assignee"].includes(usage)) {
+            openAssignDialog(item, index);
+        } else if (usage === "file") {
+            triggerFileInput(item, index);
+        } else if (isRegularInput(header) || isNumberInput(header)) {
             enableEditing(index);
         } else {
             nextTick(() => document.getElementById(`task-field-${index}`)?.focus());
@@ -1451,11 +1466,13 @@ function openLinkedTableDialog(passed, headerName, linked_id) {
           ? [raw.id]
           : [];
 
+    linkLockOverride.value = consumeLockOverrideApproval(getSelectedItem.value, fieldName);
     editLink.value = true;
     linkedTableDialog.value = true;
 }
 
 const linkedItemsForCheckbox = ref([]);
+const linkLockOverride = ref(false);
 
 const getSelectedItem = computed({
     get() {

@@ -1489,7 +1489,10 @@ const openDatePicker = (event, item, colIndex, header) => {
         return;
     }
 
-    guardLockedField(header, item, event, () => toggleDatePickerPopover(event, item, colIndex));
+    // A confirmed edit opens after the event is over, when its currentTarget is null.
+    const anchored = { currentTarget: event.currentTarget };
+
+    guardLockedField(header, item, event, () => toggleDatePickerPopover(anchored, item, colIndex));
 };
 
 const selectedUserID = ref(null);
