@@ -65,7 +65,7 @@ func TestDynamicTablesGetOnlyTheirIntendedIndexes(t *testing.T) {
 		}
 		return tx.Commit()
 	})
-	if got, want := tableIndexes(t, "zz_test_link"), "(parent_table_item_id) PRIMARY(id) UNIQUE(table_item_id,parent_table_item_id)"; got != want {
+	if got, want := tableIndexes(t, "zz_test_link"), "(parent_table_item_id,table_item_id) PRIMARY(id) UNIQUE(table_item_id,parent_table_item_id)"; got != want {
 		t.Errorf("link table indexes = %s, want %s", got, want)
 	}
 	mustExec(t, "INSERT INTO `zz_test_link` VALUES ('l1', 't', 'a', 'p', 'b')")
@@ -84,7 +84,7 @@ func TestDynamicTablesGetOnlyTheirIntendedIndexes(t *testing.T) {
 		}
 		return tx.Commit()
 	})
-	want := "(assignee) (created_at) (created_by) (due_date) (parent_task_id,deleted_at) (start_date) (status) (updated_at) PRIMARY(id)"
+	want := "(assignee) (created_at,id,status,parent_task_id,deleted_at) (created_by) (due_date) (name,id,status,parent_task_id,deleted_at) (parent_task_id,deleted_at) (start_date) (status) (updated_at) PRIMARY(id)"
 	if got := tableIndexes(t, "zz_test_task"); got != want {
 		t.Errorf("task table indexes = %s, want %s", got, want)
 	}

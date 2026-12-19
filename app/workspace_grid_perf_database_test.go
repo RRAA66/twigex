@@ -479,3 +479,143 @@ func perfCopy(t *testing.T, s *realtimeScene, database *sql.DB, fromID, toID, fr
 		t.Fatalf("copy rows: %v", err)
 	}
 }
+
+// The startup jobs that give a table made before them its typed columns and
+// grid indexes must not stop its writes. It times them over a table of
+// TWIGEX_PERF_ROWS rows whose new columns and indexes are dropped first, and
+// the slowest write made while they run.
+func TestTheStartupJobsCostOnALargeTable(t *testing.T) {
+	if os.Getenv("TWIGEX_PERF") != "1" {
+		t.Skip("TWIGEX_PERF=1 is not set")
+	}
+
+	rows := perfDefaultRows
+	if n, err := strconv.Atoi(os.Getenv("TWIGEX_PERF_ROWS")); err == nil && n >= 1000 {
+		rows = n
+	}
+
+	database := openMigratedDatabase(t)
+	a := realTaskApp(t, database)
+	a.Store.Workspace.SetDocumentRules(documentRules{a})
+	ctx := context.Background()
+
+	s := &realtimeScene{t: t, a: a, db: database}
+	s.boss = createRealUser(t, a, "boss", model.SystemAdminRoleId)
+	workspace, appErr := a.CreateProjectWorkspace(s.boss.ID, "Shop", "")
+	if appErr != nil {
+		t.Fatalf("workspace: %v", appErr)
+	}
+
+	s.ws = workspace.ID
+	customers := s.table("Customers")
+	invoices := s.table("Invoices")
+	qty := s.field(invoices, "number", "", "Qty", nil)
+	price := s.field(invoices, "decimal", "", "Price", nil)
+	status := s.field(invoices, "text", "", "Status", nil)
+	amount := s.field(invoices, "calculations", "", "Amount", &model.FormulaSpec{Type: "expression", Source: "[" + qty + "] * [" + price + "]"})
+	customer := s.field(invoices, "link", customers, "Customer", nil)
+	invoiceIDs := perfSeed(t, s, database, invoices, rows, []string{qty, price, status, amount})
+	perfLink(t, s, database, invoices, customer, invoiceIDs, perfSeed(t, s, database, customers, max(rows/perfInvoicesPerCustomer, 100), nil))
+
+	table, err := a.Store.Workspace.GetTableName(invoices)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tasks, links, err := a.Store.Workspace.GetGridTables(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	drop := func(tableName, where string) {
+		t.Helper()
+
+		rows, err := database.Query("SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND "+where, tableName)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var names []string
+		for rows.Next() {
+			var name string
+			_ = rows.Scan(&name)
+			names = append(names, name)
+		}
+
+		rows.Close()
+		for _, name := range names {
+			if _, err := database.Exec("ALTER TABLE `" + tableName + "` DROP INDEX `" + name + "`"); err != nil {
+				t.Fatalf("drop %s: %v", name, err)
+			}
+		}
+	}
+
+	drop(table, "SEQ_IN_INDEX = 2 AND COLUMN_NAME = 'id'")
+	drop(table, "COLUMN_NAME = '"+amount+"__n'")
+	if _, err := database.Exec("ALTER TABLE `" + table + "` DROP COLUMN `" + amount + "__n`"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, link := range links {
+		drop(link, "SEQ_IN_INDEX = 1 AND COLUMN_NAME = 'parent_table_item_id'")
+	}
+
+	jobs := []struct {
+		name string
+		run  func() error
+	}{
+		{"typed columns of the invoices", func() error { return a.ensureTypedColumns(ctx, invoices) }},
+		{"grid indexes of the task tables", func() error {
+			for _, name := range tasks {
+				if err := a.Store.Workspace.EnsureGridIndexes(ctx, name, false); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		}},
+		{"grid indexes of the link tables", func() error {
+			for _, name := range links {
+				if err := a.Store.Workspace.EnsureGridIndexes(ctx, name, true); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		}},
+	}
+
+	for _, job := range jobs {
+		done := make(chan struct{})
+		slowest := make(chan time.Duration)
+		go func() {
+			var worst time.Duration
+			for i := 0; ; i++ {
+				select {
+				case <-done:
+					slowest <- worst
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
+
+				started := time.Now()
+				if _, err := database.Exec("UPDATE `"+table+"` SET `"+qty+"` = ? WHERE id = ?", i%20, invoiceIDs[i%len(invoiceIDs)]); err != nil {
+					t.Errorf("a write during %s: %v", job.name, err)
+				}
+
+				worst = max(worst, time.Since(started))
+			}
+		}()
+
+		started := time.Now()
+		err := job.run()
+		took := time.Since(started)
+		close(done)
+		worst := <-slowest
+		if err != nil {
+			t.Errorf("%s: %v", job.name, err)
+		}
+
+		t.Logf("%-32s %8s over %d rows; slowest write meanwhile %s", job.name, took.Round(time.Millisecond), rows, worst.Round(time.Millisecond))
+	}
+}

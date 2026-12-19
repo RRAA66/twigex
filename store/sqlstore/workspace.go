@@ -14,6 +14,7 @@ import (
 	"math/rand"
 
 	"crypto/md5"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -3434,12 +3435,12 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 	}
 
 	if !paged {
-		q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
-		if limit > 0 {
-			q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+		q, args, err := w.pageQuery(ctx, tableName, table, roots, rootArgs, fullSort, sortSQL, access, filter, limit, offset, total)
+		if err != nil {
+			return nil, 0, 0, err
 		}
 
-		rows, err := w.Db.QueryContext(ctx, q, rootArgs...)
+		rows, err := w.Db.QueryContext(ctx, q, args...)
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -3448,6 +3449,11 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		if all, err = scanRowsToMaps(rows); err != nil {
 			return nil, 0, 0, err
 		}
+	}
+
+	hasSubtasks, err := w.hasSubtasks(ctx, table)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 
 	// BFS: collect descendants at every depth level until no more children are found.
@@ -3464,7 +3470,7 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		}
 	}
 
-	for len(currentIDs) > 0 {
+	for hasSubtasks && len(currentIDs) > 0 {
 		subQ := fmt.Sprintf(
 			"SELECT main.* FROM %s AS main WHERE %s AND main.parent_task_id IN (%s)",
 			table, deletedWhere, sqlPlaceholders(len(currentIDs)),
@@ -3521,6 +3527,75 @@ func (w *workspaceRepository) GetBranchRoots(ctx context.Context, tableName stri
 	defer rows.Close()
 
 	return scanRowsToMaps(rows)
+}
+
+// reverseFrom is how deep into a grid a page must start before it may be read
+// from the other end.
+var reverseFrom = 10000
+
+// simpleOrder is an order by columns alone, which reads backwards by turning
+// each direction round.
+var simpleOrder = regexp.MustCompile("^ORDER BY (main\\.`[A-Za-z0-9_]+` (ASC|DESC), )*main\\.id (ASC|DESC)$")
+
+// pageQuery reads a page of the rows that head a branch: the ids of the page
+// first, along an index where one serves the order, then those rows. A page
+// past the middle of a long grid ordered by columns alone is read from the
+// end, so the database skips the fewer rows.
+func (w *workspaceRepository) pageQuery(ctx context.Context, tableName, table, roots string, rootArgs []any, fullSort, sortSQL string, access, filter model.SQLFilter, limit, offset, total int) (string, []any, error) {
+	if limit <= 0 || fullSort != sortSQL {
+		q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
+		if limit > 0 {
+			q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+		}
+
+		return q, rootArgs, nil
+	}
+
+	order, from := sortSQL, offset
+	if offset >= reverseFrom && simpleOrder.MatchString(sortSQL) {
+		count := total
+		if count == 0 {
+			var err error
+			if count, err = w.CountBranches(ctx, tableName, access, filter); err != nil {
+				return "", nil, err
+			}
+		}
+
+		if offset+limit/2 > count/2 {
+			order = reversedOrder(sortSQL)
+			from = max(count-offset-limit, 0)
+			limit = min(limit, max(count-offset, 0))
+		}
+	}
+
+	page := fmt.Sprintf("SELECT main.id FROM %s %s LIMIT %d OFFSET %d", roots, order, limit, from)
+
+	return fmt.Sprintf("SELECT main.* FROM %s AS main JOIN (%s) AS page ON page.id = main.id %s", table, page, sortSQL), rootArgs, nil
+}
+
+// reversedOrder turns each direction of a simpleOrder round.
+func reversedOrder(sortSQL string) string {
+	parts := strings.Split(strings.TrimPrefix(sortSQL, "ORDER BY "), ", ")
+	for i, part := range parts {
+		if column, ok := strings.CutSuffix(part, " ASC"); ok {
+			parts[i] = column + " DESC"
+		} else {
+			parts[i] = strings.TrimSuffix(part, " DESC") + " ASC"
+		}
+	}
+
+	return "ORDER BY " + strings.Join(parts, ", ")
+}
+
+// hasSubtasks is whether any live task of the table has a parent. Most
+// tables have none, and their grid then skips looking for them, which on
+// MariaDB reads the whole table: all their parents are NULL, so its
+// statistics take any parent to be held by every row.
+func (w *workspaceRepository) hasSubtasks(ctx context.Context, table string) (bool, error) {
+	var has bool
+	err := w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s AS main WHERE main.parent_task_id > '' AND %s)", table, taskSourceWhere)).Scan(&has)
+
+	return has, err
 }
 
 // CountBranches returns how many branches GetRootTasksPagedWithSubtasks pages
