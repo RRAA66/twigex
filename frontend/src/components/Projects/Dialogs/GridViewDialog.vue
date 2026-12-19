@@ -64,15 +64,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                             v-if="!props.singleSelect"
                             v-model="searchText"
                             type="search"
-                            class="mt-2 w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm"
+                            class="mt-2 w-full flex-shrink-0 rounded-md border border-gray-300 px-3 py-1.5 text-sm"
                             :placeholder="t('projects.dialogs.grid_view_dialog.search_placeholder')"
                         />
 
                         <!-- Grid, no flex-1 so the dialog shrinks to fit content -->
-                        <div class="mt-2 overflow-auto">
+                        <div class="mt-2 flex flex-col overflow-auto">
                             <GridView
                                 v-if="isReady"
                                 :key="gridKey"
+                                class="flex min-h-0 flex-col"
                                 :isDialog="true"
                                 :tableHeaders="headers"
                                 :tableData="data"
