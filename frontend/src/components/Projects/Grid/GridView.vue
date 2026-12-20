@@ -1199,6 +1199,7 @@ import FilesCell from "@/components/Projects/Grid/FilesCell.vue";
 import { useTaskFiles } from "@/composables/projects/useTaskFiles";
 import {
     amountColumns,
+    lookupsOfDecimals,
     calculateRowValueForRow,
     formatCellValue,
     isComputedCalculations,
@@ -3179,9 +3180,14 @@ const checkIfTaskShouldBeVisible = (taskId) =>
     matchesShownFilter(route.params.id, route.params.tid, taskId);
 
 const amountColumnKeys = computed(() => amountColumns(tableHeaders.value));
+const decimalLookupKeys = computed(() =>
+    lookupsOfDecimals(tableHeaders.value, workspaceTables.value),
+);
 
 const withShownDecimals = (header) =>
-    header?.header_usage === "decimal" || amountColumnKeys.value.has(headerKey(header))
+    header?.header_usage === "decimal" ||
+    amountColumnKeys.value.has(headerKey(header)) ||
+    decimalLookupKeys.value.has(headerKey(header))
         ? { ...header, decimals: 2 }
         : header;
 

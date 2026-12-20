@@ -591,6 +591,28 @@ export const amountColumns = (headers) => {
     return new Set(headers.filter(readsDecimal).map(headerKey));
 };
 
+// lookupsOfDecimals names the lookups of a decimal field in another table.
+// They show that field's two decimals.
+export const lookupsOfDecimals = (headers, tables) => {
+    const isLookupOfDecimal = (header) => {
+        const spec = normalizeFormulaSpec(header?.formula);
+
+        if (spec?.type !== "rollup") return false;
+
+        const arg = (type) => (spec.args || []).find((a) => a?.type === type)?.value;
+
+        if (String(arg("op") || "").toUpperCase() !== "LOOKUP") return false;
+
+        const source = (tables || [])
+            .find((table) => table.id === arg("table"))
+            ?.headers?.find((h) => headerKey(h) === stripQuotes(arg("source") || ""));
+
+        return isDecimalField(source);
+    };
+
+    return new Set(headers.filter(isLookupOfDecimal).map(headerKey));
+};
+
 const NUMERIC_ROLLUP_OPS = ["SUM", "AVERAGE", "MIN", "MAX"];
 
 const isNumericRollup = (header) => {
