@@ -1760,6 +1760,10 @@
     "translation": "Saites lauks pieņem saistāmā ieraksta id, nevis citu tekstu."
   },
   {
+    "id": "workspace.task_url_invalid",
+    "translation": "Tīmekļa vietnes lauks pieņem tīmekļa adresi, piemēram, https://example.com."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Skats vai lauks netika atrasts."
   },

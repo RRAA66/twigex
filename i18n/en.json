@@ -1820,6 +1820,10 @@
     "translation": "A link field takes the id of the record to link, not other text."
   },
   {
+    "id": "workspace.task_url_invalid",
+    "translation": "A website field takes a web address, such as https://example.com."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "View or field not found."
   },

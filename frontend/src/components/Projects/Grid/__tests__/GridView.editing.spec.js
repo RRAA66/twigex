@@ -121,6 +121,79 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("keeps a refused value in its editor so Enter can try again", async () => {
+        workspaceService.updateTask.mockReset();
+        workspaceService.updateTask
+            .mockRejectedValueOnce({
+                response: {
+                    status: 400,
+                    data: {
+                        id: "workspace.task_url_invalid",
+                        error: "A website field takes a web address, such as https://example.com.",
+                    },
+                },
+            })
+            .mockResolvedValueOnce({ data: { notes: "https://example.com" } });
+
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "before" });
+        const showError = vi.spyOn(useAlertStore(), "showError");
+
+        await w.find("[data-id='r1'] [data-column-index='1'] .clickable-area").trigger("click");
+
+        const input = w.find("[data-id='r1'] [data-column-index='1'] input");
+
+        await input.setValue("javascript:alert(1)");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+
+        expect(showError).toHaveBeenCalledWith(
+            "A website field takes a web address, such as https://example.com.",
+        );
+        expect(input.element.isConnected).toBe(true);
+        expect(input.element.value).toBe("javascript:alert(1)");
+
+        await input.setValue("https://example.com");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+
+        expect(workspaceService.updateTask).toHaveBeenCalledTimes(2);
+        expect(workspaceService.updateTask.mock.calls[1][0].value).toBe("https://example.com");
+        expect(w.find("[data-id='r1'] [data-column-index='1'] input").exists()).toBe(false);
+        w.unmount();
+    });
+
+    it("closes a refused editor with Esc and shows the old value", async () => {
+        workspaceService.updateTask.mockReset();
+        workspaceService.updateTask.mockRejectedValue({
+            response: { status: 400, data: { id: "request.invalid", error: "Invalid." } },
+        });
+
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text" },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "before" });
+
+        await w.find("[data-id='r1'] [data-column-index='1'] .clickable-area").trigger("click");
+
+        const input = w.find("[data-id='r1'] [data-column-index='1'] input");
+
+        await input.setValue("bad");
+        await input.trigger("keyup.enter");
+        await flushPromises();
+        await input.trigger("keyup.esc");
+        await flushPromises();
+
+        expect(workspaceService.updateTask).toHaveBeenCalledTimes(1);
+        expect(w.find("[data-id='r1'] [data-column-index='1'] input").exists()).toBe(false);
+        expect(w.find("[data-id='r1'] [data-column-index='1']").text()).toContain("before");
+        w.unmount();
+    });
+
     it("opens no editor on a field the role may only read", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },

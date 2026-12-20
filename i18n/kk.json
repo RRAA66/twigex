@@ -1760,6 +1760,10 @@
     "translation": "Сілтеме өрісі басқа мәтінді емес, байланыстырылатын жазбаның идентификаторын қабылдайды."
   },
   {
+    "id": "workspace.task_url_invalid",
+    "translation": "Веб-сайт өрісі веб-мекенжайды қабылдайды, мысалы, https://example.com."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Көрініс немесе өріс табылмады."
   },

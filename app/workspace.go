@@ -2821,7 +2821,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	if fieldType == "url" && value != "" && !safeLink(value) {
-		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+		return nil, model.NewAppError("workspace.task_url_invalid", http.StatusBadRequest)
 	}
 
 	if (fieldType == "link" || fieldType == "master link") && value != "" && !validLinkID(value) {

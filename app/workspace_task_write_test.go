@@ -259,6 +259,9 @@ func TestALinkFieldRefusesLinksThatRunCode(t *testing.T) {
 		if !ok && (appErr == nil || appErr.Status != http.StatusBadRequest || ws.writes != 0) {
 			t.Errorf("%q: error %v after %d writes, want it refused", link, appErr, ws.writes)
 		}
+		if !ok && appErr != nil && appErr.ID != "workspace.task_url_invalid" {
+			t.Errorf("%q: error id %q, want one that says the address is not a web address", link, appErr.ID)
+		}
 	}
 }
 

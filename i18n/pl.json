@@ -1760,6 +1760,10 @@
     "translation": "Pole powiązania przyjmuje identyfikator powiązywanego rekordu, a nie inny tekst."
   },
   {
+    "id": "workspace.task_url_invalid",
+    "translation": "Pole strony internetowej przyjmuje adres internetowy, np. https://example.com."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Nie znaleziono widoku ani pola."
   },
