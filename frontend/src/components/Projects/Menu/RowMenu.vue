@@ -57,6 +57,9 @@ const props = defineProps({
     visible: { type: Boolean, default: false },
     anchor: { type: Object, default: null },
     task: { type: Object, default: null },
+    // A grid cell's own Edit: { action } or { disabled, title }. Without it,
+    // Edit renames the task.
+    edit: { type: Object, default: null },
 });
 
 const emit = defineEmits(["close", "taskDeleted"]);
@@ -78,8 +81,9 @@ const items = computed(() => [
     {
         label: t.value("common.button.edit"),
         icon: PencilIcon,
-        disabled: !allowed("update_task"),
-        action: openRename,
+        disabled: !allowed("update_task") || !!props.edit?.disabled,
+        title: props.edit?.title,
+        action: props.edit ? editCell : openRename,
     },
     {
         label: t.value("common.button.delete"),
@@ -88,6 +92,11 @@ const items = computed(() => [
         action: openDelete,
     },
 ]);
+
+function editCell() {
+    emit("close");
+    props.edit.action();
+}
 
 function openRename() {
     target.value = props.task;

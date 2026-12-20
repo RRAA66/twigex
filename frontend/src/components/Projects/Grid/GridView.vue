@@ -71,7 +71,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                       }
                                     : { width: '0px', display: 'none' }
                             "
-                            @contextmenu.prevent="toggleItemMenuPopover($event, item, 'item')"
+                            @contextmenu.prevent="openCellMenu($event, item, colIndex)"
                         >
                             <div
                                 v-if="header.visible"
@@ -104,6 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <div
                                     v-if="getHeaderType(colIndex).header_type === 'TINYINT'"
                                     class="text-left alignLeft flex items-center"
+                                    data-cell-editor
                                 >
                                     <input
                                         type="checkbox"
@@ -122,6 +123,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         )
                                     "
                                     class="w-full h-full"
+                                    data-cell-editor
                                 >
                                     <StatusTypeMenu
                                         :value="item[header.name] || ''"
@@ -667,6 +669,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     v-else-if="
                                         ['color'].includes(getHeaderType(colIndex).header_name)
                                     "
+                                    data-cell-editor
                                 >
                                     <input
                                         type="color"
@@ -687,6 +690,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         getHeaderType(colIndex).linked_id == ''
                                     "
                                     style="width: 100%"
+                                    data-cell-editor
                                 >
                                     <button
                                         type="button"
@@ -756,6 +760,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <div
                                         v-else-if="getHeaderType(colIndex).header_usage === 'date'"
                                         class="w-full min-w-0"
+                                        data-cell-editor
                                     >
                                         <button
                                             type="button"
@@ -1066,6 +1071,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :visible="itemPopoverVisible && parentComp === 'item'"
             :anchor="itemPopoverAnchor"
             :task="activePopoverItem"
+            :edit="cellMenuEdit"
             @close="
                 itemPopoverVisible = false;
                 activePopoverItem = null;
@@ -1125,6 +1131,7 @@ import {
     toRaw,
     reactive,
     watch,
+    shallowRef,
     watchEffect,
 } from "vue";
 import {
@@ -2111,6 +2118,54 @@ const renameTask = (colIndex, item, event) => {
 };
 
 onBeforeUnmount(() => clearTimeout(nameClickTimer));
+
+// The menu of a cell edits that cell as a click on it would; the name cell
+// is renamed in place.
+const menuCell = shallowRef(null);
+
+const openCellMenu = (event, item, colIndex) => {
+    menuCell.value = { colIndex, element: event.currentTarget };
+    toggleItemMenuPopover(event, item, "item");
+};
+
+// A checkbox, status, colour or date opens from a control of its own.
+const ownCellControl = (cell) => cell?.querySelector("[data-cell-editor] :is(input, button)");
+
+const cellMenuEdit = computed(() => {
+    const item = activePopoverItem.value;
+
+    if (!item || !menuCell.value || parentComp.value !== "item") return null;
+
+    const { colIndex, element } = menuCell.value;
+    const name = tableHeaders.value[colIndex]?.name === "name";
+    const control = ownCellControl(element);
+
+    if (!control && !cellEditorOpener(colIndex, item, { name })) {
+        return { disabled: true, title: t.value("projects.grid_view.no_cell_editor") };
+    }
+
+    return { action: () => editCellFromMenu(colIndex, item, element, control) };
+});
+
+const editCellFromMenu = (colIndex, item, element, control) => {
+    const header = tableHeaders.value[colIndex];
+    const at = { currentTarget: element };
+
+    if (!control) {
+        startCellEdit(colIndex, item, { name: header?.name === "name" }, at);
+
+        return;
+    }
+
+    // A disabled control hears no click, so the reason is given here.
+    if (control.disabled) {
+        explainReadOnly(header, at);
+
+        return;
+    }
+
+    control.click();
+};
 
 // A click on a field the user may only read says so where it was made.
 const explainReadOnly = (header, event) => {

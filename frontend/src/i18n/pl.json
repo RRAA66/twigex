@@ -1839,6 +1839,7 @@
     "projects.grid_view.trigger": "Wyzwalacz",
     "projects.grid_view.field_type": "Typ pola",
     "projects.grid_view.add_field": "Dodaj pole",
+    "projects.grid_view.no_cell_editor": "To pole jest wypełniane przez aplikację i nie można go edytować.",
     "projects.grid_view.read_only_field": "Tylko do odczytu dla Twojej roli",
     "projects.grid_view.edit_field": "Edytuj pole",
     "projects.grid_view.formula": "Formuła",
