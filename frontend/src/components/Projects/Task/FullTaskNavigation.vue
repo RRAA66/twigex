@@ -59,7 +59,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                     :can-edit="canEditTable"
                 />
                 <div v-if="nameIndex !== -1" class="flex items-center gap-1 px-5 pb-2 pt-4">
-                    <div class="min-w-0 flex-1">
+                    <div
+                        class="min-w-0 flex-1"
+                        @pointerdown.capture="
+                            explainBlockedValue(setFullViewHeaders[nameIndex], $event)
+                        "
+                        @click.capture="stopBlockedValue(setFullViewHeaders[nameIndex], $event)"
+                    >
                         <input
                             v-if="isEditing[nameIndex]"
                             :id="`task-field-${nameIndex}`"

@@ -237,4 +237,22 @@ describe("FullTaskNavigation locked fields", () => {
             w.unmount();
         },
     );
+
+    it("says why the name opens no editor when it is locked", async () => {
+        const w = await mountTask(["update_task"], [header("name"), header("notes")], {
+            id: "r1",
+            name: "A",
+            notes: "kept",
+            locked_fields: ["name"],
+        });
+        const name = w.findAll("button").find((b) => b.text() === "A");
+
+        name.element.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        await flushPromises();
+
+        expect(document.body.querySelector("[role='alert']")?.textContent.trim()).toBe(
+            "This field is locked and can't be edited here.",
+        );
+        w.unmount();
+    });
 });
