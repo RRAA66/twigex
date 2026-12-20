@@ -62,9 +62,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <div
                         class="min-w-0 flex-1"
                         @pointerdown.capture="
-                            explainBlockedValue(setFullViewHeaders[nameIndex], $event)
+                            explainBlockedValue(setFullViewHeaders[nameIndex], nameIndex, $event)
                         "
-                        @click.capture="stopBlockedValue(setFullViewHeaders[nameIndex], $event)"
+                        @click.capture="
+                            stopBlockedValue(setFullViewHeaders[nameIndex], nameIndex, $event)
+                        "
                     >
                         <input
                             v-if="isEditing[nameIndex]"
@@ -141,8 +143,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                             ]"
                             @focusin="typingField = header.name"
                             @focusout="typingField = null"
-                            @pointerdown.capture="explainBlockedValue(header, $event)"
-                            @click.capture="stopBlockedValue(header, $event)"
+                            @pointerdown.capture="explainBlockedValue(header, index, $event)"
+                            @click.capture="stopBlockedValue(header, index, $event)"
                         >
                             <div
                                 v-if="
@@ -937,25 +939,37 @@ const blockedValue = (header, event) =>
     !canEditField(header.name) &&
     !event.target?.closest?.("a[href], [data-view]");
 
-function explainBlockedValue(header, event) {
+// A role that may edit a locked field is asked whether to, as in the grid.
+const asksToOverride = (header) => !header.read_only && canOverrideLockedFields.value;
+
+// A disabled control gets no click, so its pointerdown asks instead. An
+// enabled one asks on its click, which would otherwise close the question.
+const isDisabledControl = (event) =>
+    !!event.target?.closest?.("button, input, select, textarea")?.disabled;
+
+function explainBlockedValue(header, index, event) {
     if (!blockedValue(header, event)) return;
 
-    let reason = "projects.grid_view.read_only_field";
+    if (asksToOverride(header)) {
+        if (isDisabledControl(event)) unlockField(header, index, event);
 
-    if (!header.read_only) {
-        reason = canOverrideLockedFields.value
-            ? "projects.grid_view.locked_field_hint"
-            : "projects.grid_view.locked_field_message";
+        return;
     }
+
+    const reason = header.read_only
+        ? "projects.grid_view.read_only_field"
+        : "projects.grid_view.locked_field_message";
 
     lockWarningRef.value?.show(event.target, t.value(reason));
 }
 
-function stopBlockedValue(header, event) {
+function stopBlockedValue(header, index, event) {
     if (!blockedValue(header, event)) return;
 
     event.stopPropagation();
     event.preventDefault();
+
+    if (asksToOverride(header) && !isDisabledControl(event)) unlockField(header, index, event);
 }
 
 const linkedTableDialog = ref(false);

@@ -211,13 +211,6 @@ describe("FullTaskNavigation locked fields", () => {
             ["notes"],
             "This field is locked and can't be edited here.",
         ],
-        [
-            "a locked value, to a role that may edit it anyway",
-            ["update_task", "edit_locked_fields"],
-            header("notes"),
-            ["notes"],
-            "This field is locked",
-        ],
     ])(
         "says why %s opens no editor when it is clicked",
         async (_, permissions, notes, locked, reason) => {
@@ -234,6 +227,34 @@ describe("FullTaskNavigation locked fields", () => {
 
             expect(document.body.querySelector("[role='alert']")?.textContent.trim()).toBe(reason);
             expect(w.find("#task-field-1").exists()).toBe(false);
+            w.unmount();
+        },
+    );
+
+    it.each([
+        ["a locked value", "notes", "kept", "#task-field-1"],
+        ["a locked name", "name", "A", "input"],
+    ])(
+        "asks a role that may edit locked fields to edit %s anyway when it is clicked",
+        async (_, field, shown, editor) => {
+            const w = await mountTask(
+                ["update_task", "edit_locked_fields"],
+                [header("name"), header("notes")],
+                { id: "r1", name: "A", notes: "kept", locked_fields: [field] },
+            );
+            const value = w.findAll("button").find((b) => b.text() === shown);
+
+            value.element.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+            await flushPromises();
+
+            const dialog = w.findComponent(ConfirmDialog);
+
+            expect(dialog.props("open")).toBe(true);
+            expect(document.body.querySelector("[role='alert']")).toBeNull();
+
+            dialog.vm.$emit("confirm");
+            dialog.vm.$emit("after-leave");
+            await vi.waitFor(() => expect(w.find(editor).exists()).toBe(true));
             w.unmount();
         },
     );
