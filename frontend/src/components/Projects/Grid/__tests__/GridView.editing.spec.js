@@ -209,6 +209,22 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("says why a field the role may only read opens no editor when it is clicked", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "notes", header_type: "TEXT", header_usage: "text", read_only: true },
+        ].map((h) => ({ ...h, linked_id: "", display_name: h.name, visible: true }));
+        const w = await mountGrid(headers, { id: "r1", name: "A", notes: "kept" });
+
+        await w.find("[data-id='r1'] [data-column-index='1'] .clickable-area").trigger("click");
+        await flushPromises();
+
+        expect(document.body.querySelector("[role='alert']")?.textContent.trim()).toBe(
+            "Read-only for your role",
+        );
+        w.unmount();
+    });
+
     it("locks a date a rule keeps, and says nothing about permission when it is clicked", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },

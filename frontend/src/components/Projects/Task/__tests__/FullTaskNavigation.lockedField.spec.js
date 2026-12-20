@@ -195,4 +195,46 @@ describe("FullTaskNavigation locked fields", () => {
         vi.useRealTimers();
         w.unmount();
     });
+
+    it.each([
+        [
+            "a read-only value",
+            ["update_task"],
+            { ...header("notes"), read_only: true },
+            [],
+            "Read-only for your role",
+        ],
+        [
+            "a locked value",
+            ["update_task"],
+            header("notes"),
+            ["notes"],
+            "This field is locked and can't be edited here.",
+        ],
+        [
+            "a locked value, to a role that may edit it anyway",
+            ["update_task", "edit_locked_fields"],
+            header("notes"),
+            ["notes"],
+            "This field is locked",
+        ],
+    ])(
+        "says why %s opens no editor when it is clicked",
+        async (_, permissions, notes, locked, reason) => {
+            const w = await mountTask(permissions, [header("name"), notes], {
+                id: "r1",
+                name: "A",
+                notes: "kept",
+                locked_fields: locked,
+            });
+
+            // A disabled button, as it is drawn here, takes no trigger().
+            notesButton(w).element.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+            await flushPromises();
+
+            expect(document.body.querySelector("[role='alert']")?.textContent.trim()).toBe(reason);
+            expect(w.find("#task-field-1").exists()).toBe(false);
+            w.unmount();
+        },
+    );
 });

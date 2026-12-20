@@ -135,6 +135,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                             ]"
                             @focusin="typingField = header.name"
                             @focusout="typingField = null"
+                            @pointerdown.capture="explainBlockedValue(header, $event)"
+                            @click.capture="stopBlockedValue(header, $event)"
                         >
                             <div
                                 v-if="
@@ -330,6 +332,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     :aria-label="
                                         t('projects.full_task_navigation.go_to_linked_table')
                                     "
+                                    data-view
                                     @click="redirectToLinkedTable(header)"
                                 >
                                     <ArrowTopRightOnSquareIcon class="h-4 w-4" aria-hidden="true" />
@@ -347,6 +350,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         :title="
                                             t('projects.full_task_navigation.go_to_linked_table')
                                         "
+                                        data-view
                                         @click="goToTable(fieldValues[header.name])"
                                     >
                                         <ArrowTopRightOnSquareIcon
@@ -395,6 +399,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             type="button"
                                             class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                                             :title="getFileName(file)"
+                                            data-view
                                             @click="openFile(file, fieldValues[header.name])"
                                         >
                                             <span
@@ -427,6 +432,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             :aria-label="
                                                 t('projects.full_task_navigation.download')
                                             "
+                                            data-view
                                             @click="downloadFile(file)"
                                         >
                                             <ArrowDownTrayIcon class="h-4 w-4" aria-hidden="true" />
@@ -865,6 +871,9 @@ const canEditField = (name) =>
 const canEditAt = (index) => canEditField(setFullViewHeaders.value?.[index]?.name);
 const userStore = useUserStore();
 const lockWarningRef = ref(null);
+const canOverrideLockedFields = computed(() =>
+    rolesStore.canEditLockedFields(setTableID.value || route.params.tid),
+);
 
 const {
     confirmOpen: lockConfirmOpen,
@@ -874,9 +883,7 @@ const {
     cancel: cancelLockOverride,
     closed: lockConfirmClosed,
 } = useLockedFieldGuard({
-    canOverride: computed(() =>
-        rolesStore.canEditLockedFields(setTableID.value || route.params.tid),
-    ),
+    canOverride: canOverrideLockedFields,
     warn: (event) => {
         const anchor = event?.currentTarget || event?.target;
         const message = t.value("projects.grid_view.locked_field_message");
@@ -913,6 +920,36 @@ function unlockField(header, index, event) {
             nextTick(() => document.getElementById(`task-field-${index}`)?.focus());
         }
     });
+}
+
+// A click on a value the user cannot edit says why where it was made. A
+// disabled control has no click, so the reason is shown on pointerdown; a
+// click that does come is kept from any editor. Opening a file or a link is
+// not an edit, so it goes ahead.
+const blockedValue = (header, event) =>
+    canEditRow.value &&
+    !canEditField(header.name) &&
+    !event.target?.closest?.("a[href], [data-view]");
+
+function explainBlockedValue(header, event) {
+    if (!blockedValue(header, event)) return;
+
+    let reason = "projects.grid_view.read_only_field";
+
+    if (!header.read_only) {
+        reason = canOverrideLockedFields.value
+            ? "projects.grid_view.locked_field_hint"
+            : "projects.grid_view.locked_field_message";
+    }
+
+    lockWarningRef.value?.show(event.target, t.value(reason));
+}
+
+function stopBlockedValue(header, event) {
+    if (!blockedValue(header, event)) return;
+
+    event.stopPropagation();
+    event.preventDefault();
 }
 
 const linkedTableDialog = ref(false);

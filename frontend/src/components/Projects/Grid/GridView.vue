@@ -2113,6 +2113,13 @@ onBeforeUnmount(() => clearTimeout(nameClickTimer));
 const startCellEdit = (colIndex, item, opts = {}, event = null) => {
     const header = tableHeaders.value[colIndex];
 
+    if (isReadOnlyHeader(header) && event?.currentTarget instanceof Element) {
+        lockWarningRef.value?.show(
+            event.currentTarget,
+            t.value("projects.grid_view.read_only_field"),
+        );
+    }
+
     if (!canEditCell(header) || isEditing(colIndex, item)) return;
 
     const open = cellEditorOpener(colIndex, item, opts);
