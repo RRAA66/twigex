@@ -164,11 +164,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 gap: 6px;
                                                 cursor: pointer;
                                             "
-                                            @click="
-                                                getHeaderType(colIndex).header_name !== 'created_by'
-                                                    ? openAssignDialog(item, colIndex)
-                                                    : null
-                                            "
                                         >
                                             <UserAvatarWithText
                                                 class="gap-1.5"
@@ -177,14 +172,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 text-class="whitespace-nowrap text-[13px]"
                                             />
                                         </div>
-                                        <div
-                                            v-else
-                                            @click="
-                                                getHeaderType(colIndex).header_name !== 'created_by'
-                                                    ? openAssignDialog(item, colIndex)
-                                                    : null
-                                            "
-                                        >
+                                        <div v-else>
                                             <button
                                                 type="button"
                                                 :aria-label="t('projects.grid_view.assignee')"
@@ -371,12 +359,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                     "
                                                     class="hidden items-center p-1 text-gray-700 bg-gray-200 rounded shadow hover:bg-gray-300 focus:flex focus:outline-none group-hover/url:flex [@media(hover:none)]:flex focus:ring-1 focus:ring-gray-400 focus:ring-offset-0"
                                                     @pointerdown.stop.prevent="
-                                                        () => {
-                                                            if (canEditCell(header)) {
-                                                                editableField.colIndex = colIndex;
-                                                                editableField.item = item;
-                                                            }
-                                                        }
+                                                        startCellEdit(colIndex, item, {}, $event)
                                                     "
                                                     style="width: 20px; height: 20px"
                                                 >
@@ -2163,6 +2146,10 @@ const cellEditorOpener = (colIndex, item, { name = false } = {}) => {
     // A link to a table, a website or a file opens from anywhere in its cell
     // too. What the cell shows, a link or a file, stops its own clicks.
     if (!name && usage === "master link") return () => openMasterLinkTableDialog(item, colIndex);
+
+    if (!name && ["assignee", "default_assignee"].includes(usage) && header.name !== "created_by") {
+        return () => openAssignDialog(item, colIndex);
+    }
 
     if (!name && usage === "url") {
         return () => {
