@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { extractErrorMessage } from "@/utils/errors";
-import { calculateRowValueForRow, formatCellValue, stripQuotes } from "@/utils/projects/formulas";
+import {
+    amountColumns,
+    calculateRowValueForRow,
+    formatCellValue,
+    stripQuotes,
+} from "@/utils/projects/formulas";
 import { mapFieldRefs } from "@/utils/projects/expressionParser";
 import { fieldLabel } from "@/utils/projects/rows";
 
@@ -319,7 +324,14 @@ export function calculatedAnswer(field, values, fields = []) {
         fields,
     );
 
-    return result === "" ? "" : formatCellValue(result).trim();
+    if (result === "") return "";
+
+    const asHeaders = [field, ...fields].map((f) => ({ ...f, header_usage: f.field_type }));
+    const shown = amountColumns(asHeaders).has(field.header_name)
+        ? { formula: field.formula, decimals: 2 }
+        : { formula: field.formula };
+
+    return formatCellValue(result, shown).trim();
 }
 
 // The fields a calculation reads: a Simple formula's field arguments, or

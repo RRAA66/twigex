@@ -562,6 +562,22 @@ describe("calculations on a form", () => {
         });
     });
 
+    it("shows a calculation with the decimals the grid shows it with", () => {
+        const fields = [
+            { header_name: "qty", field_type: "number" },
+            { header_name: "price", field_type: "decimal" },
+        ];
+        const advanced = {
+            header_name: "calc",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: 11, price: 2.5 }, fields)).toBe("27.50");
+        expect(calculatedAnswer(total, { qty: 3, price: 2.5 }, fields)).toBe("7.50");
+        expect(calculatedAnswer(total, { qty: 3, price: 2.5 })).toBe("7.5");
+    });
+
     it("works out an advanced formula that names the form's fields by id", () => {
         const fields = [
             { header_name: "qty", label: "Quantity" },
@@ -573,7 +589,7 @@ describe("calculations on a form", () => {
             formula: { type: "expression", source: "[qty] * [price]" },
         };
 
-        expect(calculatedAnswer(advanced, { qty: "3", price: "2" }, fields)).toBe("6");
+        expect(calculatedAnswer(advanced, { qty: "3", price: "2" }, fields)).toBe("6.00");
     });
 
     it("works an advanced formula out after a field is renamed or shares a label", () => {
@@ -589,7 +605,7 @@ describe("calculations on a form", () => {
         };
 
         expect(calculatedAnswer(advanced, { qty: "3", price: "100", price_usd: "2" }, fields)).toBe(
-            "6",
+            "6.00",
         );
     });
 

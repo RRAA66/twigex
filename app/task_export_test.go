@@ -4,6 +4,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,5 +91,48 @@ func TestTaskExportFileNameIsTheWorkspaceWhenThereIsOne(t *testing.T) {
 	e.tables = []taskExportTable{{table: one}, {table: other}}
 	if got := e.FileName(); !strings.HasPrefix(got, "Task report ") {
 		t.Errorf("two workspaces = %q", got)
+	}
+}
+
+func TestTaskExportShowsCalculationsWithTheGridsDecimals(t *testing.T) {
+	field := func(name string) model.FormulaArg { return model.FormulaArg{Type: "field", Value: name} }
+	rollup := func(op string) *model.FormulaSpec {
+		return &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{{Type: "op", Value: op}}}
+	}
+
+	list := []model.WorkspaceHeaders{
+		{Name: "qty", HeaderUsage: "number"},
+		{Name: "price", HeaderUsage: "decimal"},
+		{Name: "calc", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: "expression", Source: "[qty] * [price]"}},
+		{Name: "amount", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Name: "PRODUCT", Args: []model.FormulaArg{field("qty"), field("price")}}},
+		{Name: "plain", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Name: "SUM", Args: []model.FormulaArg{field("qty")}}},
+		{Name: "rsum", HeaderUsage: "calculations", Formula: rollup("SUM")},
+		{Name: "ravg", HeaderUsage: "calculations", Formula: rollup("AVERAGE")},
+		{Name: "rcount", HeaderUsage: "calculations", Formula: rollup("COUNT")},
+		{Name: "rjoin", HeaderUsage: "calculations", Formula: rollup("JOIN")},
+	}
+
+	e := &TaskExport{dateLayout: "02.01.2006"}
+	lookups := exportLookups{twoDecimals: shownWithTwoDecimals(list)}
+	for _, tc := range []struct {
+		name  string
+		value interface{}
+		want  string
+	}{
+		{"calc", "102.5", "102.50"},
+		{"calc", 27.5, "27.50"},
+		{"amount", "7.5", "7.50"},
+		{"plain", "7.5", "7.5"},
+		{"rsum", "17", "17.00"},
+		{"ravg", "3.5", "3.50"},
+		{"rcount", "3", "3"},
+		{"rjoin", "a, b", "a, b"},
+		{"calc", "", ""},
+		{"calc", "#DIV/0!", "#DIV/0!"},
+	} {
+		h := list[slices.IndexFunc(list, func(h model.WorkspaceHeaders) bool { return h.Name == tc.name })]
+		if got := e.cell(h, map[string]interface{}{tc.name: tc.value}, lookups); got != tc.want {
+			t.Errorf("%s %v = %q, want %q", tc.name, tc.value, got, tc.want)
+		}
 	}
 }
