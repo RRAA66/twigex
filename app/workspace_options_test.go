@@ -158,6 +158,17 @@ func TestUserRoleCannotAddAChoice(t *testing.T) {
 	}
 }
 
+func TestAChoiceIsNotAddedAsATask(t *testing.T) {
+	a, ws := optionApp(model.ProjectWorkspaceAdminRoleID)
+
+	_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-priority", "Urgent", "", "", model.NewTaskFields{}, workspaceUser, "")
+	requireAppErr(t, appErr, "request.invalid", http.StatusBadRequest)
+
+	if ws.created != nil {
+		t.Errorf("want nothing created, got %v", ws.created)
+	}
+}
+
 func TestUserRoleCannotAddAChoiceAsATask(t *testing.T) {
 	a, ws := optionApp(model.ProjectWorkspaceUserRoleID)
 

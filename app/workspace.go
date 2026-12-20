@@ -4696,6 +4696,12 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	// A choice is added to its field, not as a task: an option table has no
+	// task columns to write.
+	if isOption {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
 	// create_task on a table the role hides lets it add only through apps.
 	if !isOption && (!a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateTask, model.PermissionCreateTask) ||
 		!a.canReadTable(ctx, user, workspaceID, tableID)) {
