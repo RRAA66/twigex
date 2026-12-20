@@ -207,7 +207,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                     :aria-label="
                                                         t('projects.grid_view.files_title')
                                                     "
-                                                    @click.stop="triggerFileInput(item, colIndex)"
+                                                    @click.stop="
+                                                        startCellEdit(colIndex, item, {}, $event)
+                                                    "
                                                 >
                                                     <PlusIcon
                                                         class="block h-4 w-4 text-gray-500"

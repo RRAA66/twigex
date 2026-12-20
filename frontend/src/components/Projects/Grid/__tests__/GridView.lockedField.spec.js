@@ -166,6 +166,31 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("refuses a member's add-files button on a locked file field before any file is chosen", async () => {
+        const headers = [
+            { name: "name", header_type: "TEXT", header_usage: "text" },
+            { name: "doc", header_type: "FILE", header_usage: "file", linked_id: "" },
+        ].map((h) => ({ ...h, display_name: h.name, visible: true }));
+        const row = {
+            id: "r1",
+            name: "A",
+            doc: [{ id: "f1", name: "a.txt" }],
+            locked_fields: ["doc"],
+        };
+        const w = await mountGrid(headers, row, ["update_task"]);
+        const chooser = vi.spyOn(HTMLInputElement.prototype, "click");
+
+        await w.find("[data-id='r1'] button[title='Add more files']").trigger("click");
+        await flushPromises();
+
+        expect(chooser).not.toHaveBeenCalled();
+        expect(document.body.textContent).toContain(
+            "This field is locked and can't be edited here.",
+        );
+        chooser.mockRestore();
+        w.unmount();
+    });
+
     it("asks before a locked website opens its input from the edit button", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },
