@@ -95,4 +95,34 @@ describe("GridHeaderRow", () => {
             }),
         );
     });
+
+    it("keeps the old name when the rename is cancelled with Esc", async () => {
+        workspaceService.updateDisplayName.mockClear();
+        const wrapper = await mountHeaders({ canEditFields: true, tableId: "t1" });
+
+        await wrapper.findAll(".header-cell")[2].trigger("dblclick");
+        const input = wrapper.find(".header-cell input");
+
+        await input.setValue("Typed");
+        input.trigger("keyup.esc");
+        input.element.dispatchEvent(new Event("blur"));
+        await flushPromises();
+
+        expect(workspaceService.updateDisplayName).not.toHaveBeenCalled();
+        expect(wrapper.emitted("update-header")).toBeUndefined();
+        expect(wrapper.find(".header-cell input").exists()).toBe(false);
+        expect(wrapper.findAll(".header-cell")[2].text()).toContain("Amount");
+    });
+
+    it("focuses the rename input after the double-click", async () => {
+        const wrapper = await mountHeaders({ canEditFields: true, tableId: "t1" });
+
+        wrapper.element.ownerDocument.body.appendChild(wrapper.element);
+        await wrapper.findAll(".header-cell")[2].trigger("dblclick");
+        await flushPromises();
+
+        expect(document.activeElement).toBe(wrapper.find(".header-cell input").element);
+
+        wrapper.unmount();
+    });
 });
