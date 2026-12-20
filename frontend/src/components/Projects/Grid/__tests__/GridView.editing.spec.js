@@ -239,6 +239,9 @@ describe("GridView", () => {
         await flushPromises();
 
         expect(showError).not.toHaveBeenCalled();
+        expect(document.body.querySelector("[role='alert']")?.textContent.trim()).toBe(
+            "Read-only for your role",
+        );
         w.unmount();
     });
 

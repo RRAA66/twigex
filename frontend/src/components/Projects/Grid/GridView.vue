@@ -1465,6 +1465,8 @@ const openDatePicker = (event, item, colIndex, header) => {
         activeDatePickerPopoverItem.value === item &&
         activeDatePickerColIndex.value === colIndex;
 
+    if (!alreadyOpenForThis) explainReadOnly(header, event);
+
     // Without the right to edit, the toggle says so instead of opening.
     if (alreadyOpenForThis || !canEditCell(header)) {
         toggleDatePickerPopover(event, item, colIndex);
@@ -2110,15 +2112,20 @@ const renameTask = (colIndex, item, event) => {
 
 onBeforeUnmount(() => clearTimeout(nameClickTimer));
 
-const startCellEdit = (colIndex, item, opts = {}, event = null) => {
-    const header = tableHeaders.value[colIndex];
-
+// A click on a field the user may only read says so where it was made.
+const explainReadOnly = (header, event) => {
     if (isReadOnlyHeader(header) && event?.currentTarget instanceof Element) {
         lockWarningRef.value?.show(
             event.currentTarget,
             t.value("projects.grid_view.read_only_field"),
         );
     }
+};
+
+const startCellEdit = (colIndex, item, opts = {}, event = null) => {
+    const header = tableHeaders.value[colIndex];
+
+    explainReadOnly(header, event);
 
     if (!canEditCell(header) || isEditing(colIndex, item)) return;
 
