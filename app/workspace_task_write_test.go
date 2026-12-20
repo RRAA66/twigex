@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -613,5 +614,20 @@ func TestAGridIsOrderedByTheLinkExpressionOfALinkField(t *testing.T) {
 
 	if got := linkSortExprs(headers, nil); len(got) != 0 {
 		t.Errorf("without table names linked = %v, want none", got)
+	}
+}
+
+func TestAGridIsOrderedByTheFilesOfAFileField(t *testing.T) {
+	known := func(string) bool { return true }
+	headers := []model.WorkspaceHeaders{{ID: "fdoc", Name: "doc", HeaderType: "TEXT", HeaderUsage: "file"}}
+
+	linked := linkSortExprs(headers, nil)
+	if linked["doc"] != model.FileSortSQL("fdoc") || linked["doc"] == "" {
+		t.Fatalf("linked = %v, want the file field ordered by its files", linked)
+	}
+
+	got := buildSortSQL([]model.SortParam{{Field: "doc", Direction: "asc"}}, known, nil, linked, nil)
+	if !strings.HasPrefix(got, "ORDER BY "+linked["doc"]+" ASC") {
+		t.Errorf("sort = %q, want it ordered by the files first", got)
 	}
 }

@@ -4198,11 +4198,20 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 	}, nil
 }
 
-// linkSortExprs gives, for each link field of the table, what a grid is
-// ordered by to sort on it: the name of the record it links to.
+// linkSortExprs gives, for each link or file field of the table, what a grid
+// is ordered by to sort on it: the name of the record it links to, or of the
+// file it holds, which is stored apart from the row.
 func linkSortExprs(headers []model.WorkspaceHeaders, tableNames map[string]string) map[string]string {
 	exprs := map[string]string{}
 	for _, h := range headers {
+		if h.HeaderUsage == "file" {
+			if expr := model.FileSortSQL(h.ID); expr != "" {
+				exprs[h.Name] = expr
+			}
+
+			continue
+		}
+
 		if h.ParentTableID == "" || h.SingleSelect {
 			continue
 		}

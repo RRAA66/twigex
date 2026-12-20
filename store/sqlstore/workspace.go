@@ -1804,6 +1804,18 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 		return model.SQLFilter{}
 	}
 
+	if header.HeaderUsage == "file" && opU == "is_set" {
+		return model.SQLFilter{SQL: `EXISTS (
+			SELECT 1
+			FROM workspace_attachments AS file
+			WHERE file.task_id = main.id AND file.field_id = ? AND file.deleted_at = 0
+		)`, Args: []any{header.ID}}
+	}
+
+	if header.HeaderUsage == "file" && opU == "is_not_set" {
+		return model.SQLFilter{SQL: "NOT " + model.FileRowsSQL("?"), Args: []any{header.ID}}
+	}
+
 	if f.Operator == "is_set" || f.Operator == "is_not_set" {
 		if header.HeaderType == "DATE" || header.Name == "start_date" || header.Name == "due_date" || header.FilterKind() == model.FilterKindNumber {
 			return nullCondition(col, f.Operator)

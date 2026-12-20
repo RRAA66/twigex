@@ -550,6 +550,77 @@ func TestALinkFieldIsOrderedByTheNameOfTheRecordItLinksTo(t *testing.T) {
 	}
 }
 
+func TestAFileFieldIsFilteredAndOrderedByTheFilesOfItsRows(t *testing.T) {
+	w := setupFilterTables(t)
+	mustExec(t, "DELETE FROM workspace_attachments WHERE table_id = 'task-table'")
+	t.Cleanup(func() { mustExec(t, "DELETE FROM workspace_attachments WHERE table_id = 'task-table'") })
+
+	for _, a := range []struct {
+		id, field, task, name string
+		deleted               int
+	}{
+		{"fa1", "fdoc", "t1", "b.pdf", 0},
+		{"fa2", "fdoc", "t1", "m.pdf", 0},
+		{"fa3", "fdoc", "t3", "a.png", 0},
+		{"fa4", "fdoc", "t2", "gone.pdf", 9},
+		{"fa5", "fother", "t2", "other.pdf", 0},
+	} {
+		mustExec(t, "INSERT INTO workspace_attachments (id, workspace_id, table_id, field_id, task_id, user_id, name, size, mime_type, width, height, created_at, updated_at, deleted_at) "+
+			"VALUES (?, 'ws', 'task-table', ?, ?, 'u', ?, 1, 'x', 0, 0, 1, 1, ?)", a.id, a.field, a.task, a.name, a.deleted)
+	}
+
+	headers := []model.WorkspaceHeaders{{ID: "fdoc", Name: "doc", HeaderType: "TEXT", HeaderUsage: "file"}}
+	mustExec(t, "ALTER TABLE `"+filterTaskTable+"` ADD COLUMN doc TEXT")
+
+	for _, tc := range []struct {
+		op   string
+		want []string
+	}{
+		{"is_set", []string{"t1", "t3"}},
+		{"is_not_set", []string{"t2", "t4"}},
+	} {
+		filter := w.BuildFilterSQLInline(flat(model.Filter{Field: "doc", Operator: tc.op, OperatorBetween: "AND"}), headers, nil, filterTableNames)
+		rows, err := w.GetTableRowsFiltered(context.Background(), filterTaskTable, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := rowIDs(rows); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: rows = %v, want %v", tc.op, got, tc.want)
+		}
+	}
+
+	order := model.FileSortSQL("fdoc")
+	for _, tc := range []struct {
+		dir  string
+		want []string
+	}{
+		{"ASC", []string{"t2", "t3", "t1"}},
+		{"DESC", []string{"t1", "t3", "t2"}},
+	} {
+		rows, _, _, err := w.GetRootTasksPagedWithSubtasks(context.Background(), filterTaskTable, model.SQLFilter{}, model.SQLFilter{},
+			"ORDER BY "+order+" "+tc.dir+", main.id "+tc.dir, 10, 0, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for _, r := range rows {
+			if r["parent_task_id"] == nil || r["parent_task_id"] == "" {
+				got = append(got, r["id"].(string))
+			}
+		}
+
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: roots = %v, want %v", tc.dir, got, tc.want)
+		}
+	}
+
+	if got := model.FileSortSQL("f' OR 1=1 --"); got != "" {
+		t.Errorf("sort = %q, want none for an id the server did not make", got)
+	}
+}
+
 func TestLinkSortSQLRefusesANameThatIsNotATableName(t *testing.T) {
 	if got := model.LinkSortSQL("a` OR 1=1 --", "parent"); got != "" {
 		t.Errorf("sort = %q, want none", got)

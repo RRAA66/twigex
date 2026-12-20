@@ -90,6 +90,7 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 	status := s.field(invoices, "text", "", "Status", nil)
 	amount := s.field(invoices, "calculations", "", "Amount", &model.FormulaSpec{Type: "expression", Source: "[" + qty + "] * [" + price + "]"})
 	customer := s.field(invoices, "link", customers, "Customer", nil)
+	doc := s.field(invoices, "file", "", "Doc", nil)
 	backLink := s.linkBack(customers, invoices)
 	spend := s.field(customers, "calculations", "", "Spend", rollupOver(invoices, backLink, amount, "SUM"))
 	bought := s.field(customers, "calculations", "", "Invoices", rollupOver(invoices, backLink, "", "COUNT"))
@@ -100,6 +101,7 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 	customerIDs := perfSeed(t, s, database, customers, max(rows/perfInvoicesPerCustomer, 100), nil)
 	perfLink(t, s, database, invoices, customer, invoiceIDs, customerIDs)
 	assigned := perfAssign(t, s, database, invoices, rows, s.clerk.ID)
+	perfAttach(t, s, database, invoices, doc, invoiceIDs)
 	t.Logf("seeded %d invoices, %d customers and their links in %s; the clerk has %d invoices", rows, len(customerIDs), time.Since(started).Round(time.Second), assigned)
 
 	s.a.WorkspaceRoles = perfClerkRoles{table: invoices}
@@ -269,6 +271,9 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		return model.FilterPayload{Sort: []model.SortParam{{Field: field, Direction: direction}}}
 	}
 
+	withFile := model.FilterPayload{FlatFilters: []model.Filter{{Field: doc, Operator: "is_set", OperatorBetween: "AND"}}}
+	withoutFile := model.FilterPayload{FlatFilters: []model.Filter{{Field: doc, Operator: "is_not_set", OperatorBetween: "AND"}}}
+
 	lastPage := model.FilterPayload{Page: (rows + perfPageSize - 1) / perfPageSize}
 
 	checks := []struct {
@@ -285,6 +290,9 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		{"sort by name", perfBudgets.sort, perfRuns, rowsOf(invoices, sorted("name", "desc"))},
 		{"filter by a status", perfBudgets.filter, perfRuns, rowsOf(invoices, paid)},
 		{"filter by a calculation", perfBudgets.filter, perfRuns, rowsOf(invoices, large)},
+		{"filter by a file", perfBudgets.filter, perfRuns, rowsOf(invoices, withFile)},
+		{"filter by no file", perfBudgets.filter, perfRuns, rowsOf(invoices, withoutFile)},
+		{"sort by a file", perfBudgets.sort, perfRuns, rowsOf(invoices, sorted(doc, "desc"))},
 		{"search by name", perfBudgets.search, perfRuns, rowsOf(invoices, searched)},
 		{"footer totals", perfBudgets.footer, perfRuns, footerOf(model.FilterPayload{})},
 		{"footer totals filtered", perfBudgets.footerFiltered, perfRuns, afterWrite([]string{invoices}, footerOf(large))},
@@ -433,6 +441,46 @@ func perfSeed(t *testing.T, s *realtimeScene, database *sql.DB, tableID string, 
 	}
 
 	return ids
+}
+
+// perfAttachEvery is how many invoices there are to each one with a file.
+const perfAttachEvery = 100
+
+// perfAttach gives every perfAttachEvery-th row of tableID a file in field,
+// by SQL, as an upload would record it.
+func perfAttach(t *testing.T, s *realtimeScene, database *sql.DB, tableID, field string, ids []string) {
+	t.Helper()
+
+	var fieldID string
+	if err := database.QueryRow("SELECT id FROM workspace_fields WHERE table_id = ? AND field_name = ?", tableID, field).Scan(&fieldID); err != nil {
+		t.Fatalf("file field: %v", err)
+	}
+
+	const batch = 1000
+	var args []any
+	var values []string
+	flush := func() {
+		if len(values) == 0 {
+			return
+		}
+
+		if _, err := database.Exec("INSERT INTO workspace_attachments (id, workspace_id, table_id, field_id, task_id, user_id, name, size, mime_type, width, height, created_at, updated_at, deleted_at) VALUES "+
+			strings.Join(values, ","), args...); err != nil {
+			t.Fatalf("attachments: %v", err)
+		}
+
+		args, values = nil, nil
+	}
+
+	for n := 0; n < len(ids); n += perfAttachEvery {
+		args = append(args, model.NewID(), s.ws, tableID, fieldID, ids[n], s.boss.ID, fmt.Sprintf("file %06d.pdf", n), 1, "application/pdf", 0, 0, 1, 1, 0)
+		values = append(values, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+		if len(values) == batch {
+			flush()
+		}
+	}
+
+	flush()
 }
 
 // perfLink links each row of tableID through field to one of parents in
