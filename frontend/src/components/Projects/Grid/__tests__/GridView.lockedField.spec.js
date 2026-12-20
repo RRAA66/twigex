@@ -74,6 +74,33 @@ describe("GridView", () => {
         w.unmount();
     });
 
+    it("keeps a locked name where the other names start, its lock beside the add button", async () => {
+        const headers = ["name", "notes"].map((name) => ({
+            name,
+            display_name: name,
+            header_type: "VARCHAR",
+            header_usage: "text",
+            linked_id: "",
+            visible: true,
+        }));
+        const w = await mountGrid(headers, {
+            id: "r1",
+            name: "A",
+            notes: "x",
+            locked_fields: ["name"],
+        });
+        const cell = w.find("[data-id='r1'] [data-column-index='0'] .clickable-area");
+        const lock = cell.find("[title='This field is locked']");
+        const text = cell.find("span[title='A']");
+
+        expect(lock.exists()).toBe(true);
+        expect(cell.element.firstElementChild.contains(lock.element)).toBe(true);
+        expect(
+            text.element.compareDocumentPosition(lock.element) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        w.unmount();
+    });
+
     it("lets a click on an unlocked checkbox reach the page, as before", async () => {
         const headers = [
             { name: "name", header_type: "TEXT", header_usage: "text" },

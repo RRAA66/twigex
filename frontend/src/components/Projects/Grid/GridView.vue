@@ -88,6 +88,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <span
                                     v-if="
                                         item.locked_fields?.includes(header.name) &&
+                                        header.name !== 'name' &&
                                         !isEditing(colIndex, item)
                                     "
                                     class="relative flex-shrink-0 mr-1"
@@ -577,6 +578,33 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                         <div
                                                             class="flex items-center gap-1 flex-shrink-0 ml-2"
                                                         >
+                                                            <span
+                                                                v-if="
+                                                                    getHeaderType(colIndex)
+                                                                        .header_name === 'name' &&
+                                                                    item.locked_fields?.includes(
+                                                                        header.name,
+                                                                    )
+                                                                "
+                                                                class="relative flex-shrink-0"
+                                                                :title="
+                                                                    t(
+                                                                        'projects.grid_view.locked_field_hint',
+                                                                    )
+                                                                "
+                                                            >
+                                                                <LockClosedIcon
+                                                                    class="w-3 h-3 text-red-400"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                <span class="sr-only">
+                                                                    {{
+                                                                        t(
+                                                                            "projects.grid_view.locked_field_hint",
+                                                                        )
+                                                                    }}
+                                                                </span>
+                                                            </span>
                                                             <button
                                                                 v-if="
                                                                     getHeaderType(colIndex)
@@ -3724,6 +3752,11 @@ watch(
     cursor: pointer;
     display: flex;
     align-items: center;
+}
+
+/* What a cell shows shrinks to the cell rather than pushing its end out of it. */
+.clickable-area > * {
+    min-width: 0;
 }
 
 .clickable-area.cursor-not-allowed {
