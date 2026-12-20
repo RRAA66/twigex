@@ -684,7 +684,9 @@ func (a *App) GetAllTablesForUser(ctx context.Context, workspaceID string, user 
 				}
 			}
 
-			table.Headers = withoutHiddenHeaders(table.Headers, hidden[i])
+			table.Headers = withoutHiddenLinkedNames(withoutHiddenHeaders(table.Headers, hidden[i]), func(tableID string) map[string]bool {
+				return a.hiddenFieldsFor(user, workspaceID, tableID)
+			})
 			result[i] = table
 		}(i, rt)
 	}

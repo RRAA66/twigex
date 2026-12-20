@@ -736,6 +736,51 @@ func TestTheTableListCountsOnlyTheRowsAScopedMemberSees(t *testing.T) {
 	t.Fatal("the lines table was not listed")
 }
 
+// A link's back link names the field it pairs with, which says nothing to
+// one who may not see that field but its internal name.
+func TestTheTableListNamesNoHiddenFieldABackLinkPairsWith(t *testing.T) {
+	s := newRealtimeScene(t, 1, 1, false)
+
+	var roleID string
+	if err := s.db.QueryRow("SELECT id FROM workspace_roles WHERE workspace_id = ? AND name = 'clerk'", s.ws).Scan(&roleID); err != nil {
+		t.Fatalf("clerk role: %v", err)
+	}
+
+	err := s.a.Store.Workspace.UpdateFieldPermissionsForRole(context.Background(), roleID, s.ws, []model.FieldPermission{
+		{ID: model.NewID(), RoleID: roleID, WorkspaceID: s.ws, TableID: s.lines, FieldName: s.order, Access: model.FieldAccessHidden},
+	})
+	if err != nil {
+		t.Fatalf("clerk fields: %v", err)
+	}
+
+	pairedName := func(user model.User) string {
+		tables, appErr := s.a.GetWorkspaceTables(context.Background(), s.ws, user, "nav", 0, 0)
+		if appErr != nil {
+			t.Fatalf("GetWorkspaceTables: %v", appErr)
+		}
+
+		for _, table := range tables {
+			for _, h := range table.Headers {
+				if table.ID == s.orders && h.ParentTableID == s.lines {
+					return h.LinkedName
+				}
+			}
+		}
+
+		t.Fatalf("%s was sent no back link from the orders to the lines", user.Username)
+
+		return ""
+	}
+
+	if got := pairedName(s.boss); got != s.order {
+		t.Fatalf("boss was sent the back link paired with %q, want %q", got, s.order)
+	}
+
+	if got := pairedName(s.clerk); got != "" {
+		t.Errorf("clerk was sent the back link paired with %q, a field hidden from them", got)
+	}
+}
+
 func TestSortingOnALinkToAHiddenTableDoesNotOrderByItsNames(t *testing.T) {
 	s := newRealtimeScene(t, 3, 2, false)
 	roles := s.a.WorkspaceRoles.(*limitedRoles)

@@ -5575,6 +5575,19 @@ func hiddenOnly(restricted map[string]string) map[string]bool {
 	return hidden
 }
 
+// withoutHiddenLinkedNames leaves out the name of the field on the other
+// table that a link pairs with when the user may not see that field, as
+// hiddenIn tells for each table.
+func withoutHiddenLinkedNames(headers []model.WorkspaceHeaders, hiddenIn func(tableID string) map[string]bool) []model.WorkspaceHeaders {
+	for i, h := range headers {
+		if h.LinkedName != "" && hiddenIn(h.ParentTableID)[h.LinkedName] {
+			headers[i].LinkedName = ""
+		}
+	}
+
+	return headers
+}
+
 // Filters and sorts are built from the headers, so this keeps them off
 // hidden fields too.
 func withoutHiddenHeaders(headers []model.WorkspaceHeaders, hidden map[string]bool) []model.WorkspaceHeaders {
@@ -7196,6 +7209,8 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 		sharedViews[id] = true
 	}
 
+	hiddenIn := func(tableID string) map[string]bool { return hiddenOnly(va.RestrictedFields(tableID)) }
+
 	tables := make([]model.WorkspaceTable, len(rawTables))
 	var wg sync.WaitGroup
 	errChan := make(chan error, len(rawTables))
@@ -7218,7 +7233,8 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 				table.DataBase = []map[string]any{}
 				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rawName); err == nil {
 					restricted := va.RestrictedFields(table.ID)
-					table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenOnly(restricted)), a.withKeptFields(ctx, table.ID, restricted))
+					headers := withoutHiddenLinkedNames(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenIn)
+					table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(headers, hiddenOnly(restricted)), a.withKeptFields(ctx, table.ID, restricted))
 				} else {
 					table.Headers = []model.WorkspaceHeaders{}
 				}
@@ -7230,7 +7246,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 					return
 				}
 
-				headers := a.buildTableHeaders(rt.ID, colTypes, true, true)
+				headers := withoutHiddenLinkedNames(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenIn)
 
 				sortSQL := "ORDER BY main.id ASC"
 				offset := (pageNum - 1) * pageLimit
