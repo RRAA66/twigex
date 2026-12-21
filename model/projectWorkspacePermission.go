@@ -14,15 +14,13 @@ type TablePermission struct {
 	UpdatedAt   int64  `json:"updated_at"`
 }
 
-// AppPermission is one row in workspace_app_permissions. Level is never read
-// or written; it stays because the enterprise module still refers to it.
+// AppPermission is one row in workspace_app_permissions.
 type AppPermission struct {
 	ID          string `json:"id"`
 	RoleID      string `json:"role_id"`
 	WorkspaceID string `json:"workspace_id"`
 	AppID       string `json:"app_id"`
 	Action      string `json:"action"`
-	Level       int    `json:"-"`
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
 }

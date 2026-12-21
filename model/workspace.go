@@ -906,16 +906,6 @@ type WorkspaceApp struct {
 	TableRules []WorkspaceTableRules `json:"-"`
 }
 
-type WorkspaceAppMember struct {
-	ID        string `json:"id"`
-	AppID     string `json:"app_id"`
-	UserID    string `json:"user_id"`
-	CreatedAt int64  `json:"created_at"`
-	Name      string `json:"name,omitempty"`
-	LastName  string `json:"lastname,omitempty"`
-	Photo     string `json:"photo,omitempty"`
-}
-
 type TableFieldInfo struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
@@ -951,7 +941,6 @@ type WorkspaceAppSection struct {
 	SortOrder         int                        `json:"sort_order"`
 	AllowCreate       bool                       `json:"allow_create"`
 	AllowEdit         bool                       `json:"allow_edit"`
-	AllowDelete       bool                       `json:"allow_delete"`
 	Columns           int                        `json:"columns"`
 	CreatedAt         int64                      `json:"created_at"`
 	HasSubmissions    bool                       `json:"has_submissions"`

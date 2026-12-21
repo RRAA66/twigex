@@ -9310,10 +9310,10 @@ func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.T
 		s.AppID = appID
 		s.CreatedAt = time.Now().Unix()
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, allow_delete, columns, created_at, display_mode)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO workspace_app_sections (id, app_id, workspace_id, table_id, name, section_type, sort_order, allow_create, allow_edit, columns, created_at, display_mode)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			s.ID, s.AppID, s.WorkspaceID, s.TableID, s.Name, s.SectionType, s.SortOrder,
-			s.AllowCreate, s.AllowEdit, s.AllowDelete, s.Columns, s.CreatedAt, s.DisplayMode,
+			s.AllowCreate, s.AllowEdit, s.Columns, s.CreatedAt, s.DisplayMode,
 		); err != nil {
 			return err
 		}
@@ -9442,7 +9442,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 	rows, err := w.Db.QueryContext(ctx,
 		`SELECT s.id, s.app_id, COALESCE(s.workspace_id,''), s.table_id,
 		        COALESCE(wt.display_name,''),
-		        s.name, s.section_type, s.sort_order, s.allow_create, s.allow_edit, s.allow_delete, s.columns, s.created_at,
+		        s.name, s.section_type, s.sort_order, s.allow_create, s.allow_edit, s.columns, s.created_at,
 		        COALESCE(s.display_mode,'vertical'),
 		        EXISTS(
 		            SELECT 1 FROM workspace_app_submissions sub WHERE sub.section_id = s.id
@@ -9461,7 +9461,7 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 	for rows.Next() {
 		var s model.WorkspaceAppSection
 		if err := rows.Scan(&s.ID, &s.AppID, &s.WorkspaceID, &s.TableID, &s.TableDisplayName, &s.Name, &s.SectionType, &s.SortOrder,
-			&s.AllowCreate, &s.AllowEdit, &s.AllowDelete, &s.Columns, &s.CreatedAt, &s.DisplayMode,
+			&s.AllowCreate, &s.AllowEdit, &s.Columns, &s.CreatedAt, &s.DisplayMode,
 			&s.HasSubmissions); err != nil {
 			return nil, err
 		}
@@ -9805,15 +9805,6 @@ func (w *workspaceRepository) GetAppLinkedTableInfo(ctx context.Context, linkedT
 	}
 
 	return tableName, singleSelect, err
-}
-
-func (w *workspaceRepository) AddAppMember(ctx context.Context, m *model.WorkspaceAppMember) error {
-	_, err := w.Db.ExecContext(ctx, `
-		INSERT INTO workspace_app_members (id, app_id, user_id, created_at)
-		VALUES (?, ?, ?, ?)
-		ON DUPLICATE KEY UPDATE user_id = user_id`,
-		m.ID, m.AppID, m.UserID, m.CreatedAt)
-	return err
 }
 
 func (w *workspaceRepository) GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error) {
@@ -10170,7 +10161,6 @@ func (w *workspaceRepository) DeleteApp(ctx context.Context, appID, workspaceID 
 		`DELETE FROM workspace_app_submission_links WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_submissions WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_sessions WHERE app_id IN (` + app + `)`,
-		`DELETE FROM workspace_app_members WHERE app_id IN (` + app + `)`,
 		`DELETE FROM workspace_app_section_fields WHERE section_id IN (` + sections + `)`,
 		`DELETE FROM workspace_app_sections WHERE app_id IN (SELECT id FROM workspace_apps WHERE id = ? AND workspace_id = ?)`,
 	} {

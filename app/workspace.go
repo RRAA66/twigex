@@ -462,21 +462,6 @@ func (a *App) removeProjectWorkspaceMember(workspaceID, memberID string) (bool, 
 		return false, model.NewAppError("workspace.member_not_found", http.StatusNotFound)
 	}
 
-	// The member is already gone, so a failure here is only logged: app
-	// access is checked against membership as well.
-	if *a.ConfigStore.Config.FeatureFlags.AppBuilder {
-		ctx, cancel := a.dbCtx(context.Background())
-		defer cancel()
-
-		if err := a.Store.Workspace.RemoveUserFromWorkspaceApps(ctx, workspaceID, memberID); err != nil {
-			tlog.Errorw("Failed to remove a former member from the workspace's apps",
-				"workspace_id", workspaceID,
-				"member_id", memberID,
-				"error", err,
-			)
-		}
-	}
-
 	return true, nil
 }
 
@@ -7619,7 +7604,6 @@ func (basicAccess) RecordLimits() map[string][]string               { return nil
 func (basicAccess) RestrictedFields(_ string) map[string]string     { return nil }
 func (basicAccess) StatusMoves(_ string) ([]model.StatusMove, bool) { return nil, false }
 func (b basicAccess) AppVisible(_ string) bool                      { return !b.perTableMode }
-func (basicAccess) AppLevel(_ string) int                           { return 0 }
 
 func (b basicAccess) CanPerformRowAction(_, workspacePerm, _ string) bool {
 	if b.perTableMode {
@@ -7644,7 +7628,6 @@ func (closedAccess) StatusMoves(_ string) ([]model.StatusMove, bool)            
 func (closedAccess) CanPerformRowAction(_, _, _ string) bool                       { return false }
 func (closedAccess) TableHasPermission(_, _ string) bool                           { return false }
 func (closedAccess) AppVisible(_ string) bool                                      { return false }
-func (closedAccess) AppLevel(_ string) int                                         { return 0 }
 
 func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAccess {
 	if in.Unread {

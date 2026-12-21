@@ -47,7 +47,7 @@ func TestUpdateAppPermissionsForRoleReplacesOnlyThatRolesRows(t *testing.T) {
 		}
 	}
 
-	next := []model.AppPermission{{ID: "new-1", AppID: "app-1", Action: "submit", Level: 2}, {ID: "new-2", AppID: "app-2", Action: "view"}}
+	next := []model.AppPermission{{ID: "new-1", AppID: "app-1", Action: "submit"}, {ID: "new-2", AppID: "app-2", Action: "view"}}
 	if err := w.UpdateAppPermissionsForRole(ctx, "role-a", "w1", next); err != nil {
 		t.Fatalf("UpdateAppPermissionsForRole: %v", err)
 	}
@@ -79,27 +79,6 @@ func TestUpdateAppPermissionsForRoleReplacesOnlyThatRolesRows(t *testing.T) {
 	}
 	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_permissions WHERE role_id = 'role-a'"); n != 2 {
 		t.Errorf("a refused update left role-a with %d permissions, want the 2 it had", n)
-	}
-}
-
-func TestUpdateAppPermissionsForRoleStoresNoLevel(t *testing.T) {
-	w := seedRoleRuleTargets(t)
-	ctx := context.Background()
-
-	if err := w.UpdateAppPermissionsForRole(ctx, "role-a", "w1", []model.AppPermission{{ID: "p1", AppID: "app-1", Action: "view", Level: 3}}); err != nil {
-		t.Fatalf("UpdateAppPermissionsForRole: %v", err)
-	}
-	if n := countRows(t, testDB, "SELECT COUNT(*) FROM workspace_app_permissions WHERE role_id = 'role-a' AND level <> 0"); n != 0 {
-		t.Errorf("%d permissions stored a level, want none", n)
-	}
-
-	mustExec(t, `UPDATE workspace_app_permissions SET level = 4 WHERE id = 'p1'`)
-	got, err := w.GetAppPermissionsForRoles(ctx, []string{"role-a"}, "w1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].Level != 0 {
-		t.Errorf("read %+v, want the stored level left unread", got)
 	}
 }
 

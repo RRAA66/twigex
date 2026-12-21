@@ -872,8 +872,6 @@ type WorkspaceStore interface {
 	// GetLinesMarks gives each table marked as lines its parent table.
 	GetLinesMarks(ctx context.Context) (map[string]string, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
-	AddAppMember(ctx context.Context, member *model.WorkspaceAppMember) error
-	RemoveUserFromWorkspaceApps(ctx context.Context, workspaceID, userID string) error
 	// visible keeps the sessions holding a row of one of its sections; nil
 	// keeps every session.
 	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error)

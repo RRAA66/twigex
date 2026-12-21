@@ -210,8 +210,6 @@ func TestUpdateRoleAppPermissions_Validates(t *testing.T) {
 		{"view", model.AppPermission{AppID: "app1", Action: "view"}, true},
 		{"app from another workspace", model.AppPermission{AppID: "other", Action: "view"}, false},
 		{"unknown action", model.AppPermission{AppID: "app1", Action: "delete_app"}, false},
-		{"a sent level is ignored", model.AppPermission{AppID: "app1", Action: "view", Level: 6}, true},
-		{"a negative level is ignored", model.AppPermission{AppID: "app1", Action: "view", Level: -1}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

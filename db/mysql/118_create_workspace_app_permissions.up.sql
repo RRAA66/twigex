@@ -4,7 +4,6 @@ CREATE TABLE IF NOT EXISTS workspace_app_permissions (
     workspace_id  VARCHAR(36)  NOT NULL,
     app_id        VARCHAR(36)  NOT NULL,
     action        VARCHAR(64)  NOT NULL,
-    level         TINYINT      NOT NULL DEFAULT 0,
     created_at    BIGINT       NOT NULL,
     updated_at    BIGINT       NOT NULL,
     PRIMARY KEY (id),
@@ -15,7 +14,3 @@ CREATE TABLE IF NOT EXISTS workspace_app_permissions (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 ALTER TABLE workspace_roles ADD COLUMN apps_custom TINYINT(1) NOT NULL DEFAULT 0;
-
-UPDATE workspace_roles
-SET apps_custom = 1
-WHERE id IN (SELECT role_id FROM workspace_app_permissions);

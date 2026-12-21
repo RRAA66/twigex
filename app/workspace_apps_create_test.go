@@ -31,10 +31,6 @@ func (f *fakeAppCreateStore) CreateApp(context.Context, *model.WorkspaceApp) err
 	return nil
 }
 
-func (f *fakeAppCreateStore) AddAppMember(context.Context, *model.WorkspaceAppMember) error {
-	return nil
-}
-
 func TestCreateWorkspaceAppRefusesATableOfAnotherWorkspace(t *testing.T) {
 	ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-foreign": "ws2"}}
 	a := exportAppTestApp(ws.fakeAppExportStore)
@@ -274,10 +270,6 @@ func (f *fakeAppNamesStore) GetApp(context.Context, string, string) (*model.Work
 
 func (f *fakeAppNamesStore) CreateApp(context.Context, *model.WorkspaceApp) error {
 	f.created = true
-	return nil
-}
-
-func (f *fakeAppNamesStore) AddAppMember(context.Context, *model.WorkspaceAppMember) error {
 	return nil
 }
 

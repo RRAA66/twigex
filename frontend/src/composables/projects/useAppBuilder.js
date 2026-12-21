@@ -183,7 +183,6 @@ function appPayload(app, workspaceId) {
             sort_order: si,
             allow_create: true,
             allow_edit: false,
-            allow_delete: false,
             columns: 1,
             display_mode: s.displayMode || "vertical",
             fields: s.fields.map((f, fi) => ({

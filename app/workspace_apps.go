@@ -69,19 +69,6 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		tlog.Errorw("Failed to create workspace app", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
 	}
-	// Not best effort: without this row nobody can open the new app.
-	owner := &model.WorkspaceAppMember{
-		ID:        model.NewID(),
-		AppID:     req.ID,
-		UserID:    user.ID,
-		CreatedAt: time.Now().Unix(),
-	}
-
-	if err := a.Store.Workspace.AddAppMember(ctx, owner); err != nil {
-		tlog.Errorw("Failed to add creator as app owner", "app_id", req.ID, "user_id", user.ID, "error", err)
-		return nil, model.NewAppError("workspace.app_create_failed", http.StatusInternalServerError)
-	}
-
 	a.convertSavedAppLines(ctx, req.ID, user)
 
 	return &req, nil

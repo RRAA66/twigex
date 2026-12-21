@@ -36,9 +36,6 @@ type WorkspaceAccess interface {
 	CanPerformRowAction(tableID, workspacePerm, tableAction string) bool
 	TableHasPermission(tableID, action string) bool
 	AppVisible(appID string) bool
-	// AppLevel is not read here any more; the enterprise module still
-	// implements it and tests it through this interface.
-	AppLevel(appID string) int
 }
 
 type WorkspaceRoles interface {

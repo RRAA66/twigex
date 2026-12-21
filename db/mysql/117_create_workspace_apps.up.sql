@@ -27,11 +27,9 @@ CREATE TABLE IF NOT EXISTS workspace_app_sections (
     sort_order           INT          NOT NULL DEFAULT 0,
     allow_create         TINYINT(1)   NOT NULL DEFAULT 1,
     allow_edit           TINYINT(1)   NOT NULL DEFAULT 0,
-    allow_delete         TINYINT(1)   NOT NULL DEFAULT 0,
     columns              TINYINT      NOT NULL DEFAULT 1,
     created_at           BIGINT(20)   NOT NULL DEFAULT 0,
     workspace_id         VARCHAR(36)  NOT NULL DEFAULT '',
-    perm_level           TINYINT      NOT NULL DEFAULT 0,
     display_mode         VARCHAR(20)  NOT NULL DEFAULT 'vertical',
     PRIMARY KEY (id),
     KEY idx_app_sections_app (app_id)
@@ -51,19 +49,9 @@ CREATE TABLE IF NOT EXISTS workspace_app_section_fields (
     table_column     TINYINT(1)   NOT NULL DEFAULT 1,
     visibility_rule  LONGTEXT     NULL,
     column_width     INT          NULL,
+    default_value    VARCHAR(50)  NOT NULL DEFAULT '',
     PRIMARY KEY (id),
     KEY idx_section_fields_section (section_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
-CREATE TABLE IF NOT EXISTS workspace_app_members (
-    id                    VARCHAR(36)  NOT NULL,
-    app_id                VARCHAR(36)  NOT NULL,
-    user_id               VARCHAR(36)  NOT NULL,
-    max_perm_level        TINYINT      NOT NULL DEFAULT 0,
-    created_at            BIGINT(20)   NOT NULL DEFAULT 0,
-    PRIMARY KEY (id),
-    UNIQUE KEY uq_app_member (app_id, user_id),
-    KEY idx_app_members_app (app_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS workspace_app_sessions (
@@ -73,7 +61,8 @@ CREATE TABLE IF NOT EXISTS workspace_app_sessions (
     submitted_at   BIGINT(20)   NOT NULL DEFAULT 0,
     submitter_info JSON,
     PRIMARY KEY (id),
-    KEY idx_app_sessions_app (app_id)
+    KEY idx_app_sessions_app (app_id),
+    KEY idx_app_sessions_app_submitted (app_id, submitted_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS workspace_app_submissions (
@@ -89,7 +78,8 @@ CREATE TABLE IF NOT EXISTS workspace_app_submissions (
     PRIMARY KEY (id),
     KEY idx_app_submissions_session (session_id),
     KEY idx_app_submissions_app (app_id),
-    KEY idx_app_submissions_section (section_id)
+    KEY idx_app_submissions_section (section_id),
+    KEY idx_app_submissions_task (task_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS workspace_app_submission_links (
@@ -107,3 +97,16 @@ CREATE TABLE IF NOT EXISTS workspace_app_submission_links (
     KEY idx_app_sub_links_record  (record_id),
     KEY idx_app_sub_links_section (section_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+UPDATE workspace_roles
+SET permissions = TRIM(CONCAT(COALESCE(permissions, ''), ' create_app'))
+WHERE name = 'admin'
+  AND CONCAT(' ', COALESCE(permissions, ''), ' ') NOT LIKE '% create_app %';
+UPDATE workspace_roles
+SET permissions = TRIM(CONCAT(COALESCE(permissions, ''), ' update_app'))
+WHERE name = 'admin'
+  AND CONCAT(' ', COALESCE(permissions, ''), ' ') NOT LIKE '% update_app %';
+UPDATE workspace_roles
+SET permissions = TRIM(CONCAT(COALESCE(permissions, ''), ' delete_app'))
+WHERE name = 'admin'
+  AND CONCAT(' ', COALESCE(permissions, ''), ' ') NOT LIKE '% delete_app %';

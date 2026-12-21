@@ -8,30 +8,9 @@ import (
 	"testing"
 )
 
-func TestRemoveUserFromWorkspaceAppsKeepsOtherWorkspacesAndUsers(t *testing.T) {
+func TestDeleteAppRemovesItsSessionsAndSubmissions(t *testing.T) {
 	db := requireDB(t)
-	cleanTables(t, "workspace_app_members", "workspace_apps")
-
-	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES ('app-a', 'ws-a'), ('app-b', 'ws-b')")
-	mustExec(t, `INSERT INTO workspace_app_members (id, app_id, user_id) VALUES
-		('m1', 'app-a', 'gone'), ('m2', 'app-b', 'gone'), ('m3', 'app-a', 'stays')`)
-
-	w := &workspaceRepository{Db: db}
-	if err := w.RemoveUserFromWorkspaceApps(context.Background(), "ws-a", "gone"); err != nil {
-		t.Fatalf("RemoveUserFromWorkspaceApps: %v", err)
-	}
-
-	if n := countRows(t, db, "SELECT COUNT(*) FROM workspace_app_members WHERE id IN ('m2', 'm3')"); n != 2 {
-		t.Errorf("want the other workspace's and the other user's rows kept, got %d of 2", n)
-	}
-	if n := countRows(t, db, "SELECT COUNT(*) FROM workspace_app_members WHERE id = 'm1'"); n != 0 {
-		t.Errorf("want the removed member's row gone, got %d", n)
-	}
-}
-
-func TestDeleteAppRemovesItsSessionsSubmissionsAndMembers(t *testing.T) {
-	db := requireDB(t)
-	tables := []string{"workspace_app_submission_links", "workspace_app_submissions", "workspace_app_sessions", "workspace_app_members"}
+	tables := []string{"workspace_app_submission_links", "workspace_app_submissions", "workspace_app_sessions"}
 	cleanTables(t, append(tables, "workspace_apps")...)
 
 	mustExec(t, "INSERT INTO workspace_apps (id, workspace_id) VALUES ('app-a', 'ws-a'), ('app-b', 'ws-b')")
@@ -39,7 +18,6 @@ func TestDeleteAppRemovesItsSessionsSubmissionsAndMembers(t *testing.T) {
 		mustExec(t, "INSERT INTO workspace_app_sessions (id, app_id) VALUES (?, ?)", "s-"+app, app)
 		mustExec(t, "INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id) VALUES (?, ?, ?, 'sec')", "sub-"+app, "s-"+app, app)
 		mustExec(t, "INSERT INTO workspace_app_submission_links (id, session_id, app_id) VALUES (?, ?, ?)", "l-"+app, "s-"+app, app)
-		mustExec(t, "INSERT INTO workspace_app_members (id, app_id, user_id) VALUES (?, ?, 'u1')", "m-"+app, app)
 	}
 
 	w := &workspaceRepository{Db: db}
