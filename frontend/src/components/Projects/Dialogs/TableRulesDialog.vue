@@ -388,20 +388,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </button>
                 </div>
             </section>
-
-            <section v-if="moved?.conflicts?.length" class="space-y-2" data-test="from-apps">
-                <h4 class="font-semibold text-gray-900">
-                    {{ t("projects.table_rules.from_apps_heading") }}
-                </h4>
-                <p class="text-xs text-gray-500">{{ t("projects.table_rules.from_apps_hint") }}</p>
-                <ul class="ml-4 list-disc text-xs">
-                    <li v-for="(c, i) in moved.conflicts" :key="i">
-                        {{ t(`projects.table_rules.moved_kind.${c.kind}`) }}: {{ c.summary }} ·
-                        {{ t("projects.table_rules.from_app", { app: c.app, section: c.section }) }}
-                        · {{ t(`projects.table_rules.moved_reason.${c.reason}`) }}
-                    </li>
-                </ul>
-            </section>
         </div>
         <BaseSpinner v-else />
     </FormDialog>
@@ -475,7 +461,6 @@ const unplaced = computed(() =>
 );
 const busy = computed(() => checking.value || converting.value || saving.value);
 const marked = computed(() => !!view.value?.rules.lines_of_table_id);
-const moved = computed(() => view.value?.rules.rules?.from_apps || null);
 const chosenLink = computed(() =>
     marked.value ? view.value.rules.lines_link_field : linkField.value,
 );

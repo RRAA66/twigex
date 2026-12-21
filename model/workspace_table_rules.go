@@ -49,35 +49,6 @@ type WorkspaceTableRules struct {
 	UpdatedAt   int64                `json:"updated_at"`
 }
 
-// AppSectionRules are the rules an app section kept itself before its table
-// kept them, as an older schema's columns hold them.
-type AppSectionRules struct {
-	SectionID   string
-	SectionName string
-	SectionType string
-	AppName     string
-	WorkspaceID string
-	TableID     string
-	// NameFillSectionID is "" when the section names no row; the section of
-	// NameFillTableID names it from NameFillField.
-	NameFillSectionID string
-	NameFillTableID   string
-	NameFillField     string
-	AutoNumber        *TableAutoNumber
-	FetchFrom         []TableFetchRule
-	Totals            []AppSectionTotal
-}
-
-// AppSectionTotal is a section's total over the rows of SourceTableID that
-// a section of SourceType adds.
-type AppSectionTotal struct {
-	TargetField   string
-	SourceTableID string
-	SourceType    string
-	SourceField   string
-	Op            string
-}
-
 // AppLinePair is a table an app adds lines to, from a repeating section, and
 // the table its form section adds their parent to.
 type AppLinePair struct {
@@ -96,9 +67,6 @@ type TableRules struct {
 	FetchFrom  []TableFetchRule `json:"fetch_from,omitempty"`
 	SetFields  []TableSetField  `json:"set_fields,omitempty"`
 	NameFrom   *TableNameFrom   `json:"name_from,omitempty"`
-	// FromApps is what moving the apps' section rules to the table found;
-	// a save of the rules keeps it.
-	FromApps *AppRulesMove `json:"from_apps,omitempty"`
 }
 
 // TableNameFrom names a row that has no name after Field, or after the name
@@ -106,35 +74,6 @@ type TableRules struct {
 type TableNameFrom struct {
 	Field string `json:"field"`
 }
-
-// AppRulesMove is when the rules apps kept on their sections moved to the
-// table, and the ones that did not.
-type AppRulesMove struct {
-	MovedAt   int64              `json:"moved_at"`
-	Conflicts []AppRulesConflict `json:"conflicts,omitempty"`
-}
-
-// AppRulesConflict is an app section's rule the move left out, and why:
-// AppRulesDiffer, AppRulesTableKept, AppRulesNotLines or
-// AppRulesOtherSection.
-type AppRulesConflict struct {
-	Kind    string `json:"kind"`
-	App     string `json:"app"`
-	Section string `json:"section"`
-	Summary string `json:"summary"`
-	Reason  string `json:"reason"`
-}
-
-const (
-	// AppRulesDiffer: apps differ on the rule and the table had none.
-	AppRulesDiffer = "differ"
-	// AppRulesTableKept: the table already had its own rule.
-	AppRulesTableKept = "table_kept"
-	// AppRulesNotLines: a total over rows that could not be made lines.
-	AppRulesNotLines = "not_lines"
-	// AppRulesOtherSection: a name filled from another section's row.
-	AppRulesOtherSection = "other_section"
-)
 
 // TableSetField sets a built-in date of every row, its start or due date,
 // to the day Formula gives.

@@ -84,38 +84,6 @@ describe("TableRulesDialog", () => {
         expect(text).toContain("INV-1: total 5 → 7");
     });
 
-    it("lists the app rules the move to the table left out, and why", async () => {
-        const conflict = (kind, app, summary, reason) => ({
-            kind,
-            app,
-            section: "Invoice",
-            summary,
-            reason,
-        });
-        const w = await mountDialog({
-            rules: {
-                table_id: "inv",
-                rules: {
-                    from_apps: {
-                        moved_at: 1764720000,
-                        conflicts: [
-                            conflict("totals", "Sales", "Total ← SUM(Price)", "differ"),
-                            conflict("auto_number", "Quick sale", "Number: Q-0001", "table_kept"),
-                        ],
-                    },
-                },
-            },
-            lines_tables: [],
-            link_fields: [],
-        });
-        const list = w.find("[data-test='from-apps']").text();
-
-        expect(list).toMatch(
-            /Total: Total ← SUM\(Price\)\s*·\s*From app Sales, section Invoice\s*·\s*apps differ/,
-        );
-        expect(list).toMatch(/Numbering: Number: Q-0001 .*the table's own rule is kept/);
-    });
-
     it("saves a name taken from a field of a table without lines", async () => {
         appService.getTableFieldsForApp.mockResolvedValue({
             data: [{ name: "number", display_name: "Number", field_type: "text" }],

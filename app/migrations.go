@@ -4,8 +4,6 @@
 package app
 
 import (
-	"context"
-
 	"github.com/twigex/twigex/tlog"
 )
 
@@ -43,9 +41,6 @@ var appMigrations = []appMigration{
 		}
 
 		return err
-	}},
-	{name: "app_section_fields_of_deleted_columns", run: func(a *App) error {
-		return a.Store.Workspace.DeleteSectionFieldsOfDeletedColumns(context.Background())
 	}},
 }
 

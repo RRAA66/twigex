@@ -190,7 +190,6 @@ func (a *App) SaveTableRules(ctx context.Context, workspaceID, tableID string, r
 		return nil, appErr
 	}
 
-	rules.FromApps = view.Rules.Rules.FromApps
 	view.Rules.Rules = rules
 	if err := a.Store.Workspace.SaveTableRuleSet(ctx, view.Rules); err != nil {
 		tlog.Errorw("Failed to save a table's rules", "table_id", tableID, "error", err)

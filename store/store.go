@@ -843,9 +843,6 @@ type WorkspaceStore interface {
 	CountLines(ctx context.Context, tableID string) (model.LinesNow, error)
 	// BackfillLinePositionDates gives places without their parent's date one.
 	BackfillLinePositionDates(ctx context.Context) error
-	// DeleteSectionFieldsOfDeletedColumns removes app section fields whose
-	// column is gone.
-	DeleteSectionFieldsOfDeletedColumns(ctx context.Context) error
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	TypedColumns(ctx context.Context, tableName string) (map[string]bool, error)
 	EnsureTypedColumns(ctx context.Context, tableName string, fields []string) error
@@ -865,12 +862,6 @@ type WorkspaceStore interface {
 	GetCalculatedTableIDs(ctx context.Context) ([]string, error)
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
-	// GetSectionRulesPage reads the rules app sections kept themselves, of up
-	// to limit sections after the section id after; none once an update has
-	// dropped their columns.
-	GetSectionRulesPage(ctx context.Context, after string, limit int) ([]model.AppSectionRules, error)
-	// GetLinesMarks gives each table marked as lines its parent table.
-	GetLinesMarks(ctx context.Context) (map[string]string, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
 	// visible keeps the sessions holding a row of one of its sections; nil
 	// keeps every session.

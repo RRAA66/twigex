@@ -164,7 +164,7 @@ func TestDeleteTableFieldChecksTheLinkedFieldItTakes(t *testing.T) {
 	}
 }
 
-func TestAppSkipsAndCleansFieldsOfDeletedColumns(t *testing.T) {
+func TestAppSkipsFieldsOfDeletedColumns(t *testing.T) {
 	seedAppSectionTable(t)
 	w := &workspaceRepository{Db: testDB}
 	ctx := context.Background()
@@ -191,29 +191,6 @@ func TestAppSkipsAndCleansFieldsOfDeletedColumns(t *testing.T) {
 	}
 	if got := names(); slices.Contains(got, "gone") || !slices.Contains(got, "live") || !slices.Contains(got, "name") {
 		t.Errorf("app fields %v, want the deleted column left out", got)
-	}
-
-	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at)
-		VALUES ('f-old', 'w1', 't-sec', 'old', 'Old', 'text', 1, NULL)`)
-	mustExec(t, `INSERT INTO workspace_app_section_fields (id, section_id, header_name, sort_order)
-		SELECT 'sf-old', id, 'old', 7 FROM workspace_app_sections WHERE app_id = 'app-sec'`)
-
-	if err := w.DeleteSectionFieldsOfDeletedColumns(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var left []string
-	rows, err := testDB.Query("SELECT header_name FROM workspace_app_section_fields ORDER BY header_name")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var n string
-		_ = rows.Scan(&n)
-		left = append(left, n)
-	}
-	if !slices.Equal(left, []string{"live", "name", "old"}) {
-		t.Errorf("section fields left %v, want live, name and old, a live field of an old install with no deleted_at", left)
 	}
 }
 

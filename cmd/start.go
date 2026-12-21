@@ -63,7 +63,6 @@ func startServer(cmd *cobra.Command, args []string) {
 
 	a.DoAppMigrations()
 
-	go a.MoveSectionRulesOnce()
 	go a.BackfillLinePositionDates()
 	go a.StoreRowFormulasOnce()
 	go func() {

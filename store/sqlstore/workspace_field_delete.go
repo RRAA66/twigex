@@ -266,43 +266,6 @@ func dropColumnFromVisibilityTx(ctx context.Context, tx *sql.Tx, c tableColumn) 
 	return nil
 }
 
-// DeleteSectionFieldsOfDeletedColumns removes the section fields left behind
-// by columns deleted before a delete took them out of the apps.
-func (w *workspaceRepository) DeleteSectionFieldsOfDeletedColumns(ctx context.Context) error {
-	rows, err := w.Db.QueryContext(ctx, `SELECT sf.id, s.table_id, sf.header_name FROM workspace_app_section_fields sf
-		JOIN workspace_app_sections s ON s.id = sf.section_id
-		WHERE NOT EXISTS (SELECT 1 FROM workspace_fields wf WHERE wf.table_id = s.table_id AND wf.field_name = sf.header_name AND COALESCE(wf.deleted_at, 0) = 0)`)
-	if err != nil {
-		return err
-	}
-
-	var stray []any
-	for rows.Next() {
-		var id, tableID, name string
-		if err := rows.Scan(&id, &tableID, &name); err != nil {
-			rows.Close()
-			return err
-		}
-
-		if model.SystemFieldData(tableID, name) == nil {
-			stray = append(stray, id)
-		}
-	}
-
-	rows.Close()
-	if err := rows.Err(); err != nil || len(stray) == 0 {
-		return err
-	}
-
-	for chunk := range slices.Chunk(stray, lineBatch) {
-		if _, err := w.Db.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE id IN (`+sqlPlaceholders(len(chunk))+`)`, chunk...); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 // readsFieldRef is whether an expression reads the field as [name], so that
 // a field whose name is part of a longer one's is not counted.
 func readsFieldRef(source, name string) bool {
