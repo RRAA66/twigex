@@ -156,6 +156,15 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     {{ option.name }}
                                 </label>
                             </div>
+                            <div v-else-if="linkedTableId" class="mt-2">
+                                <FormLinkedPicker
+                                    :id="`${id}-to`"
+                                    multiple
+                                    :model-value="linkedPicked"
+                                    :loader="loadLinkedRows"
+                                    @update:model-value="pickLinked"
+                                />
+                            </div>
                             <input
                                 v-else
                                 :id="`${id}-to`"
@@ -416,6 +425,8 @@ import BaseSelect from "@/components/BaseSelect.vue";
 import SectionCard from "@/components/SectionCard.vue";
 import FilterBuilder from "@/components/Projects/Filters/FilterBuilder.vue";
 import MessageContent from "@/components/Chat/Messages/MessageContent.vue";
+import FormLinkedPicker from "@/components/Projects/Form/FormLinkedPicker.vue";
+import { formRowsLoader } from "@/composables/projects/formRowsLoader";
 import automationService from "@/services/automationService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
@@ -457,7 +468,7 @@ const channelQuery = ref("");
 const channelResults = ref([]);
 const channelsOpen = ref(false);
 const statusOptions = ref([]);
-const linkedOptions = ref([]);
+const linkedPicked = ref([]);
 const filterReady = ref(false);
 const filterKey = ref(0);
 const rowQuery = ref("");
@@ -506,11 +517,15 @@ const triggerHeader = computed(() =>
     headers.value.find((h) => h.name === draft.trigger_config.field),
 );
 
-const valueOptions = computed(() => {
-    if (triggerHeader.value?.header_usage === "status") return statusOptions.value;
+const valueOptions = computed(() =>
+    triggerHeader.value?.header_usage === "status" ? statusOptions.value : [],
+);
 
-    return triggerHeader.value?.linked_id ? linkedOptions.value : [];
-});
+const linkedTableId = computed(() =>
+    triggerHeader.value?.header_usage === "status" ? "" : triggerHeader.value?.linked_id || "",
+);
+
+const loadLinkedRows = computed(() => formRowsLoader(props.workspaceId, linkedTableId.value));
 
 const insertItems = computed(() => [
     ...headers.value.map((h) => ({ label: fieldLabel(h), token: `{{${fieldLabel(h)}}}` })),
@@ -530,6 +545,7 @@ function setTriggerField(field) {
 
     draft.trigger_config.field = field;
     draft.trigger_config.to = [];
+    linkedPicked.value = [];
 }
 
 function setTypedValues(text) {
@@ -561,22 +577,26 @@ async function loadTable() {
     filterReady.value = true;
 }
 
-async function loadLinkedOptions() {
-    linkedOptions.value = [];
-    const header = triggerHeader.value;
+function pickLinked(items) {
+    linkedPicked.value = items;
+    draft.trigger_config.to = items.map((item) => item.id);
+}
 
-    if (!header?.linked_id || header.header_usage === "status") return;
+async function loadLinkedPicked() {
+    linkedPicked.value = [];
+    const ids = draft.trigger_config.to || [];
+
+    if (!linkedTableId.value || !ids.length) return;
 
     try {
         const res = await workspaceService.getLinkedRecordsLite(
             props.workspaceId,
-            header.linked_id,
-            {
-                limit: 50,
-            },
+            linkedTableId.value,
+            { ids: ids.join(",") },
         );
+        const names = new Map((res.data || []).map((item) => [String(item.id), item.name]));
 
-        linkedOptions.value = (res.data || []).map((item) => ({ id: item.id, name: item.name }));
+        linkedPicked.value = ids.map((value) => ({ id: value, name: names.get(value) || value }));
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     }
@@ -764,7 +784,7 @@ async function runTest() {
 }
 
 watch(() => draft.scope_id, loadTable);
-watch(triggerHeader, loadLinkedOptions);
+watch(linkedTableId, loadLinkedPicked);
 watch(
     () => props.tables.length,
     () => {
@@ -774,7 +794,7 @@ watch(
 
 onMounted(async () => {
     loadTable();
-    loadLinkedOptions();
+    loadLinkedPicked();
     searchRows();
 
     const res = await automationService.channels(props.workspaceId, "").catch(() => null);

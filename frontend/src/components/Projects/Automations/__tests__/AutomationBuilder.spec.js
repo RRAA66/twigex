@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import automationService from "@/services/automationService";
+import workspaceService from "@/services/workspaceService";
 import AutomationBuilder from "@/components/Projects/Automations/AutomationBuilder.vue";
 
 vi.mock("@/services/automationService", () => ({
@@ -118,6 +119,49 @@ describe("AutomationBuilder", () => {
 
         expect(automationService.save).toHaveBeenCalledTimes(1);
         expect(automationService.setState).toHaveBeenCalledWith("w1", "a1", "on");
+        wrapper.unmount();
+    });
+
+    it("picks the linked values with the searching, paging picker and shows the saved ones by name", async () => {
+        workspaceService.getLinkedRecordsLite.mockImplementation((ws, table, params) =>
+            Promise.resolve({
+                data: params.ids ? [{ id: "c7", name: "Acme" }] : [{ id: "c9", name: "Zeta" }],
+            }),
+        );
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        const picker = wrapper.findComponent(".linked-picker");
+
+        expect(picker.text()).toBe("Acme");
+        expect(workspaceService.getLinkedRecordsLite).toHaveBeenCalledWith("w1", "t2", {
+            ids: "c7",
+        });
+
+        const page = await picker.props("loader")({ page: 2, limit: 50, search: "ze" });
+
+        expect(workspaceService.getLinkedRecordsLite).toHaveBeenLastCalledWith("w1", "t2", {
+            q: "ze",
+            limit: 51,
+            offset: 50,
+        });
+        expect(page.items).toEqual([{ id: "c9", name: "Zeta", color: undefined }]);
+
+        picker.vm.$emit("update:modelValue", [
+            { id: "c7", name: "Acme" },
+            { id: "c9", name: "Zeta" },
+        ]);
+        automationService.check.mockResolvedValue({ data: { warnings: [] } });
+        automationService.save.mockResolvedValue({ data: automation() });
+        automationService.setState.mockResolvedValue({ data: automation({ state: "on" }) });
+        await turnOnButton(wrapper).trigger("click");
+        await flushPromises();
+
+        expect(automationService.save.mock.calls[0][1].trigger_config).toEqual({
+            field: "f_customer",
+            to: ["c7", "c9"],
+        });
         wrapper.unmount();
     });
 });
