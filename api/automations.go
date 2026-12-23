@@ -16,6 +16,7 @@ func (a *API) initAutomations() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations", a.saveAutomation).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/channels", a.automationChannels).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/test", a.testAutomation).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/check", a.checkAutomation).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}", a.getAutomation).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}", a.saveAutomation).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}", a.deleteAutomation).Methods("DELETE")
@@ -88,6 +89,27 @@ func (a *API) saveAutomation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, saved)
+}
+
+func (a *API) checkAutomation(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var in model.Automation
+	if !decodeBody(w, r, &in) {
+		return
+	}
+
+	warnings, appErr := a.app.CheckAutomation(r.Context(), mux.Vars(r)["id"], in, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]any{"warnings": warnings})
 }
 
 func (a *API) setAutomationState(w http.ResponseWriter, r *http.Request) {

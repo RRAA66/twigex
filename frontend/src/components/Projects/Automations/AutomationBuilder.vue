@@ -662,17 +662,26 @@ function applySaved(saved) {
     Object.assign(draft, { warnings: [] }, saved);
 }
 
-function warnedTurnOn() {
-    if (!warningTexts.value.length) return true;
+async function warnedTurnOn() {
+    try {
+        const res = await automationService.check(props.workspaceId, payload());
+        const texts = automationWarningTexts(res.data.warnings);
 
-    return window.confirm(
-        [...warningTexts.value, t.value("projects.automations.turn_on_confirm")].join("\n\n"),
-    );
+        if (!texts.length) return true;
+
+        return window.confirm(
+            [...texts, t.value("projects.automations.turn_on_confirm")].join("\n\n"),
+        );
+    } catch (error) {
+        useAlertStore().showError(extractErrorMessage(error));
+
+        return false;
+    }
 }
 
 async function toggleState() {
+    if (draft.state !== "on" && !(await warnedTurnOn())) return;
     if (draft.state !== "on" && !(await save())) return;
-    if (draft.state !== "on" && !warnedTurnOn()) return;
 
     saving.value = true;
 

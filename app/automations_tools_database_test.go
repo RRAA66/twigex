@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -590,6 +591,48 @@ func TestSavingBlocksUnknownFieldsAndWarnsOfTheSameAutomationTwice(t *testing.T)
 		return w.Code == model.AutomationWarnDuplicate && w.Name == first.Name
 	}) {
 		t.Errorf("warnings %+v, want one naming the automation it repeats", saved.Warnings)
+	}
+}
+
+// Turning on asks about warnings before anything is saved, so a check
+// gives them, and refuses what saving would, without saving.
+func TestCheckingAnAutomationGivesItsWarningsWithoutSavingIt(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	first := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+
+	twin := *first
+	twin.ID = ""
+	twin.Name = "Twin"
+	warnings, appErr := s.a.CheckAutomation(ctx, s.ws, twin, s.boss)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if len(warnings) != 1 || warnings[0].Code != model.AutomationWarnDuplicate || warnings[0].Name != first.Name {
+		t.Errorf("warnings %+v, want one naming the automation it repeats", warnings)
+	}
+
+	edited := *first
+	edited.Name = "Renamed"
+	if warnings, appErr = s.a.CheckAutomation(ctx, s.ws, edited, s.boss); appErr != nil || len(warnings) != 0 {
+		t.Errorf("checking the automation itself: %+v %v, want no warning of itself", warnings, appErr)
+	}
+
+	bad := twin
+	post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: "New {{Nope}}"})
+	bad.Actions = []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}}
+	if _, appErr := s.a.CheckAutomation(ctx, s.ws, bad, s.boss); appErr == nil || appErr.ID != "automation.unknown_field" {
+		t.Errorf("checking an unknown field: %v, want automation.unknown_field", appErr)
+	}
+
+	list, err := s.a.Store.Automations.List(ctx, s.ws, s.lines, 0, 10)
+	if err != nil || list.Total != 1 || list.Items[0].Name != first.Name {
+		t.Errorf("automations after the checks: %+v %v, want only the first, unchanged", list, err)
+	}
+
+	if _, appErr := s.a.CheckAutomation(ctx, s.ws, twin, s.clerk); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("a member who may not manage automations checked one: %v, want forbidden", appErr)
 	}
 }
 

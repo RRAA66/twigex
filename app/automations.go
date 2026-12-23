@@ -132,6 +132,28 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 	return a.loadAutomationWarned(ctx, workspaceID, in.ID)
 }
 
+// CheckAutomation validates a definition, saved or not, as saving it
+// would, and gives its warnings without saving it, so they can be asked
+// about first.
+func (a *App) CheckAutomation(ctx context.Context, workspaceID string, in model.Automation, user model.User) ([]model.AutomationWarning, *model.AppError) {
+	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
+		return nil, appErr
+	}
+
+	in.WorkspaceID = workspaceID
+	if in.ID != "" {
+		if _, appErr := a.loadAutomation(ctx, workspaceID, in.ID); appErr != nil {
+			return nil, appErr
+		}
+	}
+
+	if appErr := a.validateAutomation(ctx, &in, user); appErr != nil {
+		return nil, appErr
+	}
+
+	return a.automationWarnings(ctx, &in), nil
+}
+
 func (a *App) loadAutomationWarned(ctx context.Context, workspaceID, id string) (*model.Automation, *model.AppError) {
 	found, appErr := a.loadAutomation(ctx, workspaceID, id)
 	if appErr != nil {
