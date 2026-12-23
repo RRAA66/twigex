@@ -7501,6 +7501,7 @@ func (b basicAccess) RowScopes(tableID string) []model.RowScope {
 func (basicAccess) RecordLimits() map[string][]string               { return nil }
 func (basicAccess) RestrictedFields(_ string) map[string]string     { return nil }
 func (basicAccess) StatusMoves(_ string) ([]model.StatusMove, bool) { return nil, false }
+func (b basicAccess) AppVisible(_ string) bool                      { return !b.perTableMode }
 
 func (b basicAccess) CanPerformRowAction(_, workspacePerm, _ string) bool {
 	if b.perTableMode {
@@ -7524,6 +7525,7 @@ func (closedAccess) RestrictedFields(_ string) map[string]string                
 func (closedAccess) StatusMoves(_ string) ([]model.StatusMove, bool)               { return nil, true }
 func (closedAccess) CanPerformRowAction(_, _, _ string) bool                       { return false }
 func (closedAccess) TableHasPermission(_, _ string) bool                           { return false }
+func (closedAccess) AppVisible(_ string) bool                                      { return false }
 
 func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAccess {
 	if in.Unread {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
@@ -78,6 +79,41 @@ func TestGetWorkspaceApp_MembersOnlyAppVisibleToWorkspaceMember(t *testing.T) {
 	}
 }
 
+type hideOneAppAccess struct {
+	openAccess
+	hiddenAppID string
+}
+
+func (h hideOneAppAccess) AppVisible(appID string) bool { return appID != h.hiddenAppID }
+
+// The list drops only the apps the member's roles hide, rather than denying
+// the whole request.
+func TestGetWorkspaceApps_DropsAppsHiddenByRoles(t *testing.T) {
+	ws := &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		apps: []model.WorkspaceApp{
+			{ID: "app-shown", WorkspaceID: "ws1"},
+			{ID: "app-hidden", WorkspaceID: "ws1"},
+		},
+		workspaceMembers: map[string]bool{"u1": true},
+	}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = hideOneAppRoles{hideOneAppAccess{hiddenAppID: "app-hidden"}}
+
+	apps, appErr := a.GetWorkspaceApps(context.Background(), "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(apps) != 1 || apps[0].ID != "app-shown" {
+		t.Errorf("got %+v, want only app-shown", apps)
+	}
+}
+
+type hideOneAppRoles struct{ access hideOneAppAccess }
+
+func (h hideOneAppRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess { return h.access }
+
 func TestGetWorkspaceApp_VisibleToWorkspaceMemberWithoutAppMembership(t *testing.T) {
 	ws := &fakeAppVisibilityStore{
 		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
@@ -117,6 +153,52 @@ func TestGetWorkspaceApps_IncludesEveryAppForNonAppMember(t *testing.T) {
 	}
 }
 
+type countingAppListStore struct {
+	*fakeAppVisibilityStore
+	tableReads, appPermReads, memberReads int
+}
+
+func (f *countingAppListStore) GetAllTablesBasic(string) ([]model.WorkspaceTable, error) {
+	f.tableReads++
+	return []model.WorkspaceTable{{ID: "t1"}}, nil
+}
+
+func (f *countingAppListStore) GetAppPermissionsForRoles(context.Context, []string, string) ([]model.AppPermission, error) {
+	f.appPermReads++
+	return nil, nil
+}
+
+func (f *countingAppListStore) IsMember(workspaceID, userID string) (bool, error) {
+	f.memberReads++
+	return f.fakeAppVisibilityStore.IsMember(workspaceID, userID)
+}
+
+func TestGetWorkspaceApps_ReadsAccessOnceForAllApps(t *testing.T) {
+	var apps []model.WorkspaceApp
+	for _, id := range []string{"a1", "a2", "a3", "a4"} {
+		apps = append(apps, model.WorkspaceApp{ID: id, WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{{ID: "s-" + id, WorkspaceID: "ws1", TableID: "t1"}}})
+	}
+	ws := &countingAppListStore{fakeAppVisibilityStore: &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		apps:               apps,
+		workspaceMembers:   map[string]bool{"u1": true},
+	}}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	got, appErr := a.GetWorkspaceApps(context.Background(), "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+	if len(got) != 4 || len(got[3].Sections) != 1 {
+		t.Fatalf("got %+v, want all four apps with their section", got)
+	}
+
+	if ws.tableReads != 1 || ws.appPermReads != 1 || ws.memberReads != 1 {
+		t.Errorf("read tables %d, app permissions %d and membership %d times, want once each", ws.tableReads, ws.appPermReads, ws.memberReads)
+	}
+}
+
 // Without update_app a member who may open the app gets the sections filling
 // it in needs.
 func TestGetWorkspaceApp_WithoutUpdateAppGivesWhatFillingNeeds(t *testing.T) {
@@ -137,5 +219,32 @@ func TestGetWorkspaceApp_WithoutUpdateAppGivesWhatFillingNeeds(t *testing.T) {
 	}
 	if got := sectionIDs(app); !slices.Equal(got, []string{"open", "also-open"}) {
 		t.Fatalf("sections = %v, want both", got)
+	}
+}
+
+func TestGetWorkspaceApps_LeavesOutFieldsTheRoleHides(t *testing.T) {
+	ws := &countingAppListStore{fakeAppVisibilityStore: &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		apps: []model.WorkspaceApp{{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{{
+			ID: "s1", WorkspaceID: "ws1", TableID: "t1", SectionType: "form",
+			Fields: []model.WorkspaceAppSectionField{
+				{HeaderName: "name", Label: "Name", Visible: true},
+				{HeaderName: "cost_price", Label: "Cost", Visible: true},
+			},
+		}}}},
+		workspaceMembers: map[string]bool{"u1": true},
+	}}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"cost_price": model.FieldAccessHidden}}}
+
+	apps, appErr := a.GetWorkspaceApps(context.Background(), "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetWorkspaceApps: %v", appErr)
+	}
+
+	fields := apps[0].Sections[0].Fields
+	if len(fields) != 1 || fields[0].HeaderName != "name" {
+		t.Errorf("fields = %+v, want only name", fields)
 	}
 }

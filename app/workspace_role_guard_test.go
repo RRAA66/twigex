@@ -293,6 +293,9 @@ func TestProjectRoleEditorsCannotSaveAnEntryTwice(t *testing.T) {
 		"row rules": a.UpdateRoleRowRules(ctx, projectManager, "w1", "editor", []model.RowRule{
 			{TableID: "t-here", FieldName: "client", RecordID: "acme"}, {TableID: "t-here", FieldName: "client", RecordID: "acme"},
 		}),
+		"app permissions": a.UpdateRoleAppPermissions(ctx, projectManager, "w1", "editor", []model.AppPermission{
+			{AppID: "app1", Action: "view"}, {AppID: "app1", Action: "view"},
+		}),
 	}
 
 	for name, appErr := range checks {
