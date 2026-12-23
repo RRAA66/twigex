@@ -1,0 +1,179 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package model
+
+import (
+	"context"
+	"encoding/json"
+)
+
+const (
+	AutomationStateDraft  = "draft"
+	AutomationStateOn     = "on"
+	AutomationStatePaused = "paused"
+
+	AutomationScopeTable = "table"
+
+	AutomationTriggerRowCreated   = "row.created"
+	AutomationTriggerFieldChanged = "row.field_changed"
+
+	AutomationActionChatPost = "chat.post"
+
+	AutomationEventRowCreated = "row_created"
+	AutomationEventRowUpdated = "row_updated"
+
+	AutomationEventPending = "pending"
+	AutomationEventClaimed = "claimed"
+	AutomationEventDone    = "done"
+
+	AutomationRunQueued  = "queued"
+	AutomationRunRunning = "running"
+	AutomationRunDone    = "done"
+	AutomationRunFailed  = "failed"
+	AutomationRunSkipped = "skipped"
+
+	// AutomationBatchRowID is the row of a run that covers many rows with
+	// one summary.
+	AutomationBatchRowID = "*"
+
+	AutomationBatchAbove    = 20
+	AutomationMaxDepth      = 3
+	AutomationEventMaxRows  = 1000
+	AutomationPauseFailures = 10
+)
+
+type Automation struct {
+	ID            string             `json:"id"`
+	WorkspaceID   string             `json:"workspace_id"`
+	ScopeType     string             `json:"scope_type"`
+	ScopeID       string             `json:"scope_id"`
+	Name          string             `json:"name"`
+	State         string             `json:"state"`
+	TriggerType   string             `json:"trigger_type"`
+	TriggerConfig json.RawMessage    `json:"trigger_config"`
+	Conditions    FilterPayload      `json:"conditions"`
+	Actions       []AutomationAction `json:"actions"`
+	OwnerID       string             `json:"owner_id"`
+	Version       int                `json:"version"`
+	FailuresInRow int                `json:"failures_in_row"`
+	PausedReason  string             `json:"paused_reason"`
+	CreatedBy     string             `json:"created_by"`
+	UpdatedBy     string             `json:"updated_by"`
+	CreatedAt     int64              `json:"created_at"`
+	UpdatedAt     int64              `json:"updated_at"`
+
+	TableName     string `json:"table_name,omitempty"`
+	OwnerName     string `json:"owner_name,omitempty"`
+	LastRunStatus string `json:"last_run_status,omitempty"`
+	LastRunAt     int64  `json:"last_run_at,omitempty"`
+	Runs24h       int    `json:"runs_24h"`
+	Failed24h     int    `json:"failed_24h"`
+}
+
+type AutomationAction struct {
+	Type   string          `json:"type"`
+	Config json.RawMessage `json:"config"`
+}
+
+// AutomationFieldChange is the config of the "field changes to" trigger.
+type AutomationFieldChange struct {
+	Field string   `json:"field"`
+	To    []string `json:"to"`
+}
+
+type AutomationChatPost struct {
+	ChannelID string `json:"channel_id"`
+	Template  string `json:"template"`
+}
+
+type AutomationList struct {
+	Items []Automation `json:"items"`
+	Total int          `json:"total"`
+}
+
+type AutomationChange struct {
+	Old any `json:"old"`
+	New any `json:"new"`
+}
+
+type AutomationEvent struct {
+	ID          string                                 `json:"id"`
+	WorkspaceID string                                 `json:"workspace_id"`
+	TableID     string                                 `json:"table_id"`
+	Kind        string                                 `json:"kind"`
+	RowIDs      []string                               `json:"row_ids"`
+	Changes     map[string]map[string]AutomationChange `json:"changes"`
+	ActorID     string                                 `json:"actor_id"`
+	OriginRunID string                                 `json:"origin_run_id"`
+	Depth       int                                    `json:"depth"`
+	Status      string                                 `json:"status"`
+	CreatedAt   int64                                  `json:"created_at"`
+}
+
+type AutomationStep struct {
+	Type   string `json:"type"`
+	Status string `json:"status"`
+	Output string `json:"output,omitempty"`
+	Error  string `json:"error,omitempty"`
+	DoneAt int64  `json:"done_at,omitempty"`
+}
+
+type AutomationRun struct {
+	ID                string           `json:"id"`
+	AutomationID      string           `json:"automation_id"`
+	WorkspaceID       string           `json:"workspace_id"`
+	AutomationVersion int              `json:"automation_version"`
+	EventID           string           `json:"event_id"`
+	RowID             string           `json:"row_id"`
+	RowIDs            []string         `json:"row_ids"`
+	RowsCount         int              `json:"rows_count"`
+	Status            string           `json:"status"`
+	Attempt           int              `json:"attempt"`
+	NextAt            int64            `json:"next_at"`
+	Steps             []AutomationStep `json:"steps"`
+	Error             string           `json:"error"`
+	Depth             int              `json:"depth"`
+	CreatedAt         int64            `json:"created_at"`
+	StartedAt         int64            `json:"started_at"`
+	FinishedAt        int64            `json:"finished_at"`
+
+	RowName string `json:"row_name,omitempty"`
+}
+
+type AutomationRunList struct {
+	Items []AutomationRun `json:"items"`
+	Total int             `json:"total"`
+}
+
+// AutomationTest is a dry run of an automation, saved or not, on one row.
+type AutomationTest struct {
+	Automation Automation `json:"automation"`
+	RowID      string     `json:"row_id"`
+}
+
+type AutomationTestResult struct {
+	ConditionsMet  bool     `json:"conditions_met"`
+	Message        string   `json:"message"`
+	MembersChecked int      `json:"members_checked"`
+	Blocked        []string `json:"blocked"`
+	Error          string   `json:"error,omitempty"`
+}
+
+// AutomationOrigin marks the saves an automation's run makes, so their
+// events carry the run and how deep the chain of runs is.
+type AutomationOrigin struct {
+	RunID string
+	Depth int
+}
+
+type automationOriginKey struct{}
+
+func WithAutomationOrigin(ctx context.Context, origin AutomationOrigin) context.Context {
+	return context.WithValue(ctx, automationOriginKey{}, origin)
+}
+
+func AutomationOriginFrom(ctx context.Context) AutomationOrigin {
+	origin, _ := ctx.Value(automationOriginKey{}).(AutomationOrigin)
+	return origin
+}

@@ -149,6 +149,8 @@ type docSave struct {
 	// read each other through stored calculations may never settle, so the
 	// chain stops at model.MaxDocumentDepth.
 	depth int
+	// auto collects what the save gives the workspace's automations.
+	auto *autoCapture
 }
 
 type rowKey struct{ tableID, id string }
@@ -166,6 +168,7 @@ func (w *workspaceRepository) newDocSave() *docSave {
 		history: map[rowKey]*model.RowChanges{},
 		readers: map[string]map[string]bool{},
 		holders: map[string][]rollupHolder{},
+		auto:    newAutoCapture(),
 	}
 }
 
@@ -379,6 +382,10 @@ func (d *docSave) touch(ctx context.Context, q querier, tableID, rowID string, f
 		return err
 	}
 
+	if err := d.auto.note(ctx, q, tableID, rowID, d.added[tableID+"/"+rowID], fields); err != nil {
+		return err
+	}
+
 	t, err := d.table(ctx, q, tableID)
 	if err != nil || t == nil {
 		return err
@@ -556,6 +563,10 @@ func (w *workspaceRepository) RefreshReaders(ctx context.Context, tableID string
 // remember keeps a row as it is before the caller writes it, so its history
 // shows the old values; nothing when no history is kept.
 func (d *docSave) remember(ctx context.Context, tx *sql.Tx, tableID, rowID string) error {
+	if err := d.auto.remember(ctx, tx, d.w, tableID, rowID); err != nil {
+		return err
+	}
+
 	t, err := d.table(ctx, tx, tableID)
 	if err != nil || t == nil || t.onlyStores() || d.by == "" {
 		return err
@@ -587,6 +598,10 @@ func (d *docSave) finishTx(ctx context.Context, tx *sql.Tx) error {
 	for range model.MaxDocumentDepth {
 		if len(work) == 0 {
 			if err := d.storeReadersTx(ctx, tx); err != nil {
+				return err
+			}
+
+			if err := d.auto.writeTx(ctx, tx, d.w); err != nil {
 				return err
 			}
 
@@ -1420,6 +1435,7 @@ func (w *workspaceRepository) storeAgainTx(ctx context.Context, tx *sql.Tx, tabl
 	d := w.newDocSave()
 	d.skipClosed = true
 	d.depth = depth
+	d.auto.off = true
 	if err := d.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
 		return err
 	}

@@ -1,0 +1,23 @@
+CREATE TABLE IF NOT EXISTS workspace_automation_runs (
+    id                  VARCHAR(36) NOT NULL,
+    automation_id       VARCHAR(36) NOT NULL,
+    workspace_id        VARCHAR(36) NOT NULL,
+    automation_version  INT         NOT NULL,
+    event_id            VARCHAR(36) NOT NULL,
+    row_id              VARCHAR(36) NOT NULL DEFAULT '',
+    row_ids             JSON        NULL,
+    rows_count          INT         NOT NULL DEFAULT 1,
+    status              VARCHAR(16) NOT NULL,
+    attempt             INT         NOT NULL DEFAULT 0,
+    next_at             BIGINT      NOT NULL DEFAULT 0,
+    steps               JSON        NULL,
+    error               TEXT        NULL,
+    depth               INT         NOT NULL DEFAULT 0,
+    created_at          BIGINT      NOT NULL DEFAULT 0,
+    started_at          BIGINT      NOT NULL DEFAULT 0,
+    finished_at         BIGINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_automation_run (automation_id, event_id, row_id),
+    KEY idx_automation_runs_list (automation_id, created_at),
+    KEY idx_automation_runs_due (status, next_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -28,6 +28,7 @@ func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppS
 	defer tx.Rollback()
 
 	doc := w.newDocSave()
+	doc.auto.actor = s.Session.SubmittedBy
 	for _, row := range s.Rows {
 		if err := w.createAppRowTx(ctx, tx, row, doc); err != nil {
 			return err

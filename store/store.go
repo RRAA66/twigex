@@ -44,6 +44,7 @@ type Store struct {
 	Groups         GroupStore
 	Graph          GraphStore
 	Agents         AgentStore
+	Automations    AutomationStore
 }
 
 const (
@@ -195,6 +196,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 
 		graph := sqlstore.NewGraphRepository(db)
 		agents := sqlstore.NewAgentRepository(db)
+		automations := sqlstore.NewAutomationRepository(db)
 
 		return &Store{
 			DB:             db,
@@ -222,6 +224,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 			Groups:         groups,
 			Graph:          graph,
 			Agents:         agents,
+			Automations:    automations,
 		}, nil
 	}
 
@@ -890,6 +893,26 @@ type UploadSessionStore interface {
 	UpdateStatus(id string, status model.UploadSessionStatus, now int64) error
 
 	Delete(id string) error
+}
+
+type AutomationStore interface {
+	Create(ctx context.Context, a *model.Automation) error
+	Update(ctx context.Context, a *model.Automation) error
+	Get(ctx context.Context, workspaceID, id string) (*model.Automation, error)
+	List(ctx context.Context, workspaceID, tableID string, offset, limit int) (*model.AutomationList, error)
+	SetState(ctx context.Context, id, state, reason, by string) error
+	Delete(ctx context.Context, id, by string) error
+	CountFailure(ctx context.Context, id string, failed bool) (int, error)
+	ActiveForTable(ctx context.Context, tableID string) ([]model.Automation, error)
+	ClaimEvent(ctx context.Context, by string) (*model.AutomationEvent, error)
+	FinishEvent(ctx context.Context, id string, runs []model.AutomationRun) error
+	GetEvent(ctx context.Context, id string) (*model.AutomationEvent, error)
+	ClaimRun(ctx context.Context, now int64) (*model.AutomationRun, error)
+	SaveRun(ctx context.Context, run *model.AutomationRun) error
+	GetRun(ctx context.Context, id string) (*model.AutomationRun, error)
+	ListRuns(ctx context.Context, automationID, status string, offset, limit int) (*model.AutomationRunList, error)
+	Requeue(ctx context.Context, before int64) error
+	Cleanup(ctx context.Context, now int64, keep, keepFailed int) error
 }
 
 type JobsStore interface {

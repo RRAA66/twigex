@@ -129,6 +129,7 @@ func (w *workspaceRepository) CreateTask(ctx context.Context, workspaceID, table
 	}
 
 	doc := w.newDocSave()
+	doc.auto.actor = userID
 	if err = doc.add(ctx, tx, tableID, taskID, columns...); err != nil {
 		return nil, err
 	}
@@ -238,6 +239,7 @@ func (w *workspaceRepository) UpdateTaskTx(ctx context.Context, workspaceID, tab
 
 	doc := w.newDocSave()
 	doc.by = by
+	doc.auto.actor = by
 	if err = doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}); err != nil {
 		return nil, err
 	}
@@ -282,6 +284,8 @@ func (w *workspaceRepository) UpdateTaskTx(ctx context.Context, workspaceID, tab
 			return nil, err
 		}
 	} else if err = doc.storeReadersTx(ctx, tx); err != nil {
+		return nil, err
+	} else if err = doc.auto.writeTx(ctx, tx, w); err != nil {
 		return nil, err
 	}
 
