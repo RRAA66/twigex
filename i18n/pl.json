@@ -2376,6 +2376,10 @@
     "translation": "Ten plik jest za duży."
   },
   {
+    "id": "workspace.form_pending_full",
+    "translation": "Zbyt wiele plików czeka na wysłanie z tym formularzem. Wyślij formularz lub spróbuj ponownie jutro."
+  },
+  {
     "id": "workspace.form_file_type_not_allowed",
     "translation": "Plików tego typu nie można przesłać do formularza."
   },

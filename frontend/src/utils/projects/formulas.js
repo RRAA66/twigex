@@ -507,7 +507,18 @@ const shownDecimals = (header) =>
         ? Math.max(0, parseInt(header.decimals, 10) || 0)
         : 2;
 
-const AMOUNT_FUNCTIONS = ["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "ABS"];
+const AMOUNT_FUNCTIONS = [
+    "SUM",
+    "AVERAGE",
+    "MIN",
+    "MAX",
+    "PRODUCT",
+    "SUBTRACT",
+    "DIVIDE",
+    "ABS",
+    "TAX_TOTAL",
+    "TAX_AMOUNT",
+];
 
 const isDecimalField = (header) => (header?.header_usage || "").toLowerCase() === "decimal";
 

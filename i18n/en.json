@@ -2436,6 +2436,10 @@
     "translation": "This file is too large."
   },
   {
+    "id": "workspace.form_pending_full",
+    "translation": "Too many files are waiting to be sent with this form. Submit the form or try again tomorrow."
+  },
+  {
     "id": "workspace.form_file_type_not_allowed",
     "translation": "Files of this type cannot be uploaded to a form."
   },

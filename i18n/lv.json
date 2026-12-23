@@ -2376,6 +2376,10 @@
     "translation": "Šis fails ir pārāk liels."
   },
   {
+    "id": "workspace.form_pending_full",
+    "translation": "Ar šo veidlapu gaida nosūtīšanu pārāk daudz failu. Nosūtiet veidlapu vai mēģiniet vēlreiz rīt."
+  },
+  {
     "id": "workspace.form_file_type_not_allowed",
     "translation": "Šāda veida failus nevar augšupielādēt veidlapā."
   },

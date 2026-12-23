@@ -283,6 +283,16 @@ describe("amountColumns", () => {
         expect([...amountColumns(headers)]).toEqual(["net", "size"]);
     });
 
+    it("names a subtraction or division that reads a decimal field", () => {
+        const both = [
+            { name: "price", header_usage: "decimal" },
+            calc({ name: "SUBTRACT", args: fields("price", "price") }, { name: "left" }),
+            calc({ name: "DIVIDE", args: fields("price", "price") }, { name: "share" }),
+        ];
+
+        expect([...amountColumns(both)]).toEqual(["left", "share"]);
+    });
+
     it("names none without a decimal field", () => {
         expect(amountColumns(headers.filter((h) => h.name !== "price")).size).toBe(0);
     });

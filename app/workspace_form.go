@@ -34,14 +34,14 @@ func (a *App) CreateForm(ctx context.Context, workspaceID, tableID string, form 
 		return nil, appErr
 	}
 
-	if appErr := validateFormConditions(fields); appErr != nil {
-		return nil, appErr
-	}
-
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
 	if appErr := a.validateForm(ctx, tableID, form, fields, "workspace.form_create_failed"); appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := validateFormConditions(fields); appErr != nil {
 		return nil, appErr
 	}
 
@@ -162,7 +162,12 @@ func (a *App) UpdateForm(ctx context.Context, workspaceID, tableID, formID strin
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	if _, appErr := a.getTableForm(ctx, workspaceID, tableID, formID, user); appErr != nil {
+	current, appErr := a.getTableForm(ctx, workspaceID, tableID, formID, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := a.validateForm(ctx, tableID, form, fields, "workspace.form_update_failed"); appErr != nil {
 		return nil, appErr
 	}
 
@@ -170,8 +175,20 @@ func (a *App) UpdateForm(ctx context.Context, workspaceID, tableID, formID strin
 		return nil, appErr
 	}
 
-	if appErr := a.validateForm(ctx, tableID, form, fields, "workspace.form_update_failed"); appErr != nil {
-		return nil, appErr
+	if !strings.EqualFold(form.Name, current.Name) {
+		exists, err := a.Store.Workspace.ViewExistsByName(tableID, form.Name)
+		if err != nil {
+			tlog.Errorw("Failed to check view name",
+				"workspace_id", workspaceID,
+				"table_id", tableID,
+				"error", err,
+			)
+			return nil, model.NewAppError("workspace.form_update_failed", http.StatusInternalServerError)
+		}
+
+		if exists {
+			return nil, model.NewAppError("workspace.view_already_exists", http.StatusConflict)
+		}
 	}
 
 	if appErr := a.checkFormDefaults(ctx, workspaceID, tableID, fields, user, "workspace.form_update_failed"); appErr != nil {
@@ -310,6 +327,11 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 		}
 
 		fields[i].HeaderID = formHeaderID(meta, tableID, f.HeaderName)
+
+		if !meta.DescribeFormField(tableID, &fields[i]) {
+			fields[i].FieldType = ""
+		}
+
 		seen[f.HeaderName] = true
 	}
 

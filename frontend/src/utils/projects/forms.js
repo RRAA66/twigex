@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { extractErrorMessage } from "@/utils/errors";
-import { calculateRowValueForRow, formatCellValue, stripQuotes } from "@/utils/projects/formulas";
+import {
+    amountColumns,
+    calculateRowValueForRow,
+    formatCellValue,
+    stripQuotes,
+} from "@/utils/projects/formulas";
 import { fieldLabel } from "@/utils/projects/rows";
 
 export const DEFAULT_ACCENT_COLOR = "#4f46e5";
@@ -284,8 +289,9 @@ export function calculationAnswers(fields, values, allFields = []) {
 }
 
 // A calculation's result from the form's answers, worked out as the grid
-// does from a row: a picked row or option counts by its name.
-export function calculatedAnswer(field, values) {
+// does from a row: a picked row or option counts by its name. fields are the
+// form's, for an advanced formula's [references].
+export function calculatedAnswer(field, values, fields = []) {
     const row = Object.fromEntries(
         Object.entries(values || {}).map(([name, value]) => {
             if (Array.isArray(value)) return [name, value.map((item) => item.name).join(", ")];
@@ -297,14 +303,22 @@ export function calculatedAnswer(field, values) {
     const result = calculateRowValueForRow(
         { header_usage: "calculations", formula: field.formula },
         row,
+        fields,
     );
 
-    return result === "" ? "" : formatCellValue(result).trim();
+    if (result === "") return "";
+
+    const asHeaders = [field, ...fields].map((f) => ({ ...f, header_usage: f.field_type }));
+    const shown = amountColumns(asHeaders).has(field.header_name)
+        ? { formula: field.formula, decimals: 2 }
+        : { formula: field.formula };
+
+    return formatCellValue(result, shown).trim();
 }
 
 // A calculation on the form waits until every field it reads is answered,
 // rather than leaving an empty one out as the grid does.
-export function formCalculatedAnswer(field, answers) {
+export function formCalculatedAnswer(field, answers, fields = []) {
     const waits = (field.formula?.args || []).some((a) => {
         const name = a?.type === "field" ? String(stripQuotes(a.value ?? "")).trim() : "";
         const value = answers?.[name];
@@ -317,7 +331,7 @@ export function formCalculatedAnswer(field, answers) {
         );
     });
 
-    return waits ? "" : calculatedAnswer(field, answers);
+    return waits ? "" : calculatedAnswer(field, answers, fields);
 }
 
 export function defaultAnswer(field) {

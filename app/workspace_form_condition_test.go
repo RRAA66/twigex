@@ -76,6 +76,34 @@ func TestSaveFormKeepsAValidCondition(t *testing.T) {
 	}
 }
 
+func TestSaveFormRefusesATriggerByTheTypeTheTableGivesIt(t *testing.T) {
+	for _, fieldType := range []string{"file", "calculations"} {
+		t.Run(fieldType, func(t *testing.T) {
+			a, ws := formApp(workspaceAdminAccess(), true)
+			ws.meta = &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+				"notes": {ID: "field-notes", FieldType: fieldType},
+			}}
+
+			notes := model.WorkspaceFormField{HeaderName: "notes", Visible: true}
+			fields := []model.WorkspaceFormField{notes, shownWhen(formTextField("name", false), "notes", "is_not_empty", "")}
+
+			_, appErr := a.UpdateForm(context.Background(), wsID, tbl1, "form-1", model.WorkspaceForm{Name: "Intake"}, fields, workspaceAdmin)
+			if appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("UpdateForm: want 400, got %v", appErr)
+			}
+
+			_, appErr = a.CreateForm(context.Background(), wsID, tbl1, model.WorkspaceForm{Name: "Signup"}, fields, workspaceAdmin)
+			if appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("CreateForm: want 400, got %v", appErr)
+			}
+
+			if ws.writes != 0 {
+				t.Errorf("wrote %d times, want none", ws.writes)
+			}
+		})
+	}
+}
+
 func TestSubmitFormRequiresAConditionalFieldOnlyWhileShown(t *testing.T) {
 	kind := formTextField("kind", false)
 	reason := shownWhen(formTextField("reason", true), "kind", "equals", "refund")
@@ -159,6 +187,40 @@ func TestSubmitFormComparesLinksByID(t *testing.T) {
 
 			if _, got := ws.created[0].Values["note"]; got != c.wantNote {
 				t.Errorf("note stored = %v, want %v", got, c.wantNote)
+			}
+		})
+	}
+}
+
+func TestSubmitFormSeesARuleWatchingAFieldTheRoleHidesAsThePageDoes(t *testing.T) {
+	priority := formTextField("priority", false)
+	priority.DefaultValue = "High"
+	comment := shownWhen(formTextField("comment", true), "priority", "equals", "High")
+
+	a, ws, _ := submitApp(formTextField("name", false), priority, comment)
+
+	if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
+		t.Fatalf("SubmitForm: %v, want the comment hidden as the page hides it, since the page has no priority", appErr)
+	}
+
+	if len(ws.created) != 1 {
+		t.Errorf("created %d rows, want 1", len(ws.created))
+	}
+}
+
+func TestFormConditionsRefuseTheTriggersTheBuilderForbids(t *testing.T) {
+	cases := map[string]model.WorkspaceFormField{
+		"a file field":      {HeaderName: "trigger", FieldType: "file", Visible: true},
+		"a calculation":     {HeaderName: "trigger", FieldType: "calculations", Visible: true},
+		"a field not shown": {HeaderName: "trigger", FieldType: "text"},
+	}
+
+	for name, trigger := range cases {
+		t.Run(name, func(t *testing.T) {
+			fields := []model.WorkspaceFormField{trigger, shownWhen(formTextField("notes", false), "trigger", "is_not_empty", "")}
+
+			if appErr := validateFormConditions(fields); appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Errorf("validateFormConditions: want 400, got %v", appErr)
 			}
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"mime/multipart"
 	"net/http"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -30,6 +31,15 @@ const (
 	pendingFormRoot    = "form-uploads"
 	pendingFormFileTTL = 24 * time.Hour
 )
+
+// Files uploaded to a form and not yet submitted wait for pendingFormFileTTL.
+// The caps bound what they can fill meanwhile.
+var (
+	maxPendingFormBytesPerUser int64 = 250 << 20
+	maxPendingFormBytesPerForm int64 = 2 << 30
+)
+
+const maxPendingFormFiles = 500
 
 var formFileExtensions = map[string]bool{
 	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".svg": true,
@@ -100,6 +110,10 @@ func (a *App) UploadFormFiles(ctx context.Context, form *model.WorkspaceFormWith
 		return nil, model.NewAppError("workspace.file_upload_failed", http.StatusInternalServerError)
 	}
 
+	if appErr := a.checkPendingFormRoom(ctx, storageID, form, user.ID, files); appErr != nil {
+		return nil, appErr
+	}
+
 	uploaded := make([]model.ProjectFileMetadata, 0, len(files))
 	for _, fh := range files {
 		file, err := a.savePendingFormFile(ctx, storageID, form, user.ID, fh)
@@ -116,6 +130,51 @@ func (a *App) UploadFormFiles(ctx context.Context, form *model.WorkspaceFormWith
 	}
 
 	return uploaded, nil
+}
+
+func (a *App) checkPendingFormRoom(ctx context.Context, storageID string, form *model.WorkspaceFormWithFields, userID string, files []*multipart.FileHeader) *model.AppError {
+	backend, dir, err := a.projectFile(storageID, pendingFormDir(form.ID))
+	if err != nil {
+		tlog.Errorw("Failed to find a form's pending files", "form_id", form.ID, "error", err)
+		return model.NewAppError("workspace.file_upload_failed", http.StatusInternalServerError)
+	}
+
+	waiting, err := backend.ListFiles(ctx, dir)
+	if err != nil {
+		tlog.Errorw("Failed to list a form's pending files", "form_id", form.ID, "error", err)
+		return model.NewAppError("workspace.file_upload_failed", http.StatusInternalServerError)
+	}
+
+	var formBytes, userBytes int64
+	var count int
+	for _, f := range waiting {
+		name := path.Base(f.Path)
+		if !strings.HasSuffix(name, ".json") {
+			continue
+		}
+
+		count++
+		pending, err := a.readPendingFormFile(ctx, storageID, form, strings.TrimSuffix(name, ".json"))
+		if err != nil {
+			continue
+		}
+
+		formBytes += pending.Size
+		if pending.UserID == userID {
+			userBytes += pending.Size
+		}
+	}
+
+	var adding int64
+	for _, fh := range files {
+		adding += fh.Size
+	}
+
+	if count+len(files) > maxPendingFormFiles || formBytes+adding > maxPendingFormBytesPerForm || userBytes+adding > maxPendingFormBytesPerUser {
+		return model.NewAppError("workspace.form_pending_full", http.StatusRequestEntityTooLarge)
+	}
+
+	return nil
 }
 
 func checkFormFile(fh *multipart.FileHeader) *model.AppError {

@@ -38,6 +38,7 @@ type fakeFormSubmitStore struct {
 	linkedAccess      model.SQLFilter
 	privateView       bool
 	viewShares        []string
+	mainViewErr       error
 }
 
 func (f *fakeFormSubmitStore) GetViewVisibility(context.Context, string) (bool, string, error) {
@@ -344,6 +345,20 @@ func TestSubmitFormStoresTheRowWithItsSubmitter(t *testing.T) {
 	}
 }
 
+func TestSubmitFormAnswersWithTheSavedRowWhenTheAnnouncementFails(t *testing.T) {
+	a, ws, _ := submitApp(formTextField("amount", true))
+	ws.mainViewErr = errors.New("database gone")
+
+	taskID, appErr := submit(a, submitter, model.FormValue{Name: "amount", Value: "42"})
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v, want the saved row's id as the row exists", appErr)
+	}
+
+	if len(ws.created) != 1 || taskID != ws.created[0].ID {
+		t.Errorf("answered %q with %d rows created, want the id of the one saved row", taskID, len(ws.created))
+	}
+}
+
 func TestSubmitFormHiddenRequiredFieldNotEnforced(t *testing.T) {
 	hidden := formTextField("internal_notes", true)
 	hidden.Visible = false
@@ -395,7 +410,7 @@ func TestSubmitFormIsRateLimited(t *testing.T) {
 	a, _, _ := submitApp(formTextField("name", false))
 
 	var appErr *model.AppError
-	for range 21 {
+	for range 121 {
 		_, appErr = submit(a, submitter, model.FormValue{Name: "name", Value: "Order"})
 	}
 
@@ -407,7 +422,7 @@ func TestSubmitFormIsRateLimited(t *testing.T) {
 func TestSubmitFormRateLimitIsPerUser(t *testing.T) {
 	a, _, _ := submitApp(formTextField("name", false))
 
-	for range 20 {
+	for range 120 {
 		if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
 			t.Fatalf("SubmitForm: %v", appErr)
 		}
@@ -1086,6 +1101,10 @@ func TestSubmitFormRequiredCheckboxMustBeChecked(t *testing.T) {
 }
 
 func (f *fakeFormSubmitStore) GetMainViewByTableID(workspaceID, tableID string) (string, error) {
+	if f.mainViewErr != nil {
+		return "", f.mainViewErr
+	}
+
 	return "main-" + tableID, nil
 }
 

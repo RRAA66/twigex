@@ -23,6 +23,7 @@ type fakeFormStore struct {
 	writes    int
 	updateErr error
 	linkables []model.FormLinkTable
+	meta      *model.TableHeaderMeta
 }
 
 func (f *fakeFormStore) GetLinkableTables(context.Context, string, string) ([]model.FormLinkTable, error) {
@@ -46,6 +47,10 @@ func (f *fakeFormStore) GetColumnNames(_ context.Context, _ string) ([]string, e
 }
 
 func (f *fakeFormStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+	if f.meta != nil {
+		return f.meta, nil
+	}
+
 	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
 		"status": {ID: "field-status"},
 		"budget": {ID: "field-budget"},
@@ -377,6 +382,24 @@ func TestUpdateFormUnknownIsNotFound(t *testing.T) {
 	}
 }
 
+func TestUpdateFormRefusesANameAnotherTabHas(t *testing.T) {
+	a, ws := formApp(workspaceAdminAccess(), true)
+	ws.forms["form-2"] = &model.WorkspaceFormWithFields{WorkspaceForm: model.WorkspaceForm{ID: "form-2", WorkspaceID: wsID, TableID: tbl1, Name: "Survey"}}
+
+	_, appErr := a.UpdateForm(context.Background(), wsID, tbl1, "form-1", model.WorkspaceForm{Name: "Survey"}, nil, workspaceAdmin)
+	if appErr == nil || appErr.ID != "workspace.view_already_exists" || appErr.Status != http.StatusConflict {
+		t.Fatalf("want the duplicate name conflict, got %v", appErr)
+	}
+
+	if ws.writes != 0 {
+		t.Errorf("wrote %d times, want none", ws.writes)
+	}
+
+	if _, appErr := a.UpdateForm(context.Background(), wsID, tbl1, "form-1", model.WorkspaceForm{Name: "intake"}, nil, workspaceAdmin); appErr != nil {
+		t.Fatalf("keeping its own name, whatever the case: %v", appErr)
+	}
+}
+
 func TestUpdateFormAnswersWithTheStoredForm(t *testing.T) {
 	a, _ := formApp(workspaceAdminAccess(), true)
 
@@ -581,6 +604,10 @@ func (f formChangeStore) GetColumnNames(context.Context, string) ([]string, erro
 
 func (f formChangeStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{}, nil
+}
+
+func (f formChangeStore) ViewExistsByName(string, string) (bool, error) {
+	return false, nil
 }
 
 func (f formChangeStore) UpdateForm(context.Context, model.WorkspaceForm, []model.WorkspaceFormField) error {

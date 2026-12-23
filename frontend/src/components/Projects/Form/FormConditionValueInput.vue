@@ -81,6 +81,9 @@ const props = defineProps({
     label: { type: String, default: "" },
     workspaceId: { type: String, required: true },
     tableId: { type: String, required: true },
+    // A picked record is kept by its name rather than its id, as an app
+    // compares a select field by its option's name.
+    byName: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(["update:modelValue"]);
@@ -106,7 +109,7 @@ function update(value) {
 
 function pick(item) {
     picked.value = item;
-    update(item ? item.id : "");
+    update(item ? (props.byName ? item.name : item.id) : "");
 }
 
 const loadRows = computed(() => formRowsLoader(props.workspaceId, linkedTableId(props.field)));
@@ -157,9 +160,10 @@ watch(
             return;
         }
 
-        if (picked.value?.id === value) return;
+        if (picked.value?.[props.byName ? "name" : "id"] === value) return;
 
         picked.value = { id: value, name: value };
+        if (props.byName) return;
         showError(async () => {
             const name = await rowName(value);
 

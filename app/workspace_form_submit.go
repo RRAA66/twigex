@@ -242,15 +242,18 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		}
 	}
 
+	seenByRules := maps.Clone(fields)
 	var hidden []string
-	for name := range fields {
-		if !formFieldShown(name, fields, submitted) {
+	for name, f := range fields {
+		withSelf := maps.Clone(seenByRules)
+		withSelf[name] = f
+		if !formFieldShown(name, withSelf, submitted) {
 			hidden = append(hidden, name)
 		}
 	}
 
 	for name, f := range fileFields {
-		withFile := maps.Clone(fields)
+		withFile := maps.Clone(seenByRules)
 		withFile[name] = f
 		if !formFieldShown(name, withFile, submitted) {
 			delete(fileFields, name)
@@ -400,9 +403,9 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 
 	name, _ := task.Values["name"].(string)
 	assignee, _ := task.Values["assignee"].(string)
-	if appErr := a.announceTaskCreated(form.WorkspaceID, form.TableID, task.ID, name, assignee, *user); appErr != nil {
-		return "", appErr
-	}
+	// The row is saved, so a failed announcement must not report the submission
+	// as failed and invite a second one.
+	_ = a.announceTaskCreated(form.WorkspaceID, form.TableID, task.ID, name, assignee, *user)
 
 	return task.ID, nil
 }
