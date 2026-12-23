@@ -21,6 +21,9 @@ func (a *API) initAutomations() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}", a.deleteAutomation).Methods("DELETE")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}/state", a.setAutomationState).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}/runs", a.listAutomationRuns).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}/runs/{rid}/retry", a.retryAutomationRun).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}/take-over", a.takeOverAutomation).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/{aid}/activity", a.listAutomationActivity).Methods("GET")
 }
 
 func pageFromQuery(r *http.Request) (int, int) {
@@ -181,4 +184,55 @@ func (a *API) testAutomation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, result)
+}
+
+func (a *API) retryAutomationRun(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	if appErr := a.app.RetryAutomationRun(r.Context(), params["id"], params["aid"], params["rid"], *user); appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) takeOverAutomation(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	saved, appErr := a.app.TakeOverAutomation(r.Context(), params["id"], params["aid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, saved)
+}
+
+func (a *API) listAutomationActivity(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	offset, limit := pageFromQuery(r)
+	list, appErr := a.app.ListAutomationActivity(r.Context(), params["id"], params["aid"], offset, limit, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, list)
 }

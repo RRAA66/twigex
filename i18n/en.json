@@ -2898,5 +2898,25 @@
   {
     "id": "automation.rate_limited",
     "translation": "Too many messages from this automation right now. Try again in a minute."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "The message uses “{{.Field}}”, which is not a field of this table. Pick fields with Insert field."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "The message or a condition uses a field that was deleted. Remove it and save again."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "You already own this automation."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Turn the automation on before retrying a run."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "This run is no longer failed; it may be queued already."
   }
 ]

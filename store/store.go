@@ -914,6 +914,14 @@ type AutomationStore interface {
 	ListRuns(ctx context.Context, automationID, status string, offset, limit int) (*model.AutomationRunList, error)
 	Requeue(ctx context.Context, before int64) error
 	ReleaseBatch(ctx context.Context, batchID string) error
+	PauseIfOn(ctx context.Context, id, reason string) (bool, error)
+	SetOwner(ctx context.Context, id, ownerID, by string) error
+	TableAlive(ctx context.Context, workspaceID, tableID string) (bool, error)
+	RowsCreatedSince(ctx context.Context, tableID string, since int64) (int, error)
+	ListOn(ctx context.Context) ([]model.Automation, error)
+	AddActivity(ctx context.Context, workspaceID, automationID, action, by string, details map[string]string) error
+	ListActivity(ctx context.Context, workspaceID, automationID string, offset, limit int) (*model.AutomationActivityList, error)
+	RetryRun(ctx context.Context, automationID, runID string, attempt int) (bool, error)
 	Cleanup(ctx context.Context, now int64, keep, keepFailed int) error
 }
 

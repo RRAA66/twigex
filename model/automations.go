@@ -39,10 +39,33 @@ const (
 	// one summary.
 	AutomationBatchRowID = "*"
 
+	// Why the system turned an automation off; the UI names each.
+	AutomationReasonOwnerLostAccess = "owner_lost_access"
+	AutomationReasonTableGone       = "table_gone"
+	AutomationReasonFieldGone       = "field_gone"
+	AutomationReasonChannelGone     = "channel_gone"
+	AutomationReasonNotMember       = "not_channel_member"
+	AutomationReasonFailures        = "failures"
+
+	// What the Changes log of an automation records.
+	AutomationDidCreate   = "created"
+	AutomationDidEdit     = "edited"
+	AutomationDidTurnOn   = "turned_on"
+	AutomationDidPause    = "paused"
+	AutomationDidTurnOff  = "turned_off"
+	AutomationDidDelete   = "deleted"
+	AutomationDidTakeOver = "taken_over"
+	AutomationDidRetry    = "run_retried"
+	AutomationDidTest     = "test_sent"
+
+	AutomationAlertFailed    = "failed"
+	AutomationAlertTurnedOff = "turned_off"
+
 	AutomationBatchAbove    = 20
 	AutomationMaxDepth      = 3
 	AutomationEventMaxRows  = 1000
 	AutomationPauseFailures = 10
+	AutomationKeepRuns      = 1000
 )
 
 type Automation struct {
@@ -65,6 +88,8 @@ type Automation struct {
 	CreatedAt     int64              `json:"created_at"`
 	UpdatedAt     int64              `json:"updated_at"`
 
+	Warnings []AutomationWarning `json:"warnings,omitempty"`
+
 	TableName     string `json:"table_name,omitempty"`
 	OwnerName     string `json:"owner_name,omitempty"`
 	LastRunStatus string `json:"last_run_status,omitempty"`
@@ -72,6 +97,23 @@ type Automation struct {
 	Runs24h       int    `json:"runs_24h"`
 	Failed24h     int    `json:"failed_24h"`
 }
+
+// AutomationWarning is something about an automation worth a second look
+// before it is turned on, which does not stop it.
+type AutomationWarning struct {
+	Code  string `json:"code"`
+	Count int    `json:"count,omitempty"`
+	Name  string `json:"name,omitempty"`
+}
+
+const (
+	AutomationWarnBusyTable = "busy_table"
+	AutomationWarnDuplicate = "duplicate"
+
+	// AutomationBusyRows is how many rows a table gains in a week for
+	// "Row created" with no conditions to be worth a warning.
+	AutomationBusyRows = 50
+)
 
 type AutomationAction struct {
 	Type   string          `json:"type"`
@@ -144,6 +186,22 @@ type AutomationRun struct {
 
 	RowName     string `json:"row_name,omitempty"`
 	ChannelName string `json:"channel_name,omitempty"`
+}
+
+// AutomationActivity is one entry of an automation's Changes log; UserID
+// is empty for what the system did.
+type AutomationActivity struct {
+	ID        string            `json:"id"`
+	Action    string            `json:"action"`
+	UserID    string            `json:"user_id"`
+	UserName  string            `json:"user_name"`
+	Details   map[string]string `json:"details"`
+	CreatedAt int64             `json:"created_at"`
+}
+
+type AutomationActivityList struct {
+	Items []AutomationActivity `json:"items"`
+	Total int                  `json:"total"`
 }
 
 type AutomationRunList struct {

@@ -2838,5 +2838,25 @@
   {
     "id": "automation.rate_limited",
     "translation": "Бұл автоматтандыру қазір тым көп хабар жіберуде. Бір минуттан кейін қайталаңыз."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "Хабарда «{{.Field}}» бар, бұл осы кестенің өрісі емес. Өрістерді «Өрісті кірістіру» арқылы таңдаңыз."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "Хабар немесе шарт жойылған өрісті пайдаланады. Оны алып тастап, қайта сақтаңыз."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "Бұл автоматтандыру сізге тиесілі."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Орындауды қайталамас бұрын автоматтандыруды қосыңыз."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "Бұл орындау енді сәтсіз емес; ол кезекте болуы мүмкін."
   }
 ]

@@ -56,7 +56,7 @@ func (a *App) GetAutomation(ctx context.Context, workspaceID, id string, user mo
 		return nil, appErr
 	}
 
-	return a.loadAutomation(ctx, workspaceID, id)
+	return a.loadAutomationWarned(ctx, workspaceID, id)
 }
 
 func (a *App) loadAutomation(ctx context.Context, workspaceID, id string) (*model.Automation, *model.AppError) {
@@ -102,12 +102,14 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 	}
 
 	var err error
+	action := model.AutomationDidEdit
 	if in.ID == "" {
 		in.ID = model.NewID()
 		in.State = model.AutomationStateDraft
 		in.OwnerID = user.ID
 		in.CreatedBy = user.ID
 		in.CreatedAt = now
+		action = model.AutomationDidCreate
 		err = a.Store.Automations.Create(ctx, &in)
 	} else {
 		err = a.Store.Automations.Update(ctx, &in)
@@ -118,7 +120,18 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 		return nil, model.NewAppError("automation.save_failed", http.StatusInternalServerError)
 	}
 
-	return a.loadAutomation(ctx, workspaceID, in.ID)
+	a.recordAutomation(ctx, &in, action, user.ID, nil)
+	return a.loadAutomationWarned(ctx, workspaceID, in.ID)
+}
+
+func (a *App) loadAutomationWarned(ctx context.Context, workspaceID, id string) (*model.Automation, *model.AppError) {
+	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	found.Warnings = a.automationWarnings(ctx, found)
+	return found, nil
 }
 
 // SetAutomationState turns an automation on or pauses it.
@@ -152,6 +165,12 @@ func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state str
 		return nil, model.NewAppError("automation.save_failed", http.StatusInternalServerError)
 	}
 
+	action := model.AutomationDidPause
+	if state == model.AutomationStateOn {
+		action = model.AutomationDidTurnOn
+	}
+
+	a.recordAutomation(ctx, found, action, user.ID, nil)
 	return a.loadAutomation(ctx, workspaceID, id)
 }
 
@@ -160,7 +179,8 @@ func (a *App) DeleteAutomation(ctx context.Context, workspaceID, id string, user
 		return appErr
 	}
 
-	if _, appErr := a.loadAutomation(ctx, workspaceID, id); appErr != nil {
+	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	if appErr != nil {
 		return appErr
 	}
 
@@ -169,6 +189,72 @@ func (a *App) DeleteAutomation(ctx context.Context, workspaceID, id string, user
 		return model.NewAppError("automation.save_failed", http.StatusInternalServerError)
 	}
 
+	a.recordAutomation(ctx, found, model.AutomationDidDelete, user.ID, nil)
+	return nil
+}
+
+// TakeOverAutomation makes the user the owner of an automation, so its
+// runs post as them from now on. One that is on must still run as they
+// own it: they must be able to post to its channel.
+func (a *App) TakeOverAutomation(ctx context.Context, workspaceID, id string, user model.User) (*model.Automation, *model.AppError) {
+	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
+		return nil, appErr
+	}
+
+	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if found.OwnerID == user.ID {
+		return nil, model.NewAppError("automation.already_owner", http.StatusBadRequest)
+	}
+
+	if found.State == model.AutomationStateOn {
+		check := *found
+		if appErr := a.validateAutomation(ctx, &check, user); appErr != nil {
+			return nil, appErr
+		}
+	}
+
+	if err := a.Store.Automations.SetOwner(ctx, id, user.ID, user.ID); err != nil {
+		tlog.Errorw("Failed to take over an automation", "automation_id", id, "error", err)
+		return nil, model.NewAppError("automation.save_failed", http.StatusInternalServerError)
+	}
+
+	a.recordAutomation(ctx, found, model.AutomationDidTakeOver, user.ID, map[string]string{"from": found.OwnerID})
+	return a.loadAutomation(ctx, workspaceID, id)
+}
+
+// RetryAutomationRun queues a failed run of an automation that is on for
+// one attempt more, now. It runs as a run does: the owner, the channel and
+// the leak check are checked again, and actions already done are not
+// done twice.
+func (a *App) RetryAutomationRun(ctx context.Context, workspaceID, id, runID string, user model.User) *model.AppError {
+	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
+		return appErr
+	}
+
+	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	if appErr != nil {
+		return appErr
+	}
+
+	if found.State != model.AutomationStateOn {
+		return model.NewAppError("automation.retry_not_on", http.StatusBadRequest)
+	}
+
+	queued, err := a.Store.Automations.RetryRun(ctx, id, runID, len(automationBackoff))
+	if err != nil {
+		tlog.Errorw("Failed to retry an automation run", "run_id", runID, "error", err)
+		return model.NewAppError("automation.save_failed", http.StatusInternalServerError)
+	}
+
+	if !queued {
+		return model.NewAppError("automation.retry_not_failed", http.StatusConflict)
+	}
+
+	a.recordAutomation(ctx, found, model.AutomationDidRetry, user.ID, map[string]string{"run": runID})
 	return nil
 }
 
@@ -283,14 +369,26 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 		return model.NewAppError("automation.invalid_scope", http.StatusBadRequest)
 	}
 
-	workspaceID, err := a.Store.Workspace.GetTableWorkspaceID(ctx, in.ScopeID)
-	if err != nil || workspaceID != in.WorkspaceID {
+	alive, err := a.Store.Automations.TableAlive(ctx, in.WorkspaceID, in.ScopeID)
+	if err != nil {
+		return model.NewAppError("automation.load_failed", http.StatusInternalServerError)
+	}
+
+	if !alive {
 		return model.NewAppError("automation.invalid_table", http.StatusBadRequest)
 	}
 
 	headers, appErr := a.automationHeaders(in.ScopeID)
 	if appErr != nil {
 		return appErr
+	}
+
+	known := func(f string) bool {
+		return slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == f })
+	}
+
+	if slices.ContainsFunc(conditionFields(in.Conditions), func(f string) bool { return !known(f) }) {
+		return model.NewAppError("automation.deleted_field", http.StatusBadRequest)
 	}
 
 	switch in.TriggerType {
@@ -320,12 +418,110 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 			return model.NewAppError("automation.invalid_template", http.StatusBadRequest)
 		}
 
+		if unknown := unknownTemplateToken(cfg.Template, known); strings.HasPrefix(unknown, "f:") {
+			return model.NewAppError("automation.deleted_field", http.StatusBadRequest)
+		} else if unknown != "" {
+			return model.NewAppErrorWithParams("automation.unknown_field", http.StatusBadRequest, map[string]any{"Field": unknown})
+		}
+
 		if appErr := a.automationChannel(cfg.ChannelID, owner); appErr != nil {
 			return appErr
 		}
 	}
 
 	return nil
+}
+
+func conditionFields(conditions model.FilterPayload) []string {
+	var fields []string
+	for _, f := range conditions.FlatFilters {
+		fields = append(fields, f.Field)
+	}
+
+	for _, g := range conditions.Groups {
+		for _, f := range g.Filters {
+			fields = append(fields, f.Field)
+		}
+	}
+
+	return slices.DeleteFunc(fields, func(f string) bool { return f == "" })
+}
+
+// unknownTemplateToken gives the first {{token}} of a template that is
+// neither a field of the table nor link, automation or table.
+func unknownTemplateToken(template string, known func(string) bool) string {
+	for _, m := range automationTokenRe.FindAllStringSubmatch(template, -1) {
+		key := m[1]
+		switch {
+		case key == "link" || key == "automation" || key == "table":
+		case strings.HasPrefix(key, "f:"):
+			if !known(strings.TrimPrefix(key, "f:")) {
+				return key
+			}
+		default:
+			return key
+		}
+	}
+
+	return ""
+}
+
+// automationWarnings gives what is worth a second look before turning
+// the automation on: "Row created" with no conditions on a busy table,
+// and another automation of the table that does the same.
+func (a *App) automationWarnings(ctx context.Context, auto *model.Automation) []model.AutomationWarning {
+	var warnings []model.AutomationWarning
+	if auto.TriggerType == model.AutomationTriggerRowCreated && len(conditionFields(auto.Conditions)) == 0 {
+		since := time.Now().Add(-7 * 24 * time.Hour).Unix()
+		n, err := a.Store.Automations.RowsCreatedSince(ctx, auto.ScopeID, since)
+		if err == nil && n >= model.AutomationBusyRows {
+			warnings = append(warnings, model.AutomationWarning{Code: model.AutomationWarnBusyTable, Count: n})
+		}
+	}
+
+	others, err := a.Store.Automations.List(ctx, auto.WorkspaceID, auto.ScopeID, 0, automationPageLimit)
+	if err != nil {
+		return warnings
+	}
+
+	same := automationShape(auto)
+	for _, other := range others.Items {
+		if other.ID != auto.ID && automationShape(&other) == same {
+			warnings = append(warnings, model.AutomationWarning{Code: model.AutomationWarnDuplicate, Name: other.Name})
+		}
+	}
+
+	return warnings
+}
+
+// automationShape is what makes two automations do the same: trigger,
+// conditions and where they post.
+func automationShape(auto *model.Automation) string {
+	var trigger any
+	_ = json.Unmarshal(auto.TriggerConfig, &trigger)
+
+	var channels []string
+	for _, action := range auto.Actions {
+		var cfg model.AutomationChatPost
+		_ = json.Unmarshal(action.Config, &cfg)
+		channels = append(channels, cfg.ChannelID)
+	}
+
+	shape, _ := json.Marshal([]any{auto.TriggerType, trigger, conditionFilters(auto.Conditions), channels})
+	return string(shape)
+}
+
+func conditionFilters(conditions model.FilterPayload) []any {
+	var filters []any
+	for _, f := range conditions.FlatFilters {
+		filters = append(filters, f)
+	}
+
+	for _, g := range conditions.Groups {
+		filters = append(filters, g)
+	}
+
+	return filters
 }
 
 // automationChannel checks that the owner may post to the channel.
@@ -458,6 +654,7 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 	result.Message = created.Message
 	result.ChannelID = post.channel.ID
 	result.ChannelName = cmp.Or(post.channel.DisplayName, post.channel.Name)
+	a.recordAutomation(ctx, saved, model.AutomationDidTest, user.ID, map[string]string{"channel": result.ChannelName})
 
 	return result, nil
 }

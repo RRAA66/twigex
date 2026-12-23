@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -163,6 +164,130 @@ func (r *automationRepository) SetState(ctx context.Context, id, state, reason, 
 		updated_by = ?, updated_at = ? WHERE id = ? AND deleted_at = 0`, state, reason, by, time.Now().Unix(), id)
 
 	return err
+}
+
+// PauseIfOn pauses an automation that is on, with the reason, and answers
+// whether it did, so of servers that find the same fault one acts on it.
+func (r *automationRepository) PauseIfOn(ctx context.Context, id, reason string) (bool, error) {
+	res, err := r.Db.ExecContext(ctx, `UPDATE workspace_automations SET state = ?, paused_reason = ?, failures_in_row = 0,
+		updated_at = ? WHERE id = ? AND state = ? AND deleted_at = 0`,
+		model.AutomationStatePaused, reason, time.Now().Unix(), id, model.AutomationStateOn)
+	if err != nil {
+		return false, err
+	}
+
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// TableAlive answers whether the table is in the workspace and not
+// deleted.
+func (r *automationRepository) TableAlive(ctx context.Context, workspaceID, tableID string) (bool, error) {
+	var n int
+	err := r.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_tables
+		WHERE id = ? AND workspace_id = ? AND (deleted_at IS NULL OR deleted_at = 0)`, tableID, workspaceID).Scan(&n)
+
+	return n > 0, err
+}
+
+// RowsCreatedSince counts a table's rows created since a time.
+func (r *automationRepository) RowsCreatedSince(ctx context.Context, tableID string, since int64) (int, error) {
+	var name string
+	if err := r.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
+		return 0, err
+	}
+
+	if err := checkIdents(name); err != nil {
+		return 0, err
+	}
+
+	var n int
+	err := r.Db.QueryRowContext(ctx, "SELECT COUNT(*) FROM `"+name+"` WHERE created_at >= ?", since).Scan(&n)
+	return n, err
+}
+
+// SetOwner makes a user the owner of an automation, which its later runs
+// post as.
+func (r *automationRepository) SetOwner(ctx context.Context, id, ownerID, by string) error {
+	_, err := r.Db.ExecContext(ctx, `UPDATE workspace_automations SET owner_id = ?, updated_by = ?, updated_at = ?
+		WHERE id = ? AND deleted_at = 0`, ownerID, by, time.Now().Unix(), id)
+
+	return err
+}
+
+// ListOn gives every automation that is on, of all workspaces.
+func (r *automationRepository) ListOn(ctx context.Context) ([]model.Automation, error) {
+	rows, err := r.Db.QueryContext(ctx, `SELECT `+automationColumns+` FROM workspace_automations a
+		WHERE a.state = ? AND a.deleted_at = 0 ORDER BY a.id`, model.AutomationStateOn)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var list []model.Automation
+	for rows.Next() {
+		a, err := scanAutomation(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+
+		list = append(list, *a)
+	}
+
+	return list, rows.Err()
+}
+
+// AddActivity keeps an entry of an automation's Changes log in the
+// activity table, under the automation and its workspace.
+func (r *automationRepository) AddActivity(ctx context.Context, workspaceID, automationID, action, by string, details map[string]string) error {
+	params, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+
+	_, err = r.Db.ExecContext(ctx, `INSERT INTO activity (id, app, type, user_id, affected_user, item_id, parent_id, parameters, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		model.NewID(), model.AppProjects, "automation_"+action, by, by, automationID, workspaceID, params, time.Now().Unix())
+
+	return err
+}
+
+func (r *automationRepository) ListActivity(ctx context.Context, workspaceID, automationID string, offset, limit int) (*model.AutomationActivityList, error) {
+	where := `a.item_id = ? AND a.parent_id = ? AND a.app = ? AND a.type LIKE 'automation\_%'`
+	args := []any{automationID, workspaceID, model.AppProjects}
+
+	list := &model.AutomationActivityList{Items: []model.AutomationActivity{}}
+	if err := r.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM activity a WHERE `+where, args...).Scan(&list.Total); err != nil {
+		return nil, err
+	}
+
+	rows, err := r.Db.QueryContext(ctx, `SELECT a.id, a.type, a.user_id, COALESCE(TRIM(CONCAT(u.name, ' ', u.lastname)), ''),
+		COALESCE(a.parameters, '{}'), a.created_at
+		FROM activity a LEFT JOIN users u ON u.id = a.user_id
+		WHERE `+where+` ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var e model.AutomationActivity
+		var kind, params string
+		if err := rows.Scan(&e.ID, &kind, &e.UserID, &e.UserName, &params, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		e.Action = strings.TrimPrefix(kind, "automation_")
+		if err := json.Unmarshal([]byte(params), &e.Details); err != nil {
+			e.Details = map[string]string{}
+		}
+
+		list.Items = append(list.Items, e)
+	}
+
+	return list, rows.Err()
 }
 
 func (r *automationRepository) Delete(ctx context.Context, id, by string) error {
@@ -401,6 +526,21 @@ func (r *automationRepository) SaveRun(ctx context.Context, run *model.Automatio
 	return err
 }
 
+// RetryRun queues a failed run of an automation now, for one attempt
+// more, and answers whether it did; a run another click queued already is
+// not queued twice.
+func (r *automationRepository) RetryRun(ctx context.Context, automationID, runID string, attempt int) (bool, error) {
+	res, err := r.Db.ExecContext(ctx, `UPDATE workspace_automation_runs SET status = ?, attempt = ?, next_at = ?, finished_at = 0
+		WHERE id = ? AND automation_id = ? AND status = ?`,
+		model.AutomationRunQueued, attempt, time.Now().Unix(), runID, automationID, model.AutomationRunFailed)
+	if err != nil {
+		return false, err
+	}
+
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 func (r *automationRepository) GetRun(ctx context.Context, id string) (*model.AutomationRun, error) {
 	run, err := scanRun(r.Db.QueryRowContext(ctx, `SELECT `+runColumns+` FROM workspace_automation_runs r WHERE r.id = ?`, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -597,8 +737,13 @@ func (r *automationRepository) Requeue(ctx context.Context, before int64) error 
 }
 
 // Cleanup deletes done events after a day, runs after keep days and failed
-// runs after keepFailed days.
+// runs after keepFailed days, and of each automation's done and skipped
+// runs keeps only the newest model.AutomationKeepRuns.
 func (r *automationRepository) Cleanup(ctx context.Context, now int64, keep, keepFailed int) error {
+	if err := r.capRuns(ctx); err != nil {
+		return err
+	}
+
 	day := int64(24 * 60 * 60)
 	_, err := r.Db.ExecContext(ctx, `DELETE FROM workspace_automation_events WHERE status = ? AND created_at < ?`,
 		model.AutomationEventDone, now-day)
@@ -616,4 +761,32 @@ func (r *automationRepository) Cleanup(ctx context.Context, now int64, keep, kee
 		model.AutomationRunFailed, now-int64(keepFailed)*day)
 
 	return err
+}
+
+func (r *automationRepository) capRuns(ctx context.Context) error {
+	ids, err := queryIDsTx(ctx, r.Db, `SELECT automation_id FROM workspace_automation_runs WHERE status IN (?, ?)
+		GROUP BY automation_id HAVING COUNT(*) > ?`, model.AutomationRunDone, model.AutomationRunSkipped, model.AutomationKeepRuns)
+	if err != nil {
+		return err
+	}
+
+	for _, id := range ids {
+		var at int64
+		var last string
+		err := r.Db.QueryRowContext(ctx, `SELECT created_at, id FROM workspace_automation_runs
+			WHERE automation_id = ? AND status IN (?, ?) ORDER BY created_at DESC, id DESC LIMIT 1 OFFSET ?`,
+			id, model.AutomationRunDone, model.AutomationRunSkipped, model.AutomationKeepRuns-1).Scan(&at, &last)
+		if err != nil {
+			return err
+		}
+
+		_, err = r.Db.ExecContext(ctx, `DELETE FROM workspace_automation_runs WHERE automation_id = ? AND status IN (?, ?)
+			AND (created_at < ? OR created_at = ? AND id < ?)`,
+			id, model.AutomationRunDone, model.AutomationRunSkipped, at, at, last)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

@@ -2838,5 +2838,25 @@
   {
     "id": "automation.rate_limited",
     "translation": "Šī automatizācija pašlaik sūta pārāk daudz ziņu. Mēģiniet vēlreiz pēc minūtes."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "Ziņā ir “{{.Field}}”, kas nav šīs tabulas lauks. Izvēlieties laukus ar “Ievietot lauku”."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "Ziņa vai nosacījums izmanto dzēstu lauku. Noņemiet to un saglabājiet vēlreiz."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "Šī automatizācija jau pieder jums."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Pirms izpildes atkārtošanas ieslēdziet automatizāciju."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "Šī izpilde vairs nav neizdevusies; tā, iespējams, jau ir rindā."
   }
 ]

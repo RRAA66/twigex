@@ -1,0 +1,247 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/twigex/twigex/internal/ratelimit"
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
+)
+
+// automationFaults counts, per automation, the health checks in a row that
+// found it broken. One check alone may have met a passing database error.
+var automationFaults = struct {
+	sync.Mutex
+	seen map[string]int
+}{seen: map[string]int{}}
+
+// recordAutomation keeps an entry of the automation's Changes log; by is
+// empty for what the system did.
+func (a *App) recordAutomation(ctx context.Context, auto *model.Automation, action, by string, details map[string]string) {
+	if details == nil {
+		details = map[string]string{}
+	}
+
+	if _, named := details["name"]; !named {
+		details["name"] = auto.Name
+	}
+
+	if err := a.Store.Automations.AddActivity(ctx, auto.WorkspaceID, auto.ID, action, by, details); err != nil {
+		tlog.Errorw("Failed to log an automation change", "automation_id", auto.ID, "action", action, "error", err)
+	}
+}
+
+// turnOffAutomation pauses an automation that is on because something it
+// needs broke, logs why, and tells its owner and those who manage the
+// workspace's automations, once.
+func (a *App) turnOffAutomation(ctx context.Context, auto *model.Automation, reason string) {
+	paused, err := a.Store.Automations.PauseIfOn(ctx, auto.ID, reason)
+	if err != nil {
+		tlog.Errorw("Failed to turn off an automation", "automation_id", auto.ID, "error", err)
+		return
+	}
+
+	if !paused {
+		return
+	}
+
+	tlog.Infow("Turned off an automation", "automation_id", auto.ID, "reason", reason)
+	a.recordAutomation(ctx, auto, model.AutomationDidTurnOff, "", map[string]string{"reason": reason})
+	a.alertAutomation(ctx, auto, model.AutomationAlertTurnedOff, reason)
+}
+
+// alertAutomation notifies about an automation: a failed run its owner,
+// at most once an hour per automation; one turned off its owner and every
+// member who may manage automations.
+func (a *App) alertAutomation(ctx context.Context, auto *model.Automation, kind, detail string) {
+	owner, err := a.Store.User.Get(auto.OwnerID)
+	if err != nil {
+		owner = nil
+	}
+
+	var to []model.User
+	if owner != nil {
+		to = append(to, *owner)
+	}
+
+	if kind == model.AutomationAlertFailed {
+		ok, err := ratelimit.New(a.Store.Auth, "automation_alert", 1, time.Hour).Allow(auto.ID)
+		if err == nil && !ok {
+			return
+		}
+	} else {
+		for _, u := range a.automationManagers(auto.WorkspaceID) {
+			if !slices.ContainsFunc(to, func(x model.User) bool { return x.ID == u.ID }) {
+				to = append(to, u)
+			}
+		}
+	}
+
+	data := map[string]any{
+		"app":              model.AppProjects,
+		"workspace_id":     auto.WorkspaceID,
+		"notificationType": model.NOTIFICATION_AUTOMATION_ALERT,
+		"automationID":     auto.ID,
+		"automationName":   auto.Name,
+		"kind":             kind,
+		"detail":           detail,
+	}
+
+	for _, user := range to {
+		sender := user
+		if owner != nil {
+			sender = *owner
+		}
+
+		m, err := a.Store.Notifications.Create(sender, user.ID, model.AppProjects, model.NOTIFICATION_AUTOMATION_ALERT, auto.WorkspaceID, data)
+		if err != nil {
+			tlog.Errorw("Failed to create an automation alert", "automation_id", auto.ID, "user_id", user.ID, "error", err)
+			continue
+		}
+
+		event := model.WebsocketEvent{
+			Event: model.NOTIFICATION_AUTOMATION_ALERT,
+			App:   model.AppProjects,
+			Data:  projectNotificationPayload(data, m.ToMap()),
+		}
+
+		if err := a.sendPushNotifications(user, event); err != nil {
+			tlog.Errorw("Failed to send an automation alert", "automation_id", auto.ID, "user_id", user.ID, "error", err)
+		}
+	}
+}
+
+// automationManagers gives the workspace's members who may manage its
+// automations.
+func (a *App) automationManagers(workspaceID string) []model.User {
+	members, err := a.Store.Workspace.GetMembers(workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to list workspace members for an automation alert", "workspace_id", workspaceID, "error", err)
+		return nil
+	}
+
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		ids = append(ids, m.UserID)
+	}
+
+	users, err := a.Store.User.GetByIDs(ids)
+	if err != nil {
+		tlog.Errorw("Failed to load workspace members for an automation alert", "workspace_id", workspaceID, "error", err)
+		return nil
+	}
+
+	return slices.DeleteFunc(users, func(u model.User) bool {
+		return a.canManageAutomations(u, workspaceID) != nil
+	})
+}
+
+// checkAutomations turns off every automation that is on but could no
+// longer run: its owner lost access, or its table, a field it uses or its
+// channel is gone. A fault must be found twice in a row.
+func (a *App) checkAutomations(ctx context.Context) {
+	list, err := a.Store.Automations.ListOn(ctx)
+	if err != nil {
+		tlog.Errorw("Failed to list the automations that are on", "error", err)
+		return
+	}
+
+	for i := range list {
+		auto := &list[i]
+		reason := a.automationFault(ctx, auto)
+
+		automationFaults.Lock()
+		if reason == "" {
+			delete(automationFaults.seen, auto.ID)
+		} else {
+			automationFaults.seen[auto.ID]++
+		}
+
+		seen := automationFaults.seen[auto.ID]
+		if seen >= 2 {
+			delete(automationFaults.seen, auto.ID)
+		}
+		automationFaults.Unlock()
+
+		if seen >= 2 {
+			a.turnOffAutomation(ctx, auto, reason)
+		}
+	}
+}
+
+// automationFault names what keeps an automation from running, or is
+// empty when nothing does, or when the check itself failed.
+func (a *App) automationFault(ctx context.Context, auto *model.Automation) string {
+	owner, err := a.Store.User.Get(auto.OwnerID)
+	if err != nil {
+		return ""
+	}
+
+	if owner == nil || owner.DeactivatedAt != 0 || a.canManageAutomations(*owner, auto.WorkspaceID) != nil {
+		return model.AutomationReasonOwnerLostAccess
+	}
+
+	alive, err := a.Store.Automations.TableAlive(ctx, auto.WorkspaceID, auto.ScopeID)
+	if err != nil {
+		return ""
+	}
+
+	if !alive {
+		return model.AutomationReasonTableGone
+	}
+
+	check := *auto
+	appErr := a.validateAutomation(ctx, &check, *owner)
+	if appErr == nil {
+		return ""
+	}
+
+	switch appErr.ID {
+	case "automation.invalid_trigger", "automation.deleted_field", "automation.unknown_field":
+		return model.AutomationReasonFieldGone
+	case "automation.invalid_channel":
+		return model.AutomationReasonChannelGone
+	case "automation.not_channel_member":
+		return model.AutomationReasonNotMember
+	}
+
+	return ""
+}
+
+// automationStopReason gives the reason a run's stop turns its automation
+// off for, or empty when it does not.
+func automationStopReason(err error) string {
+	var stop errAutomationStop
+	if errors.As(err, &stop) {
+		return stop.off
+	}
+
+	return ""
+}
+
+func (a *App) ListAutomationActivity(ctx context.Context, workspaceID, id string, offset, limit int, user model.User) (*model.AutomationActivityList, *model.AppError) {
+	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
+		return nil, appErr
+	}
+
+	if _, appErr := a.loadAutomation(ctx, workspaceID, id); appErr != nil {
+		return nil, appErr
+	}
+
+	offset, limit = pageBounds(offset, limit)
+	list, err := a.Store.Automations.ListActivity(ctx, workspaceID, id, offset, limit)
+	if err != nil {
+		tlog.Errorw("Failed to list an automation's changes", "automation_id", id, "error", err)
+		return nil, model.NewAppError("automation.load_failed", http.StatusInternalServerError)
+	}
+
+	return list, nil
+}

@@ -5,9 +5,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/model"
 )
@@ -161,5 +164,278 @@ func TestABatchOfSavesGivesOneEventWithoutTheRowsThatEndedAsTheyBegan(t *testing
 
 	if got := automationMatch(qty, events[0]); len(got) != 2 || !slices.Contains(got, s.lineIDs[0]) || !slices.Contains(got, s.lineIDs[1]) {
 		t.Errorf("the batch fired %v, want the first two lines; the third went back to 2", got)
+	}
+}
+
+func (s *automationScene) grantClerk(permission string) {
+	s.t.Helper()
+
+	if _, err := s.db.Exec(`UPDATE workspace_roles SET permissions = CONCAT(permissions, ' `+permission+`') WHERE workspace_id = ? AND name = 'clerk'`, s.ws); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *automationScene) alerts(user model.User) []string {
+	s.t.Helper()
+
+	rows, err := s.db.Query(`SELECT details FROM notifications WHERE receiver = ? AND notification_type = ?`, user.ID, model.NOTIFICATION_AUTOMATION_ALERT)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	defer rows.Close()
+
+	var kinds []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			s.t.Fatal(err)
+		}
+
+		var details map[string]any
+		_ = json.Unmarshal([]byte(raw), &details)
+		kinds = append(kinds, fmt.Sprint(details["kind"]))
+	}
+
+	return kinds
+}
+
+func (s *automationScene) changes(auto *model.Automation) []string {
+	s.t.Helper()
+
+	list, err := s.a.Store.Automations.ListActivity(context.Background(), s.ws, auto.ID, 0, 100)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	var actions []string
+	for _, e := range list.Items {
+		actions = append(actions, e.Action)
+	}
+
+	return actions
+}
+
+func (s *automationScene) reload(auto *model.Automation) *model.Automation {
+	s.t.Helper()
+
+	found, err := s.a.Store.Automations.Get(context.Background(), s.ws, auto.ID)
+	if err != nil || found == nil {
+		s.t.Fatalf("reload: %v %v", found, err)
+	}
+
+	return found
+}
+
+// lastTry queues a run of the automation on its last attempt, so a
+// failure is final.
+func (s *automationScene) lastTry(auto *model.Automation) *model.AutomationRun {
+	s.t.Helper()
+	ctx := context.Background()
+
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		s.t.Fatal(err)
+	}
+
+	if _, err := s.db.Exec(`UPDATE workspace_automation_runs SET attempt = ? WHERE automation_id = ?`, len(automationBackoff), auto.ID); err != nil {
+		s.t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, time.Now().Unix())
+	if err != nil || run == nil {
+		s.t.Fatalf("claim: %v %v", run, err)
+	}
+
+	return run
+}
+
+func TestAFailedRunAlertsOnlyItsOwner(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+
+	run := s.lastTry(auto)
+	s.a.Store.Channels = failingChannels{s.a.Store.Channels}
+	s.a.executeAutomationRun(context.Background(), run)
+
+	if got := s.alerts(s.boss); !slices.Equal(got, []string{model.AutomationAlertFailed}) {
+		t.Errorf("owner alerts %v, want one failed", got)
+	}
+
+	if got := s.alerts(s.clerk); len(got) != 0 {
+		t.Errorf("another manager got %v, want none for one failed run", got)
+	}
+
+	if got := s.reload(auto); got.State != model.AutomationStateOn {
+		t.Errorf("state %s after one failed run, want on", got.State)
+	}
+}
+
+func TestTenFailedRunsInARowTurnTheAutomationOffAndTellItsOwnerAndManagers(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	if _, err := s.db.Exec(`UPDATE workspace_automations SET failures_in_row = ? WHERE id = ?`, model.AutomationPauseFailures-1, auto.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	run := s.lastTry(auto)
+	s.a.Store.Channels = failingChannels{s.a.Store.Channels}
+	s.a.executeAutomationRun(context.Background(), run)
+
+	got := s.reload(auto)
+	if got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonFailures {
+		t.Errorf("state %s (%s), want paused for failures", got.State, got.PausedReason)
+	}
+
+	for _, u := range []model.User{s.boss, s.clerk} {
+		if alerts := s.alerts(u); !slices.Equal(alerts, []string{model.AutomationAlertTurnedOff}) {
+			t.Errorf("%s alerts %v, want one turned off", u.Username, alerts)
+		}
+	}
+
+	if !slices.Contains(s.changes(auto), model.AutomationDidTurnOff) {
+		t.Errorf("changes %v, want the turn-off logged", s.changes(auto))
+	}
+}
+
+func TestARunToAnArchivedChannelTurnsTheAutomationOff(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.a.Store.Channels.UpdateArchived(ctx, s.channel, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, time.Now().Unix())
+	if err != nil || run == nil {
+		t.Fatalf("claim: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+	if got := s.reload(auto); got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonChannelGone {
+		t.Errorf("state %s (%s), want paused as the channel is gone", got.State, got.PausedReason)
+	}
+}
+
+func TestTheHealthCheckTurnsOffAnAutomationWhoseOwnerLostThePermission(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+
+	s.a.checkAutomations(ctx)
+	if got := s.reload(auto); got.State != model.AutomationStateOn {
+		t.Fatalf("state %s while all is well, want on", got.State)
+	}
+
+	if _, err := s.db.Exec(`UPDATE workspace_roles SET permissions = REPLACE(permissions, 'manage_automations', '') WHERE workspace_id = ?`, s.ws); err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.checkAutomations(ctx)
+	if got := s.reload(auto); got.State != model.AutomationStateOn {
+		t.Fatalf("state %s after one check found the fault, want on until a second", got.State)
+	}
+
+	s.a.checkAutomations(ctx)
+	if got := s.reload(auto); got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonOwnerLostAccess {
+		t.Errorf("state %s (%s), want paused as the owner lost access", got.State, got.PausedReason)
+	}
+}
+
+func TestTakingOverNeedsTheChannelOnlyWhileTheAutomationIsOn(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	if err := s.a.Store.Channels.RemoveUser(s.channel, s.clerk.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, appErr := s.a.TakeOverAutomation(ctx, s.ws, auto.ID, s.clerk); appErr == nil || appErr.ID != "automation.not_channel_member" {
+		t.Errorf("taking over one that is on, out of its channel: %v, want automation.not_channel_member", appErr)
+	}
+
+	if _, appErr := s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStatePaused, s.boss); appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	taken, appErr := s.a.TakeOverAutomation(ctx, s.ws, auto.ID, s.clerk)
+	if appErr != nil || taken.OwnerID != s.clerk.ID || taken.State != model.AutomationStatePaused {
+		t.Fatalf("taking over a paused one: %+v %v, want the clerk to own it, still paused", taken, appErr)
+	}
+
+	if _, appErr := s.a.TakeOverAutomation(ctx, s.ws, auto.ID, s.clerk); appErr == nil || appErr.ID != "automation.already_owner" {
+		t.Errorf("taking over one's own: %v, want automation.already_owner", appErr)
+	}
+
+	if !slices.Contains(s.changes(auto), model.AutomationDidTakeOver) {
+		t.Errorf("changes %v, want the take over logged", s.changes(auto))
+	}
+}
+
+func TestRetryNowQueuesAFailedRunOnceAndOnlyWhileTheAutomationIsOn(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	run := s.lastTry(auto)
+	s.a.Store.Channels = failingChannels{s.a.Store.Channels}
+	s.a.executeAutomationRun(ctx, run)
+
+	if appErr := s.a.RetryAutomationRun(ctx, s.ws, auto.ID, run.ID, s.boss); appErr != nil {
+		t.Fatalf("retry: %v", appErr)
+	}
+
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunQueued || got.Attempt != len(automationBackoff) {
+		t.Errorf("run %s, attempt %d; want queued for one attempt more", got.Status, got.Attempt)
+	}
+
+	if appErr := s.a.RetryAutomationRun(ctx, s.ws, auto.ID, run.ID, s.boss); appErr == nil || appErr.ID != "automation.retry_not_failed" {
+		t.Errorf("a second retry: %v, want automation.retry_not_failed", appErr)
+	}
+
+	if _, appErr := s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStatePaused, s.boss); appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if appErr := s.a.RetryAutomationRun(ctx, s.ws, auto.ID, run.ID, s.boss); appErr == nil || appErr.ID != "automation.retry_not_on" {
+		t.Errorf("retry while paused: %v, want automation.retry_not_on", appErr)
+	}
+}
+
+func TestSavingBlocksUnknownFieldsAndWarnsOfTheSameAutomationTwice(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	first := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+
+	for template, want := range map[string]string{
+		"New {{Nope}}":         "automation.unknown_field",
+		"New {{f:gone_field}}": "automation.deleted_field",
+	} {
+		bad := *first
+		bad.ID = ""
+		post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: template})
+		bad.Actions = []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}}
+		if _, appErr := s.a.SaveAutomation(ctx, s.ws, bad, s.boss); appErr == nil || appErr.ID != want {
+			t.Errorf("%q: %v, want %s", template, appErr, want)
+		}
+	}
+
+	twin := *first
+	twin.ID = ""
+	twin.Name = "Twin"
+	saved, appErr := s.a.SaveAutomation(ctx, s.ws, twin, s.boss)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if !slices.ContainsFunc(saved.Warnings, func(w model.AutomationWarning) bool {
+		return w.Code == model.AutomationWarnDuplicate && w.Name == first.Name
+	}) {
+		t.Errorf("warnings %+v, want one naming the automation it repeats", saved.Warnings)
 	}
 }

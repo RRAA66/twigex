@@ -2838,5 +2838,25 @@
   {
     "id": "automation.rate_limited",
     "translation": "Ta automatyzacja wysyła teraz zbyt wiele wiadomości. Spróbuj ponownie za minutę."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "Wiadomość używa „{{.Field}}”, które nie jest polem tej tabeli. Wybierz pola przez „Wstaw pole”."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "Wiadomość lub warunek używa usuniętego pola. Usuń je i zapisz ponownie."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "Ta automatyzacja już należy do Ciebie."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Włącz automatyzację przed ponowieniem uruchomienia."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "To uruchomienie nie jest już nieudane; może już czekać w kolejce."
   }
 ]

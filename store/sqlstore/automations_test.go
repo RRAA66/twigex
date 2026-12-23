@@ -7,6 +7,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -399,5 +401,55 @@ func TestManageAutomationsIsGivenToEveryAdminRoleOnce(t *testing.T) {
 		if got.String != want {
 			t.Errorf("%s permissions = %q, want %q", id, got.String, want)
 		}
+	}
+}
+
+func TestCleanupKeepsTheNewestThousandDoneRunsOfAnAutomationAndItsFailedOnes(t *testing.T) {
+	_, r := setupAutomations(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	extra := 5
+
+	var values []string
+	var args []any
+	for i := range model.AutomationKeepRuns + extra {
+		status := model.AutomationRunDone
+		if i%2 == 1 {
+			status = model.AutomationRunSkipped
+		}
+
+		values = append(values, "(?, 'a', 'ws', 1, ?, 'r', ?, ?)")
+		args = append(args, fmt.Sprintf("run-%04d", i), fmt.Sprintf("e-%04d", i), status, now-int64(model.AutomationKeepRuns+extra-i))
+	}
+
+	mustExec(t, `INSERT INTO workspace_automation_runs (id, automation_id, workspace_id, automation_version, event_id, row_id, status, created_at)
+		VALUES `+strings.Join(values, ", "), args...)
+	mustExec(t, `INSERT INTO workspace_automation_runs (id, automation_id, workspace_id, automation_version, event_id, row_id, status, created_at)
+		VALUES ('old-failed', 'a', 'ws', 1, 'f', 'r', ?, ?), ('other', 'b', 'ws', 1, 'o', 'r', ?, ?)`,
+		model.AutomationRunFailed, now-5000, model.AutomationRunDone, now-5000)
+
+	if err := r.Cleanup(ctx, now, 30, 90); err != nil {
+		t.Fatal(err)
+	}
+
+	count := func(where string, args ...any) int {
+		var n int
+		if err := testDB.QueryRow(`SELECT COUNT(*) FROM workspace_automation_runs WHERE `+where, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+
+		return n
+	}
+
+	if n := count(`automation_id = 'a' AND status IN (?, ?)`, model.AutomationRunDone, model.AutomationRunSkipped); n != model.AutomationKeepRuns {
+		t.Errorf("%d done and skipped runs kept, want %d", n, model.AutomationKeepRuns)
+	}
+
+	if n := count(`id IN ('run-0000', 'run-0004')`); n != 0 {
+		t.Errorf("%d of the oldest runs kept, want none", n)
+	}
+
+	if n := count(`id IN ('run-0005', 'old-failed', 'other')`); n != 3 {
+		t.Errorf("%d of the newest kept run, the failed run and another automation's run, want 3", n)
 	}
 }
