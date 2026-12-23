@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -584,6 +585,12 @@ func (a *App) newAutomationRender(ctx context.Context, auto *model.Automation, o
 			r.rows = append(r.rows, row)
 		}
 	}
+
+	slices.SortStableFunc(r.rows, func(x, y map[string]any) int {
+		byTime := cmp.Compare(cellText(x["created_at"]), cellText(y["created_at"]))
+
+		return cmp.Or(byTime, cmp.Compare(cellText(x["name"]), cellText(y["name"])))
+	})
 
 	tables, err := a.Store.Workspace.GetTablesByIDs([]string{auto.ScopeID})
 	if err == nil && len(tables) == 1 {

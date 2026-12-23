@@ -303,7 +303,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 {{ t("channels.message.automation") }}
                             </span>
-                            <div class="prose chat-markdown mt-1 text-sm text-gray-700">
+                            <div class="prose chat-markdown mt-1 break-all text-sm text-gray-700">
                                 <MessageContent :text="testResult.message" />
                             </div>
                         </div>

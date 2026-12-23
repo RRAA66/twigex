@@ -181,8 +181,8 @@ func TestABulkEventQueuesOneSummaryRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(post.message, "25 rows matched") || !strings.Contains(post.message, "Bulk 00") || !strings.Contains(post.message, "22 more") {
-		t.Errorf("summary %q, want 25 rows with the first names and 22 more", post.message)
+	if !strings.HasPrefix(post.message, "25 rows matched") || !strings.Contains(post.message, "Bulk 00, Bulk 01, Bulk 02") || !strings.Contains(post.message, "22 more") {
+		t.Errorf("summary %q, want 25 rows with the first three names in order and 22 more", post.message)
 	}
 }
 
