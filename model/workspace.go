@@ -581,3 +581,7 @@ type KanbanStatusOption struct {
 	Color      string
 	StatusType string
 }
+
+type WorkspaceAppSectionField struct {
+	HeaderName string `json:"header_name"`
+}

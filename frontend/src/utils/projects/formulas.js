@@ -1,9 +1,74 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-const headerKey = (h) => h?.header_name || h?.name || "";
+import { fieldLabel } from "./rows";
+import {
+    callExpressionFunction,
+    evaluateExpression,
+    isFormulaError,
+    mapFieldRefs,
+    validateExpression,
+} from "./expressionParser";
+import { coerceDate, datedif } from "./dateCoercion";
 
-const stripQuotes = (s) =>
+export const headerKey = (h) => h?.header_name || h?.name || "";
+
+// Internal names are always unique, so a label shared with another field
+// gets its internal name added.
+export function fieldRefLabel(header, allHeaders) {
+    const label = fieldLabel(header);
+    const collides = (allHeaders || []).some(
+        (h) => h !== header && headerKey(h) !== headerKey(header) && fieldLabel(h) === label,
+    );
+
+    return collides ? `${label} (${headerKey(header)})` : label;
+}
+
+// A form or app field carries its label as label, a table header as
+// display_name.
+const refLabelOf = (h) => h?.label || fieldLabel(h);
+
+// resolveFieldRef finds the field a reference typed in the formula editor
+// names: a label first, as the editor shows labels, then a label told apart
+// by its internal name, then an internal name.
+export function resolveFieldRef(refText, allHeaders) {
+    const headers = allHeaders || [];
+    const text = (refText || "").trim();
+    const matches = headers.filter((h) => refLabelOf(h) === text);
+
+    if (matches.length === 1) return matches[0];
+    const m = /^(.*) \(([^()]+)\)$/.exec(text);
+
+    if (m) {
+        const byInternal = headers.find((h) => headerKey(h) === m[2]);
+
+        if (byInternal) return byInternal;
+    }
+
+    return headers.find((h) => headerKey(h) === text) || null;
+}
+
+// A saved advanced formula names fields by internal name, which renaming a
+// field or giving two fields one label does not change. A reference that
+// names no field is kept as it is.
+export const expressionWithIds = (source, allHeaders) =>
+    mapFieldRefs(source, (ref) => {
+        const field = resolveFieldRef(ref, allHeaders);
+
+        return field ? headerKey(field) : ref;
+    });
+
+// The editor shows a saved formula's internal names as labels. A label
+// holding "]" cannot be written as a reference, so its internal name stays.
+export const expressionWithLabels = (source, allHeaders) =>
+    mapFieldRefs(source, (ref) => {
+        const field = (allHeaders || []).find((h) => headerKey(h) === ref.trim());
+        const label = field ? fieldRefLabel(field, allHeaders) : "";
+
+        return label && !label.includes("]") ? label : ref;
+    });
+
+export const stripQuotes = (s) =>
     typeof s === "string" &&
     s.length >= 2 &&
     ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
@@ -42,79 +107,9 @@ export const roundDecimals = (n, places, round = Math.round) => {
     return (Math.sign(n) * round(shifted)) / 10 ** places || 0;
 };
 
-const coerceDate = (v) => {
-    if (v == null || v === "") return null;
-    if (v instanceof Date && !Number.isNaN(v.getTime())) return v;
-
-    if (typeof v === "string") v = stripQuotes(v.trim());
-
-    if (typeof v === "number" || /^-?\d+(\.\d+)?$/.test(String(v))) {
-        const n = Number(v);
-
-        if (Number.isFinite(n)) {
-            const ms = n >= 1e12 ? n : n * 1000;
-            const d = new Date(ms);
-
-            return Number.isNaN(d.getTime()) ? null : d;
-        }
-    }
-
-    // A date field comes as its day at midnight UTC, which is that day
-    // wherever the user is, not the moment it names.
-    if (typeof v === "string") {
-        const m = v.match(/^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.0+)?Z)?$/);
-
-        if (m) {
-            const y = parseInt(m[1], 10);
-            const mo = parseInt(m[2], 10) - 1;
-            const d = parseInt(m[3], 10);
-            const dt = new Date(y, mo, d);
-
-            return Number.isNaN(dt.getTime()) ? null : dt;
-        }
-    }
-
-    const dt = new Date(v);
-
-    return Number.isNaN(dt.getTime()) ? null : dt;
-};
-
-const datedif = (start, end, unit) => {
-    const s = coerceDate(start);
-    const e = coerceDate(end);
-
-    if (!s || !e) return null;
-
-    const u = String(unit || "D").toUpperCase();
-
-    if (u === "D") return Math.floor((e - s) / 86400000);
-
-    if (u === "M") {
-        let months = (e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth());
-
-        if (e.getDate() < s.getDate()) months -= 1;
-
-        return months;
-    }
-
-    if (u === "Y") {
-        let years = e.getFullYear() - s.getFullYear();
-
-        if (
-            e.getMonth() < s.getMonth() ||
-            (e.getMonth() === s.getMonth() && e.getDate() < s.getDate())
-        )
-            years -= 1;
-
-        return years;
-    }
-
-    return null;
-};
-
 // Whether a formula reads any field. A field slot left empty when it was set
 // up reads none.
-export const readsFields = (spec) =>
+const readsFields = (spec) =>
     Array.isArray(spec?.args) &&
     spec.args.some((a) => a?.type === "field" && String(stripQuotes(a.value ?? "")).trim() !== "");
 
@@ -123,7 +118,7 @@ export const readsFields = (spec) =>
 // typed. A variadic formula marks its field arguments itself; a fixed one
 // says in its catalog entry which of its arguments are fields.
 export const formulaArgsFor = (formula, spec, headers) =>
-    (spec?.args || []).map((a, i) => {
+    (spec?.args || []).slice(formula.separator ? 1 : 0).map((a, i) => {
         const isField =
             formula.arity === "variadic" ? a.type === "field" : formula.args?.[i]?.kind === "field";
 
@@ -131,6 +126,9 @@ export const formulaArgsFor = (formula, spec, headers) =>
             ? headers.find((h) => (h.header_name || h.name) === a.value) || null
             : (a.value ?? "");
     });
+
+// A join saves its separator as the first argument, ahead of its fields.
+export const joinSeparatorOf = (spec) => stripQuotes(spec?.args?.[0]?.value ?? ", ");
 
 export const normalizeFormulaSpec = (spec) => {
     if (!spec) return null;
@@ -168,10 +166,42 @@ const resolveArg = (argSpec, row) => {
     return null;
 };
 
-export const evaluateFormulaForRow = (header, row) => {
+// A select cell holds its option; an Advanced formula reads the option's name,
+// as the server and the app page do.
+export const optionName = (v) =>
+    v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && "name" in v
+        ? v.name
+        : v;
+
+// The submissions export works a Simple calculation out the same way on the
+// server, in app/workspace_form_calculation.go, so a change here belongs there
+// too.
+export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     const spec = header?.formula;
 
-    if (!spec || !spec.name) return "";
+    if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
+
+    if (spec.type === "expression") {
+        if (!spec.source) return "";
+        const fieldOf = (refText) =>
+            (allHeaders || []).find((h) => headerKey(h) === refText.trim());
+
+        // A reference to no field shows nothing, as the server leaves it.
+        if (!validateExpression(spec.source, fieldOf).ok) return "";
+        const result = evaluateExpression(spec.source, (refText) => {
+            const field = fieldOf(refText);
+
+            return field ? optionName(row?.[headerKey(field)]) : undefined;
+        });
+
+        if (!result.ok) return "";
+        const value = result.value;
+
+        if (isFormulaError(value)) return value.code;
+        if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+
+        return value ?? "";
+    }
 
     const rawArgs = Array.isArray(spec.args) ? spec.args.map((a) => resolveArg(a, row)) : [];
     const fn = String(spec.name).toUpperCase();
@@ -291,6 +321,22 @@ export const evaluateFormulaForRow = (header, row) => {
             const exp = toNumber(rawArgs[1]);
 
             return Number.isFinite(base) && Number.isFinite(exp) ? Math.pow(base, exp) : "";
+        }
+
+        case "TAX_TOTAL": {
+            const [qty, price, taxRate] = rawArgs.map(toNumber);
+
+            if (![qty, price, taxRate].every(Number.isFinite)) return "";
+
+            return roundDecimals(qty * price * (1 + taxRate / 100), 2);
+        }
+
+        case "TAX_AMOUNT": {
+            const [qty, price, taxRate] = rawArgs.map(toNumber);
+
+            if (![qty, price, taxRate].every(Number.isFinite)) return "";
+
+            return roundDecimals(qty * price * (taxRate / 100), 2);
         }
 
         case "IF": {
@@ -418,6 +464,25 @@ export const evaluateFormulaForRow = (header, row) => {
             if (type === 2 || type === 3) return js === 0 ? 7 : js; // Mon=1..Sun=7
 
             return js + 1; // Sun=1..Sat=7
+        }
+
+        case "DATEADD":
+        case "WORKDAY":
+        case "NETWORKDAYS": {
+            const out = callExpressionFunction(fn, rawArgs);
+
+            return isFormulaError(out) ? "" : out;
+        }
+
+        case "JOIN": {
+            const [separator, ...values] = rawArgs;
+            const out = callExpressionFunction("TEXTJOIN", [
+                separator,
+                true,
+                ...values.map(optionName),
+            ]);
+
+            return isFormulaError(out) ? "" : out;
         }
 
         default:
