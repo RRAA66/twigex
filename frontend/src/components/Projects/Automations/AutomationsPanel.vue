@@ -15,140 +15,98 @@ SPDX-License-Identifier: AGPL-3.0-only
         />
 
         <div v-else class="space-y-4">
-            <div class="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                    <h2 class="text-sm font-semibold text-gray-900">
-                        {{ t("projects.automations.title") }}
-                    </h2>
-                    <p class="mt-1 text-sm text-gray-500">
-                        {{ t("projects.automations.description") }}
-                    </p>
-                </div>
-                <div class="flex items-center gap-3">
-                    <label class="text-sm text-gray-700" for="automation-table-filter">
-                        {{ t("projects.automations.table") }}
-                    </label>
-                    <select
-                        id="automation-table-filter"
-                        :value="tableFilter"
-                        class="rounded-md border-0 py-1.5 pl-3 pr-8 text-sm text-gray-900 ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600"
-                        @change="setTableFilter($event.target.value)"
-                    >
-                        <option value="">{{ t("projects.automations.all_tables") }}</option>
-                        <option v-for="table in tables" :key="table.id" :value="table.id">
-                            {{ tableTitle(table) }}
-                        </option>
-                    </select>
-                    <button
-                        type="button"
-                        class="rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
-                        @click="startNew"
-                    >
-                        {{ t("projects.automations.new") }}
-                    </button>
-                </div>
-            </div>
+            <DataTable
+                :columns="columns"
+                :items="items"
+                :loading="loading"
+                :total-items="total"
+                :current-page="currentPage"
+                :items-per-page="limit"
+                @update:current-page="goToPage"
+            >
+                <template #toolbar>
+                    <div class="flex flex-wrap items-end justify-between gap-4">
+                        <div>
+                            <h2 class="text-sm font-semibold text-gray-900">
+                                {{ t("projects.automations.title") }}
+                            </h2>
+                            <p class="mt-1 text-sm text-gray-500">
+                                {{ t("projects.automations.description") }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <BaseSelect
+                                class="w-48"
+                                :model-value="tableFilter"
+                                :options="tableOptions"
+                                :label="t('projects.automations.table')"
+                                hide-label
+                                @update:model-value="setTableFilter"
+                            />
+                            <BaseButton size="small" :prepend-icon="PlusIcon" @click="startNew">
+                                {{ t("projects.automations.new") }}
+                            </BaseButton>
+                        </div>
+                    </div>
+                </template>
 
-            <div class="overflow-x-auto rounded-lg ring-1 ring-gray-200">
-                <table class="min-w-full divide-y divide-gray-200 text-sm">
-                    <thead class="bg-gray-50 text-left text-xs font-semibold text-gray-600">
-                        <tr>
-                            <th class="px-3 py-2">{{ t("projects.automations.name") }}</th>
-                            <th class="px-3 py-2">{{ t("projects.automations.table") }}</th>
-                            <th class="px-3 py-2">{{ t("projects.automations.trigger") }}</th>
-                            <th class="px-3 py-2">{{ t("projects.automations.state") }}</th>
-                            <th class="px-3 py-2">{{ t("projects.automations.owner") }}</th>
-                            <th class="px-3 py-2">{{ t("projects.automations.last_run") }}</th>
-                            <th class="px-3 py-2 text-right">
-                                {{ t("projects.automations.runs_24h") }}
-                            </th>
-                            <th class="px-3 py-2 text-right">
-                                {{ t("projects.automations.failures") }}
-                            </th>
-                            <th class="px-3 py-2"></th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100 bg-white">
-                        <tr v-if="!loading && items.length === 0">
-                            <td colspan="9" class="px-3 py-6 text-center text-gray-500">
-                                {{ t("projects.automations.empty") }}
-                            </td>
-                        </tr>
-                        <tr v-for="item in items" :key="item.id" class="hover:bg-gray-50">
-                            <td class="px-3 py-2">
-                                <button
-                                    type="button"
-                                    class="font-medium text-indigo-600 hover:underline"
-                                    @click="open(item)"
-                                >
-                                    {{ item.name }}
-                                </button>
-                            </td>
-                            <td class="px-3 py-2 text-gray-700">{{ item.table_name }}</td>
-                            <td class="px-3 py-2 text-gray-700">{{ triggerLabel(item) }}</td>
-                            <td class="px-3 py-2">
-                                <AutomationStateBadge :state="item.state" />
-                            </td>
-                            <td class="px-3 py-2 text-gray-700">{{ item.owner_name }}</td>
-                            <td class="px-3 py-2 text-gray-700">
-                                <template v-if="item.last_run_at">
-                                    <AutomationStateBadge :state="item.last_run_status" />
-                                    <span class="ml-1 text-xs text-gray-500">
-                                        {{ formatTime(item.last_run_at) }}
-                                    </span>
-                                </template>
-                                <span v-else class="text-gray-400">—</span>
-                            </td>
-                            <td class="px-3 py-2 text-right text-gray-700">{{ item.runs_24h }}</td>
-                            <td class="px-3 py-2 text-right text-gray-700">
-                                {{ item.failed_24h }}
-                            </td>
-                            <td class="whitespace-nowrap px-3 py-2 text-right">
-                                <button
-                                    type="button"
-                                    class="text-xs font-medium text-gray-600 hover:text-gray-900"
-                                    @click="toggle(item)"
-                                >
-                                    {{
-                                        item.state === "on"
-                                            ? t("projects.automations.pause")
-                                            : t("projects.automations.turn_on")
-                                    }}
-                                </button>
-                                <button
-                                    type="button"
-                                    class="ml-3 text-xs font-medium text-red-600 hover:text-red-800"
-                                    @click="remove(item)"
-                                >
-                                    {{ t("projects.automations.delete") }}
-                                </button>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+                <template #empty>
+                    {{ t("projects.automations.empty") }}
+                </template>
 
-            <div class="flex items-center justify-between text-sm text-gray-600">
-                <span>{{ t("projects.automations.count", { count: total }) }}</span>
-                <div class="space-x-2">
+                <template #name="{ item }">
                     <button
                         type="button"
-                        class="rounded-md px-2 py-1 ring-1 ring-gray-300 disabled:opacity-40"
-                        :disabled="offset === 0"
-                        @click="page(-1)"
+                        class="text-left font-medium text-gray-900 hover:text-indigo-600"
+                        @click="open(item)"
                     >
-                        {{ t("projects.automations.previous") }}
+                        {{ item.name }}
                     </button>
-                    <button
-                        type="button"
-                        class="rounded-md px-2 py-1 ring-1 ring-gray-300 disabled:opacity-40"
-                        :disabled="offset + limit >= total"
-                        @click="page(1)"
-                    >
-                        {{ t("projects.automations.next") }}
-                    </button>
-                </div>
-            </div>
+                </template>
+
+                <template #trigger="{ item }">
+                    {{ triggerLabel(item) }}
+                </template>
+
+                <template #state="{ item }">
+                    <AutomationStateBadge :state="item.state" />
+                </template>
+
+                <template #last_run="{ item }">
+                    <div v-if="item.last_run_at" class="flex items-center gap-x-2">
+                        <AutomationStateBadge :state="item.last_run_status" />
+                        <span>{{ getDateAndTime(item.last_run_at) }}</span>
+                    </div>
+                    <span v-else class="text-gray-400">—</span>
+                </template>
+
+                <template #actions="{ item }">
+                    <div class="flex items-center justify-end gap-x-4 font-medium">
+                        <button
+                            type="button"
+                            class="text-indigo-600 hover:text-indigo-500"
+                            @click="toggle(item)"
+                        >
+                            {{
+                                item.state === "on"
+                                    ? t("projects.automations.pause")
+                                    : t("projects.automations.turn_on")
+                            }}
+                        </button>
+                        <button
+                            type="button"
+                            class="text-red-600 hover:text-red-500"
+                            @click="remove(item)"
+                        >
+                            {{ t("projects.automations.delete") }}
+                        </button>
+                    </div>
+                </template>
+            </DataTable>
+
+            <p class="text-sm text-gray-500">
+                {{ t("projects.automations.count", { count: total }) }}
+            </p>
         </div>
     </div>
 </template>
@@ -156,7 +114,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { PlusIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
+import BaseButton from "@/components/BaseButton.vue";
+import BaseSelect from "@/components/BaseSelect.vue";
+import DataTable from "@/components/DataTable.vue";
+import useDateOperations from "@/composables/useDateOperations.js";
 import automationService from "@/services/automationService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
@@ -170,6 +133,7 @@ const props = defineProps({
 
 const route = useRoute();
 const router = useRouter();
+const { getDateAndTime } = useDateOperations();
 const limit = 20;
 
 const tables = ref([]);
@@ -180,6 +144,24 @@ const loading = ref(false);
 const editing = ref(null);
 
 const tableFilter = computed(() => route.query.table || "");
+const currentPage = computed(() => Math.floor(offset.value / limit) + 1);
+
+const tableOptions = computed(() => [
+    { value: "", label: t.value("projects.automations.all_tables") },
+    ...tables.value.map((table) => ({ value: table.id, label: tableTitle(table) })),
+]);
+
+const columns = computed(() => [
+    { key: "name", label: t.value("projects.automations.name") },
+    { key: "table_name", label: t.value("projects.automations.table") },
+    { key: "trigger", label: t.value("projects.automations.trigger") },
+    { key: "state", label: t.value("projects.automations.state") },
+    { key: "owner_name", label: t.value("projects.automations.owner") },
+    { key: "last_run", label: t.value("projects.automations.last_run") },
+    { key: "runs_24h", label: t.value("projects.automations.runs_24h"), align: "right" },
+    { key: "failed_24h", label: t.value("projects.automations.failures"), align: "right" },
+    { key: "actions", label: t.value("data_table.actions"), srOnly: true, align: "right" },
+]);
 
 function tableTitle(table) {
     return table.display_name?.Valid && table.display_name.String?.trim()
@@ -191,10 +173,6 @@ function triggerLabel(item) {
     return item.trigger_type === "row.created"
         ? t.value("projects.automations.trigger_created")
         : t.value("projects.automations.trigger_field_changed");
-}
-
-function formatTime(unix) {
-    return new Date(unix * 1000).toLocaleString();
 }
 
 async function load() {
@@ -221,8 +199,8 @@ function setTableFilter(table) {
     router.replace({ query: { ...route.query, table: table || undefined } });
 }
 
-function page(step) {
-    offset.value = Math.max(0, offset.value + step * limit);
+function goToPage(page) {
+    offset.value = (page - 1) * limit;
     load();
 }
 

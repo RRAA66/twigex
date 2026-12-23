@@ -3454,8 +3454,6 @@
     "projects.automations.delete": "Usuń",
     "projects.automations.delete_confirm": "Usunąć automatyzację „{name}”?",
     "projects.automations.count": "one {count} automatyzacja | few {count} automatyzacje | many {count} automatyzacji | other {count} automatyzacji",
-    "projects.automations.previous": "Poprzednia",
-    "projects.automations.next": "Następna",
     "projects.automations.back": "Automatyzacje",
     "projects.automations.save": "Zapisz",
     "projects.automations.save_draft": "Zapisz szkic",

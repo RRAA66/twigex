@@ -3454,8 +3454,6 @@
     "projects.automations.delete": "Dzēst",
     "projects.automations.delete_confirm": "Dzēst automatizāciju “{name}”?",
     "projects.automations.count": "zero {count} automatizāciju | one {count} automatizācija | other {count} automatizācijas",
-    "projects.automations.previous": "Iepriekšējā",
-    "projects.automations.next": "Nākamā",
     "projects.automations.back": "Automatizācijas",
     "projects.automations.save": "Saglabāt",
     "projects.automations.save_draft": "Saglabāt melnrakstu",

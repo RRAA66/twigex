@@ -4,103 +4,81 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-    <div class="space-y-3">
-        <div class="flex items-center gap-3">
-            <label class="text-sm text-gray-700" for="automation-run-status">
-                {{ t("projects.automations.status") }}
-            </label>
-            <select
-                id="automation-run-status"
-                v-model="status"
-                class="rounded-md border-0 py-1.5 pl-3 pr-8 text-sm ring-1 ring-inset ring-gray-300"
-            >
-                <option value="">{{ t("projects.automations.all_statuses") }}</option>
-                <option v-for="s in statuses" :key="s" :value="s">
-                    {{ t(`projects.automations.status_${s}`) }}
-                </option>
-            </select>
-            <button type="button" class="text-sm text-indigo-600 hover:underline" @click="load">
-                {{ t("projects.automations.refresh") }}
-            </button>
-        </div>
-
-        <div class="overflow-x-auto rounded-lg ring-1 ring-gray-200">
-            <table class="min-w-full divide-y divide-gray-200 text-sm">
-                <thead class="bg-gray-50 text-left text-xs font-semibold text-gray-600">
-                    <tr>
-                        <th class="px-3 py-2">{{ t("projects.automations.time") }}</th>
-                        <th class="px-3 py-2">{{ t("projects.automations.status") }}</th>
-                        <th class="px-3 py-2">{{ t("projects.automations.row") }}</th>
-                        <th class="px-3 py-2 text-right">
-                            {{ t("projects.automations.attempts") }}
-                        </th>
-                        <th class="px-3 py-2">{{ t("projects.automations.details") }}</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100 bg-white">
-                    <tr v-if="!items.length">
-                        <td colspan="5" class="px-3 py-6 text-center text-gray-500">
-                            {{ t("projects.automations.no_runs") }}
-                        </td>
-                    </tr>
-                    <tr v-for="run in items" :key="run.id" class="align-top">
-                        <td class="whitespace-nowrap px-3 py-2 text-gray-700">
-                            {{ new Date(run.created_at * 1000).toLocaleString() }}
-                        </td>
-                        <td class="px-3 py-2"><AutomationStateBadge :state="run.status" /></td>
-                        <td class="px-3 py-2 text-gray-700">
-                            {{
-                                run.rows_count > 1
-                                    ? t("projects.automations.rows_count", {
-                                          count: run.rows_count,
-                                      })
-                                    : run.row_name || run.row_id
-                            }}
-                        </td>
-                        <td class="px-3 py-2 text-right text-gray-700">{{ run.attempt }}</td>
-                        <td class="max-w-md px-3 py-2 text-gray-600">
-                            <p v-if="run.error" class="text-xs">{{ run.error }}</p>
-                            <p
-                                v-for="(step, i) in run.steps || []"
-                                :key="i"
-                                class="truncate text-xs"
-                                :title="step.output"
-                            >
-                                {{ step.output }}
-                            </p>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-
-        <div class="flex items-center justify-between text-sm text-gray-600">
-            <span>{{ t("projects.automations.runs_total", { count: total }) }}</span>
-            <div class="space-x-2">
-                <button
+    <DataTable
+        :columns="columns"
+        :items="items"
+        :loading="loading"
+        :total-items="total"
+        :current-page="currentPage"
+        :items-per-page="limit"
+        @update:current-page="goToPage"
+    >
+        <template #toolbar>
+            <div class="flex flex-wrap items-end gap-3">
+                <BaseSelect
+                    v-model="status"
+                    class="w-44"
+                    :options="statusOptions"
+                    :label="t('projects.automations.status')"
+                    label-class="mb-1 block text-xs font-medium text-gray-600"
+                />
+                <BaseButton
                     type="button"
-                    class="rounded-md px-2 py-1 ring-1 ring-gray-300 disabled:opacity-40"
-                    :disabled="offset === 0"
-                    @click="page(-1)"
+                    size="small"
+                    variant="secondary"
+                    class="ml-auto"
+                    :prepend-icon="ArrowPathIcon"
+                    @click="load"
                 >
-                    {{ t("projects.automations.previous") }}
-                </button>
-                <button
-                    type="button"
-                    class="rounded-md px-2 py-1 ring-1 ring-gray-300 disabled:opacity-40"
-                    :disabled="offset + limit >= total"
-                    @click="page(1)"
-                >
-                    {{ t("projects.automations.next") }}
-                </button>
+                    {{ t("projects.automations.refresh") }}
+                </BaseButton>
             </div>
-        </div>
-    </div>
+        </template>
+
+        <template #empty>
+            {{ t("projects.automations.no_runs") }}
+        </template>
+
+        <template #created_at="{ item }">
+            {{ getDateAndTime(item.created_at) }}
+        </template>
+
+        <template #status="{ item }">
+            <AutomationStateBadge :state="item.status" />
+        </template>
+
+        <template #row="{ item }">
+            {{
+                item.rows_count > 1
+                    ? t("projects.automations.rows_count", { count: item.rows_count })
+                    : item.row_name || item.row_id
+            }}
+        </template>
+
+        <template #details="{ item }">
+            <div class="max-w-md">
+                <p v-if="item.error" class="truncate" :title="item.error">{{ item.error }}</p>
+                <p
+                    v-for="(step, i) in item.steps || []"
+                    :key="i"
+                    class="truncate"
+                    :title="step.output"
+                >
+                    {{ step.output }}
+                </p>
+            </div>
+        </template>
+    </DataTable>
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { ArrowPathIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
+import BaseButton from "@/components/BaseButton.vue";
+import BaseSelect from "@/components/BaseSelect.vue";
+import DataTable from "@/components/DataTable.vue";
+import useDateOperations from "@/composables/useDateOperations.js";
 import automationService from "@/services/automationService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
@@ -113,12 +91,31 @@ const props = defineProps({
 
 const statuses = ["done", "skipped", "failed", "queued"];
 const limit = 25;
+const { getDateAndTime } = useDateOperations();
 const status = ref("");
 const offset = ref(0);
 const items = ref([]);
 const total = ref(0);
+const loading = ref(false);
+
+const currentPage = computed(() => Math.floor(offset.value / limit) + 1);
+
+const statusOptions = computed(() => [
+    { value: "", label: t.value("projects.automations.all_statuses") },
+    ...statuses.map((s) => ({ value: s, label: t.value(`projects.automations.status_${s}`) })),
+]);
+
+const columns = computed(() => [
+    { key: "created_at", label: t.value("projects.automations.time") },
+    { key: "status", label: t.value("projects.automations.status") },
+    { key: "row", label: t.value("projects.automations.row") },
+    { key: "attempt", label: t.value("projects.automations.attempts"), align: "right" },
+    { key: "details", label: t.value("projects.automations.details") },
+]);
 
 async function load() {
+    loading.value = true;
+
     try {
         const res = await automationService.runs(props.workspaceId, props.automation.id, {
             status: status.value,
@@ -130,11 +127,13 @@ async function load() {
         total.value = res.data.total || 0;
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
+    } finally {
+        loading.value = false;
     }
 }
 
-function page(step) {
-    offset.value = Math.max(0, offset.value + step * limit);
+function goToPage(page) {
+    offset.value = (page - 1) * limit;
     load();
 }
 

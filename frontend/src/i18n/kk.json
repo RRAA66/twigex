@@ -3454,8 +3454,6 @@
     "projects.automations.delete": "Жою",
     "projects.automations.delete_confirm": "“{name}” автоматтандыруын жою керек пе?",
     "projects.automations.count": "one {count} автоматтандыру | other {count} автоматтандыру",
-    "projects.automations.previous": "Алдыңғы",
-    "projects.automations.next": "Келесі",
     "projects.automations.back": "Автоматтандыру",
     "projects.automations.save": "Сақтау",
     "projects.automations.save_draft": "Жобаны сақтау",

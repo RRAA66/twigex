@@ -3454,8 +3454,6 @@
     "projects.automations.delete": "Delete",
     "projects.automations.delete_confirm": "Delete the automation “{name}”?",
     "projects.automations.count": "one {count} automation | other {count} automations",
-    "projects.automations.previous": "Previous",
-    "projects.automations.next": "Next",
     "projects.automations.back": "Automations",
     "projects.automations.save": "Save",
     "projects.automations.save_draft": "Save draft",
