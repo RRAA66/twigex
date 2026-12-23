@@ -133,6 +133,18 @@ describe("FormLinkedPicker", () => {
         expect(options.map((o) => o.textContent.trim())).toEqual(["Two"]);
     });
 
+    it("lists its options through a given loader", async () => {
+        const loader = vi.fn().mockResolvedValue({ items: [one], has_more: true });
+
+        w = mountPicker({ token: "", tableId: "", loader });
+        await open(w);
+
+        expect(formService.getPublicLinkedItems).not.toHaveBeenCalled();
+        expect(loader).toHaveBeenCalledWith({ page: 1, limit: 50, search: undefined });
+        expect(document.body.textContent).toContain("One");
+        expect(document.body.textContent).toContain("Load more");
+    });
+
     it("says when the options could not be loaded", async () => {
         formService.getPublicLinkedItems.mockRejectedValue(new Error("down"));
         w = mountPicker();

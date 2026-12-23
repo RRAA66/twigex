@@ -9,7 +9,12 @@ import { useAlertStore } from "@/store/alerts";
 import { useSettingsStore } from "@/store/settings";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { extractErrorMessage } from "@/utils/errors";
-import { emptyFormData, normalizeFormData, mergeFormFields } from "@/utils/projects/forms";
+import {
+    emptyFormData,
+    incompleteConditionFields,
+    normalizeFormData,
+    mergeFormFields,
+} from "@/utils/projects/forms";
 import { workspaceTables } from "@/utils/projects/tree";
 
 export function useFormBuilder() {
@@ -24,6 +29,13 @@ export function useFormBuilder() {
     const headers = ref([]);
     const status = ref("loading");
     const saving = ref(false);
+    const conditionsChecked = ref(false);
+
+    // Flagged only once a save was tried, so a condition being set up is not
+    // marked as wrong.
+    const incompleteFields = computed(() =>
+        conditionsChecked.value ? incompleteConditionFields(formFields.value) : [],
+    );
     const changedElsewhere = ref(false);
     const savedState = ref("");
 
@@ -64,6 +76,7 @@ export function useFormBuilder() {
 
         formData.value = emptyFormData(id, tid);
         formFields.value = [];
+        conditionsChecked.value = false;
         changedElsewhere.value = false;
 
         if (!settingsStore.getLicenseFeature("forms")) {
@@ -118,6 +131,16 @@ export function useFormBuilder() {
         formFields.value = fields;
     }
 
+    function checkConditions() {
+        conditionsChecked.value = true;
+
+        if (incompleteFields.value.length === 0) return true;
+
+        alertStore.showError(t.value("projects.form_view.error.incomplete_conditions"));
+
+        return false;
+    }
+
     function payloadFields() {
         return formFields.value.map((f, i) => ({ ...f, sort_order: i }));
     }
@@ -129,6 +152,8 @@ export function useFormBuilder() {
     }
 
     async function updateForm() {
+        if (!checkConditions()) return;
+
         const request = loadRequest;
 
         saving.value = true;
@@ -162,6 +187,8 @@ export function useFormBuilder() {
     }
 
     async function createForm(name) {
+        if (!checkConditions()) return false;
+
         const request = loadRequest;
 
         saving.value = true;
@@ -212,9 +239,11 @@ export function useFormBuilder() {
         headers,
         status,
         saving,
+        incompleteFields,
         changedElsewhere,
         isDirty,
         load,
+        checkConditions,
         updateSettings,
         updateField,
         reorderFields,

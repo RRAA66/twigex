@@ -193,6 +193,32 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 		Selects:   map[string]string{},
 	}
 
+	submitted := make(map[string]any, len(request.Fields))
+	for _, v := range request.Fields {
+		if _, ok := fields[v.Name]; ok {
+			submitted[v.Name] = v.Value
+		}
+	}
+
+	var hidden []string
+	for name := range fields {
+		if !formFieldShown(name, fields, submitted) {
+			hidden = append(hidden, name)
+		}
+	}
+
+	for name, f := range fileFields {
+		withFile := maps.Clone(fields)
+		withFile[name] = f
+		if !formFieldShown(name, withFile, submitted) {
+			delete(fileFields, name)
+		}
+	}
+
+	for _, name := range hidden {
+		delete(fields, name)
+	}
+
 	fileIDs := map[string][]string{}
 	linkTables := map[string]bool{}
 	if formShows(form, isMasterLinkField) {

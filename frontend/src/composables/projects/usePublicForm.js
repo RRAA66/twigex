@@ -12,6 +12,7 @@ import {
     formSubmitFields,
     invalidAnswerFields,
     missingRequiredFields,
+    shownFormFields,
 } from "@/utils/projects/forms";
 
 const STATUS_BY_HTTP = {
@@ -39,7 +40,8 @@ export function usePublicForm(token, { live = false } = {}) {
     const closed = ref(false);
     let reloadRequest = 0;
 
-    const fields = computed(() => fillableFormFields(form.value?.fields));
+    const fillable = computed(() => fillableFormFields(form.value?.fields));
+    const fields = computed(() => shownFormFields(fillable.value, values.value));
 
     function failLoad(error) {
         status.value = STATUS_BY_HTTP[error?.response?.status] || "failed";

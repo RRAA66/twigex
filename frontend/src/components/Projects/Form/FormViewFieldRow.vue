@@ -87,17 +87,28 @@ SPDX-License-Identifier: AGPL-3.0-only
                     @update:model-value="emit('update', { required: $event })"
                 />
             </div>
+            <FormViewFieldCondition
+                v-if="!isNameField"
+                class="col-span-2"
+                :field="field"
+                :fields="fields"
+                :workspace-id="workspaceId"
+                :table-id="tableId"
+                :incomplete="incomplete"
+                @update="emit('update', { visibility_rule: $event })"
+            />
         </div>
     </div>
 </template>
 
 <script setup>
-import { computed, ref, useId } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { Bars2Icon, ChevronRightIcon } from "@heroicons/vue/24/outline";
 import { t } from "@/i18n/index.js";
 import BaseCheckbox from "@/components/BaseCheckbox.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import ToggleSwitch from "@/components/ToggleSwitch.vue";
+import FormViewFieldCondition from "@/components/Projects/Form/FormViewFieldCondition.vue";
 
 const props = defineProps({
     field: {
@@ -107,6 +118,22 @@ const props = defineProps({
     fieldName: {
         type: String,
         default: "",
+    },
+    fields: {
+        type: Array,
+        default: () => [],
+    },
+    workspaceId: {
+        type: String,
+        required: true,
+    },
+    tableId: {
+        type: String,
+        required: true,
+    },
+    incomplete: {
+        type: Boolean,
+        default: false,
     },
 });
 
@@ -119,6 +146,14 @@ const inputClass =
     "mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6";
 
 const expanded = ref(false);
+
+watch(
+    () => props.incomplete,
+    (incomplete) => {
+        if (incomplete) expanded.value = true;
+    },
+    { immediate: true },
+);
 
 const isNameField = computed(() => props.field.header_name === "name");
 
