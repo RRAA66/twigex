@@ -609,6 +609,82 @@ func TestUpdateFormTellsItsPagesWhichFormChanged(t *testing.T) {
 	}
 }
 
+func TestFormSendsItsUserOnOnlyToAWebPage(t *testing.T) {
+	cases := []struct {
+		link string
+		ok   bool
+	}{
+		{"https://example.com/thanks", true},
+		{"http://example.com", true},
+		{"javascript:alert(1)", false},
+		{"/projects", false},
+		{"mailto:sales@example.com", false},
+		{"https://", false},
+		{"https://example.com/" + strings.Repeat("a", maxRedirectURLBytes), false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.link[:min(len(tc.link), 30)], func(t *testing.T) {
+			a, ws := formApp(workspaceAdminAccess(), true)
+
+			form := model.WorkspaceForm{Name: "Signup", AfterSubmit: model.FormAfterSubmitLink, RedirectURL: tc.link}
+			_, appErr := a.CreateForm(context.Background(), wsID, tbl1, form, nil, workspaceAdmin)
+			if tc.ok && appErr != nil {
+				t.Fatalf("want it kept, got %v", appErr)
+			}
+			if !tc.ok && (appErr == nil || appErr.Status != http.StatusBadRequest) {
+				t.Fatalf("want 400, got %v", appErr)
+			}
+			if !tc.ok && ws.writes != 0 {
+				t.Errorf("wrote %d times, want none", ws.writes)
+			}
+		})
+	}
+}
+
+func TestFormSendsItsUserOnOnlyWhereItSays(t *testing.T) {
+	cases := []struct {
+		name        string
+		afterSubmit string
+		link        string
+		ok          bool
+	}{
+		{"nowhere", "", "", true},
+		{"to its table", model.FormAfterSubmitGrid, "", true},
+		{"nowhere, with a link left over", "", "https://example.com", false},
+		{"to its table, with a link left over", model.FormAfterSubmitGrid, "https://example.com", false},
+		{"to a link it does not have", model.FormAfterSubmitLink, "", false},
+		{"somewhere it does not know", "home", "", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := formApp(workspaceAdminAccess(), true)
+
+			form := model.WorkspaceForm{Name: "Signup", AfterSubmit: tc.afterSubmit, RedirectURL: tc.link}
+			_, appErr := a.CreateForm(context.Background(), wsID, tbl1, form, nil, workspaceAdmin)
+			if tc.ok && appErr != nil {
+				t.Fatalf("want it kept, got %v", appErr)
+			}
+			if !tc.ok && (appErr == nil || appErr.Status != http.StatusBadRequest) {
+				t.Fatalf("want 400, got %v", appErr)
+			}
+		})
+	}
+}
+
+func TestFormRefusesAThankYouTooLongToKeep(t *testing.T) {
+	a, ws := formApp(workspaceAdminAccess(), true)
+
+	_, appErr := a.CreateForm(context.Background(), wsID, tbl1, model.WorkspaceForm{Name: "Signup", SuccessMessage: strings.Repeat("a", maxFormTextBytes+1)}, nil, workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %v", appErr)
+	}
+	if ws.writes != 0 {
+		t.Errorf("wrote %d times, want none", ws.writes)
+	}
+}
+
 func TestTheBuilderGetsTheTablesAMasterLinkMayName(t *testing.T) {
 	a, ws := formApp(workspaceAdminAccess(), true)
 	ws.linkables = []model.FormLinkTable{{ID: tbl2, Name: "t2"}, {ID: "table-4", Name: "t4"}}

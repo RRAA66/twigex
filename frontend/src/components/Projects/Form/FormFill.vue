@@ -20,9 +20,19 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <div v-else-if="submitted" class="flex flex-col items-center gap-y-2 py-20 text-center">
         <CheckCircleIcon class="h-12 w-12 text-green-500" aria-hidden="true" />
-        <h2 class="text-xl font-bold text-gray-900">{{ t("projects.form_view.success.title") }}</h2>
-        <p class="text-sm text-gray-500">{{ t("projects.form_view.success.body") }}</p>
-        <BaseButton class="mt-2" size="small" variant="secondary" @click="startOver">
+        <p v-if="form.success_message" class="max-w-md whitespace-pre-line text-base text-gray-900">
+            {{ form.success_message }}
+        </p>
+        <template v-else>
+            <h2 class="text-xl font-bold text-gray-900">
+                {{ t("projects.form_view.success.title") }}
+            </h2>
+            <p class="max-w-md text-sm text-gray-500">{{ t("projects.form_view.success.body") }}</p>
+        </template>
+        <BaseButton v-if="canContinue" class="mt-2" size="small" @click="goNext">
+            {{ t("projects.form_view.action.continue") }}
+        </BaseButton>
+        <BaseButton v-else class="mt-2" size="small" variant="secondary" @click="startOver">
             {{ t("projects.form_view.action.submit_another") }}
         </BaseButton>
     </div>
@@ -128,6 +138,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { computed, nextTick, ref, useId } from "vue";
+import { useRouter } from "vue-router";
 import {
     CheckCircleIcon,
     DocumentMagnifyingGlassIcon,
@@ -145,6 +156,9 @@ import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
 const props = defineProps({
     token: { type: String, required: true },
     live: { type: Boolean, default: false },
+    // Opens the form's next page once it is sent; the builder's preview
+    // stays where it is.
+    followRedirect: { type: Boolean, default: false },
 });
 
 const {
@@ -181,6 +195,32 @@ const statusMessage = computed(() => {
 
     return loadError.value;
 });
+
+const router = useRouter();
+
+const nextPage = computed(() => {
+    const after = form.value?.after_submit;
+
+    if (after === "grid") {
+        return router.resolve({
+            name: "grid-view",
+            params: {
+                id: form.value.workspace_id,
+                tid: form.value.table_id,
+                fid: form.value.grid_view_id,
+            },
+        }).href;
+    }
+
+    return after === "link" ? form.value.redirect_url : "";
+});
+
+const canContinue = computed(() => props.followRedirect && Boolean(nextPage.value));
+
+function goNext() {
+    if (form.value.after_submit === "grid") router.push(nextPage.value);
+    else window.location.assign(nextPage.value);
+}
 
 async function send() {
     await submit();

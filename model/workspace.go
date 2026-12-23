@@ -623,6 +623,11 @@ type KanbanStatusOption struct {
 	StatusType string
 }
 
+const (
+	FormAfterSubmitGrid = "grid"
+	FormAfterSubmitLink = "link"
+)
+
 type WorkspaceForm struct {
 	ID            string `json:"id"`
 	WorkspaceID   string `json:"workspace_id"`
@@ -634,11 +639,17 @@ type WorkspaceForm struct {
 	CoverPosition int    `json:"cover_position"`
 	Logo          string `json:"logo"`
 	AccentColor   string `json:"accent_color"`
-	PublicToken   string `json:"public_token"`
-	Active        bool   `json:"active"`
-	CreatedBy     string `json:"created_by"`
-	CreatedAt     int64  `json:"created_at"`
-	UpdatedAt     int64  `json:"updated_at"`
+	// SuccessMessage thanks whoever sent the form in place of the usual
+	// words. AfterSubmit then takes them on: to the form's table
+	// (FormAfterSubmitGrid), to RedirectURL (FormAfterSubmitLink), or nowhere.
+	SuccessMessage string `json:"success_message"`
+	AfterSubmit    string `json:"after_submit"`
+	RedirectURL    string `json:"redirect_url"`
+	PublicToken    string `json:"public_token"`
+	Active         bool   `json:"active"`
+	CreatedBy      string `json:"created_by"`
+	CreatedAt      int64  `json:"created_at"`
+	UpdatedAt      int64  `json:"updated_at"`
 }
 
 // VisibilityRule shows a form field only while the field named by
@@ -697,6 +708,9 @@ type PublicForm struct {
 	WorkspaceFormWithFields
 	LinkTables []FormLinkTable `json:"link_tables"`
 	CanSubmit  bool            `json:"can_submit"`
+	// GridViewID is the grid of the form's table a form that opens it goes
+	// to once sent.
+	GridViewID string `json:"grid_view_id,omitempty"`
 }
 
 type FormMember struct {

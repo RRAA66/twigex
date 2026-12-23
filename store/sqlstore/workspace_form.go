@@ -17,8 +17,8 @@ import (
 // the tab.
 const formColumns = `id, workspace_id, table_id,
 	COALESCE((SELECT v.name FROM workspace_view v WHERE v.id = workspace_forms.id), workspace_forms.name), title, COALESCE(description, ''), COALESCE(cover_image, ''),
-	cover_position, COALESCE(logo, ''), COALESCE(accent_color, ''), public_token, active,
-	created_by, created_at, updated_at`
+	cover_position, COALESCE(logo, ''), COALESCE(accent_color, ''), COALESCE(success_message, ''), COALESCE(after_submit, ''), COALESCE(redirect_url, ''),
+	public_token, active, created_by, created_at, updated_at`
 
 // CreateForm writes the form with the workspace_view row that shows it as a
 // tab, so a form never exists without its view or the other way round.
@@ -42,11 +42,11 @@ func (w *workspaceRepository) CreateForm(ctx context.Context, form model.Workspa
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO workspace_forms
 		(id, workspace_id, table_id, name, title, description, cover_image, cover_position, logo, accent_color,
-		 public_token, active, created_by, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 success_message, after_submit, redirect_url, public_token, active, created_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		form.ID, form.WorkspaceID, form.TableID, form.Name, form.Title, form.Description,
 		form.CoverImage, form.CoverPosition, form.Logo, form.AccentColor,
-		form.PublicToken, form.Active, form.CreatedBy, form.CreatedAt, form.UpdatedAt,
+		form.SuccessMessage, form.AfterSubmit, form.RedirectURL, form.PublicToken, form.Active, form.CreatedBy, form.CreatedAt, form.UpdatedAt,
 	)
 	if err != nil {
 		return err
@@ -73,7 +73,8 @@ func (w *workspaceRepository) getFormWhere(ctx context.Context, where, arg strin
 	var form model.WorkspaceForm
 	err := w.Db.QueryRowContext(ctx, `SELECT `+formColumns+` FROM workspace_forms WHERE `+where, arg).Scan(
 		&form.ID, &form.WorkspaceID, &form.TableID, &form.Name, &form.Title, &form.Description,
-		&form.CoverImage, &form.CoverPosition, &form.Logo, &form.AccentColor, &form.PublicToken,
+		&form.CoverImage, &form.CoverPosition, &form.Logo, &form.AccentColor,
+		&form.SuccessMessage, &form.AfterSubmit, &form.RedirectURL, &form.PublicToken,
 		&form.Active, &form.CreatedBy, &form.CreatedAt, &form.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -107,10 +108,11 @@ func (w *workspaceRepository) UpdateForm(ctx context.Context, form model.Workspa
 	result, err := tx.ExecContext(ctx, `
 		UPDATE workspace_forms
 		SET name = ?, title = ?, description = ?, cover_position = ?, accent_color = ?,
-		    active = ?, updated_at = GREATEST(UNIX_TIMESTAMP(), updated_at + 1)
+		    success_message = ?, after_submit = ?, redirect_url = ?, active = ?,
+		    updated_at = GREATEST(UNIX_TIMESTAMP(), updated_at + 1)
 		WHERE id = ? AND updated_at = ?`,
 		form.Name, form.Title, form.Description, form.CoverPosition, form.AccentColor,
-		form.Active, form.ID, form.UpdatedAt,
+		form.SuccessMessage, form.AfterSubmit, form.RedirectURL, form.Active, form.ID, form.UpdatedAt,
 	)
 	if err != nil {
 		return err

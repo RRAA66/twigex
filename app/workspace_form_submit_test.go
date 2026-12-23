@@ -165,10 +165,6 @@ func (f *fakeFormSubmitStore) GetMembers(string) ([]model.WorkspaceMember, error
 	return members, nil
 }
 
-func (f *fakeFormSubmitStore) GetMainViewByTableID(string, string) (string, error) {
-	return "main-view", nil
-}
-
 func (f *fakeFormSubmitStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
 	return f.tableWorkspace[tableID], nil
 }
@@ -1086,5 +1082,23 @@ func TestSubmitFormRequiredCheckboxMustBeChecked(t *testing.T) {
 		if checked && (appErr != nil || len(ws.created) != 1) {
 			t.Errorf("checked: %v, created %d rows; want one", appErr, len(ws.created))
 		}
+	}
+}
+
+func (f *fakeFormSubmitStore) GetMainViewByTableID(workspaceID, tableID string) (string, error) {
+	return "main-" + tableID, nil
+}
+
+func TestPublicFormNamesTheGridItOpens(t *testing.T) {
+	a, ws, _ := submitApp(formTextField("name", true))
+	ws.forms["form-1"].AfterSubmit = model.FormAfterSubmitGrid
+
+	form, appErr := a.GetPublicForm(context.Background(), "token-1", submitter)
+	if appErr != nil {
+		t.Fatalf("GetPublicForm: %v", appErr)
+	}
+
+	if form.GridViewID != "main-"+tbl1 {
+		t.Errorf("grid view %q, want the table's main grid", form.GridViewID)
 	}
 }

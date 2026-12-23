@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,7 +18,10 @@ import (
 	"github.com/twigex/twigex/tlog"
 )
 
-const maxFormTextBytes = 65535
+const (
+	maxFormTextBytes    = 65535
+	maxRedirectURLBytes = 2048
+)
 
 var formAccentColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
@@ -327,7 +331,20 @@ func validFormSettings(form model.WorkspaceForm) bool {
 		return false
 	}
 
-	if len(form.Description) > maxFormTextBytes {
+	if len(form.Description) > maxFormTextBytes || len(form.SuccessMessage) > maxFormTextBytes {
+		return false
+	}
+
+	switch form.AfterSubmit {
+	case model.FormAfterSubmitLink:
+		if !webAddress(form.RedirectURL) {
+			return false
+		}
+	case "", model.FormAfterSubmitGrid:
+		if form.RedirectURL != "" {
+			return false
+		}
+	default:
 		return false
 	}
 
@@ -346,6 +363,17 @@ func validFormField(f model.WorkspaceFormField) bool {
 	}
 
 	return len(f.HeaderID) <= 36 && fitsVarchar(f.Label, f.Placeholder) && len(f.Description) <= maxFormTextBytes
+}
+
+// Only a whole http or https address may be where a form sends its user.
+func webAddress(link string) bool {
+	if len(link) > maxRedirectURLBytes {
+		return false
+	}
+
+	u, err := url.Parse(link)
+
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 func fitsVarchar(values ...string) bool {
