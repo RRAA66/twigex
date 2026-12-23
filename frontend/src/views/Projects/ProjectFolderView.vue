@@ -71,7 +71,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                             "
                             @move="movingItem = $event"
                             @edit="itemActions?.rename($event)"
+                            :can-automate="
+                                !item.isFolder && rolesStore.hasPermission('update_workspace')
+                            "
                             @rules="itemActions?.openRules($event)"
+                            @automations="openAutomations"
                             @delete="itemActions?.remove($event)"
                         />
                     </li>
@@ -234,6 +238,14 @@ function canDeleteItem(item) {
     return item.isFolder
         ? rolesStore.hasPermissionToDeleteWorkspaceFolder
         : rolesStore.hasPermissionToDeleteWorkspaceTable;
+}
+
+function openAutomations(item) {
+    router.push({
+        name: "workspace-settings",
+        params: { id: route.params.id, tab: "automations" },
+        query: { table: item.id },
+    });
 }
 
 function canManage(item) {

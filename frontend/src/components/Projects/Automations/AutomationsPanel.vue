@@ -182,7 +182,9 @@ const editing = ref(null);
 const tableFilter = computed(() => route.query.table || "");
 
 function tableTitle(table) {
-    return table.display_name?.String || table.display_name || table.name;
+    return table.display_name?.Valid && table.display_name.String?.trim()
+        ? table.display_name.String
+        : table.name;
 }
 
 function triggerLabel(item) {
@@ -284,7 +286,7 @@ onMounted(async () => {
     try {
         const res = await workspaceService.getWorkspaceTables(props.workspaceId, "nav");
 
-        tables.value = (res.data || []).filter((table) => !table.linked);
+        tables.value = (res.data || []).filter((table) => !table.linked && !table.single_select);
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     }

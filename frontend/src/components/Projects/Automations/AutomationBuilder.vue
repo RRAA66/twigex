@@ -428,7 +428,9 @@ const insertItems = computed(() => [
 ]);
 
 function tableTitle(tbl) {
-    return tbl.display_name?.String || tbl.display_name || tbl.name;
+    return tbl.display_name?.Valid && tbl.display_name.String?.trim()
+        ? tbl.display_name.String
+        : tbl.name;
 }
 
 function setTypedValues(text) {
