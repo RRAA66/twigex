@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"testing"
@@ -119,5 +120,32 @@ func TestRowsMatchingOnlyAnswersForTheAskedRows(t *testing.T) {
 
 	if _, err := w.RowsMatching(context.Background(), "bad`name", []string{"t1"}, model.SQLFilter{}); err == nil {
 		t.Error("a table name that is not a name was queried")
+	}
+}
+
+func TestRowsMatchingEachGivesEveryFilterItsOwnRowsAsRowsMatchingDoes(t *testing.T) {
+	w := setupRowsMatching(t)
+	ids := []string{"t1", "t2", "t3", "t4"}
+
+	filters := []model.SQLFilter{ownerFilter("u1"), recordLimit("p1", true), rowRule(w, "project", "p2"), {SQL: "1 = 0"}, ownerFilter("nobody")}
+	for range 600 {
+		filters = append(filters, ownerFilter("u1"))
+	}
+
+	got, err := w.RowsMatchingEach(context.Background(), filterTaskTable, ids, filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != len(filters) {
+		t.Fatalf("%d results for %d filters", len(got), len(filters))
+	}
+
+	for i, filter := range filters {
+		want := matchingIDs(t, w, filter)
+		have := slices.Sorted(maps.Keys(got[i]))
+		if !slices.Equal(have, want) {
+			t.Errorf("filter %d %q = %v, want %v", i, filter.SQL, have, want)
+		}
 	}
 }

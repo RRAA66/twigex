@@ -9146,6 +9146,96 @@ func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string
 	return matching, nil
 }
 
+// RowsMatchingEach gives the ids each filter matches, in the filters' order.
+// The filters are read many to a statement and a few statements at a time.
+// Each filter is written against the table aliased as main.
+func (w *workspaceRepository) RowsMatchingEach(ctx context.Context, tableName string, ids []string, filters []model.SQLFilter) ([]map[string]bool, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	type statement struct {
+		selects []string
+		args    []any
+	}
+
+	var statements []statement
+	for idChunk := range slices.Chunk(ids, 1000) {
+		in := "main.id IN (" + sqlPlaceholders(len(idChunk)) + ")"
+
+		var next statement
+		for i, filter := range filters {
+			where := in
+			if filter.SQL != "" {
+				where += " AND (" + filter.SQL + ")"
+			}
+
+			if len(next.selects) == 250 || len(next.args)+len(idChunk)+len(filter.Args) > 20000 {
+				statements = append(statements, next)
+				next = statement{}
+			}
+
+			next.selects = append(next.selects, fmt.Sprintf("SELECT %d AS k, main.id FROM %s AS main WHERE %s", i, table, where))
+			next.args = append(append(next.args, toInterfaceSlice(idChunk)...), filter.Args...)
+		}
+
+		if len(next.selects) > 0 {
+			statements = append(statements, next)
+		}
+	}
+
+	matching := make([]map[string]bool, len(filters))
+	for i := range matching {
+		matching[i] = map[string]bool{}
+	}
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	errs := make([]error, len(statements))
+	slots := make(chan struct{}, 4)
+	for n, st := range statements {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+
+			errs[n] = w.collectMatching(ctx, strings.Join(st.selects, " UNION ALL "), st.args, &mu, matching)
+		}()
+	}
+
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+
+	return matching, nil
+}
+
+func (w *workspaceRepository) collectMatching(ctx context.Context, query string, args []any, mu *sync.Mutex, matching []map[string]bool) error {
+	rows, err := w.Db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var k int
+		var id string
+		if err := rows.Scan(&k, &id); err != nil {
+			return err
+		}
+
+		mu.Lock()
+		matching[k][id] = true
+		mu.Unlock()
+	}
+
+	return rows.Err()
+}
+
 // access is written against the table aliased as main.
 func (w *workspaceRepository) queryLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search, selectCols string, page, limit int, access model.SQLFilter) (*sql.Rows, int, error) {
 	if limit <= 0 {

@@ -529,17 +529,40 @@ func (a *App) automationChatPost(ctx context.Context, auto *model.Automation, ow
 
 // automationBlocked gives the users who may not see one of the rows, or
 // one of the fields, as the grid would show them; a user who is not in the
-// workspace sees none.
+// workspace sees none. Members are read in bulk and each distinct row scope
+// once, so a big channel costs a few statements.
 func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, tableName string, rowIDs, fields []string, users []model.User) []model.User {
-	var blocked []model.User
-	inputs := a.buildAccessInputs(ctx, users, workspaceID)
+	ids := make([]string, 0, len(users))
 	for _, user := range users {
-		if !a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) {
-			blocked = append(blocked, user)
-			continue
-		}
+		ids = append(ids, user.ID)
+	}
 
-		access := a.resolveAccess(inputs[user.ID])
+	memberIDs, err := a.Store.Workspace.GetMemberUserIDs(ctx, workspaceID, ids)
+	if err != nil {
+		tlog.Errorw("Failed to read who is in the workspace for an automation", "workspace_id", workspaceID, "error", err)
+		return users
+	}
+
+	inWorkspace := make(map[string]bool, len(memberIDs))
+	for _, id := range memberIDs {
+		inWorkspace[id] = true
+	}
+
+	var blocked, members []model.User
+	for _, user := range users {
+		if inWorkspace[user.ID] {
+			members = append(members, user)
+		} else {
+			blocked = append(blocked, user)
+		}
+	}
+
+	accessOf := a.membersAccess(ctx, members, workspaceID)
+	scopeIndex := map[string]int{}
+	var scopes []model.SQLFilter
+	scopeOf := map[string]int{}
+	for _, user := range members {
+		access := accessOf[user.ID]
 		if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 {
 			blocked = append(blocked, user)
 			continue
@@ -556,8 +579,29 @@ func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, table
 			continue
 		}
 
-		visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, rowIDs, scope)
-		if err != nil || slices.ContainsFunc(rowIDs, func(id string) bool { return !visible[id] }) {
+		key := scopeKey(scope)
+		i, ok := scopeIndex[key]
+		if !ok {
+			i = len(scopes)
+			scopeIndex[key] = i
+			scopes = append(scopes, scope)
+		}
+
+		scopeOf[user.ID] = i
+	}
+
+	if len(scopes) == 0 {
+		return blocked
+	}
+
+	visible, err := a.Store.Workspace.RowsMatchingEach(ctx, tableName, rowIDs, scopes)
+	for _, user := range members {
+		i, scoped := scopeOf[user.ID]
+		if !scoped {
+			continue
+		}
+
+		if err != nil || slices.ContainsFunc(rowIDs, func(id string) bool { return !visible[i][id] }) {
 			blocked = append(blocked, user)
 		}
 	}
