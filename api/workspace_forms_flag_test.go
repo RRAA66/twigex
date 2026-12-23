@@ -66,6 +66,7 @@ func TestFormRoutesAreRegisteredWithFormsOn(t *testing.T) {
 		"PUT /{id}/table/{tid}/forms/{fid}",
 		"GET /forms/{token}",
 		"GET /forms/{token}/linked/{tableId}",
+		"POST /forms/{token}/files",
 		"POST /forms/{token}/submit",
 	}
 

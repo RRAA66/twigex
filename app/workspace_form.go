@@ -205,6 +205,7 @@ func (a *App) DeleteForm(ctx context.Context, workspaceID, tableID, formID strin
 		return model.NewAppError("workspace.form_delete_failed", http.StatusInternalServerError)
 	}
 
+	a.removePendingFormFiles(ctx, formID)
 	a.publishProjectChange(ctx, deleted)
 
 	return nil
@@ -223,6 +224,11 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 	var columns []string
 	if err == nil {
 		columns, err = a.Store.Workspace.GetColumnNames(ctx, tableName)
+	}
+
+	var meta *model.TableHeaderMeta
+	if err == nil {
+		meta, err = a.Store.Workspace.GetTableHeaderMeta(tableID)
 	}
 
 	if err != nil {
@@ -247,10 +253,21 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 			return invalid
 		}
 
+		fields[i].HeaderID = formHeaderID(meta, tableID, f.HeaderName)
 		seen[f.HeaderName] = true
 	}
 
 	return nil
+}
+
+// formHeaderID is the id the grid gives the column, so a file field's uploads
+// land on its own column whatever the client sent.
+func formHeaderID(meta *model.TableHeaderMeta, tableID, name string) string {
+	if model.SystemFieldData(tableID, name) != nil {
+		return name
+	}
+
+	return meta.Fields[name].ID
 }
 
 func validFormSettings(form model.WorkspaceForm) bool {
