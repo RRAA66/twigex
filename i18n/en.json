@@ -2356,6 +2356,14 @@
     "translation": "That is not a valid channel role."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "A table's Name field can't be deleted or hidden. You can rename it."
+  },
+  {
+    "id": "workspace.name_column_required",
+    "translation": "The Name column is required and can't be hidden or removed."
+  },
+  {
     "id": "collimato.query.unknown_field",
     "translation": "This chart uses {{.Detail}}, which the data model no longer has."
   },

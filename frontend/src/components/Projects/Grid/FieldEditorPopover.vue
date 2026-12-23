@@ -675,7 +675,7 @@ async function saveDisplayNameIfChanged() {
             view_id: route.params.fid,
             header_name: editingField.value.name,
             display_name: updated,
-            visible: editingField.value.visible,
+            visible: editingField.value.name === "name" || editingField.value.visible,
         });
 
         emit("update-header", editingField.value.name, {

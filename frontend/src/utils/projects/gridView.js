@@ -47,6 +47,8 @@ export function viewHeaders(table, view) {
         const byName = Object.fromEntries(headers.map((h) => [h.name, h]));
 
         headers = headerOrder.map((name) => byName[name]).filter(Boolean);
+        // An order saved without the name still shows it: a grid can't lose it.
+        if (byName.name && !headers.includes(byName.name)) headers.unshift(byName.name);
         // The grid's sticky columns and row controls assume id, then name, come first.
         headers = [
             ...["id", "name"].map((n) => headers.find((h) => h.name === n)).filter(Boolean),

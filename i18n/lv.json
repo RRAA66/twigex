@@ -2296,6 +2296,14 @@
     "translation": "Šī nav derīga kanāla loma."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "Tabulas lauku \"Nosaukums\" nevar dzēst vai paslēpt. To var pārdēvēt."
+  },
+  {
+    "id": "workspace.name_column_required",
+    "translation": "Kolonna Nosaukums ir obligāta, un to nedrīkst paslēpt vai noņemt."
+  },
+  {
     "id": "collimato.query.unknown_field",
     "translation": "Šis grafiks izmanto lauku {{.Detail}}, kura datu modelī vairs nav."
   },
