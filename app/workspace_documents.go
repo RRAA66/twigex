@@ -376,8 +376,9 @@ func (a *App) markRollupsStored() {
 // one transaction.
 const rollupBatch = 1000
 
-// storeRollups stores the rollups of every table's rows, and what reads
-// them, which every save stores since.
+// storeRollups stores the rollups and lookups of every table's rows, and
+// what reads them, which every save stores since, so none is left from
+// before it.
 func (a *App) storeRollups(ctx context.Context) error {
 	started := time.Now()
 	tables, err := a.Store.Workspace.GetCalculatedTableIDs(ctx)
@@ -422,8 +423,8 @@ func (a *App) storeRollups(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
-// rollupsAndReaders names a table's rollups and the stored calculations that
-// read them.
+// rollupsAndReaders names a table's rollups and lookups and the stored
+// calculations that read them.
 func (a *App) rollupsAndReaders(ctx context.Context, tableID string) []string {
 	engine := a.tableCalculationsOf(ctx, tableID)
 	if engine == nil {
@@ -433,10 +434,6 @@ func (a *App) rollupsAndReaders(ctx context.Context, tableID string) []string {
 	stored := a.rowFormulasOf(ctx, tableID)
 	var fields []string
 	for _, r := range engine.rollups {
-		if r.isLookup() {
-			continue
-		}
-
 		for _, name := range engine.readers(r.name) {
 			if slices.Contains(stored, name) && !slices.Contains(fields, name) {
 				fields = append(fields, name)

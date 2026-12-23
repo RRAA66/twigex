@@ -336,7 +336,7 @@ func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRo
 
 	var stored []tableRollup
 	for _, r := range shown {
-		if !r.isLookup() && a.readsStoredRollup(ctx, viewer, tableID, r) && holdStored(rows, r.name) {
+		if a.readsStoredRollup(ctx, viewer, tableID, r) && holdStored(rows, r.name) {
 			continue
 		}
 

@@ -121,7 +121,7 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	viewer, _ := viewerCtx.Value(rollupViewerKey{}).(*rollupViewer)
 	for _, c := range cols {
 		c.live = c.rollup != nil && a.limitsRollup(viewerCtx, viewer, *c.rollup)
-		c.storedRollup = c.rollup != nil && !c.rollup.isLookup() && a.readsStoredRollup(viewerCtx, viewer, tableID, *c.rollup)
+		c.storedRollup = c.rollup != nil && a.readsStoredRollup(viewerCtx, viewer, tableID, *c.rollup)
 	}
 
 	totals, err := a.keptFooterOf(viewerCtx, tableID, q, engine, func() (map[string]any, error) {

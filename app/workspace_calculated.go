@@ -426,7 +426,7 @@ func (a *App) storeRollupsReading(ctx context.Context, workspaceID, tableID, fie
 		stored := a.rowFormulasOf(ctx, holder)
 		var fields []string
 		for _, r := range engine.rollups {
-			if r.isLookup() || r.spec.TableID != tableID || r.spec.SourceField != field {
+			if r.spec.TableID != tableID || r.spec.SourceField != field {
 				continue
 			}
 
