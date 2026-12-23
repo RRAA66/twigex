@@ -4,6 +4,10 @@
 import axios from "./api";
 
 const workspaceService = {
+    startTaskExport(query) {
+        return axios.post(`/workspaces/all-workspace-tasks/export/jobs?${query}`);
+    },
+
     createWorkspace(data) {
         return axios.post(`/workspaces/create`, data, {
             headers: {

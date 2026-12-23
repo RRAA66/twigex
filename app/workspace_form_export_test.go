@@ -180,3 +180,47 @@ func TestExportFormSubmissionsWorksOutACalculationAsThePageDoes(t *testing.T) {
 		t.Errorf("total %q, want 1493.82 as the submissions page shows it", got)
 	}
 }
+
+func TestExportFormSubmissionsLeavesOutTheFieldsTheRoleHides(t *testing.T) {
+	a, ws := roleLimitedFormApp()
+	ws.columns = columnTypes(t, "id", "name", "note", "price")
+	ws.meta = &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+		"note":  {Name: "note", FieldType: "text"},
+		"price": {Name: "price", FieldType: "text"},
+	}}
+
+	export, appErr := a.PrepareFormSubmissionsExport(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, "UTC", "24h", nil, *submitter)
+	if appErr != nil {
+		t.Fatalf("PrepareFormSubmissionsExport: %v", appErr)
+	}
+
+	if slices.Contains(export.labels, "Note") || !slices.Contains(export.labels, "Price") {
+		t.Errorf("columns %q, want Price and no Note", export.labels)
+	}
+}
+
+func TestExportFormSubmissionsLeavesACalculationOverAHiddenFieldEmpty(t *testing.T) {
+	a, ws := roleLimitedFormApp()
+	ws.submissions = []model.WorkspaceFormSubmission{{ID: "s1", FormID: "form-1", TaskID: "task-1", SubmittedBy: "member-1"}}
+	ws.rows = []map[string]any{{"id": "task-1", "note": "5000", "price": "2"}}
+
+	export, appErr := a.PrepareFormSubmissionsExport(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, "UTC", "24h", nil, *submitter)
+	if appErr != nil {
+		t.Fatalf("PrepareFormSubmissionsExport: %v", appErr)
+	}
+
+	export.fields = append(export.fields, model.WorkspaceHeaders{Name: "total", HeaderUsage: "calculations", Formula: &model.FormulaSpec{
+		Name: "PRODUCT",
+		Args: []model.FormulaArg{{Type: "field", Value: "note"}, {Type: "field", Value: "price"}},
+	}})
+	export.labels = append(export.labels, "Total")
+
+	var out bytes.Buffer
+	if err := export.WriteCSV(context.Background(), &out, nil); err != nil {
+		t.Fatalf("WriteCSV: %v", err)
+	}
+
+	if strings.Contains(out.String(), "5000") || strings.Contains(out.String(), "10000") {
+		t.Errorf("CSV %q shows the hidden note through the calculation", out.String())
+	}
+}

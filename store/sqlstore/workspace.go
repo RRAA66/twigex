@@ -14,6 +14,7 @@ import (
 	"math/rand"
 
 	"crypto/md5"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -3464,11 +3465,12 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 	}
 
 	if !paged {
-		q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
-		if limit > 0 {
-			q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+		q, args, err := w.pageQuery(ctx, tableName, table, roots, rootArgs, fullSort, sortSQL, access, filter, limit, offset, total)
+		if err != nil {
+			return nil, 0, 0, err
 		}
-		rows, err := w.Db.QueryContext(ctx, q, rootArgs...)
+
+		rows, err := w.Db.QueryContext(ctx, q, args...)
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -3479,6 +3481,7 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		}
 	}
 
+	hasSubtasks, err := w.hasSubtasks(ctx, table)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -3497,7 +3500,7 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		}
 	}
 
-	for len(currentIDs) > 0 {
+	for hasSubtasks && len(currentIDs) > 0 {
 		subQ := fmt.Sprintf(
 			"SELECT main.* FROM %s AS main WHERE %s AND main.parent_task_id IN (%s)",
 			table, deletedWhere, sqlPlaceholders(len(currentIDs)),
@@ -3554,6 +3557,75 @@ func (w *workspaceRepository) GetBranchRoots(ctx context.Context, tableName stri
 	defer rows.Close()
 
 	return scanRowsToMaps(rows)
+}
+
+// reverseFrom is how deep into a grid a page must start before it may be read
+// from the other end.
+var reverseFrom = 10000
+
+// simpleOrder is an order by columns alone, which reads backwards by turning
+// each direction round.
+var simpleOrder = regexp.MustCompile("^ORDER BY (main\\.`[A-Za-z0-9_]+` (ASC|DESC), )*main\\.id (ASC|DESC)$")
+
+// pageQuery reads a page of the rows that head a branch: the ids of the page
+// first, along an index where one serves the order, then those rows. A page
+// past the middle of a long grid ordered by columns alone is read from the
+// end, so the database skips the fewer rows.
+func (w *workspaceRepository) pageQuery(ctx context.Context, tableName, table, roots string, rootArgs []any, fullSort, sortSQL string, access, filter model.SQLFilter, limit, offset, total int) (string, []any, error) {
+	if limit <= 0 || fullSort != sortSQL {
+		q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
+		if limit > 0 {
+			q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+		}
+
+		return q, rootArgs, nil
+	}
+
+	order, from := sortSQL, offset
+	if offset >= reverseFrom && simpleOrder.MatchString(sortSQL) {
+		count := total
+		if count == 0 {
+			var err error
+			if count, err = w.CountBranches(ctx, tableName, access, filter); err != nil {
+				return "", nil, err
+			}
+		}
+
+		if offset+limit/2 > count/2 {
+			order = reversedOrder(sortSQL)
+			from = max(count-offset-limit, 0)
+			limit = min(limit, max(count-offset, 0))
+		}
+	}
+
+	page := fmt.Sprintf("SELECT main.id FROM %s %s LIMIT %d OFFSET %d", roots, order, limit, from)
+
+	return fmt.Sprintf("SELECT main.* FROM %s AS main JOIN (%s) AS page ON page.id = main.id %s", table, page, sortSQL), rootArgs, nil
+}
+
+// reversedOrder turns each direction of a simpleOrder round.
+func reversedOrder(sortSQL string) string {
+	parts := strings.Split(strings.TrimPrefix(sortSQL, "ORDER BY "), ", ")
+	for i, part := range parts {
+		if column, ok := strings.CutSuffix(part, " ASC"); ok {
+			parts[i] = column + " DESC"
+		} else {
+			parts[i] = strings.TrimSuffix(part, " DESC") + " ASC"
+		}
+	}
+
+	return "ORDER BY " + strings.Join(parts, ", ")
+}
+
+// hasSubtasks is whether any live task of the table has a parent. Most
+// tables have none, and their grid then skips looking for them, which on
+// MariaDB reads the whole table: all their parents are NULL, so its
+// statistics take any parent to be held by every row.
+func (w *workspaceRepository) hasSubtasks(ctx context.Context, table string) (bool, error) {
+	var has bool
+	err := w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s AS main WHERE main.parent_task_id > '' AND %s)", table, taskSourceWhere)).Scan(&has)
+
+	return has, err
 }
 
 // CountBranches returns how many branches GetRootTasksPagedWithSubtasks pages
@@ -5541,8 +5613,10 @@ func (w *workspaceRepository) DeleteMember(workspaceID string, memberID string) 
 }
 
 // GetTableHeaderMeta loads what a table's headers are built from in four
-// queries, whatever the number of columns.
+// queries, whatever the number of columns, through the save's transaction
+// when ctx carries one.
 func (w *workspaceRepository) GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error) {
+	q := w.reader(ctx)
 	meta := &model.TableHeaderMeta{
 		Fields:           map[string]model.WorkspaceFieldData{},
 		Links:            map[string]string{},
@@ -5551,7 +5625,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(ctx context.Context, tableID st
 		SingleLinkFields: map[string]bool{},
 	}
 
-	rows, err := w.Db.Query(`
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, COALESCE(workspace_id, ''), table_id, field_name, COALESCE(field_display_name, ''), COALESCE(field_type, ''),
 			formula, COALESCE(created_at, 0), COALESCE(updated_at, 0), deleted_at
 		FROM workspace_fields WHERE table_id = ? AND deleted_at = 0`, tableID)
@@ -5587,7 +5661,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(ctx context.Context, tableID st
 		return nil, err
 	}
 
-	rows, err = w.Db.Query(`SELECT table_name, linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
+	rows, err = q.QueryContext(ctx, `SELECT table_name, linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
 	if err != nil {
 		return nil, err
 	}
@@ -5617,7 +5691,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(ctx context.Context, tableID st
 		return meta, nil
 	}
 
-	rows, err = w.Db.Query(`SELECT id, COALESCE(parent_table_id, ''), COALESCE(single_select, 0), COALESCE(both_direction_link, 0)
+	rows, err = q.QueryContext(ctx, `SELECT id, COALESCE(parent_table_id, ''), COALESCE(single_select, 0), COALESCE(both_direction_link, 0)
 		FROM workspace_tables WHERE id IN (`+sqlPlaceholders(len(linkedIDs))+`)`, linkedIDs...)
 	if err != nil {
 		return nil, err
@@ -5647,7 +5721,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(ctx context.Context, tableID st
 		return meta, nil
 	}
 
-	rows, err = w.Db.Query(`SELECT table_id, parent_field_id, field_name FROM workspace_fields
+	rows, err = q.QueryContext(ctx, `SELECT table_id, parent_field_id, field_name FROM workspace_fields
 		WHERE deleted_at = 0 AND table_id IN (`+sqlPlaceholders(len(parentIDs))+`) AND parent_field_id IN (`+sqlPlaceholders(len(fieldIDs))+`)`,
 		append(append([]any{}, parentIDs...), fieldIDs...)...)
 	if err != nil {
@@ -5682,8 +5756,9 @@ func (w *workspaceRepository) GetSingleSelectOptions(ctx context.Context, linked
 		return options, nil
 	}
 
+	q := w.reader(ctx)
 	var tableName string
-	err := w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, linkedID).Scan(&tableName)
+	err := q.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, linkedID).Scan(&tableName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return options, nil
 	}
@@ -5697,7 +5772,7 @@ func (w *workspaceRepository) GetSingleSelectOptions(ctx context.Context, linked
 		return nil, err
 	}
 
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT id, COALESCE(name, ''), COALESCE(color, '') FROM %s WHERE id IN (%s)",
+	rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT id, COALESCE(name, ''), COALESCE(color, '') FROM %s WHERE id IN (%s)",
 		table, sqlPlaceholders(len(ids))), toInterfaceSlice(ids)...)
 	if err != nil {
 		return nil, err
@@ -6217,23 +6292,21 @@ func (w *workspaceRepository) reconcileBidirectionalLinksTx(tx *sql.Tx, workspac
 		return nil, "", err
 	}
 
+	// The rows linked to may each have thousands of links back, so only the
+	// one link is looked for, not all of them read with their names.
+	if err := tx.QueryRow(`SELECT table_name FROM workspace_relationships WHERE workspace_id = ? AND table_id = ? AND linked_table_id = ?`,
+		workspaceID, secondParentTableID, secondTableID).Scan(&fieldName); err != nil {
+		return nil, "", err
+	}
+
 	for _, linkedItemID := range linkedItemIDs {
-		current, err := w.getCurrentLinkedItemsTx(tx, secondParentTableID, linkedItemID, secondTableID, workspaceID)
-		if err != nil {
+		var linked int
+		if err := tx.QueryRow("SELECT COUNT(*) FROM "+secondTable+" WHERE table_id = ? AND table_item_id = ? AND parent_table_id = ? AND parent_table_item_id = ?",
+			secondParentTableID, linkedItemID, secondTableID, taskID).Scan(&linked); err != nil {
 			return nil, "", err
 		}
 
-		fieldName = current.ItemFieldName
-
-		alreadyLinked := false
-		for _, item := range current.ItemNames {
-			if item.ID == taskID {
-				alreadyLinked = true
-				break
-			}
-		}
-
-		if alreadyLinked {
+		if linked > 0 {
 			continue
 		}
 
@@ -7158,9 +7231,29 @@ func (w *workspaceRepository) TaskOrParentMatches(ctx context.Context, tableName
 
 // StreamTableRows calls fn with each of a table's rows that match filter, in
 // the order orderSQL gives, reading them from the database as fn takes them
-// so a table of any size is never held in memory.
+// so a table of any size is never held in memory. orderSQL may be a lines
+// order, as LinesOrderSQL gives it.
+// CountTableRowsWhere counts the rows StreamTableRows reads.
+func (w *workspaceRepository) CountTableRowsWhere(ctx context.Context, tableName string, filter model.SQLFilter) (int, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return 0, err
+	}
+
+	where := taskSourceWhere
+	if filter.SQL != "" {
+		where += " AND " + filter.SQL
+	}
+
+	var n int
+	err = w.Db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table+" AS main WHERE "+where, filter.Args...).Scan(&n)
+
+	return n, err
+}
+
 func (w *workspaceRepository) StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error {
-	if err := checkIdents(tableName); err != nil {
+	table, err := quoteIdent(tableName)
+	if err != nil {
 		return err
 	}
 
@@ -7169,7 +7262,8 @@ func (w *workspaceRepository) StreamTableRows(ctx context.Context, tableName str
 		where += " AND " + filter.SQL
 	}
 
-	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT main.* FROM `%s` AS main WHERE %s %s", tableName, where, orderSQL), filter.Args...)
+	from, orderSQL := withOrderJoins(table+" AS main", table, orderSQL)
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT main.* FROM %s WHERE %s %s", from, where, orderSQL), filter.Args...)
 	if err != nil {
 		return err
 	}

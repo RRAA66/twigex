@@ -68,6 +68,77 @@ func TestADocumentRowsCalculationsAreWorkedOutFromTheSavedRow(t *testing.T) {
 	}
 }
 
+type saveCtxKey struct{}
+
+// saveCtxStore notes each read made without the save's context, which
+// carries the transaction the read must go through.
+type saveCtxStore struct {
+	fakeDocumentStore
+	missed []string
+}
+
+func (f *saveCtxStore) GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error) {
+	if ctx.Value(saveCtxKey{}) == nil {
+		f.missed = append(f.missed, "fields of "+tableID)
+	}
+
+	return f.fakeDocumentStore.GetTableHeaderMeta(ctx, tableID)
+}
+
+func (f *saveCtxStore) GetSingleSelectOptions(ctx context.Context, linkedID string, ids []string) (map[string]*model.TaskOrderField, error) {
+	if ctx.Value(saveCtxKey{}) == nil {
+		f.missed = append(f.missed, "options of "+linkedID)
+	}
+
+	return f.fakeDocumentStore.GetSingleSelectOptions(ctx, linkedID, ids)
+}
+
+func TestTheRulesReadWithTheSavesContext(t *testing.T) {
+	ws := &saveCtxStore{fakeDocumentStore: fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"vat":   {FieldType: "single select"},
+			"gross": {FieldType: "calculations", Formula: expression("100 * (1 + [vat] / 100)")},
+		},
+		Links:        map[string]string{"vat": "t-vat"},
+		LinkedTables: map[string]model.LinkedTableMeta{"t-vat": {SingleSelect: true}},
+	}}}
+	a := &App{}
+	a.Store.Workspace = ws
+	ctx := context.WithValue(context.Background(), saveCtxKey{}, true)
+	rows := []map[string]any{{"id": "l1", "vat": "opt-vat"}}
+	rules := documentRules{a}
+
+	rules.RowFormulas(ctx, "t-items")
+	rules.Calculate(ctx, "t-items", rows)
+	rules.SetFields(ctx, "t-items", []model.TableSetField{{Field: "due_date", Formula: model.FormulaSpec{Type: "expression", Source: "[vat]"}}}, rows)
+
+	if len(ws.missed) > 0 {
+		t.Errorf("read without the save's context: %v", ws.missed)
+	}
+}
+
+func TestAStoredCalculationKeepsFifteenDigitsAsTheBrowserShowsIt(t *testing.T) {
+	ws := &fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"qty":   {FieldType: "decimal"},
+			"rate":  {FieldType: "decimal"},
+			"total": {FieldType: "calculations", Formula: expression("[qty] * [rate]")},
+			"product": {FieldType: "calculations", Formula: &model.FormulaSpec{Name: "PRODUCT", Args: []model.FormulaArg{
+				{Type: "field", Value: "qty"}, {Type: "field", Value: "rate"},
+			}}},
+		},
+	}}
+	a := &App{}
+	a.Store.Workspace = ws
+
+	for _, c := range []struct{ qty, rate, want string }{{"3.5", "1.21", "4.235"}, {"0.1", "3", "0.3"}} {
+		got := documentRules{a}.Calculate(context.Background(), "t-items", []map[string]any{{"id": "l1", "qty": c.qty, "rate": c.rate}})
+		if got[0]["total"] != c.want || got[0]["product"] != c.want {
+			t.Errorf("%s * %s stored as %q and %q, want %q", c.qty, c.rate, got[0]["total"], got[0]["product"], c.want)
+		}
+	}
+}
+
 func TestADocumentRowsDateFunctionsAreStoredWithTheSave(t *testing.T) {
 	ws := &fakeDocumentStore{meta: &model.TableHeaderMeta{
 		Fields: map[string]model.WorkspaceFieldData{
@@ -213,6 +284,38 @@ func (f *fakeDocumentStateStore) SetDocumentState(_ context.Context, _, _, to, _
 	return &model.DocumentState{Kind: "document", State: to}, nil
 }
 
+func TestADocumentsMoveRefusalReachesTheUser(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		id     string
+	}{
+		{model.ErrNotADocument, http.StatusBadRequest, "workspace.not_a_document"},
+		{model.ErrDocumentStateMove, http.StatusConflict, "workspace.document_state_move"},
+		{model.ErrDocumentClosed, http.StatusConflict, "workspace.document_closed"},
+	} {
+		a, base := taskWriteApp()
+		a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base, err: tc.err}
+		a.Store.Storage = &fakeFormStorageStore{}
+
+		_, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentSubmitted, workspaceAdmin)
+		if appErr == nil || appErr.Status != tc.status || appErr.ID != tc.id {
+			t.Errorf("%v: got %v, want %d %s", tc.err, appErr, tc.status, tc.id)
+		}
+	}
+
+	a, base := taskWriteApp()
+	ws := &fakeDocumentStateStore{fakeTaskWriteStore: base}
+	a.Store.Workspace = ws
+	if _, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentDraft, workspaceAdmin); appErr == nil || appErr.Status != http.StatusBadRequest || ws.to != "" {
+		t.Errorf("a move back to draft: %v, want 400 before the store", appErr)
+	}
+
+	if _, appErr := a.MoveDocument(context.Background(), "ws", "t-a", "task-1", model.DocumentCancelled, workspaceAdmin); appErr != nil || ws.to != model.DocumentCancelled {
+		t.Errorf("cancel: %v, store asked %q", appErr, ws.to)
+	}
+}
+
 func TestALockedDocumentMovesOnlyForWhoMayEditLockedFields(t *testing.T) {
 	member := model.User{ID: "member", Role: model.SystemUserRoleId}
 	for _, tc := range []struct {
@@ -250,6 +353,33 @@ func (f *fakeDocumentStateStore) AmendDocument(_ context.Context, _, _, _, _ str
 	}
 
 	return &model.DocumentRef{ID: "copy-1", Name: "INV-1-1"}, nil
+}
+
+func TestAnAmendmentsRefusalReachesTheUser(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		id     string
+	}{
+		{model.ErrNotADocument, http.StatusBadRequest, "workspace.not_a_document"},
+		{model.ErrDocumentNotCancelled, http.StatusConflict, "workspace.document_not_cancelled"},
+	} {
+		a, base := taskWriteApp()
+		a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base, err: tc.err}
+		a.Store.Storage = &fakeFormStorageStore{}
+
+		_, appErr := a.AmendDocument(context.Background(), "ws", "t-a", "task-1", workspaceAdmin)
+		if appErr == nil || appErr.Status != tc.status || appErr.ID != tc.id {
+			t.Errorf("%v: got %v, want %d %s", tc.err, appErr, tc.status, tc.id)
+		}
+	}
+
+	a, base := taskWriteApp()
+	a.Store.Workspace = &fakeDocumentStateStore{fakeTaskWriteStore: base}
+	a.Store.Storage = &fakeFormStorageStore{}
+	if got, appErr := a.AmendDocument(context.Background(), "ws", "t-a", "task-1", workspaceAdmin); appErr != nil || got.Name != "INV-1-1" {
+		t.Errorf("amend: %v, %v", got, appErr)
+	}
 }
 
 func TestAClosedDocumentsEditIsRefusedWithItsReason(t *testing.T) {

@@ -94,8 +94,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
+import { onProjectChange } from "@/js/websocket";
 import appService from "@/services/appService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
@@ -149,6 +150,10 @@ watch(closed, (value) => emit("update:closed", value), { immediate: true });
 
 const load = async () => {
     state.value = { kind: "" };
+    await read();
+};
+
+const read = async () => {
     if (!settingsStore.isAppBuilderAvailable || !props.taskId || !props.tableId) {
         return;
     }
@@ -167,6 +172,23 @@ const load = async () => {
 };
 
 watch(() => [props.workspaceId, props.tableId, props.taskId], load, { immediate: true });
+
+// A document moved on another screen reaches this one only as its row's update.
+const movesShown = (change) => {
+    if (change?.type !== "task_updated") return false;
+
+    const id = String((change.task || change.row)?.id ?? "");
+
+    if (state.value.kind === "line") return !!id && id === String(state.value.parent_id ?? "");
+
+    return change.table_id === props.tableId && id === props.taskId;
+};
+
+const stopChanges = onProjectChange((change) => {
+    if (movesShown(change)) read();
+});
+
+onBeforeUnmount(stopChanges);
 
 const openDocument = async (doc) => {
     try {

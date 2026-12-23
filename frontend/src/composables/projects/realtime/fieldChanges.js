@@ -75,6 +75,26 @@ export function fieldChanges(ctx) {
         );
     }
 
+    // A field's own name shows wherever the view has not named the column.
+    function applyFieldRename(tableId, fieldName, displayName) {
+        const rename = (headers, keepViewLabels) =>
+            (headers || []).map((h) => {
+                const named = keepViewLabels && h.view_label && h.view_label !== h.name;
+
+                return h.name === fieldName && !named ? { ...h, display_name: displayName } : h;
+            });
+
+        if (String(route.params.tid) === String(tableId)) {
+            tableHeaders.value = rename(tableHeaders.value, true);
+        }
+
+        workspaceTables.value = workspaceTables.value.map((t) =>
+            String(t.id) === String(tableId) && Array.isArray(t.headers)
+                ? { ...t, headers: rename(t.headers, false) }
+                : t,
+        );
+    }
+
     function onNewField(fromSocket) {
         const f = { ...(fromSocket.fieldData || {}) };
         const name = f.name;
@@ -530,6 +550,7 @@ export function fieldChanges(ctx) {
         newFieldHeader,
         removeField,
         applyFieldFormula,
+        applyFieldRename,
         onNewField,
         onDisplayNameUpdate,
         onHeaderOrderUpdate,

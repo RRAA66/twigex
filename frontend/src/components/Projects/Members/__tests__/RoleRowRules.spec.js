@@ -76,6 +76,31 @@ describe("RoleRowRules", () => {
         expect(shown).toEqual(["ab"]);
     });
 
+    it("shows the records of the table as the first choice of a new rule", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: [] });
+
+        const w = mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Clients" }],
+                modelValue: [],
+            },
+        });
+
+        await flushPromises();
+        await w
+            .findAll("button")
+            .find((b) => b.text().includes(t.value("projects.create_role.row_rules.add")))
+            .trigger("click");
+        await vi.runAllTimersAsync();
+
+        const field = w.findAll("select")[1];
+
+        expect(field.element.selectedOptions[0].text.trim()).toBe(
+            t.value("projects.create_role.row_rules.records_of_table"),
+        );
+    });
+
     it("names a rule's records in pages the server accepts", async () => {
         const ids = Array.from({ length: 250 }, (_, i) => `r${i}`);
 

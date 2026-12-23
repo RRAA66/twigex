@@ -15,11 +15,16 @@ var (
 	taskTableLayout = dynamicTableLayout{
 		// The tasks that head the grid's branches are counted from
 		// (parent_task_id, deleted_at) alone; it serves lookups by parent too.
-		indexes: [][]string{{"assignee"}, {"status"}, {"start_date"}, {"due_date"}, {"created_at"}, {"updated_at"}, {"created_by"}, {"parent_task_id", "deleted_at"}},
+		// A grid in its own order or by name walks the created_at or name
+		// one in the order it shows, the id breaking ties, and finds there
+		// what picks the rows that head a branch, so it reads only the rows
+		// shown.
+		indexes: [][]string{{"assignee"}, {"status"}, {"start_date"}, {"due_date"}, {"created_at", "id", "status", "parent_task_id", "deleted_at"},
+			{"updated_at"}, {"created_by"}, {"parent_task_id", "deleted_at"}, {"name", "id", "status", "parent_task_id", "deleted_at"}},
 	}
 	// A task links to another task at most once in a link field.
 	linkTableLayout = dynamicTableLayout{
-		indexes: [][]string{{"table_item_id", "parent_table_item_id"}, {"parent_table_item_id"}},
+		indexes: [][]string{{"table_item_id", "parent_table_item_id"}, {"parent_table_item_id", "table_item_id"}},
 		unique:  []string{"table_item_id,parent_table_item_id"},
 	}
 	selectTableLayout = dynamicTableLayout{

@@ -187,6 +187,10 @@ func calculationValue(v any, fieldType string) any {
 // publishDocuments sends again the rows a save worked out besides the one
 // written: a line's parent, whose totals follow its lines.
 func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string, rowIDs []string) {
+	if a.Server.NotificationHub == nil {
+		return
+	}
+
 	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
 	if err != nil {
 		tlog.Warnw("Failed to read a table's rules to send its documents", "table_id", tableID, "error", err)
@@ -198,11 +202,18 @@ func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string,
 		return
 	}
 
+	parents, err := a.Store.Workspace.GetLineParents(ctx, tableID, rowIDs)
 	if err != nil {
 		tlog.Warnw("Failed to find the parents of saved lines", "table_id", tableID, "error", err)
 		return
 	}
 
+	documents := rules[i].LinesOfTableID
+	engine := a.tableCalculationsOf(ctx, documents)
+	for _, parent := range slices.Compact(slices.Sorted(maps.Values(parents))) {
+		a.publishRowChange(ctx, "task_updated", workspaceID, documents, parent, nil)
+		a.publishRollupParents(ctx, workspaceID, a.rollupParentsOfDerived(ctx, documents, engine, []string{parent}))
+	}
 }
 
 // withKeptFields adds to restricted, read-only, the fields a document
@@ -411,6 +422,9 @@ func (a *App) storeRowFormulas(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
+// publishStoredValuesRefreshed has the viewers of a table read its rows
+// again, and the viewers of the tables whose totals, rollups or lookups read
+// it, directly or through others, as what those show may have changed too.
 func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tableID string, fields []string) {
 	a.publishStoredValuesRefreshedTo(ctx, workspaceID, tableID, fields, nil)
 }
@@ -420,8 +434,52 @@ func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tab
 func (a *App) publishStoredValuesRefreshedTo(ctx context.Context, workspaceID, tableID string, fields []string, onlyUsers map[string]bool) {
 	a.footers.tableWritten(tableID)
 
+	if a.Server.NotificationHub == nil {
+		return
+	}
+
 	a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"fields": fields}, onlyUsers: onlyUsers})
+
+	reached := map[string]bool{tableID: true}
+	next := []string{tableID}
+	for len(next) > 0 {
+		source := next[0]
+		next = next[1:]
+
+		for _, dependent := range a.tablesReading(ctx, source) {
+			if reached[dependent] {
+				continue
+			}
+
+			reached[dependent] = true
+			next = append(next, dependent)
+			a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: dependent,
+				data: map[string]any{"fields": []string{}}, onlyUsers: onlyUsers})
+		}
+	}
+}
+
+// tablesReading lists the tables whose rows show values of tableID's rows:
+// the parent its lines total into, and those with rollups or lookups of it.
+func (a *App) tablesReading(ctx context.Context, tableID string) []string {
+	tables, err := a.Store.Workspace.GetRollupTables(ctx, tableID)
+	if err != nil {
+		tlog.Warnw("Failed to find the tables whose rollups read a table", "table_id", tableID, "error", err)
+	}
+
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules to find its parent", "table_id", tableID, "error", err)
+	}
+
+	for _, r := range rules {
+		if r.TableID == tableID && r.LinesOfTableID != "" && !slices.Contains(tables, r.LinesOfTableID) {
+			tables = append(tables, r.LinesOfTableID)
+		}
+	}
+
+	return tables
 }
 
 // readers lists name and the calculations that read it, directly or

@@ -407,8 +407,13 @@ func (d *docSave) noteReaders(ctx context.Context, q querier, tableID, rowID str
 		return nil
 	}
 
+	ctx = withTx(ctx, q)
 	holders, seen := d.holders[tableID]
 	if !seen {
+		var err error
+		if holders, err = d.w.rollupHolders(ctx, tableID); err != nil {
+			return err
+		}
 
 		d.holders[tableID] = holders
 	}
@@ -1380,6 +1385,7 @@ func (w *workspaceRepository) RefreshStoredValues(ctx context.Context, tableID s
 
 	defer tx.Rollback()
 
+	ctx = withTx(ctx, tx)
 	var name string
 	if err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
 		return "", err

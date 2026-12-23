@@ -31,6 +31,18 @@ describe("toActivityRow", () => {
         });
     });
 
+    it("lists an amendment on the copy and on the document it came from", () => {
+        expect(
+            toActivityRow(entry({ activity_type: "document_amended", document: "INV-1" }), deps),
+        ).toMatchObject({ comment: "<amended_the_document>" });
+        expect(
+            toActivityRow(
+                entry({ activity_type: "document_amended_into", document: "INV-1-1" }),
+                deps,
+            ),
+        ).toMatchObject({ comment: "<amended_into>" });
+    });
+
     it("names who a task was assigned to, and who assigned it", () => {
         const row = toActivityRow(
             entry({ activity_type: "task_assigned", affected_user: "bob" }),

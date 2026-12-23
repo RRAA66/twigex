@@ -4,6 +4,9 @@
 import { useShownFilter } from "@/composables/projects/useShownFilter";
 import { normalizeTaskRow, clearReferences, refreshEmbedded } from "@/utils/projects/rows";
 
+// As many rows as the grid asks the server for per page.
+const GRID_PAGE_ROWS = 100;
+
 // taskChanges applies changes to a table's tasks: rows created, changed or
 // deleted, on the grid page shown and as cards on the board.
 export function taskChanges(ctx) {
@@ -17,6 +20,7 @@ export function taskChanges(ctx) {
         taskLists,
         selectedView,
         workspaceTables,
+        reloadTable,
     } = ctx;
 
     function addTaskToKanbanView(processedTask) {
@@ -174,6 +178,39 @@ export function taskChanges(ctx) {
         }
     }
 
+    // A change in another table, such as an option renamed in its dialog, is
+    // shown inside the rows and the open record that hold it. This tab's own
+    // change is shown in place, as the grid's save may still hold one of the
+    // rows, such as a line whose parent the save changed.
+    function showEmbeddedChange(tableId, task, own = false) {
+        const selected = getSelectedItem.value;
+        const rows = refreshEmbedded(
+            tableData.value,
+            tableHeaders.value,
+            tableId,
+            task,
+            workspaceTables.value,
+        );
+
+        if (own) {
+            patchShownInPlace(rows);
+        } else {
+            tableData.value = rows;
+        }
+
+        if (!selected) return;
+
+        const [refreshed] = refreshEmbedded(
+            [selected],
+            tableHeaders.value,
+            tableId,
+            task,
+            workspaceTables.value,
+        );
+
+        if (refreshed !== selected) workspaceStore.setSelectedItem(refreshed);
+    }
+
     // The tab that made a change already shows it, so its own changes only
     // refresh the cached option tables. The grid holds one page, so an update
     // touches rows already shown, a new task is added, and one that has come to
@@ -207,29 +244,20 @@ export function taskChanges(ctx) {
                 ? rows.concat(task)
                 : rows.map((r, j) => (j === i ? { ...r, ...task } : r));
         });
-        if (own) return;
+        if (own) {
+            if (String(tableId) !== String(route.params.tid))
+                showEmbeddedChange(tableId, task, true);
+
+            reloadIfSortedFieldChanged(tableId, task, true);
+            applyOwnCalculations(tableId, task);
+
+            return;
+        }
 
         const selected = getSelectedItem.value;
 
         if (String(tableId) !== String(route.params.tid)) {
-            tableData.value = refreshEmbedded(
-                tableData.value,
-                tableHeaders.value,
-                tableId,
-                task,
-                workspaceTables.value,
-            );
-            if (selected) {
-                const [refreshed] = refreshEmbedded(
-                    [selected],
-                    tableHeaders.value,
-                    tableId,
-                    task,
-                    workspaceTables.value,
-                );
-
-                if (refreshed !== selected) workspaceStore.setSelectedItem(refreshed);
-            }
+            showEmbeddedChange(tableId, task);
 
             return;
         }
@@ -241,11 +269,87 @@ export function taskChanges(ctx) {
         applyShownTask(tableId, task, created);
     }
 
+    // This tab's own save answers with the fields it changed, but a lookup or
     // rollup through a link it picked, or a value the table's rules fetch
     // through it, is only worked out for the event. Only calculations and
     // read-only fields are taken from it, as nobody here types into them. The
     // panel may show a record of a linked table, and a calculation over a
     // calculation there is only right once the server has worked it out.
+    function applyOwnCalculations(tableId, task) {
+        const calculationsOf = (headers) =>
+            Object.fromEntries(
+                (headers || [])
+                    .filter(
+                        (h) => (h.header_usage === "calculations" || h.read_only) && h.name in task,
+                    )
+                    .map((h) => [h.name, task[h.name]]),
+            );
+
+        const shownHere = String(tableId) === String(route.params.tid);
+
+        if (shownHere) {
+            const row = tableData.value.find((t) => String(t.id) === String(task.id));
+
+            // In place: the grid's save still holds this row and writes the typed
+            // value into it when the save answers, which may be after this event.
+            if (row) {
+                Object.assign(row, calculationsOf(tableHeaders.value));
+                workspaceStore.markRowPatched(row.id);
+            }
+        }
+
+        const selected = getSelectedItem.value;
+        const panelTableId = workspaceStore.getTableID || route.params.tid;
+
+        if (!selected || String(selected.id) !== String(task.id)) return;
+        if (!shownHere && String(panelTableId) !== String(tableId)) return;
+        const patch = calculationsOf(
+            shownHere ? tableHeaders.value : workspaceStore.getFullViewHeaders,
+        );
+
+        if (Object.keys(patch).length) workspaceStore.setSelectedItem({ ...selected, ...patch });
+    }
+
+    // The server sorts the rows across pages, so a change to a field the grid
+    // is sorted on reads the shown page again rather than moving the row in it.
+    // This tab's own save may have put its value in the row before its event
+    // arrives, so for its own change the field being present is enough.
+    function reloadIfSortedFieldChanged(tableId, task, own = false) {
+        if (String(tableId) !== String(route.params.tid) || route.name !== "grid-view") return;
+        if (!workspaceStore.getSortActive) return;
+        const row = tableData.value.find((t) => String(t.id) === String(task.id));
+
+        if (!row) return;
+        const moved = (workspaceStore.getSortOptions || []).some(
+            ({ field }) =>
+                field &&
+                field in task &&
+                (own || JSON.stringify(row[field]) !== JSON.stringify(task[field])),
+        );
+
+        if (moved) reloadTable(tableId);
+    }
+
+    // A row of another page whose sorted field changes may move onto the page
+    // shown, or push one of its rows off it.
+    const changesSortedField = (task) =>
+        workspaceStore.getSortActive &&
+        (workspaceStore.getSortOptions || []).some(({ field }) => field && field in task);
+
+    // Only the server knows where a sort puts a new row among the pages; a
+    // subtask still goes under its parent.
+    const placedBySort = (task) =>
+        route.name === "grid-view" &&
+        workspaceStore.getSortActive &&
+        (!task.parent_task_id || String(task.parent_task_id) === String(task.id));
+
+    // A row added to or taken from an earlier page shifts every later one.
+    const showsLaterPage = () => route.name === "grid-view" && workspaceStore.gridPage > 1;
+
+    // A full page takes its next row from the page after it when one leaves.
+    const refillsShownPage = (rowsBefore) =>
+        route.name === "grid-view" && rowsBefore >= GRID_PAGE_ROWS;
+
     const shownFilter = useShownFilter();
     const matchesShownFilter = (tableId, taskId) =>
         shownFilter.matchesShownFilter(route.params.id, tableId, taskId);
@@ -289,14 +393,38 @@ export function taskChanges(ctx) {
         }
 
         if (i !== -1) {
+            reloadIfSortedFieldChanged(tableId, task);
             tableData.value = tableData.value.map((t, j) => (j === i ? merged : t));
-        } else if (created && belongsOnShownPage(merged)) {
+        } else if (created && belongsOnShownPage(merged) && !placedBySort(merged)) {
             tableData.value = [...tableData.value, merged];
-        } else if (!created && route.name === "grid-view" && belongsOnShownPage(merged)) {
-            workspaceStore.bumpGridReloadToken();
+        } else if (created && (showsLaterPage() || placedBySort(merged))) {
+            reloadTable(tableId);
+        } else if (
+            !created &&
+            route.name === "grid-view" &&
+            (belongsOnShownPage(merged) || changesSortedField(task))
+        ) {
+            reloadTable(tableId);
         }
 
         placeKanbanCard(merged, created);
+    }
+
+    function patchShownInPlace(next) {
+        const shown = tableData.value;
+
+        next.forEach((row, i) => {
+            if (row === shown[i]) return;
+            Object.assign(shown[i], row);
+            workspaceStore.markRowPatched(row.id);
+        });
+    }
+
+    // This tab's own delete has already taken the task off the page it was
+    // on, but rows shown here may still link to it. They are patched in place,
+    // as the grid's save may hold one of them.
+    function clearOwnReferences(taskId, isOption) {
+        patchShownInPlace(clearReferences(tableData.value, taskId, { isOption }));
     }
 
     function removeTaskRow(tableId, taskId, isOption, own) {
@@ -305,14 +433,35 @@ export function taskChanges(ctx) {
 
             return next.length === rows.length ? rows : next;
         });
-        if (own) return;
+
+        const selected = getSelectedItem.value;
+
+        if (selected) {
+            const [cleared] = clearReferences([selected], taskId, { isOption });
+
+            if (cleared !== selected) workspaceStore.setSelectedItem(cleared);
+        }
+
+        const shownHere = String(tableId) === String(route.params.tid);
+
+        if (own) {
+            const refill = shownHere && refillsShownPage(tableData.value.length + 1);
+
+            clearOwnReferences(taskId, isOption);
+            if (refill) reloadTable(tableId);
+
+            return;
+        }
 
         let rows = tableData.value;
 
-        if (String(tableId) === String(route.params.tid)) {
+        if (shownHere) {
+            const refill = showsLaterPage() || refillsShownPage(rows.length);
+
             rows = rows.filter((t) => String(t.id) !== String(taskId));
             removeKanbanCard(taskId);
             workspaceStore.bumpGridCountToken();
+            if (refill) reloadTable(tableId);
         }
 
         tableData.value = clearReferences(rows, taskId, { isOption });
@@ -325,6 +474,7 @@ export function taskChanges(ctx) {
         removeKanbanCard,
         patchCachedOptions,
         belongsOnShownPage,
+        showsLaterPage,
         onTaskCreated,
         applyTaskRow,
         applyShownTask,

@@ -79,6 +79,70 @@ func footerFixture() (*gridQuery, *tableCalculations, func(func(map[string]any) 
 	return q, a.tableCalculationsOf(context.Background(), "t1"), stream
 }
 
+func TestAFooterTotalsEveryRowTheStreamGivesNotAPage(t *testing.T) {
+	q, engine, stream := footerFixture()
+	cols, _, dates := footerColumns(q, engine)
+
+	totals, err := footerTotals(stream, cols, engine, dates)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]any{
+		"amount": 612.5,
+		"line":   762.5,
+		"avg":    1.526,
+		"typed":  125.0,
+		"later":  "",
+		"age":    800.0,
+		"today":  "",
+		"ratio":  "",
+	}
+
+	for _, name := range []string{"qty", "rate", "margin"} {
+		if _, has := totals[name]; has {
+			t.Errorf("%s is a plain decimal column and has a server total, want none", name)
+		}
+	}
+
+	for name, w := range want {
+		got := totals[name]
+		if f, ok := w.(float64); ok {
+			if g, isNum := got.(float64); !isNum || math.Abs(g-f) > 1e-6 {
+				t.Errorf("%s total = %v, want %v", name, got, w)
+			}
+
+			continue
+		}
+
+		if got != w {
+			t.Errorf("%s total = %v, want %v", name, got, w)
+		}
+	}
+}
+
+func TestAFooterLeavesOutAColumnTheServerCannotWorkOut(t *testing.T) {
+	q, engine, stream := footerFixture()
+	q.headers = append(q.headers, model.WorkspaceHeaders{Name: "gone", HeaderUsage: "calculations"}, model.WorkspaceHeaders{Name: "hidden", HeaderUsage: "decimal"})
+	q.hidden = map[string]bool{"hidden": true}
+
+	cols, _, dates := footerColumns(q, engine)
+	totals, err := footerTotals(stream, cols, engine, dates)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"gone", "hidden"} {
+		if _, has := totals[name]; has {
+			t.Errorf("%s has a server total, want it left to the grid", name)
+		}
+	}
+
+	if _, has := totals["amount"]; !has {
+		t.Error("amount has no total")
+	}
+}
+
 func TestACalculationFooterIsTotalledOnlyWhenItsResultIsANumber(t *testing.T) {
 	raw, err := os.ReadFile("testdata/footer_text_vectors.json")
 	if err != nil {

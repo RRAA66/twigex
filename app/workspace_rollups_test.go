@@ -252,12 +252,101 @@ func TestARollupFormulaMustNameWhatItReads(t *testing.T) {
 	}
 }
 
+// fakeRollupRowStore gives a row whose table has one rollup, and answers it
+// with the total of the rows the scope lets through.
+type fakeRollupRowStore struct {
+	fakeTaskRowStore
+	meta *model.TableHeaderMeta
+}
+
+func (f fakeRollupRowStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return f.meta, nil
+}
+
+func (f fakeRollupRowStore) GetRollupParents(_ context.Context, tableID string, _ []string) (map[string][]string, error) {
+	if tableID == "t-i" {
+		return map[string][]string{"t-c": {"row-1"}}, nil
+	}
+
+	return nil, nil
+}
+
+func (f fakeRollupRowStore) GetTableName(tableID string) (string, error) {
+	return "tbl_" + tableID, nil
+}
+
+func (f fakeRollupRowStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
+
+func (f fakeRollupRowStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	total := "100"
+	if q.Scope["t-i"].SQL != "" {
+		total = "40"
+	}
+
+	return []model.RollupValues{{Values: map[string]string{"row-1": total}, Numeric: true}}, nil
+}
+
+func TestAChangeCarriesEachUsersOwnRollup(t *testing.T) {
+	roles := changeRoles{limits: map[string]map[string][]string{"assigned": {"t-i": {"i1"}}}}
+	a, clients := changeApp([]string{"member", "assigned"}, roles)
+	ws := a.Store.Workspace.(perUserRoleStore)
+	a.Store.Workspace = fakeRollupRowStore{
+		fakeTaskRowStore: fakeTaskRowStore{perUserRoleStore: ws},
+		meta: &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+			"billed": {FieldType: "calculations", Formula: rollupFormula("SUM")},
+			"twice":  {FieldType: "calculations", Formula: expression("[billed] * 2")},
+			"more":   {FieldType: "calculations", Formula: expression("[twice] + 1")},
+			"plain":  {FieldType: "calculations", Formula: expression("1 + 1")},
+		}},
+	}
+	a.publishProjectChange(context.Background(), projectChange{
+		kind: "task_updated", workspaceID: "ws-a", tableID: "t-c",
+		task:    map[string]interface{}{"id": "row-1", "billed": "100", "twice": "200", "more": "201", "plain": "x"},
+		headers: []model.WorkspaceHeaders{{Name: "billed", HeaderUsage: "calculations"}},
+	})
+
+	for user, want := range map[string]string{"member": "100", "assigned": "40"} {
+		row, _ := received(clients[user])["task"].(map[string]any)
+		if row["billed"] != want {
+			t.Errorf("%s sees billed = %v, want %s", user, row["billed"], want)
+		}
+
+		_, hasTwice := row["twice"]
+		_, hasMore := row["more"]
+		if hasTwice != (user == "member") || hasMore != hasTwice || row["plain"] != "x" {
+			t.Errorf("%s: twice present = %v, plain = %v; a calculation over the rollup must not carry the full total to a restricted viewer", user, hasTwice, row["plain"])
+		}
+	}
+}
+
 func TestCalculationsOverARollupAreFoundThroughOtherCalculations(t *testing.T) {
 	a, _, _ := rollupFixture()
 	engine := a.tableCalculationsOf(withEveryRollupRow(context.Background()), "t-c")
 
 	if got := engine.fromRollups(); len(got) != 1 || got[0] != "twice" {
 		t.Errorf("fromRollups = %v, want [twice]", got)
+	}
+}
+
+func TestAChangeToALinkedRowSendsTheRowsWhoseRollupsReadIt(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	ws := a.Store.Workspace.(perUserRoleStore)
+	a.Store.Workspace = fakeRollupRowStore{
+		fakeTaskRowStore: fakeTaskRowStore{perUserRoleStore: ws, rows: map[string]map[string]interface{}{
+			"inv-1": {"id": "inv-1", "name": "Invoice"}, "row-1": {"id": "row-1", "name": "Customer"},
+		}},
+		meta: &model.TableHeaderMeta{},
+	}
+	a.publishTaskRow(context.Background(), "task_updated", "ws-a", "t-i", "inv-1")
+
+	var got []string
+	for data := received(clients["member"]); data != nil; data = received(clients["member"]) {
+		row, _ := data["task"].(map[string]any)
+		got = append(got, fmt.Sprint(data["table_id"], "/", row["id"]))
+	}
+
+	if !slices.Equal(got, []string{"t-i/inv-1", "t-c/row-1"}) {
+		t.Errorf("sent %v, want the invoice and then the customer whose rollups read it", got)
 	}
 }
 

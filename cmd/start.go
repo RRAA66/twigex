@@ -65,6 +65,10 @@ func startServer(cmd *cobra.Command, args []string) {
 
 	go a.BackfillLinePositionDates()
 	go a.StoreRowFormulasOnce()
+	go func() {
+		a.EnsureTypedColumnsOnce()
+		a.EnsureGridIndexesOnce()
+	}()
 	go a.KeepTableTotals(context.Background())
 	go a.KeepTableSizes(context.Background())
 

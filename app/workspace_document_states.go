@@ -115,7 +115,17 @@ func (a *App) AmendDocument(ctx context.Context, workspaceID, tableID, taskID st
 		return nil, appErr
 	}
 
+	storages, err := a.Store.Storage.GetAll()
+	if err != nil {
+		tlog.Errorw("Failed to read the file storages to amend a document", "table_id", tableID, "task_id", taskID, "error", err)
+		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
 	files := projectFiles{a: a, dirs: map[string]string{}}
+	for _, s := range storages {
+		files.dirs[s.ID] = s.Directory
+	}
+
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -134,6 +144,18 @@ func (a *App) AmendDocument(ctx context.Context, workspaceID, tableID, taskID st
 
 	a.publishTaskRow(ctx, "task_created", workspaceID, tableID, amended.ID)
 	a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
+
+	// The amendment has copies of the document's lines.
+	lines, err := a.Store.Workspace.GetLinesOf(dbCtx, tableID, []string{amended.ID})
+	if err != nil {
+		tlog.Warnw("Failed to read an amended document's lines to send them", "table_id", tableID, "task_id", amended.ID, "error", err)
+	}
+
+	for _, l := range lines {
+		for _, id := range l.TaskIDs {
+			a.publishTaskRow(ctx, "task_created", workspaceID, l.TableID, id)
+		}
+	}
 
 	return amended, nil
 }

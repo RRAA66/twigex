@@ -856,6 +856,9 @@ func (w *workspaceRepository) KeptColumnTotals(ctx context.Context, tableName st
 	}
 
 	table := "`" + tableName + "`"
+	if has, err := w.hasSubtasks(ctx, table); err != nil || has {
+		return nil, false, err
+	}
 
 	totals = make([]model.ColumnTotals, len(columns))
 	for i, c := range columns {

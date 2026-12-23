@@ -438,35 +438,26 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 	return aggregate, numeric, nil
 }
 
+// rollupHolder is a rollup or lookup and the table that has it.
 type rollupHolder struct {
 	tableID string
 	spec    model.RollupSpec
 }
 
-// GetRollupParents gives, by table, the rows whose rollups or lookups read the
-// given rows of sourceTableID, as the links stand now.
-func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error) {
-	parents := map[string][]string{}
-	if len(rowIDs) == 0 {
-		return parents, nil
-	}
-
-	found, err := w.Db.QueryContext(ctx, `SELECT table_id, formula FROM workspace_fields
+// rollupHolders lists the rollups and lookups that read sourceTableID.
+func (w *workspaceRepository) rollupHolders(ctx context.Context, sourceTableID string) ([]rollupHolder, error) {
+	found, err := w.reader(ctx).QueryContext(ctx, `SELECT table_id, formula FROM workspace_fields
 		WHERE field_type = 'calculations' AND deleted_at = 0 AND formula LIKE '%"rollup"%' AND formula LIKE ?`, "%"+sourceTableID+"%")
 	if err != nil {
 		return nil, err
 	}
 
-	type holder struct {
-		tableID string
-		spec    model.RollupSpec
-	}
+	defer found.Close()
 
-	var holders []holder
+	var holders []rollupHolder
 	for found.Next() {
 		var tableID, text string
 		if err := found.Scan(&tableID, &text); err != nil {
-			found.Close()
 			return nil, err
 		}
 
@@ -476,58 +467,78 @@ func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableI
 		}
 
 		if spec, ok := f.Rollup(); ok && spec.TableID == sourceTableID {
-			holders = append(holders, holder{tableID, spec})
+			holders = append(holders, rollupHolder{tableID, spec})
 		}
 	}
 
-	found.Close()
-	if err := found.Err(); err != nil {
+	return holders, found.Err()
+}
+
+// GetRollupTables lists the tables whose rollups or lookups read
+// sourceTableID.
+func (w *workspaceRepository) GetRollupTables(ctx context.Context, sourceTableID string) ([]string, error) {
+	holders, err := w.rollupHolders(ctx, sourceTableID)
+	if err != nil {
 		return nil, err
 	}
 
+	var tables []string
 	for _, h := range holders {
-		// A rollup reads rows that link to the owner; a lookup reads the row
-		// the owner links to.
-		owner, key, linked := sourceTableID, "parent_table_item_id", "table_item_id"
-		if h.spec.Op == "LOOKUP" {
-			owner, key, linked = h.tableID, "table_item_id", "parent_table_item_id"
+		if !slices.Contains(tables, h.tableID) {
+			tables = append(tables, h.tableID)
 		}
+	}
 
-		link, err := w.rollupLinkOf(ctx, owner, h.spec.LinkField)
-		if errors.Is(err, sql.ErrNoRows) {
+	return tables, nil
+}
+
+// GetRollupParents gives, by table, the rows whose rollups or lookups read the
+// given rows of sourceTableID, as the links stand now.
+func (w *workspaceRepository) GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error) {
+	return w.rollupParents(ctx, sourceTableID, rowIDs, nil)
+}
+
+// GetRollupParentsReading is GetRollupParents for the rollups and lookups
+// that read one of fields; a count reads no field.
+func (w *workspaceRepository) GetRollupParentsReading(ctx context.Context, sourceTableID string, rowIDs, fields []string) (map[string][]string, error) {
+	if len(fields) == 0 {
+		return map[string][]string{}, nil
+	}
+
+	return w.rollupParents(ctx, sourceTableID, rowIDs, fields)
+}
+
+func (w *workspaceRepository) rollupParents(ctx context.Context, sourceTableID string, rowIDs, fields []string) (map[string][]string, error) {
+	parents := map[string][]string{}
+	if len(rowIDs) == 0 {
+		return parents, nil
+	}
+
+	holders, err := w.rollupHolders(ctx, sourceTableID)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := map[string]map[string]bool{}
+	for _, h := range holders {
+		if fields != nil && (h.spec.Op == "COUNT" || !slices.Contains(fields, h.spec.SourceField)) {
 			continue
 		}
 
+		ids, err := w.holderRows(ctx, sourceTableID, h, rowIDs)
 		if err != nil {
 			return nil, err
 		}
 
-		junction, err := quoteIdent(link.junction)
-		if err != nil {
-			return nil, err
+		if seen[h.tableID] == nil {
+			seen[h.tableID] = map[string]bool{}
 		}
 
-		rows, err := w.Db.QueryContext(ctx, "SELECT DISTINCT "+key+" FROM "+junction+" WHERE parent_table_id = ? AND "+linked+" IN ("+sqlPlaceholders(len(rowIDs))+")",
-			append([]any{link.junctionID}, toInterfaceSlice(rowIDs)...)...)
-		if err != nil {
-			return nil, err
-		}
-
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
-
-			if !slices.Contains(parents[h.tableID], id) {
+		for _, id := range ids {
+			if !seen[h.tableID][id] {
+				seen[h.tableID][id] = true
 				parents[h.tableID] = append(parents[h.tableID], id)
 			}
-		}
-
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
 		}
 	}
 

@@ -12,6 +12,7 @@ import { fieldChanges } from "./realtime/fieldChanges";
 import { boardChanges } from "./realtime/boardChanges";
 import { viewChanges } from "./realtime/viewChanges";
 import { navigationChanges } from "./realtime/navigationChanges";
+import { coalescedReload } from "./realtime/coalescedReload";
 
 // Applies the changes other tabs make to the workspace that is open, as they
 // arrive on the notification socket.
@@ -150,6 +151,8 @@ export function useProjectRealtime() {
         },
     });
 
+    const tableReload = coalescedReload(route, workspaceStore);
+
     const ctx = {
         route,
         router,
@@ -169,11 +172,14 @@ export function useProjectRealtime() {
         selectedView,
         workspaceTables,
         loaded,
+        reloadTable: tableReload.request,
     };
-    const { onTaskCreated, applyTaskRow, removeTaskRow, removeKanbanCard } = taskChanges(ctx);
+    const { onTaskCreated, applyTaskRow, removeTaskRow, removeKanbanCard, showsLaterPage } =
+        taskChanges(ctx);
     const {
         newFieldHeader,
         applyFieldFormula,
+        applyFieldRename,
         onNewField,
         onDisplayNameUpdate,
         onHeaderOrderUpdate,
@@ -183,8 +189,14 @@ export function useProjectRealtime() {
         onFieldSingleLinkUpdated,
     } = fieldChanges({ ...ctx, removeTaskRow });
     const { onNewKanbanSection, onKanbanSectionRename, onKanbanLayout } = boardChanges(ctx);
-    const { onCreateGridView, onFilterSaved, onDeleteView, onViewVisibility, onViewCreated } =
-        viewChanges(ctx);
+    const {
+        onCreateGridView,
+        onFilterSaved,
+        onDeleteView,
+        onViewVisibility,
+        onViewRenamed,
+        onViewCreated,
+    } = viewChanges(ctx);
     const {
         onDeleteFolder,
         onDeleteTable,
@@ -232,7 +244,11 @@ export function useProjectRealtime() {
             case "field_formula_updated":
                 if (!own) applyFieldFormula(change.table_id, change.field_name, change.formula);
                 break;
+            case "field_renamed":
+                applyFieldRename(change.table_id, change.field_name, change.display_name);
+                break;
             case "stored_values_refreshed":
+                tableReload.request(change.table_id);
                 break;
             case "task_unassigned":
                 if (route.params.tid === change.table_id) {
@@ -240,6 +256,8 @@ export function useProjectRealtime() {
                         (t) => String(t.id) !== String(change.task_id),
                     );
                     removeKanbanCard(change.task_id);
+                    workspaceStore.bumpGridCountToken();
+                    if (showsLaterPage()) tableReload.request(change.table_id);
                 }
 
                 break;
@@ -267,6 +285,7 @@ export function useProjectRealtime() {
         FILTER_UPDATED: onFilterSaved,
         DELETE_VIEW: onDeleteView,
         VIEW_VISIBILITY: onViewVisibility,
+        VIEW_RENAMED: onViewRenamed,
         DELETE_FOLDER: onDeleteFolder,
         DELETE_SINGLE_FIELD: onDeleteSingleField,
         DELETE_FIELD: onDeleteField,
@@ -293,6 +312,7 @@ export function useProjectRealtime() {
     onBeforeUnmount(() => {
         stopProjectChanges();
         stopReconnect();
+        tableReload.stop();
     });
 
     return { onTaskCreated };

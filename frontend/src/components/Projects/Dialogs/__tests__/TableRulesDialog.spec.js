@@ -14,6 +14,7 @@ vi.mock("@/services/appService", () => ({
         getTableFieldsForApp: vi.fn(() => Promise.resolve({ data: [] })),
         saveTableRules: vi.fn(),
         previewSetField: vi.fn(),
+        unmarkLines: vi.fn(),
     },
 }));
 
@@ -63,6 +64,7 @@ async function mountDialog(view, tableId = "items", dialog = null) {
                 },
             },
         },
+        attachTo: dialog ? document.body : undefined,
     });
 
     await flushPromises();
@@ -103,6 +105,25 @@ describe("TableRulesDialog", () => {
         await w.find("[data-test='confirm']").trigger("click");
 
         expect(appService.saveTableRules.mock.calls[0][2].name_from).toEqual({ field: "number" });
+    });
+
+    it("unmarks lines without also saving the rules the dialog read before", async () => {
+        appService.saveTableRules.mockClear();
+        appService.unmarkLines.mockResolvedValue({
+            data: { ...convertedView, rules: { ...convertedView.rules, lines_of_table_id: "" } },
+        });
+        const w = await mountDialog(convertedView, "items", {
+            template: `<form @submit.prevent="$emit('confirm')"><slot /></form>`,
+        });
+
+        const unmark = w.findAll("button").find((b) => b.text() === "Unmark");
+
+        await unmark.trigger("click");
+        await flushPromises();
+
+        expect(appService.unmarkLines).toHaveBeenCalledWith("ws", "items");
+        expect(appService.saveTableRules).not.toHaveBeenCalled();
+        w.unmount();
     });
 
     it("shows no report for a table never converted", async () => {
@@ -336,6 +357,23 @@ describe("TableRulesDialog", () => {
 
             expect(values(w, "Fill field")).toEqual([]);
             expect(w.text()).toContain("No field is left to fill");
+        });
+
+        it("says why the Through link list is empty when no link takes one record", async () => {
+            const w = await mountDialog(
+                {
+                    rules: {
+                        table_id: "tb1",
+                        rules: { fetch_from: [{ field: "", link_field: "", col: "" }] },
+                    },
+                    lines_tables: [],
+                    link_fields: [{ name: "many", display_name: "Many", target_table_id: "tb2" }],
+                },
+                "tb1",
+            );
+
+            expect(select(w, "Through link").props("options")).toEqual([]);
+            expect(w.text()).toContain("No link to one record of another table yet.");
         });
 
         it("names a row only from a plain field, a dropdown or a link to one record", async () => {

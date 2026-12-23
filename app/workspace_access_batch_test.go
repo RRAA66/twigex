@@ -174,3 +174,62 @@ func normalized(in interfaces.AccessInput) interfaces.AccessInput {
 	}
 	return in
 }
+
+// countingAccessStore counts the reads of what roles hold.
+type countingAccessStore struct {
+	fakeBatchAccessStore
+	reads map[string]int
+}
+
+func (c countingAccessStore) GetRolesByName(names []string, workspaceID string) ([]model.ProjectWorkspaceRole, error) {
+	c.reads["roles"]++
+	return c.fakeBatchAccessStore.GetRolesByName(names, workspaceID)
+}
+
+func (c countingAccessStore) GetTablePermissionsForRoles(roleIDs []string, workspaceID string) ([]model.TablePermission, error) {
+	c.reads["table permissions"]++
+	return c.fakeBatchAccessStore.GetTablePermissionsForRoles(roleIDs, workspaceID)
+}
+
+// Each change published builds the access of every online member; what
+// their roles hold is read again only once a role or its rules change.
+func TestBuildAccessInputsReadsTheRolesAgainOnlyOnceTheyChange(t *testing.T) {
+	reads := map[string]int{}
+	ws := countingAccessStore{
+		fakeBatchAccessStore: fakeBatchAccessStore{
+			memberRoles: map[string]string{"clerk": "per", "other": "per"},
+			roles:       []model.ProjectWorkspaceRole{{ID: "r-per", Name: "per", PerTableMode: true}},
+			tablePerms:  []model.TablePermission{{RoleID: "r-per", TableID: "t1", Action: "read"}},
+		},
+		reads: reads,
+	}
+	a := &App{Store: store.Store{Workspace: ws}}
+	users := []model.User{{ID: "clerk", Role: model.SystemUserRoleId}, {ID: "other", Role: model.SystemUserRoleId}}
+
+	for range 3 {
+		got := a.buildAccessInputs(context.Background(), users, "ws")
+		if perms := got["clerk"].TablePerms; len(perms) != 1 || perms[0].TableID != "t1" {
+			t.Fatalf("clerk's table permissions %+v, want t1", perms)
+		}
+	}
+
+	if reads["roles"] != 1 || reads["table permissions"] != 1 {
+		t.Errorf("three changes read the roles %d and their table permissions %d times, want once", reads["roles"], reads["table permissions"])
+	}
+
+	a.Store.Workspace = countingAccessStore{fakeBatchAccessStore: fakeBatchAccessStore{
+		memberRoles: ws.memberRoles,
+		roles:       ws.roles,
+		tablePerms:  []model.TablePermission{{RoleID: "r-per", TableID: "t2", Action: "read"}},
+	}, reads: reads}
+	a.roleRulesChanged()
+
+	got := a.buildAccessInputs(context.Background(), users, "ws")
+	if perms := got["other"].TablePerms; len(perms) != 1 || perms[0].TableID != "t2" {
+		t.Errorf("after the role changed, other's table permissions are %+v, want t2", perms)
+	}
+
+	if reads["roles"] != 2 || reads["table permissions"] != 2 {
+		t.Errorf("after the role changed the roles were read %d and their permissions %d times in all, want twice", reads["roles"], reads["table permissions"])
+	}
+}

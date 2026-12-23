@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -600,6 +601,11 @@ func castNumber(text string) float64 {
 // cuts it.
 const rollupJoinLength = 1000
 
+// maxRollupPushes is how many rows of one table a change sends again for
+// their rollups; a change that reaches more, such as a customer's name read
+// by every invoice, has the table's viewers read its rows again instead.
+const maxRollupPushes = 50
+
 // rollupParentsOf finds, by table, the rows whose rollups read rowIDs of
 // tableID as the links stand now. Ask before a change as well as after, as a
 // row taken out of a link or deleted is found only before.
@@ -609,6 +615,65 @@ func (a *App) rollupParentsOf(ctx context.Context, tableID string, rowIDs []stri
 	}
 
 	parents, err := a.Store.Workspace.GetRollupParents(ctx, tableID, rowIDs)
+	if err != nil {
+		tlog.Warnw("Failed to find the rows whose rollups a change affects", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	return parents
+}
+
+// storedRows reads rows of a table as the database holds them, which is what
+// another table's rollups and lookups of them read.
+func (a *App) storedRows(ctx context.Context, tableID string, rowIDs []string) map[string]map[string]any {
+	if a.Server.NotificationHub == nil || len(rowIDs) == 0 {
+		return nil
+	}
+
+	tableName, _, err := a.Store.Workspace.GetTableMeta(tableID)
+	if err != nil {
+		tlog.Warnw("Failed to read the table of changed rows", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	rows := make(map[string]map[string]any, len(rowIDs))
+	for _, id := range rowIDs {
+		row, err := a.Store.Workspace.GetTableRowByID(tableName, id)
+		if err != nil {
+			tlog.Warnw("Failed to read a changed row", "table_id", tableID, "row_id", id, "error", err)
+			continue
+		}
+
+		rows[id] = row
+	}
+
+	return rows
+}
+
+// rollupParentsOfChanged finds the rows whose rollups or lookups read a value
+// of the given rows that differs from before, as storedRows gave them. A row
+// that only gained or lost a link, such as a product a new line names, keeps
+// every value its other readers show, so they are not sent again.
+func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before map[string]map[string]any) map[string][]string {
+	if len(before) == 0 {
+		return nil
+	}
+
+	ids := slices.Collect(maps.Keys(before))
+	var changed []string
+	for id, now := range a.storedRows(ctx, tableID, ids) {
+		for field, value := range now {
+			if !slices.Contains(changed, field) && !reflect.DeepEqual(before[id][field], value) {
+				changed = append(changed, field)
+			}
+		}
+	}
+
+	if len(changed) == 0 {
+		return nil
+	}
+
+	parents, err := a.Store.Workspace.GetRollupParentsReading(ctx, tableID, ids, changed)
 	if err != nil {
 		tlog.Warnw("Failed to find the rows whose rollups a change affects", "table_id", tableID, "error", err)
 		return nil
@@ -628,6 +693,7 @@ func (a *App) publishRollupParents(ctx context.Context, workspaceID string, pare
 // publishRollupParentsTo is publishRollupParents for only onlyUsers, or
 // everyone when it is nil.
 func (a *App) publishRollupParentsTo(ctx context.Context, workspaceID string, onlyUsers map[string]bool, parents ...map[string][]string) {
+	ctx = withPublishAccess(ctx)
 	merged := map[string][]string{}
 	seen := map[string]map[string]bool{}
 	add := func(byTable map[string][]string) {
@@ -651,10 +717,73 @@ func (a *App) publishRollupParentsTo(ctx context.Context, workspaceID string, on
 
 	for _, tableID := range slices.Sorted(maps.Keys(merged)) {
 		if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && (len(engine.lookups()) > 0 || len(engine.fromRollups()) > 0) {
-			add(a.rollupParentsOf(ctx, tableID, merged[tableID]))
+			add(a.rollupParentsOfDerived(ctx, tableID, engine, merged[tableID]))
 		}
 	}
 
+	for tableID, ids := range merged {
+		if len(ids) > maxRollupPushes {
+			a.publishStoredValuesRefreshedTo(ctx, workspaceID, tableID, nil, onlyUsers)
+			continue
+		}
+
+		for _, id := range ids {
+			a.publishRowChange(ctx, "task_updated", workspaceID, tableID, id, onlyUsers)
+		}
+	}
+}
+
+// rollupParentsOfDerived finds the rows whose rollups or lookups read a field
+// of the given rows that a change to their linked rows may write again: a
+// calculation, rollup or lookup, or a field the table's rules keep. A row
+// that reads only what people type there, such as a name, shows nothing new.
+func (a *App) rollupParentsOfDerived(ctx context.Context, tableID string, engine *tableCalculations, rowIDs []string) map[string][]string {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read the rules of a table whose rollups a change affects", "table_id", tableID, "error", err)
+		return a.rollupParentsOf(ctx, tableID, rowIDs)
+	}
+
+	var fields []string
+	if engine != nil {
+		for _, f := range engine.calcs {
+			fields = append(fields, f.name)
+		}
+
+		for _, r := range engine.rollups {
+			fields = append(fields, r.name)
+		}
+	}
+
+	for _, r := range rules {
+		if r.TableID != tableID {
+			continue
+		}
+
+		for _, total := range r.Rules.Totals {
+			fields = append(fields, total.TargetField)
+		}
+
+		for _, fetch := range r.Rules.FetchFrom {
+			fields = append(fields, fetch.Field)
+		}
+
+		for _, set := range r.Rules.SetFields {
+			fields = append(fields, set.Field)
+		}
+
+		if r.Rules.NameFrom != nil {
+			fields = append(fields, "name")
+		}
+	}
+
+	parents, err := a.Store.Workspace.GetRollupParentsReading(ctx, tableID, rowIDs, fields)
+	if err != nil {
+		tlog.Warnw("Failed to find the rows whose rollups a change affects", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	return parents
 }
 
 // rollupText shows a rollup's value: a number to two decimals at most, a SUM

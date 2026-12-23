@@ -39,6 +39,7 @@ export function viewHeaders(table, view) {
         return {
             ...h,
             display_name: fieldLabel(h, o?.display_name),
+            view_label: typeof o?.display_name === "string" ? o.display_name : "",
             visible: h.name === "name" ? true : (o?.visible ?? true),
         };
     });

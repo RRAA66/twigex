@@ -31,6 +31,14 @@ func (f *fakeFormStorageStore) GetPrimary() (*model.Storage, error) {
 	return f.primary, nil
 }
 
+func (f *fakeFormStorageStore) GetAll() ([]model.Storage, error) {
+	if f.primary == nil {
+		return nil, nil
+	}
+
+	return []model.Storage{*f.primary}, nil
+}
+
 func (f *fakeFormStorageStore) GetByID(id string) (*model.Storage, error) {
 	if f.primary == nil || f.primary.ID != id {
 		return nil, errors.New("no such storage")

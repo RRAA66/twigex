@@ -158,4 +158,38 @@ describe("GridView cell menu", () => {
         expect(editAnyway).toBeDefined();
         expect(cellAt(1).find("input").exists()).toBe(false);
     });
+
+    it.each([
+        [
+            "a created date",
+            { name: "created_at", header_type: "DECIMAL", header_usage: "default_date" },
+        ],
+        ["the ID", { name: "id", header_type: "VARCHAR", header_usage: "text" }],
+        [
+            "a lookup",
+            {
+                name: "look",
+                header_type: "DECIMAL",
+                header_usage: "calculations",
+                formula: { type: "op", name: "LOOKUP", args: [] },
+            },
+        ],
+    ])("offers no Edit on %s, and says why", async (_, header) => {
+        await mountGrid([name, header], { [header.name]: "1", id: "r1", name: "A" });
+        await cellAt(1).trigger("contextmenu");
+        await flushPromises();
+
+        const edit = menuItem("Edit");
+
+        expect(edit.className).toContain("cursor-not-allowed");
+        expect(edit.getAttribute("title")).toBe(
+            "This field is filled in by the app and can't be edited.",
+        );
+
+        edit.click();
+        await flushPromises();
+
+        expect(w.findComponent(RenameDialog).props("open")).toBe(false);
+        expect(cellAt(1).find("input").exists()).toBe(false);
+    });
 });

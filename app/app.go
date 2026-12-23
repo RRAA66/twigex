@@ -59,6 +59,8 @@ type App struct {
 	// typedTries holds when each table's typed columns were last added.
 	typedTries        sync.Map
 	footers           footerCache
+	roleRules         roleRulesCache
+	publishes         *publishQueue
 	agentReplies      agentReplyRegistry
 	testAgentProvider agents.Provider
 	testAgentTools    []agentTool
@@ -157,6 +159,7 @@ func NewApp() *App {
 	}
 
 	a.Server.NotificationHub.app = a
+	a.publishes = newPublishQueue()
 	return a
 }
 
@@ -165,9 +168,10 @@ func (a *App) InitJobs() error {
 
 	handlers := []jobs.Job{
 		jobs.NewMoveFilesJob(a.Store.File, a),
-		jobs.NewCleanupJob(a.Store.Jobs, a.pendingFileSweeps()...),
+		jobs.NewCleanupJob(a.Store.Jobs, append(a.pendingFileSweeps(), a.sweepTaskExports)...),
 		jobs.NewDeleteChannelJob(a),
 		storeReadersJob{a},
+		taskExportJob{a},
 	}
 
 	if a.LDAPAuth != nil {
@@ -181,6 +185,7 @@ func (a *App) InitJobs() error {
 	if err := a.Store.Jobs.RequeueRunning(model.JobTypeStoreReaders); err != nil {
 		tlog.Errorw("Failed to queue again the stores of readers a stopped server left running", "error", err)
 	}
+
 	if err := a.Store.Jobs.RequeueRunning(model.JobTypeTaskExport); err != nil {
 		tlog.Errorw("Failed to queue again the task exports a stopped server left running", "error", err)
 	}

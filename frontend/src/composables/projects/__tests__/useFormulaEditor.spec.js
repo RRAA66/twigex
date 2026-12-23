@@ -176,6 +176,50 @@ describe("useFormulaEditor — exampleExpression", () => {
     });
 });
 
+describe("useFormulaEditor — Linked rows mode", () => {
+    it("saves a rollup that names its table, link, field and calculation", () => {
+        const editor = setup();
+
+        editor.mode.value = "rollup";
+        editor.rollup.value = {
+            table_id: "t-i",
+            link_field: "customer",
+            field: "total",
+            op: "SUM",
+        };
+
+        expect(editor.payload()).toEqual({
+            type: "rollup",
+            name: "ROLLUP",
+            args: [
+                { type: "table", value: "t-i" },
+                { type: "link", value: "customer" },
+                { type: "source", value: "total" },
+                { type: "op", value: "SUM" },
+            ],
+        });
+    });
+
+    it("needs no field to count, but needs one to sum, and loads what it saved", () => {
+        const editor = setup();
+
+        editor.mode.value = "rollup";
+        editor.rollup.value = { table_id: "t-i", link_field: "customer", field: "", op: "SUM" };
+        expect(editor.payload()).toBeNull();
+
+        editor.rollup.value.op = "COUNT";
+        expect(editor.payload().args.map((a) => a.type)).toEqual(["table", "link", "op"]);
+
+        editor.loadRollup(editor.payload());
+        expect(editor.rollup.value).toEqual({
+            table_id: "t-i",
+            link_field: "customer",
+            field: "",
+            op: "COUNT",
+        });
+    });
+});
+
 describe("useFormulaEditor — the added Simple functions", () => {
     const fields = [
         { name: "a", header_usage: "text" },

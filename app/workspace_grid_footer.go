@@ -96,6 +96,7 @@ func (c *footerColumn) total() any {
 	return v
 }
 
+// GetFilteredTableFooter works the totals of a grid's calculated
 // columns out over every row its filter shows and the subtasks beneath them,
 // not the page. A column the server cannot work out is left out, and the
 // grid totals it over its page as before.

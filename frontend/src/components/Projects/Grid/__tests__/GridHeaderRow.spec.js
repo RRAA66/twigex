@@ -57,6 +57,20 @@ describe("GridHeaderRow", () => {
         expect(readOnlyMarks(wrapper)).toEqual([false, false, false]);
     });
 
+    it("shows the name the view gave a default column, not its translation", async () => {
+        const wrapper = await mountHeaders({
+            headers: [
+                { name: "name", display_name: "Top-up", view_label: "Top-up", visible: true },
+                { name: "due_date", display_name: "Due date", visible: true },
+                { name: "amount", display_name: "Amount", visible: true },
+            ],
+        });
+        const texts = wrapper.findAll(".header-cell").map((c) => c.text());
+
+        expect(texts[0]).toContain("Top-up");
+        expect(texts[1]).toContain("Due Date");
+    });
+
     it("renames a column in the view the grid shows, not the one the address names", async () => {
         workspaceService.updateDisplayName.mockResolvedValue({ data: {} });
         const wrapper = await mountHeaders({

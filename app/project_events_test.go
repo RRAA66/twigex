@@ -7,9 +7,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
@@ -57,6 +59,7 @@ type changeRoles struct {
 	assignedOnly map[string]bool
 	limits       map[string]map[string][]string
 	restricted   map[string]map[string]string
+	hiddenTables map[string]map[string]bool
 }
 
 func (r changeRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
@@ -80,7 +83,7 @@ func (a changeAccess) VisibleTables(tables []model.WorkspaceTable) []model.Works
 	if a.roles.hidden[a.name()] {
 		return nil
 	}
-	return tables
+	return slices.DeleteFunc(slices.Clone(tables), func(t model.WorkspaceTable) bool { return a.roles.hiddenTables[a.name()][t.ID] })
 }
 
 func (a changeAccess) RestrictedFields(string) map[string]string { return a.roles.restricted[a.name()] }
@@ -168,6 +171,10 @@ type fakeTaskRowStore struct {
 
 func (f fakeTaskRowStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
 	return f.locked, nil
+}
+
+func (f fakeTaskRowStore) GetRollupParents(context.Context, string, []string) (map[string][]string, error) {
+	return nil, nil
 }
 
 func (f fakeTaskRowStore) GetTableMeta(tableID string) (string, bool, error) {
@@ -357,8 +364,10 @@ func (fakeFieldDeleteStore) GetFieldParentInfo(string) (string, string, error) {
 	return "field-in-other-table", "t-other", nil
 }
 
-func (fakeFieldDeleteStore) DeleteTableField(_ context.Context, _, _, _, _ string) error {
-	return nil
+func (fakeFieldDeleteStore) DeleteTableField(_ context.Context, _, _, _, _ string) error { return nil }
+
+func (fakeFieldDeleteStore) GetRollupTables(context.Context, string) ([]string, error) {
+	return nil, nil
 }
 
 func TestDeletingAFieldPublishesItsIDNotAnyRows(t *testing.T) {
@@ -379,15 +388,104 @@ func TestDeletingAFieldPublishesItsIDNotAnyRows(t *testing.T) {
 	}
 }
 
-type fakeFormulaStore struct{ perUserRoleStore }
+type fakeFieldReadersStore struct{ fakeFieldDeleteStore }
 
-// The stored calculations read the header meta on a formula change.
-func (fakeFormulaStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
-	return &model.TableHeaderMeta{}, nil
+func (fakeFieldReadersStore) GetRollupTables(_ context.Context, tableID string) ([]string, error) {
+	if tableID == "t-a" {
+		return []string{"t-parent"}, nil
+	}
+
+	return nil, nil
 }
+
+func TestDeletingAFieldRefreshesTheTablesWhoseRollupsOrLookupsReadIt(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeFieldReadersStore{fakeFieldDeleteStore{a.Store.Workspace.(perUserRoleStore)}}
+
+	if _, appErr := a.DeleteWorkspaceTableField(context.Background(), "ws-a", "t-a", "field-1", false, "", workspaceAdmin); appErr != nil {
+		t.Fatalf("DeleteWorkspaceTableField: %v", appErr)
+	}
+
+	var refreshed []any
+	for data := received(clients["member"]); data != nil; data = received(clients["member"]) {
+		if data["type"] == "stored_values_refreshed" {
+			refreshed = append(refreshed, data["table_id"])
+		}
+	}
+
+	if !slices.Contains(refreshed, any("t-parent")) {
+		t.Errorf("refreshed tables %v, want t-parent whose rollup read the deleted field", refreshed)
+	}
+}
+
+type fakeFormulaStore struct{ perUserRoleStore }
 
 func (fakeFormulaStore) UpdateFieldFormula(context.Context, string, string, string, *model.FormulaSpec) error {
 	return nil
+}
+
+func (fakeFormulaStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{}}, nil
+}
+
+// fakeRefreshStore holds a table whose c2 reads c1, and c3 neither, with a
+// due date set from c2; it gives the rows in three batches.
+type fakeRefreshStore struct {
+	fakeFormulaStore
+	fields [][]string
+	after  []string
+}
+
+func (f *fakeRefreshStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+		"qty": {FieldType: "number"},
+		"c1":  {FieldType: "calculations", Formula: expression("[qty] * 2")},
+		"c2":  {FieldType: "calculations", Formula: expression("[c1] + 1")},
+		"c3":  {FieldType: "calculations", Formula: expression("[qty] - 1")},
+	}}, nil
+}
+
+func (f *fakeRefreshStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return []model.WorkspaceTableRules{{TableID: "t-a", Rules: model.TableRules{SetFields: []model.TableSetField{
+		{Field: "due_date", Formula: *expression("[c2]")},
+		{Field: "start_date", Formula: *expression("[c3]")},
+	}}}}, nil
+}
+
+func (f *fakeRefreshStore) GetRollupTables(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
+func (f *fakeRefreshStore) RefreshStoredValues(_ context.Context, _ string, fields []string, after string, _ int) (string, error) {
+	f.fields = append(f.fields, fields)
+	f.after = append(f.after, after)
+
+	return map[string]string{"": "r500", "r500": "r1000"}[after], nil
+}
+
+func TestChangingAFormulaStoresTheValuesAgain(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	ws := &fakeRefreshStore{fakeFormulaStore: fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}}
+	a.Store.Workspace = ws
+
+	if appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", expression("[qty] * 3"), workspaceAdmin); appErr != nil {
+		t.Fatalf("UpdateCalculationsField: %v", appErr)
+	}
+
+	if !slices.Equal(ws.after, []string{"", "r500", "r1000"}) {
+		t.Errorf("batches after %q, want every row read once in order", ws.after)
+	}
+
+	for _, fields := range ws.fields {
+		if !slices.Equal(fields, []string{"c1", "c2", "due_date"}) {
+			t.Errorf("stored again %v, want c1, c2 and the due date, which read it", fields)
+		}
+	}
+
+	received(clients["member"])
+	if data := received(clients["member"]); data["type"] != "stored_values_refreshed" {
+		t.Errorf("published %v once done, want stored_values_refreshed", data)
+	}
 }
 
 func TestChangingAFormulaReachesThoseWhoSeeTheTable(t *testing.T) {
@@ -723,3 +821,274 @@ func TestAFormulaThatCannotWorkIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExpressionThatCannotWorkIsRefusedWithWhatTheEditorSays(t *testing.T) {
+	a, _ := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}
+
+	for source, id := range map[string]string{
+		"ROUND(1,":     "workspace.field_formula_ends_too_early",
+		"FOO(1)":       "workspace.field_formula_unknown_function",
+		"[nope] + 1":   "workspace.field_formula_unknown_field",
+		"1 # 2":        "workspace.field_formula_invalid",
+		"ROUND([name]": "workspace.field_formula_ends_too_early",
+	} {
+		formula := &model.FormulaSpec{Type: "expression", Source: source}
+		appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", formula, workspaceAdmin)
+		if appErr == nil || appErr.ID != id || appErr.Status != http.StatusBadRequest {
+			t.Errorf("%q: got %v, want %s", source, appErr, id)
+		}
+	}
+
+	ok := &model.FormulaSpec{Type: "expression", Source: "ROUND([name], 2)"}
+	if appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", ok, workspaceAdmin); appErr != nil {
+		t.Errorf("a good formula was refused: %v", appErr)
+	}
+}
+
+type fakeRuledFieldDeleteStore struct{ fakeFieldDeleteStore }
+
+func (fakeRuledFieldDeleteStore) DeleteTableField(_ context.Context, _, _, _, _ string) error {
+	return fmt.Errorf("delete: %w", model.ErrFieldUsedByRules)
+}
+
+func TestDeletingAFieldATableRuleUsesIsAConflict(t *testing.T) {
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeRuledFieldDeleteStore{fakeFieldDeleteStore{a.Store.Workspace.(perUserRoleStore)}}
+
+	_, appErr := a.DeleteWorkspaceTableField(context.Background(), "ws-a", "t-a", "field-1", false, "", workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusConflict || appErr.ID != "workspace.field_used_by_rules" {
+		t.Fatalf("got %v, want 409 workspace.field_used_by_rules", appErr)
+	}
+	if data := received(clients["member"]); data != nil {
+		t.Errorf("a refused delete was published: %v", data)
+	}
+}
+
+type fakeMissingFieldDeleteStore struct{ fakeFieldDeleteStore }
+
+func (fakeMissingFieldDeleteStore) DeleteTableField(_ context.Context, _, _, _, _ string) error {
+	return model.ErrFieldNotFound
+}
+
+func TestDeletingAMissingFieldIsNotFound(t *testing.T) {
+	a, _ := changeApp([]string{"member"}, changeRoles{})
+	a.Store.Workspace = fakeMissingFieldDeleteStore{fakeFieldDeleteStore{a.Store.Workspace.(perUserRoleStore)}}
+
+	_, appErr := a.DeleteWorkspaceTableField(context.Background(), "ws-a", "t-a", "nope", false, "", workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Fatalf("got %v, want 404", appErr)
+	}
+}
+
+func TestFieldMetadataEventsLeaveOutMembersWhoseRoleHidesTheField(t *testing.T) {
+	a, clients := changeApp([]string{"member", "hidden"}, changeRoles{restricted: map[string]map[string]string{"hidden": {"c1": model.FieldAccessHidden}}})
+	ws := &fakeRefreshStore{fakeFormulaStore: fakeFormulaStore{a.Store.Workspace.(perUserRoleStore)}}
+	a.Store.Workspace = ws
+
+	if appErr := a.UpdateCalculationsField(context.Background(), "ws-a", "t-a", "c1", expression("[qty] * 3"), workspaceAdmin); appErr != nil {
+		t.Fatalf("UpdateCalculationsField: %v", appErr)
+	}
+
+	var kinds []any
+	for data := received(clients["hidden"]); data != nil; data = received(clients["hidden"]) {
+		kinds = append(kinds, data["type"])
+		if fields, _ := data["fields"].([]any); slices.Contains(fields, any("c1")) {
+			t.Errorf("%v names the hidden field c1: %v", data["type"], fields)
+		}
+	}
+
+	if slices.Contains(kinds, any("field_formula_updated")) {
+		t.Errorf("hidden member was sent the formula of c1: %v", kinds)
+	}
+
+	if !slices.Contains(kinds, any("stored_values_refreshed")) {
+		t.Errorf("hidden member got %v, want stored_values_refreshed for the other fields", kinds)
+	}
+
+	if data := received(clients["member"]); data["type"] != "field_formula_updated" {
+		t.Errorf("member got %v, want the formula change", data)
+	}
+}
+
+func TestRenamingAViewReachesOnlyThoseWhoSeeIt(t *testing.T) {
+	a, clients := changeApp([]string{"member", "assigned", "hidden"}, changeRoles{})
+	a.Store.Workspace = fakeViewVisibilityStore{a.Store.Workspace.(perUserRoleStore),
+		map[string]bool{"v": false}, map[string][]string{"v": {"assigned"}}}
+
+	a.publishViewRenamed(context.Background(), "ws-a", "t-a", "v", "grid", "Sprint board")
+
+	for _, id := range []string{"member", "assigned"} {
+		data := received(clients[id])
+		if data["type"] != "VIEW_RENAMED" || data["view_id"] != "v" || data["name"] != "Sprint board" {
+			t.Errorf("%s received %v, want VIEW_RENAMED of v to Sprint board", id, data)
+		}
+	}
+
+	if leaked := received(clients["hidden"]); leaked != nil {
+		t.Errorf("someone who cannot see the view was sent %v", leaked)
+	}
+}
+
+type fakeOptionTableStore struct {
+	fakeTaskRowStore
+}
+
+func (fakeOptionTableStore) GetOptionTableField(_ context.Context, tableID string) (string, string, error) {
+	if tableID == "t-status" {
+		return "t-tasks", "c1", nil
+	}
+	return "", "", nil
+}
+
+func TestOptionRowChangesFollowTheVisibleTableAndFieldTheOptionBelongsTo(t *testing.T) {
+	a, clients := changeApp([]string{"member", "hidden"}, changeRoles{
+		hiddenTables: map[string]map[string]bool{"member": {"t-status": true}, "hidden": {"t-status": true}},
+		restricted:   map[string]map[string]string{"hidden": {"c1": model.FieldAccessHidden}},
+	})
+	ws := a.Store.Workspace.(perUserRoleStore)
+	a.Store.Workspace = fakeOptionTableStore{fakeTaskRowStore{
+		perUserRoleStore: ws,
+		singleSelect:     map[string]bool{"t-status": true},
+		rows:             map[string]map[string]interface{}{"o1": {"id": "o1", "name": "Urgent"}},
+	}}
+
+	a.publishTaskRow(context.Background(), "task_updated", "ws-a", "t-status", "o1")
+
+	if data := received(clients["member"]); data == nil {
+		t.Error("member who sees the table and field of the option got no rename")
+	}
+
+	if data := received(clients["hidden"]); data != nil {
+		t.Errorf("member whose role hides the field got %v", data)
+	}
+}
+
+// sharedRoleStore gives every member the same role, and counts the reads
+// that working out who hears of a change makes.
+type sharedRoleStore struct {
+	fakeScopedTaskStore
+	reads map[string]int
+}
+
+func (s sharedRoleStore) GetRoleNamesForUsers(_ context.Context, _ string, userIDs []string) (map[string][]string, error) {
+	out := make(map[string][]string, len(userIDs))
+	for _, id := range userIDs {
+		out[id] = []string{"role-clerk"}
+	}
+	return out, nil
+}
+
+func (s sharedRoleStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	s.reads["rules"]++
+	return nil, nil
+}
+
+func (s sharedRoleStore) RowsMatching(ctx context.Context, tableName string, ids []string, scope model.SQLFilter) (map[string]bool, error) {
+	s.reads["rows"]++
+	return s.fakeScopedTaskStore.RowsMatching(ctx, tableName, ids, scope)
+}
+
+// Members who hold the same role see a change alike, so the reads it takes do
+// not grow with how many of them are online.
+func TestATaskChangeReadsAsMuchForManyMembersOfARoleAsForOne(t *testing.T) {
+	readsFor := func(online int) map[string]int {
+		users := map[string]model.User{}
+		members := map[string]bool{}
+		hub := &Hub{clients: map[*Client]bool{}}
+		var clients []*Client
+		for i := range online {
+			id := fmt.Sprintf("clerk-%d", i)
+			users[id] = model.User{ID: id, Role: model.SystemUserRoleId}
+			members[id] = true
+			c := &Client{hub: hub, user: id, send: make(chan []byte, 4)}
+			hub.clients[c] = true
+			clients = append(clients, c)
+		}
+
+		reads := map[string]int{}
+		a := readAccessApp(&fakeReadAccessStore{})
+		a.Store = store.Store{User: fakeChangeUserStore{users: users}, Workspace: sharedRoleStore{
+			fakeScopedTaskStore: fakeScopedTaskStore{
+				fakeTaskRowStore: fakeTaskRowStore{
+					perUserRoleStore: perUserRoleStore{&fakeChangeWorkspaceStore{members: members}},
+					rows:             map[string]map[string]interface{}{"row-1": {"id": "row-1", "name": "Row"}},
+				},
+				visible: map[string]bool{"row-1": true},
+			},
+			reads: reads,
+		}}
+		a.Server.NotificationHub = hub
+		a.WorkspaceRoles = changeRoles{limits: map[string]map[string][]string{"clerk": {"t-tasks": {"row-1"}}}}
+
+		a.publishTaskRow(context.Background(), "task_updated", "ws-a", "t-tasks", "row-1")
+
+		for _, c := range clients {
+			if received(c) == nil {
+				t.Errorf("%s of %d online received nothing", c.user, online)
+			}
+		}
+
+		return reads
+	}
+
+	one, many := readsFor(1), readsFor(20)
+	for _, kind := range []string{"rules", "rows"} {
+		if many[kind] != one[kind] {
+			t.Errorf("%s reads with 20 members online = %d, with one = %d", kind, many[kind], one[kind])
+		}
+	}
+}
+
+// gatedRoles holds every member's access until the gate opens.
+type gatedRoles struct {
+	changeRoles
+	gate chan struct{}
+}
+
+func (g gatedRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	<-g.gate
+	return g.changeRoles.Resolve(in)
+}
+
+// A write does not wait while its change is worked out for every online
+// member, and the changes still reach them in the order they were saved.
+func TestChangesAreSentAfterTheWritesReturnInTheOrderTheyWereSaved(t *testing.T) {
+	gate := make(chan struct{})
+	a, clients := changeApp([]string{"member"}, changeRoles{})
+	a.WorkspaceRoles = gatedRoles{gate: gate}
+	a.publishes = newPublishQueue()
+
+	returned := make(chan struct{})
+	go func() {
+		for i := range 3 {
+			a.publishProjectChange(context.Background(), projectChange{kind: fmt.Sprintf("change-%d", i), workspaceID: "ws-a", tableID: "t-tasks"})
+		}
+
+		close(returned)
+	}()
+
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the writes waited for their changes to be worked out for the members")
+	}
+
+	if data := received(clients["member"]); data != nil {
+		t.Errorf("member got %v before it was worked out who may hear of it", data)
+	}
+
+	close(gate)
+	a.publishes.wait()
+
+	for i := range 3 {
+		data := received(clients["member"])
+		if want := fmt.Sprintf("change-%d", i); data == nil || data["type"] != want {
+			t.Errorf("change %d heard = %v, want %s", i, data, want)
+		}
+	}
+}
+
+func (f *fakeRefreshStore) GetTableName(tableID string) (string, error) { return "t_" + tableID, nil }
+
+func (f *fakeRefreshStore) EnsureTypedColumns(context.Context, string, []string) error { return nil }

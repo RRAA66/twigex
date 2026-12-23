@@ -702,8 +702,11 @@ type WorkspaceStore interface {
 	GetRollupSQL(ctx context.Context, tableID string, spec model.RollupSpec, sourceScope string) (model.RollupSQL, error)
 	GetRollupSources(ctx context.Context, tableID string) ([]model.RollupSource, error)
 	GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error)
+	GetRollupParentsReading(ctx context.Context, sourceTableID string, rowIDs, fields []string) (map[string][]string, error)
+	GetRollupTables(ctx context.Context, sourceTableID string) ([]string, error)
 	GetSingleSelectOptions(ctx context.Context, linkedID string, ids []string) (map[string]*model.TaskOrderField, error)
 	StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error
+	CountTableRowsWhere(ctx context.Context, tableName string, filter model.SQLFilter) (int, error)
 	GetTaskPageKeys(ctx context.Context, sources []model.TaskSource, sort []model.SortParam, limit, offset int) ([]model.TaskKey, error)
 	GetRoleNamesForUsers(ctx context.Context, workspaceID string, userIDs []string) (map[string][]string, error)
 	GetAttachmentNames(ctx context.Context, tableID, fieldID string, taskIDs []string) (map[string][]string, error)
@@ -824,6 +827,9 @@ type WorkspaceStore interface {
 	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
 	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
 	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
+	// SaveTableRuleSet saves a table's rules only: its lines mark belongs to
+	// a conversion or an unmark, which a save read before them must not undo.
+	SaveTableRuleSet(ctx context.Context, rules model.WorkspaceTableRules) error
 	// UnmarkLines saves a table's rules without its lines mark, and drops
 	// the totals its parent kept over it.
 	UnmarkLines(ctx context.Context, rules model.WorkspaceTableRules) error
@@ -840,6 +846,8 @@ type WorkspaceStore interface {
 	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
 	TypedColumns(ctx context.Context, tableName string) (map[string]bool, error)
 	EnsureTypedColumns(ctx context.Context, tableName string, fields []string) error
+	GetGridTables(ctx context.Context) (tasks, links []string, err error)
+	EnsureGridIndexes(ctx context.Context, tableName string, link bool) error
 	SetDocumentRules(rules model.DocumentRules)
 	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
 	// RefreshStoredValues works out fields of up to limit live rows after

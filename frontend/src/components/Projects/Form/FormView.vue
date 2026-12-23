@@ -196,6 +196,7 @@ import { LinkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useFormBuilder } from "@/composables/projects/useFormBuilder";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+import { previewFormFields } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
@@ -238,7 +239,7 @@ const tabs = computed(() =>
 // serve it once saved.
 const previewForm = computed(() => ({
     ...formData.value,
-    fields: formFields.value,
+    fields: previewFormFields(formFields.value, headers.value),
     can_submit: true,
     cover_src: imageSrc("cover"),
     logo_src: imageSrc("logo"),

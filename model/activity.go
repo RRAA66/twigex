@@ -30,9 +30,11 @@ const (
 	ActivityTaskAssigned      = "task_assigned"
 	ActivityTaskDeleted       = "task_deleted"
 	// A document's row changed, with its old and new values.
-	ActivityTaskChanged         = "task_changed"
-	ActivityDocumentSubmitted   = "document_submitted"
-	ActivityDocumentCancelled   = "document_cancelled"
+	ActivityTaskChanged       = "task_changed"
+	ActivityDocumentSubmitted = "document_submitted"
+	ActivityDocumentCancelled = "document_cancelled"
+	// ActivityDocumentAmended is on the copy, and ActivityDocumentAmendedInto
+	// on the document it was made from.
 	ActivityDocumentAmended     = "document_amended"
 	ActivityDocumentAmendedInto = "document_amended_into"
 )

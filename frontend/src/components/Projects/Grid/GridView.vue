@@ -46,6 +46,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             item._indent,
                             getSubtaskCount(item.id),
                             _rowEditVersions[item.id] || 0,
+                            workspaceStore.patchedRows[item.id] || 0,
                             expandedTasks.has(item.id),
                             item.itemSelected,
                             canEditRow,
@@ -1203,6 +1204,7 @@ import {
     formatCellValue,
     isComputedCalculations,
     columnTotal,
+    normalizeFormulaSpec,
 } from "@/utils/projects/formulas";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
@@ -3189,6 +3191,9 @@ const withShownDecimals = (header) =>
         ? { ...header, decimals: 2 }
         : header;
 
+const isRollup = (header) => normalizeFormulaSpec(header.formula)?.type === "rollup";
+
+// Only the server totals a rollup, so its values on the page stand for its total.
 const pageTotalsKey = computed(() =>
     props.isDialog
         ? ""
@@ -3196,7 +3201,9 @@ const pageTotalsKey = computed(() =>
               tableHeaders.value
                   .filter((h) => h.header_usage === "calculations")
                   .map((h) =>
-                      columnTotal(withShownDecimals(h), tableData.value, tableHeaders.value),
+                      isRollup(h)
+                          ? tableData.value.map((row) => row[headerKey(h)])
+                          : columnTotal(withShownDecimals(h), tableData.value, tableHeaders.value),
                   ),
           ),
 );
@@ -3284,6 +3291,13 @@ function addFieldColumn(newFieldData) {
 
     if (setFullViewHeaders.value?.length > 0) {
         setFullViewHeaders.value = [...setFullViewHeaders.value, newFieldData];
+    }
+
+    // A page read again keeps only the fields of the table as loaded.
+    const table = workspaces.value.find((t) => t.id === route.params.tid);
+
+    if (table && !table.headers?.some((h) => h.name === newFieldData.name)) {
+        table.headers = [...(table.headers || []), newFieldData];
     }
 
     const column = newFieldColumn(newFieldData.header_type);
@@ -3596,10 +3610,15 @@ const dialogStyle = computed(() => {
 
 watch(
     () => workspaceStore.getGridReloadToken,
-    () => {
-        if (!props.isDialog) {
-            fetchPage(1);
-        }
+    async () => {
+        if (props.isDialog) return;
+
+        const page = workspaceStore.gridReloadPage;
+
+        await fetchPage(page);
+
+        // Rows may have gone from the end while this page was shown.
+        if (page > 1 && !tableData.value.length) fetchPage(1);
     },
 );
 

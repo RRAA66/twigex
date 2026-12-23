@@ -568,6 +568,7 @@ func (f *FeatureFlags) SetDefaults() {
 	if f.AppBuilder == nil {
 		f.AppBuilder = NewBool(false)
 	}
+
 	if f.Agents == nil {
 		f.Agents = NewBool(false)
 	}

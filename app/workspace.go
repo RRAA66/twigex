@@ -164,6 +164,8 @@ func (a *App) UpdateProjectWorkspaceRole(user model.User, workspaceID, roleID st
 		return nil, model.NewAppError("workspace.role_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return role, nil
 }
 
@@ -194,6 +196,8 @@ func (a *App) CreateProjectWorkspaceRole(user model.User, workspaceID string, ro
 		)
 		return nil, model.NewAppError("workspace.role_create_failed", http.StatusInternalServerError)
 	}
+
+	a.roleRulesChanged()
 
 	return r, nil
 }
@@ -243,6 +247,8 @@ func (a *App) DeleteProjectWorkspaceRole(ctx context.Context, user model.User, w
 		)
 		return false, model.NewAppError("workspace.role_delete_failed", http.StatusInternalServerError)
 	}
+
+	a.roleRulesChanged()
 
 	return true, nil
 }
@@ -590,6 +596,14 @@ func (a *App) rowScope(user model.User, workspaceID, tableID string) model.SQLFi
 // Written against the table aliased as main, with the owner column left
 // unqualified for the queries that read a single table.
 func (a *App) rowScopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
+	if shared, ok := access.(*sharedAccess); ok {
+		return shared.scope(a, userID, tableID)
+	}
+
+	return a.scopeFilter(access, userID, tableID)
+}
+
+func (a *App) scopeFilter(access interfaces.WorkspaceAccess, userID, tableID string) model.SQLFilter {
 	noMatch := model.SQLFilter{SQL: "1 = 0"}
 	if _, closed := access.(closedAccess); closed {
 		return noMatch
@@ -2501,6 +2515,10 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 		a.publishKanbanColumns(ctx, workspaceID, tableID, itemID, view.TaskOrder)
 	}
 
+	if name != current.Name {
+		a.publishViewRenamed(ctx, workspaceID, tableID, itemID, viewType, name)
+	}
+
 	return view, nil
 }
 
@@ -2694,7 +2712,7 @@ func (a *App) UpdateWorkspaceSingleSelectName(ctx context.Context, workspaceID s
 		data: map[string]any{"data": result, "payload": map[string]any{
 			"workspace_id": workspaceID, "table_id": tableID, "task_id": taskID,
 			"field": field, "value": value, "linked_table_id": LinkedTableID,
-		}}})
+		}}, revealsField: field})
 	return &result, nil
 }
 
@@ -2991,13 +3009,14 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 		if assignee != nil && assignee.UserID != "" {
 			a.createProjectNotification(workspaceID, user, model.NOTIFICATION_PROJECT_TASK_STATUS_CHANGED, map[string]interface{}{
-				"userID":     assignee.UserID,
-				"taskName":   *workspaceTaskName,
-				"value":      value,
-				"statusName": statusName,
-				"tableID":    tableID,
-				"taskID":     taskID,
-				"viewID":     mainViewID,
+				"userID":       assignee.UserID,
+				"taskName":     *workspaceTaskName,
+				"value":        value,
+				"statusName":   statusName,
+				"changedField": "status",
+				"tableID":      tableID,
+				"taskID":       taskID,
+				"viewID":       mainViewID,
 			})
 
 			a.RecordActivity(user.ID, model.AppProjects, model.ActivityTaskStatusChanged, tableID, taskID, map[string]any{
@@ -4461,8 +4480,9 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	}
 
 	rollupsBefore := []map[string][]string{a.rollupParentsOf(ctx, tableID, []string{taskID})}
+	var linkedRowsBefore map[string]map[string]any
 	if header != nil && header.LinkBothDirections {
-		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+		linkedRowsBefore = a.storedRows(ctx, header.ParentTableID, append(slices.Clone(add), remove...))
 	}
 
 	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
@@ -4498,7 +4518,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	a.publishDocuments(ctx, workspaceID, tableID, []string{taskID})
 	rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, tableID, []string{taskID}))
 	if header != nil && header.LinkBothDirections {
-		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+		rollupsBefore = append(rollupsBefore, a.rollupParentsOfChanged(ctx, header.ParentTableID, linkedRowsBefore))
 	}
 
 	a.publishRollupParents(ctx, workspaceID, rollupsBefore...)
@@ -4634,7 +4654,11 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	}
 
 	a.publishViewChange(ctx, viewID, projectChange{kind: "DISPLAY_NAME_UPDATE", workspaceID: workspaceID, tableID: tableID,
-		data: map[string]any{"data": result, "view_id": viewID}})
+		data: map[string]any{"data": result, "view_id": viewID}, revealsField: tableFieldName})
+	// The field's own name is the table's, shown by every view that has not
+	// named the column itself, so all who see the table hear of it.
+	a.publishProjectChange(ctx, projectChange{kind: "field_renamed", workspaceID: workspaceID, tableID: tableID,
+		data: map[string]any{"field_name": tableFieldName, "display_name": displayName}, revealsField: tableFieldName})
 	return &result, nil
 }
 
@@ -5168,7 +5192,8 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 	}
 
 	a.publishProjectChange(ctx, projectChange{kind: "field_formula_updated", workspaceID: workspaceID, tableID: tableID,
-		data: map[string]any{"field_name": fieldName, "formula": formula}})
+		data: map[string]any{"field_name": fieldName, "formula": formula}, revealsField: fieldName})
+
 	if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && (engine.has(fieldName) || engine.rollupOf(fieldName) != nil) {
 		fields := engine.readers(fieldName)
 		a.refreshStoredValues(ctx, workspaceID, tableID, append(fields, a.setFieldsReading(ctx, tableID, fields)...))
@@ -5439,6 +5464,10 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 	a.forgetRowFormulas(tableID, parentTableID)
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_FIELD", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_id": fieldID, "linked_data": map[string]any{"parent_field_id": parentFieldID, "table_id": parentTableID}}})
+
+	// Rollups and lookups over the field now show nothing, so the screens of
+	// the tables that hold them read their rows again.
+	a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, nil)
 
 	return map[string]interface{}{
 		"parent_field_id": parentFieldID,
@@ -5988,6 +6017,36 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
+	// Who sees a task under a row rule is read from the row, which is gone
+	// once deleted, so those users are found first.
+	scopedBefore := map[string]map[string]map[string]bool{tableID: a.scopedViewers(ctx, workspaceID, tableID, taskIDs)}
+	for _, l := range lines {
+		scopedBefore[l.TableID] = a.scopedViewers(ctx, workspaceID, l.TableID, l.TaskIDs)
+	}
+
+	// The lines' own rollup parents change too, but the rows deleted with
+	// them are no parents to tell.
+	gone := map[string]bool{}
+	for _, id := range taskIDs {
+		gone[tableID+"/"+id] = true
+	}
+
+	for _, l := range lines {
+		for _, id := range l.TaskIDs {
+			gone[l.TableID+"/"+id] = true
+		}
+	}
+
+	rollupsBefore := []map[string][]string{a.rollupParentsOf(ctx, tableID, taskIDs)}
+	for _, l := range lines {
+		parents := a.rollupParentsOf(ctx, l.TableID, l.TaskIDs)
+		for table, ids := range parents {
+			parents[table] = slices.DeleteFunc(ids, func(id string) bool { return gone[table+"/"+id] })
+		}
+
+		rollupsBefore = append(rollupsBefore, parents)
+	}
+
 	ok, err := a.Store.Workspace.DeleteTaskTx(ctx, tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
 	if errors.Is(err, model.ErrDocumentClosed) {
 		return false, model.NewAppError("workspace.document_closed", http.StatusConflict)
@@ -6008,7 +6067,27 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		a.publishProjectChange(ctx, change)
 	}
 
+	// The row is gone, so the scope check of the deletion above leaves out
+	// the users who saw it under a row rule. They are told here, with only
+	// its id, so that other tables' links to it drop it too.
+	for table, viewers := range scopedBefore {
+		for id, users := range viewers {
+			a.publishProjectChange(ctx, projectChange{kind: "task_deleted", workspaceID: workspaceID, tableID: table,
+				data: map[string]any{"task": map[string]any{"id": id}}, onlyUsers: users})
+		}
+	}
+
 	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
+	a.publishRollupParents(ctx, workspaceID, rollupsBefore...)
+
+	// The cells that held the option are emptied in the table it belongs to,
+	// whose viewers hear of the option table only if their role shows it.
+	if isOption {
+		a.storeOptionReadersAgain(ctx, workspaceID, tableID)
+		a.publishStoredValuesRefreshed(ctx, workspaceID, parentID, []string{optionField})
+
+		return ok, nil
+	}
 
 	workspaceTaskName, err := a.Store.Workspace.GetTaskNameByID(workspaceID, tableID, taskID)
 	if err != nil {
@@ -6227,6 +6306,8 @@ func (a *App) UpdateRoleTablePermissions(user model.User, workspaceID, roleID st
 		return model.NewAppError("workspace.table_permissions_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return nil
 }
 
@@ -6429,6 +6510,8 @@ func (a *App) UpdateRoleFieldPermissions(ctx context.Context, user model.User, w
 		return model.NewAppError("workspace.field_permissions_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return nil
 }
 
@@ -6540,6 +6623,8 @@ func (a *App) UpdateRoleStatusMoves(ctx context.Context, user model.User, worksp
 		return model.NewAppError("workspace.status_moves_update_failed", http.StatusInternalServerError)
 	}
 
+	a.roleRulesChanged()
+
 	return nil
 }
 
@@ -6625,6 +6710,8 @@ func (a *App) UpdateRoleRowRules(ctx context.Context, user model.User, workspace
 		tlog.Errorw("Failed to set row rules for role", "workspace_id", workspaceID, "role_id", roleID, "error", err)
 		return model.NewAppError("workspace.row_rules_update_failed", http.StatusInternalServerError)
 	}
+
+	a.roleRulesChanged()
 
 	return nil
 }
@@ -7019,7 +7106,8 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 			"fieldNameInSecondTable": fieldNameInSecondTable,
 			"linkBothDirections":     linkBothDirections,
 			"formula":                formula,
-		}})
+		}, revealsField: fieldName})
+
 	a.forgetRowFormulas(tableID, linkedTableID)
 	if fieldType == "calculations" {
 		if err := a.ensureTypedColumns(ctx, tableID); err != nil {
@@ -7029,6 +7117,9 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 
 	if fieldType == "calculations" && slices.Contains(a.rowFormulasOf(ctx, tableID), fieldName) {
 		a.refreshStoredValues(ctx, workspaceID, tableID, []string{fieldName})
+	} else if fieldType == "calculations" {
+		a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: tableID,
+			data: map[string]any{"fields": []string{}}})
 	}
 
 	return workspaceTableField, nil
@@ -7341,7 +7432,9 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 		}
 	}
 
-	roles, err := a.Store.Workspace.GetRolesByName(allNames, workspaceID)
+	roles, err := a.roleRules.roles(workspaceID, allNames, func() ([]model.ProjectWorkspaceRole, error) {
+		return a.Store.Workspace.GetRolesByName(allNames, workspaceID)
+	})
 	if err != nil {
 		return unread(err)
 	}
@@ -7369,28 +7462,17 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 		}
 	}
 
-	var tablePerms []model.TablePermission
-	var rowRules []model.RowRule
-	var fieldPerms []model.FieldPermission
-	var statusMoves []model.StatusMove
+	var held roleRules
 	if len(perTableRoleIDs) > 0 {
 		roleIDs := slices.Collect(maps.Keys(perTableRoleIDs))
-		if tablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
-			return unread(err)
-		}
-
-		if rowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
-			return unread(err)
-		}
-
-		if fieldPerms, err = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, roleIDs); err != nil {
-			return unread(err)
-		}
-
-		if statusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs); err != nil {
+		if held, err = a.roleRules.rules(workspaceID, roleIDs, func() (roleRules, error) {
+			return a.readRoleRules(ctx, workspaceID, roleIDs)
+		}); err != nil {
 			return unread(err)
 		}
 	}
+
+	tablePerms, rowRules, fieldPerms, statusMoves := held.tablePerms, held.rowRules, held.fieldPerms, held.statusMoves
 
 	for userID := range roleNames {
 		rs := userRoles[userID]
@@ -7433,6 +7515,26 @@ func (a *App) buildAccessInputs(ctx context.Context, users []model.User, workspa
 	}
 
 	return inputs
+}
+
+func (a *App) readRoleRules(ctx context.Context, workspaceID string, roleIDs []string) (roleRules, error) {
+	var rules roleRules
+	var err error
+	if rules.tablePerms, err = a.Store.Workspace.GetTablePermissionsForRoles(roleIDs, workspaceID); err != nil {
+		return rules, err
+	}
+
+	if rules.rowRules, err = a.Store.Workspace.GetRowRulesForRoleIDs(ctx, roleIDs); err != nil {
+		return rules, err
+	}
+
+	if rules.fieldPerms, err = a.Store.Workspace.GetFieldPermissionsForRoleIDs(ctx, roleIDs); err != nil {
+		return rules, err
+	}
+
+	rules.statusMoves, err = a.Store.Workspace.GetStatusMovesForRoleIDs(ctx, roleIDs)
+
+	return rules, err
 }
 
 type basicAccess struct {

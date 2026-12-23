@@ -409,6 +409,14 @@ func (f *setFieldsStore) SaveTableRules(_ context.Context, r model.WorkspaceTabl
 	return nil
 }
 
+func (f *setFieldsStore) SaveTableRuleSet(_ context.Context, r model.WorkspaceTableRules) error {
+	saved := f.rules[r.TableID]
+	saved.TableID, saved.WorkspaceID, saved.Rules = r.TableID, r.WorkspaceID, r.Rules
+	f.rules[r.TableID] = saved
+
+	return nil
+}
+
 func (f *setFieldsStore) EnsureAutoNumberIndex(context.Context, string, string) error { return nil }
 
 func (f *setFieldsStore) RefreshStoredValues(_ context.Context, _ string, fields []string, _ string, _ int) (string, error) {

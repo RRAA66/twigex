@@ -37,14 +37,15 @@ SPDX-License-Identifier: AGPL-3.0-only
         <!-- Scrollable Content -->
         <div class="flex-1 overflow-y-auto py-4 px-6">
             <ul class="space-y-4">
-                <li v-for="(header, index) in headers" :key="index">
-                    <ToggleSwitch
-                        :model-value="header.name === 'name' || header.visible !== false"
-                        :label="header.display_name || header.name"
-                        :disabled="header.name === 'name'"
-                        @update:model-value="toggleHeader(index)"
-                    />
-                </li>
+                <template v-for="(header, index) in headers" :key="index">
+                    <li v-if="header.name !== 'name'">
+                        <ToggleSwitch
+                            :model-value="header.visible !== false"
+                            :label="header.display_name || header.name"
+                            @update:model-value="toggleHeader(index)"
+                        />
+                    </li>
+                </template>
             </ul>
         </div>
     </div>
