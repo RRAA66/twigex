@@ -16,6 +16,8 @@ import (
 // is not in the linked table.
 var ErrLinkTargetMissing = errors.New("a linked row does not exist")
 
+var ErrValueRejected = errors.New("a value does not fit its column")
+
 // NewTaskFields holds what a task may be created with besides its name. A
 // zero value leaves that field empty.
 type NewTaskFields struct {
@@ -632,6 +634,66 @@ type WorkspaceFormWithFields struct {
 type WorkspaceFormRequest struct {
 	Form   WorkspaceForm        `json:"form"`
 	Fields []WorkspaceFormField `json:"fields"`
+}
+
+// LinkTables fills a master link field's picker; it is empty unless the form
+// shows such a field.
+type PublicForm struct {
+	WorkspaceFormWithFields
+	Members    []FormMember    `json:"members"`
+	LinkTables []FormLinkTable `json:"link_tables"`
+	CanSubmit  bool            `json:"can_submit"`
+}
+
+type FormMember struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Lastname string `json:"lastname"`
+	Photo    string `json:"photo"`
+}
+
+type FormLinkTable struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+type FormLinkedItem struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type LinkedItemsResponse struct {
+	Items   []FormLinkedItem `json:"items"`
+	HasMore bool             `json:"has_more"`
+}
+
+type FormValue struct {
+	Name  string `json:"name"`
+	Value any    `json:"value"`
+}
+
+type FormSubmitRequest struct {
+	Fields   []FormValue `json:"fields"`
+	Honeypot string      `json:"honeypot"`
+}
+
+type FormTask struct {
+	ID        string
+	CreatedBy string
+	CreatedAt int64
+	Values    map[string]any
+	Links     map[string][]string
+	Selects   map[string]string
+}
+
+type WorkspaceFormSubmission struct {
+	ID            string      `json:"id"`
+	FormID        string      `json:"form_id"`
+	TaskID        string      `json:"task_id"`
+	SubmittedBy   string      `json:"submitted_by"`
+	SubmittedAt   int64       `json:"submitted_at"`
+	SubmitterInfo *FormMember `json:"submitter_info,omitempty"`
 }
 
 type WorkspaceAppSectionField struct {

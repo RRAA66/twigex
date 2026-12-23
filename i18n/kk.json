@@ -2324,6 +2324,46 @@
     "translation": "Бұл пішінді басқа біреу өзгертті. Соңғы нұсқасын көру үшін қайта жүктеңіз."
   },
   {
+    "id": "workspace.form_login_required",
+    "translation": "Бұл пішінді ашу үшін жүйеге кіріңіз."
+  },
+  {
+    "id": "workspace.form_linked_failed",
+    "translation": "Таңдауға арналған жазбаларды жүктеу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.form_linked_not_found",
+    "translation": "Бұл пішінде осы жазбалардан таңдайтын өріс жоқ."
+  },
+  {
+    "id": "workspace.form_submit_required_field",
+    "translation": "Барлық міндетті өрістерді толтырыңыз."
+  },
+  {
+    "id": "workspace.form_submit_number_invalid",
+    "translation": "Сан енгізіңіз, мысалы, 12 немесе 4.5."
+  },
+  {
+    "id": "workspace.form_submit_whole_number",
+    "translation": "Бүтін сан енгізіңіз, мысалы, 12, ондық бөлігінсіз."
+  },
+  {
+    "id": "workspace.form_submit_number_too_large",
+    "translation": "Бұл сан бұл өріс үшін тым үлкен."
+  },
+  {
+    "id": "workspace.form_submit_text_too_long",
+    "translation": "Бұл жауап бұл өріс үшін тым ұзын."
+  },
+  {
+    "id": "workspace.form_submit_failed",
+    "translation": "Пішінді жіберу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.form_submissions_failed",
+    "translation": "Пішінге жіберілген жауаптарды жүктеу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "Кестенің «Атау» өрісін жою немесе жасыру мүмкін емес. Оның атын өзгертуге болады."
   },

@@ -2324,6 +2324,46 @@
     "translation": "Ten formularz został zmieniony przez kogoś innego. Odśwież, aby zobaczyć najnowszą wersję."
   },
   {
+    "id": "workspace.form_login_required",
+    "translation": "Zaloguj się, aby otworzyć ten formularz."
+  },
+  {
+    "id": "workspace.form_linked_failed",
+    "translation": "Nie udało się wczytać rekordów do wyboru. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.form_linked_not_found",
+    "translation": "Ten formularz nie ma pola z wyborem spośród tych rekordów."
+  },
+  {
+    "id": "workspace.form_submit_required_field",
+    "translation": "Wypełnij wszystkie wymagane pola."
+  },
+  {
+    "id": "workspace.form_submit_number_invalid",
+    "translation": "Wpisz liczbę, np. 12 lub 4.5."
+  },
+  {
+    "id": "workspace.form_submit_whole_number",
+    "translation": "Wpisz liczbę całkowitą, np. 12, bez części dziesiętnej."
+  },
+  {
+    "id": "workspace.form_submit_number_too_large",
+    "translation": "Ta liczba jest za duża dla tego pola."
+  },
+  {
+    "id": "workspace.form_submit_text_too_long",
+    "translation": "Ta odpowiedź jest za długa dla tego pola."
+  },
+  {
+    "id": "workspace.form_submit_failed",
+    "translation": "Nie udało się wysłać formularza. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.form_submissions_failed",
+    "translation": "Nie udało się wczytać zgłoszeń formularza. Spróbuj ponownie."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "Pola Nazwa tabeli nie można usunąć ani ukryć. Można zmienić jego nazwę."
   },
