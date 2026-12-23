@@ -146,15 +146,18 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 		used[s.Field] = true
 	}
 
+	filtered := map[string]bool{}
 	for _, f := range filters.FlatFilters {
-		used[f.Field] = true
+		filtered[f.Field] = true
 	}
 
 	for _, g := range filters.Groups {
 		for _, f := range g.Filters {
-			used[f.Field] = true
+			filtered[f.Field] = true
 		}
 	}
+
+	maps.Copy(used, filtered)
 
 	var limited map[string]bool
 	limitedCalcs := func() map[string]bool {
@@ -200,6 +203,13 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 			continue
 		}
 
+		if !filtered[h.Name] && a.readsStoredRollup(ctx, viewer, tableID, tableRollup{name: h.Name, spec: spec}) {
+			if order, ok := storedRollupOrder(a.rollupResult(h.Formula), *h); ok {
+				h.Rollup = order
+				continue
+			}
+		}
+
 		scope, ok := inlineScope(a.rollupScope(viewer, spec.TableID))
 		if !ok {
 			continue
@@ -213,6 +223,23 @@ func (a *App) withRollupSQL(ctx context.Context, viewer *rollupViewer, tableID s
 
 		h.Rollup = &rollup
 	}
+}
+
+// storedRollupOrder orders a sort by a rollup by what its rows store: a
+// number by its typed column, which markTypedHeaders found, and the rest by
+// its text. False where a number has no typed column yet.
+func storedRollupOrder(result string, h model.WorkspaceHeaders) (*model.RollupSQL, bool) {
+	if result != "number" {
+		return &model.RollupSQL{Expr: "main.`" + h.Name + "`"}, true
+	}
+
+	if !h.Typed {
+		return nil, false
+	}
+
+	typed := "main.`" + h.Name + "__n`"
+
+	return &model.RollupSQL{Expr: typed, Number: typed}, true
 }
 
 var inlineScopeArg = regexp.MustCompile(`^[A-Za-z0-9 _.:@-]{0,100}$`)
@@ -309,6 +336,10 @@ func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRo
 
 	var stored []tableRollup
 	for _, r := range shown {
+		if !r.isLookup() && a.readsStoredRollup(ctx, viewer, tableID, r) && holdStored(rows, r.name) {
+			continue
+		}
+
 		if !a.limitsRollup(ctx, viewer, r) {
 			stored = append(stored, r)
 			continue
@@ -347,6 +378,34 @@ func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRo
 	}
 
 	return nil
+}
+
+// readsStoredRollup is whether the viewer is shown the rollup as its rows
+// store it: every row holds it, no refresh of the table's stored values is
+// running, and the viewer's row rules limit neither the rows it reads nor
+// what those read. A save, which sees every row, works it out.
+func (a *App) readsStoredRollup(ctx context.Context, v *rollupViewer, tableID string, r tableRollup) bool {
+	if v == nil || v.all || !a.rollupsStored.Load() || a.refreshingStoredValues(tableID) {
+		return false
+	}
+
+	return a.rollupScope(v, r.spec.TableID).SQL == "" && !a.limitsRollup(ctx, v, r)
+}
+
+// holdStored is whether each row was read with the field's stored value. A
+// row added where no save worked it out holds NULL.
+func holdStored(rows []map[string]any, field string) bool {
+	for _, row := range rows {
+		switch v := row[field].(type) {
+		case string:
+		case []byte:
+			row[field] = string(v)
+		default:
+			return false
+		}
+	}
+
+	return true
 }
 
 // limitsRollup is whether the rollup's value for the viewer is not what the

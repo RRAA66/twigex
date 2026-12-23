@@ -17,9 +17,8 @@ import (
 // before a grid read tries again.
 const typedRetry = 10 * time.Minute
 
-// numericCalculations names a table's calculated fields that hold numbers:
-// not rollups, which are worked out when read, and not calculations that
-// give text.
+// numericCalculations names a table's calculated fields that may hold
+// numbers: not calculations that give text, nor a rollup that joins.
 func numericCalculations(meta *model.TableHeaderMeta) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(meta.Fields)) {
@@ -28,7 +27,7 @@ func numericCalculations(meta *model.TableHeaderMeta) []string {
 			continue
 		}
 
-		if f.Formula != nil && f.Formula.Type == model.FormulaRollup {
+		if joinsRows(f.Formula) {
 			continue
 		}
 
@@ -36,6 +35,17 @@ func numericCalculations(meta *model.TableHeaderMeta) []string {
 	}
 
 	return names
+}
+
+// joinsRows is whether a formula is a rollup that joins the text of rows.
+func joinsRows(f *model.FormulaSpec) bool {
+	if f == nil {
+		return false
+	}
+
+	spec, ok := f.Rollup()
+
+	return ok && spec.Op == "JOIN"
 }
 
 // ensureTypedColumns gives each numeric calculation of the table its typed
@@ -89,7 +99,7 @@ func (a *App) markTypedHeaders(ctx context.Context, tableID, tableName string, h
 	missing := false
 	for i := range headers {
 		h := &headers[i]
-		if !calculated(h.Name) || h.Formula != nil && h.Formula.Type == model.FormulaRollup {
+		if !calculated(h.Name) || joinsRows(h.Formula) {
 			continue
 		}
 

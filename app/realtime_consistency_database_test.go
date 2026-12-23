@@ -110,6 +110,7 @@ func newRealtimeScene(t *testing.T, orders, linesPerOrder int, withRollups bool)
 
 	database := openMigratedDatabase(t)
 	a := realTaskApp(t, database)
+	a.rollupsStored.Store(true)
 	a.Store.Auth = countingAuth{}
 	a.Store.Workspace.SetDocumentRules(documentRules{a})
 	a.Server.License = &model.License{
@@ -487,6 +488,8 @@ func (s *realtimeScene) settle(step string, open map[string]map[string]grid) {
 			s.compare(step, user, tableID, rows, s.load(user, tableID))
 		}
 	}
+
+	checkStoredRollups(s.t, s.a, s.db, step, s.orders, s.lines, s.products)
 }
 
 func (s *realtimeScene) checkNothingHidden(step string, changes []map[string]any) {

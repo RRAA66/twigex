@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -42,10 +43,10 @@ func (r documentRules) Total(op string, values []any) string {
 // Calculate works each row's calculated fields out from the row as saved,
 // read as an app's calculation reads its answers: a number as its column
 // stores it and a select field by its option's name. A calculation may read
-// another, so they are worked out twice. Lookups, and the rollups a
-// calculation reads, are read as someone who sees every row and field reads
-// them; lookups are given too. Reads hide them, and what reads them, from
-// members the field they read is hidden from.
+// another, so they are worked out twice. Rollups and lookups are read as
+// someone who sees every row and field reads them, and given too. Reads hide
+// them, and what reads them, from members the field they read is hidden
+// from.
 func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map[string]any) []map[string]string {
 	out := make([]map[string]string, len(rows))
 	for i := range out {
@@ -57,23 +58,19 @@ func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map
 		return out
 	}
 
-	lookups := engine.lookups()
-	read := slices.DeleteFunc(slices.Clone(engine.rollups), func(t tableRollup) bool {
-		return !t.isLookup() && !engine.read[t.name]
-	})
-	if len(read) > 0 {
+	if len(engine.rollups) > 0 {
 		filled := make([]map[string]any, len(rows))
 		for i, row := range rows {
 			filled[i] = maps.Clone(row)
 		}
 
-		r.a.fillRollups(withEveryRollupRow(ctx), tableID, read, filled)
+		r.a.fillRollups(withEveryRollupRow(ctx), tableID, engine.rollups, filled)
 		rows = filled
 	}
 
 	for i, row := range rows {
 		out[i] = engine.work(row)
-		for _, l := range lookups {
+		for _, l := range engine.rollups {
 			if v, ok := row[l.name].(string); ok {
 				out[i][l.name] = v
 			}
@@ -285,16 +282,19 @@ func (a *App) refreshStoredValues(ctx context.Context, workspaceID, tableID stri
 		return
 	}
 
+	a.countRefresh(tableID, 1)
 	started := time.Now()
 	after := ""
 	for time.Since(started) < refreshBudget {
 		var err error
 		if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, refreshBatch); err != nil {
+			a.countRefresh(tableID, -1)
 			tlog.Errorw("Failed to store a table's values again", "table_id", tableID, "fields", fields, "error", err)
 			return
 		}
 
 		if after == "" {
+			a.countRefresh(tableID, -1)
 			a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, fields)
 			return
 		}
@@ -303,7 +303,22 @@ func (a *App) refreshStoredValues(ctx context.Context, workspaceID, tableID stri
 	go a.refreshRestOfTable(context.WithoutCancel(ctx), workspaceID, tableID, fields, after)
 }
 
+// countRefresh adds by to the refreshes of a table's stored values running.
+func (a *App) countRefresh(tableID string, by int64) {
+	running, _ := a.rollupRefreshes.LoadOrStore(tableID, &atomic.Int64{})
+	running.(*atomic.Int64).Add(by)
+}
+
+// refreshingStoredValues is whether a refresh of the table's stored values
+// is running, so some of its rows may hold values from before a change.
+func (a *App) refreshingStoredValues(tableID string) bool {
+	running, ok := a.rollupRefreshes.Load(tableID)
+
+	return ok && running.(*atomic.Int64).Load() > 0
+}
+
 func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID string, fields []string, after string) {
+	defer a.countRefresh(tableID, -1)
 	for after != "" {
 		batchCtx, cancel := a.dbCtx(ctx)
 		next, err := a.Store.Workspace.RefreshStoredValues(batchCtx, tableID, fields, after, refreshBatch)
@@ -327,7 +342,8 @@ func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID strin
 // lookup's or rollup's formula left what reads it as it was, and again since
 // a blank date gives a blank, not #VALUE!. It runs beside the server; a run cut short runs again at the next start.
 // Then it stores again the lookups, and what reads them, once since a row
-// linked to several rows looks up each of their values.
+// linked to several rows looks up each of their values, and the rollups
+// once, which saves store since.
 func (a *App) StoreRowFormulasOnce() {
 	a.runMigration("app_row_formulas_stored_with_blank_dates", func() error {
 		return a.storeRowFormulas(context.Background())
@@ -336,6 +352,99 @@ func (a *App) StoreRowFormulasOnce() {
 	a.runMigration("lookups_of_every_linked_row", func() error {
 		return a.storeLookups(context.Background())
 	})
+
+	a.runMigration("rollups_stored", func() error {
+		return a.storeRollups(context.Background())
+	})
+
+	a.markRollupsStored()
+}
+
+// markRollupsStored has rollups read as stored once their first storing has
+// finished.
+func (a *App) markRollupsStored() {
+	stored, err := a.Store.Migrations.IsMigrated("rollups_stored")
+	if err != nil {
+		tlog.Errorw("Failed to check whether the rollups are stored", "error", err)
+		return
+	}
+
+	a.rollupsStored.Store(stored)
+}
+
+// rollupBatch is how many rows the first storing of the rollups stores in
+// one transaction.
+const rollupBatch = 1000
+
+// storeRollups stores the rollups of every table's rows, and what reads
+// them, which every save stores since.
+func (a *App) storeRollups(ctx context.Context) error {
+	started := time.Now()
+	tables, err := a.Store.Workspace.GetCalculatedTableIDs(ctx)
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+	stored := 0
+	for _, tableID := range tables {
+		fields := a.rollupsAndReaders(ctx, tableID)
+		if len(fields) == 0 {
+			continue
+		}
+
+		if err := a.ensureTypedColumns(ctx, tableID); err != nil {
+			tlog.Warnw("Failed to add a table's typed number columns; a later read tries again", "table_id", tableID, "error", err)
+		}
+
+		tableStarted := time.Now()
+		batches := 0
+		for after := ""; ; batches++ {
+			if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, rollupBatch); err != nil {
+				failed = append(failed, fmt.Errorf("table %s: %w", tableID, err))
+				break
+			}
+
+			if after == "" {
+				a.footers.tableWritten(tableID)
+				stored++
+				break
+			}
+		}
+
+		tlog.Infow("Stored a table's rollups", "table_id", tableID, "fields", len(fields), "batches", batches,
+			"took", time.Since(tableStarted).Round(time.Millisecond).String())
+	}
+
+	tlog.Infow("Stored the rollups of the tables' rows", "tables", stored, "failed", len(failed),
+		"took", time.Since(started).Round(time.Millisecond).String())
+
+	return errors.Join(failed...)
+}
+
+// rollupsAndReaders names a table's rollups and the stored calculations that
+// read them.
+func (a *App) rollupsAndReaders(ctx context.Context, tableID string) []string {
+	engine := a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
+		return nil
+	}
+
+	stored := a.rowFormulasOf(ctx, tableID)
+	var fields []string
+	for _, r := range engine.rollups {
+		if r.isLookup() {
+			continue
+		}
+
+		for _, name := range engine.readers(r.name) {
+			if slices.Contains(stored, name) && !slices.Contains(fields, name) {
+				fields = append(fields, name)
+			}
+		}
+	}
+
+	return fields
 }
 
 // storeLookups stores again the lookups of every table and the row formulas

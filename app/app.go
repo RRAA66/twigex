@@ -53,6 +53,12 @@ type App struct {
 	// whose rows its source reads through rollups, as of a rowFormulas
 	// generation.
 	rollupSources sync.Map
+	// rollupsStored is set once every row holds its rollups, so a viewer
+	// whose row rules leave them alone reads them as stored.
+	rollupsStored atomic.Bool
+	// rollupRefreshes counts, by table id, the refreshes of its stored
+	// values still running; its rollups are worked out meanwhile.
+	rollupRefreshes sync.Map
 	// clockModes holds, by table id, how its calculations that read the
 	// clock are kept, as read lately.
 	clockModes sync.Map

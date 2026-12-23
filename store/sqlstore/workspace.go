@@ -4546,6 +4546,10 @@ func (w *workspaceRepository) DeleteTaskTx(ctx context.Context, tableID, tableNa
 
 	for _, rows := range also {
 		for _, id := range rows.TaskIDs {
+			if err := doc.noteReaders(ctx, tx, rows.TableID, id, nil, true); err != nil {
+				return false, err
+			}
+
 			if err := w.deleteTaskTx(ctx, tx, rows.TableName, false, id, rows.Cascades); err != nil {
 				return false, err
 			}

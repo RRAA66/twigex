@@ -45,13 +45,15 @@ type footerColumn struct {
 	digits bool
 	// live is a rollup worked out from rows the viewer's row rules limit, so
 	// what is stored tells nothing of its value.
-	live        bool
-	sum         float64
-	min, max    float64
-	count       int
-	holdsDates  bool
-	holdsText   bool
-	unsupported bool
+	live bool
+	// storedRollup is a rollup the viewer reads as its rows store it.
+	storedRollup bool
+	sum          float64
+	min, max     float64
+	count        int
+	holdsDates   bool
+	holdsText    bool
+	unsupported  bool
 }
 
 func (c *footerColumn) add(n float64) {
@@ -119,6 +121,7 @@ func (a *App) GetFilteredTableFooter(ctx context.Context, workspaceID, tableID, 
 	viewer, _ := viewerCtx.Value(rollupViewerKey{}).(*rollupViewer)
 	for _, c := range cols {
 		c.live = c.rollup != nil && a.limitsRollup(viewerCtx, viewer, *c.rollup)
+		c.storedRollup = c.rollup != nil && !c.rollup.isLookup() && a.readsStoredRollup(viewerCtx, viewer, tableID, *c.rollup)
 	}
 
 	totals, err := a.keptFooterOf(viewerCtx, tableID, q, engine, func() (map[string]any, error) {
@@ -261,7 +264,7 @@ func (a *App) footerTotalsOf(ctx context.Context, q *gridQuery, cols []*footerCo
 // from the table's kept totals where they serve the grid's rows, else over
 // its rows.
 func (a *App) columnTotalsOf(ctx context.Context, q *gridQuery, cols []*footerColumn, names []string) ([]model.ColumnTotals, error) {
-	if q.access.SQL == "" && q.onlyStatus && !slices.ContainsFunc(cols, func(c *footerColumn) bool { return c.rollup != nil }) {
+	if q.access.SQL == "" && q.onlyStatus && !slices.ContainsFunc(cols, func(c *footerColumn) bool { return c.rollup != nil && !c.storedRollup }) {
 		extremes := make([]bool, len(cols))
 		for i, c := range cols {
 			extremes[i] = c.fn == "MIN" || c.fn == "MAX"
@@ -297,6 +300,9 @@ func planFooterSQL(q *gridQuery, engine *tableCalculations, cols []*footerColumn
 		}
 
 		switch {
+		case c.storedRollup:
+			c.inSQL = true
+			read = append(read, c)
 		case c.rollup != nil:
 			if c.rollup.isLookup() && !c.live {
 				read = append(read, c)
@@ -380,7 +386,7 @@ func worksOut(spec appFormula) bool {
 
 // addStored adds what the database totalled of the column's stored values.
 func (c *footerColumn) addStored(t model.ColumnTotals) {
-	if c.rollup != nil {
+	if c.rollup != nil && !c.storedRollup {
 		c.settled = t.Digits == 0
 		c.digits = !c.settled
 
@@ -663,6 +669,10 @@ func footerReads(q *gridQuery, engine *tableCalculations, cols []*footerColumn) 
 
 		if c.rollup != nil {
 			want("id")
+			if c.storedRollup {
+				want(c.name)
+			}
+
 			continue
 		}
 

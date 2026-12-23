@@ -261,11 +261,10 @@ func (c *tableCalculations) fromRollups() []string {
 	return names
 }
 
-// rowFormulas names the lookups and the calculations that read nothing but
-// their own row, its lookups and its rollups: no link but a single select, no
-// TODAY() or NOW(), and no calculation that does. A save may store them, as
-// they change only with the row or the rows it looks up or rolls up, whose
-// saves store them again.
+// rowFormulas names the rollups, the lookups and the calculations that read
+// nothing but their own row, its links, lookups and rollups: no TODAY() or
+// NOW(), and no calculation that does. A save may store them, as they change
+// only with the row or the rows it links to, whose saves store them again.
 func (c *tableCalculations) rowFormulas() []string {
 	return c.storedFormulas(c.clockStored)
 }
@@ -274,12 +273,6 @@ func (c *tableCalculations) rowFormulas() []string {
 // among them when clockStored is set.
 func (c *tableCalculations) storedFormulas(clockStored bool) []string {
 	outside := map[string]bool{}
-	for name, linkedID := range c.meta.Links {
-		if !c.meta.LinkedTables[linkedID].SingleSelect {
-			outside[name] = true
-		}
-	}
-
 	for _, f := range c.calcs {
 		if f.readsTheClock() && !clockStored {
 			outside[f.name] = true
@@ -305,7 +298,7 @@ func (c *tableCalculations) storedFormulas(clockStored bool) []string {
 	}
 
 	var names []string
-	for _, r := range c.lookups() {
+	for _, r := range c.rollups {
 		names = append(names, r.name)
 	}
 
@@ -393,6 +386,7 @@ func (a *App) storeOptionReadersAgain(ctx context.Context, workspaceID, optionTa
 		return
 	}
 
+	a.storeRollupsReading(ctx, workspaceID, tableID, field)
 	stored := a.rowFormulasOf(ctx, tableID)
 	if len(stored) == 0 {
 		return
@@ -411,6 +405,40 @@ func (a *App) storeOptionReadersAgain(ctx context.Context, workspaceID, optionTa
 	}
 
 	a.refreshStoredValues(ctx, workspaceID, tableID, fields)
+}
+
+// storeRollupsReading stores again, in each table whose rollups read the
+// field of tableID, those rollups and what reads them, after the field was
+// written without a save, as an option's deletion clears it.
+func (a *App) storeRollupsReading(ctx context.Context, workspaceID, tableID, field string) {
+	holders, err := a.Store.Workspace.GetRollupTables(ctx, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to find the tables whose rollups read a table", "table_id", tableID, "error", err)
+		return
+	}
+
+	for _, holder := range holders {
+		engine := a.tableCalculationsOf(ctx, holder)
+		if engine == nil {
+			continue
+		}
+
+		stored := a.rowFormulasOf(ctx, holder)
+		var fields []string
+		for _, r := range engine.rollups {
+			if r.isLookup() || r.spec.TableID != tableID || r.spec.SourceField != field {
+				continue
+			}
+
+			for _, name := range engine.readers(r.name) {
+				if slices.Contains(stored, name) && !slices.Contains(fields, name) {
+					fields = append(fields, name)
+				}
+			}
+		}
+
+		a.refreshStoredValues(ctx, workspaceID, holder, fields)
+	}
 }
 
 func (a *App) forgetRowFormulas(tableIDs ...string) {

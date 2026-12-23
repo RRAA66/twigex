@@ -3205,8 +3205,8 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 	if cErr == nil && (filtered || len(filters.Sort) > 0) {
 		headers = withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden)
 		filters = a.withoutUnseenLinkNames(ctx, user, workspaceID, headers, filters)
-		a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 		a.markTypedHeaders(ctx, tableID, tableName, headers)
+		a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 	}
 
 	if cErr == nil && filtered {
@@ -4151,8 +4151,8 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		return nil, filterConditionAppError(bad)
 	}
 
-	a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 	a.markTypedHeaders(ctx, tableID, tableName, headers)
+	a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {

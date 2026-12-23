@@ -29,6 +29,22 @@ func (s *rowFormulaStore) GetTableHeaderMeta(_ context.Context, tableID string) 
 	return s.meta, nil
 }
 
+func (s *rowFormulaStore) GetTableName(tableID string) (string, error) {
+	return tableID, nil
+}
+
+func (s *rowFormulaStore) GetRollupTables(_ context.Context, tableID string) ([]string, error) {
+	if tableID == "t-i" {
+		return []string{"t-orders"}, nil
+	}
+
+	return nil, nil
+}
+
+func (s *rowFormulaStore) EnsureTypedColumns(context.Context, string, []string) error {
+	return nil
+}
+
 func (s *rowFormulaStore) GetCalculatedTableIDs(context.Context) ([]string, error) {
 	return []string{"t-empty", "t-orders"}, nil
 }
@@ -36,6 +52,10 @@ func (s *rowFormulaStore) GetCalculatedTableIDs(context.Context) ([]string, erro
 func (s *rowFormulaStore) GetOptionTableField(_ context.Context, optionTableID string) (string, string, error) {
 	if optionTableID == "t-priority" {
 		return "t-orders", "priority", nil
+	}
+
+	if optionTableID == "t-status" {
+		return "t-i", "total", nil
 	}
 
 	return "", "", nil
@@ -79,11 +99,11 @@ func rowFormulaApp() (*App, *rowFormulaStore) {
 	return a, s
 }
 
-func TestOnlyCalculationsThatReadTheirOwnRowAndItsRollupsAreStoredBySaves(t *testing.T) {
+func TestOnlyCalculationsThatReadTheirOwnRowItsLinksAndRollupsAreStoredBySaves(t *testing.T) {
 	a, _ := rowFormulaApp()
 
 	got := slices.Sorted(slices.Values(a.rowFormulasOf(context.Background(), "t-orders")))
-	if want := []string{"both", "label", "left", "leftTwo", "total", "vat"}; !slices.Equal(got, want) {
+	if want := []string{"both", "label", "left", "leftTwo", "owed", "total", "vat", "who"}; !slices.Equal(got, want) {
 		t.Errorf("row formulas = %v, want %v", got, want)
 	}
 }
@@ -116,6 +136,19 @@ func TestRenamingAnOptionStoresAgainTheRowFormulasThatReadIt(t *testing.T) {
 	}
 }
 
+// An option deleted clears the field of the rows that held it without a
+// save, so the rollups of other tables that read the field are stored again.
+func TestDeletingAnOptionStoresAgainTheRollupsThatReadItsField(t *testing.T) {
+	a, s := rowFormulaApp()
+
+	a.storeOptionReadersAgain(context.Background(), "ws", "t-status")
+
+	got := s.refreshed["t-orders"]
+	if len(got) != 1 || !slices.Equal(slices.Sorted(slices.Values(got[0])), []string{"left", "leftTwo", "owed"}) {
+		t.Errorf("stored again %v, want the rollup owed and what reads it", got)
+	}
+}
+
 func TestEveryTablesRowFormulasAreStoredInBatches(t *testing.T) {
 	a, s := rowFormulaApp()
 
@@ -127,8 +160,8 @@ func TestEveryTablesRowFormulasAreStoredInBatches(t *testing.T) {
 		t.Errorf("a table without row formulas was stored again")
 	}
 
-	if got := s.refreshed["t-orders"]; len(got) != 1 || len(got[0]) != 6 || s.batches != 3 {
-		t.Errorf("stored %v in %d batches, want the 6 row formulas in 3", got, s.batches)
+	if got := s.refreshed["t-orders"]; len(got) != 1 || len(got[0]) != 8 || s.batches != 3 {
+		t.Errorf("stored %v in %d batches, want the 8 row formulas in 3", got, s.batches)
 	}
 }
 
@@ -169,7 +202,7 @@ func TestALookupAndTheCalculationsOverItAreStoredBySaves(t *testing.T) {
 	a.Store.Workspace = &fakeDocumentStore{meta: lookupMeta()}
 
 	got := slices.Sorted(slices.Values(a.rowFormulasOf(context.Background(), "t-lines")))
-	if want := []string{"amount", "left", "unit"}; !slices.Equal(got, want) {
+	if want := []string{"amount", "left", "owed", "unit"}; !slices.Equal(got, want) {
 		t.Errorf("row formulas = %v, want %v", got, want)
 	}
 }
@@ -186,8 +219,8 @@ func TestASaveWorksACalculationOutFromTheValueItsLookupReads(t *testing.T) {
 		t.Errorf("calculated %v, want unit 14.5, amount 29 and left 14.5 - 29", got[0])
 	}
 
-	if _, has := got[0]["owed"]; has {
-		t.Errorf("a save stored the rollup owed: %v", got[0])
+	if _, has := got[0]["owed"]; !has {
+		t.Errorf("a save left out the rollup owed: %v", got[0])
 	}
 
 	if _, has := rows[0]["unit"]; has {
@@ -213,7 +246,7 @@ func (m *doneMigrations) IsMigrated(name string) (bool, error) {
 // stores them once more, so the lookups and what reads them are filled.
 func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForLookups(t *testing.T) {
 	a, s := rowFormulaApp()
-	migrations := &doneMigrations{done: []string{"app_row_formulas_stored"}}
+	migrations := &doneMigrations{done: []string{"app_row_formulas_stored", "rollups_stored"}}
 	a.Store.Migrations = migrations
 
 	a.StoreRowFormulasOnce()
@@ -228,7 +261,8 @@ func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForLookups(t *testing.
 // stores them once more, so the calculations that read them are filled.
 func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForTheBuiltInColumns(t *testing.T) {
 	a, s := rowFormulaApp()
-	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups", "app_row_formulas_stored_with_name"}}
+	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups", "app_row_formulas_stored_with_name",
+		"rollups_stored"}}
 
 	a.StoreRowFormulasOnce()
 	a.StoreRowFormulasOnce()
@@ -243,7 +277,7 @@ func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForTheBuiltInColumns(t
 func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForRollups(t *testing.T) {
 	a, s := rowFormulaApp()
 	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups",
-		"app_row_formulas_stored_with_name", "app_row_formulas_stored_with_built_in_columns"}}
+		"app_row_formulas_stored_with_name", "app_row_formulas_stored_with_built_in_columns", "rollups_stored"}}
 
 	a.StoreRowFormulasOnce()
 	a.StoreRowFormulasOnce()
@@ -258,13 +292,32 @@ func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreForRollups(t *testing.
 func TestAServerThatStoredItsRowFormulasStoresThemOnceMoreAfterLookupAndRollupChanges(t *testing.T) {
 	a, s := rowFormulaApp()
 	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored", "app_row_formulas_stored_with_lookups",
-		"app_row_formulas_stored_with_name", "app_row_formulas_stored_with_built_in_columns", "app_row_formulas_stored_with_rollups"}}
+		"app_row_formulas_stored_with_name", "app_row_formulas_stored_with_built_in_columns", "app_row_formulas_stored_with_rollups", "rollups_stored"}}
 
 	a.StoreRowFormulasOnce()
 	a.StoreRowFormulasOnce()
 
 	if got := len(s.refreshed["t-orders"]); got != 1 {
 		t.Errorf("the row formulas were stored %d times, want once", got)
+	}
+}
+
+// A server stores its rollups, and what reads them, once, and reads them as
+// stored from then on.
+func TestAServerStoresItsRollupsOnceAndThenReadsThemAsStored(t *testing.T) {
+	a, s := rowFormulaApp()
+	a.Store.Migrations = &doneMigrations{done: []string{"app_row_formulas_stored_with_blank_dates", "lookups_of_every_linked_row"}}
+
+	a.StoreRowFormulasOnce()
+	if a.rollupsStored.Load() != true {
+		t.Errorf("the rollups are not read as stored after they were stored")
+	}
+
+	a.StoreRowFormulasOnce()
+
+	got := s.refreshed["t-orders"]
+	if len(got) != 1 || !slices.Equal(slices.Sorted(slices.Values(got[0])), []string{"left", "leftTwo", "owed"}) {
+		t.Errorf("stored again %v, want the rollup owed and what reads it, once", got)
 	}
 }
 

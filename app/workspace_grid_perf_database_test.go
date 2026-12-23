@@ -95,11 +95,14 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 	spend := s.field(customers, "calculations", "", "Spend", rollupOver(invoices, backLink, amount, "SUM"))
 	bought := s.field(customers, "calculations", "", "Invoices", rollupOver(invoices, backLink, "", "COUNT"))
 	average := s.field(customers, "calculations", "", "Average", &model.FormulaSpec{Type: "expression", Source: "[" + spend + "] / [" + bought + "]"})
+	credit := s.field(customers, "decimal", "", "Credit", nil)
+	customerCredit := s.field(invoices, "calculations", "", "Customer credit", lookupOf(customers, customer, credit))
 
 	started := time.Now()
 	invoiceIDs := perfSeed(t, s, database, invoices, rows, []string{qty, price, status, amount})
 	customerIDs := perfSeed(t, s, database, customers, max(rows/perfInvoicesPerCustomer, 100), nil)
 	perfLink(t, s, database, invoices, customer, invoiceIDs, customerIDs)
+	perfLookUp(t, s, database, invoices, customerCredit, customers, credit, invoiceIDs[0])
 	assigned := perfAssign(t, s, database, invoices, rows, s.clerk.ID)
 	perfAttach(t, s, database, invoices, doc, invoiceIDs)
 	t.Logf("seeded %d invoices, %d customers and their links in %s; the clerk has %d invoices", rows, len(customerIDs), time.Since(started).Round(time.Second), assigned)
@@ -126,6 +129,14 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 	s.field(visits, "calculations", "", "This year", &model.FormulaSpec{Type: "expression", Source: "YEAR(TODAY()) * 0 + [" + fee + "]"})
 	perfCopy(t, s, database, invoices, visits, price, fee)
 	s.ws = shop
+
+	started = time.Now()
+	if err := a.storeRollups(ctx); err != nil {
+		t.Fatalf("store the rollups: %v", err)
+	}
+
+	a.rollupsStored.Store(true)
+	t.Logf("stored the rollups of %d customers over %d invoices in %s", len(customerIDs), rows, time.Since(started).Round(time.Millisecond))
 
 	started = time.Now()
 	a.keepClockCalculations(ctx, a.countTableRows(ctx), time.Now(), clockStoredFrom, clockReadBelow)
@@ -301,6 +312,9 @@ func TestAGridStaysWithinItsSpeedBudget(t *testing.T) {
 		{"link picker search", perfBudgets.picker, perfRuns, rowsOf(customers, searched)},
 		{"customers first page", perfBudgets.page, perfRuns, rowsOf(customers, model.FilterPayload{})},
 		{"customers footer", perfBudgets.footerFiltered, perfRuns, afterWrite([]string{invoices, customers}, footerFor(s.boss, s.ws, customers, model.FilterPayload{}))},
+		{"customers sort by a rollup", perfBudgets.sort, perfRuns, rowsOf(customers, sorted(spend, "desc"))},
+		{"lookup sort", perfBudgets.sort, perfRuns, rowsOf(invoices, sorted(customerCredit, "desc"))},
+		{"edit and customers footer", perfBudgets.footerFiltered, perfRuns, editThen(invoiceIDs, qty, footerFor(s.boss, s.ws, customers, model.FilterPayload{}))},
 		{"member page", perfBudgets.page, perfRuns, rowsFor(s.clerk, s.ws, invoices, model.FilterPayload{})},
 		{"member sort by a calculation", perfBudgets.sort, perfRuns, rowsFor(s.clerk, s.ws, invoices, sorted(amount, "desc"))},
 		{"member footer", perfBudgets.footerFiltered, perfRuns, afterWrite([]string{invoices}, footerFor(s.clerk, s.ws, invoices, model.FilterPayload{}))},
@@ -546,6 +560,64 @@ func perfLink(t *testing.T, s *realtimeScene, database *sql.DB, tableID, field s
 			}
 		}
 	}
+}
+
+// perfLookUp has each row of tableID store, in its lookup field, the source
+// field of the row its link picks, as a save would, and gives the linked
+// rows of parentTableID a credit first.
+func perfLookUp(t *testing.T, s *realtimeScene, database *sql.DB, tableID, field, parentTableID, source, firstID string) {
+	t.Helper()
+
+	table, err := s.a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		t.Fatalf("table name: %v", err)
+	}
+
+	parent, err := s.a.Store.Workspace.GetTableName(parentTableID)
+	if err != nil {
+		t.Fatalf("table name: %v", err)
+	}
+
+	if _, err := database.Exec("UPDATE `" + parent + "` SET `" + source + "` = (CRC32(id) % 100000) / 100"); err != nil {
+		t.Fatalf("credits: %v", err)
+	}
+
+	rows, err := database.Query("SELECT name FROM workspace_tables WHERE workspace_id = ? AND linked = 1 AND single_select = 0", s.ws)
+	if err != nil {
+		t.Fatalf("link tables: %v", err)
+	}
+
+	var junctions []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("link table: %v", err)
+		}
+
+		junctions = append(junctions, name)
+	}
+
+	rows.Close()
+
+	for _, junction := range junctions {
+		var n int
+		if err := database.QueryRow("SELECT COUNT(*) FROM `"+junction+"` WHERE table_item_id = ?", firstID).Scan(&n); err != nil {
+			t.Fatalf("links of %s: %v", junction, err)
+		}
+
+		if n == 0 {
+			continue
+		}
+
+		if _, err := database.Exec("UPDATE `" + table + "` m JOIN `" + junction + "` j ON j.table_item_id = m.id JOIN `" + parent +
+			"` p ON p.id = j.parent_table_item_id SET m.`" + field + "` = CAST(p.`" + source + "` AS CHAR)"); err != nil {
+			t.Fatalf("lookups: %v", err)
+		}
+
+		return
+	}
+
+	t.Fatalf("no link of %s", firstID)
 }
 
 // perfAssign assigns about perfClerkRows rows of tableID to userID, spread
