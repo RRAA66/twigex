@@ -82,6 +82,10 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </form>
 
+        <div v-else-if="tab === 'automations'" class="px-4 py-6 sm:px-6">
+            <AutomationsPanel :workspace-id="route.params.id" />
+        </div>
+
         <div v-else class="px-4 py-6 sm:px-6">
             <WorkspaceMembers :workspace-id="route.params.id" />
         </div>
@@ -93,6 +97,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { t } from "@/i18n/index.js";
 import WorkspaceMembers from "@/components/Projects/Members/WorkspaceMembers.vue";
+import AutomationsPanel from "@/components/Projects/Automations/AutomationsPanel.vue";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { useUserStore } from "@/store/user";
@@ -123,6 +128,9 @@ const tabs = computed(() => [
         ? [{ id: "general", label: t.value("projects.workspace_settings.general") }]
         : []),
     { id: "members", label: t.value("projects.workspace_settings.members") },
+    ...(canEdit.value
+        ? [{ id: "automations", label: t.value("projects.workspace_settings.automations") }]
+        : []),
 ]);
 
 const tab = computed(() =>

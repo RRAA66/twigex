@@ -1,0 +1,47 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import axios from "./api";
+
+const automationService = {
+    list(workspaceId, params) {
+        return axios.get(`/workspaces/${workspaceId}/automations`, { params });
+    },
+
+    get(workspaceId, id) {
+        return axios.get(`/workspaces/${workspaceId}/automations/${id}`);
+    },
+
+    save(workspaceId, automation) {
+        if (automation.id) {
+            return axios.put(`/workspaces/${workspaceId}/automations/${automation.id}`, automation);
+        }
+
+        return axios.post(`/workspaces/${workspaceId}/automations`, automation);
+    },
+
+    setState(workspaceId, id, state) {
+        return axios.post(`/workspaces/${workspaceId}/automations/${id}/state`, { state });
+    },
+
+    remove(workspaceId, id) {
+        return axios.delete(`/workspaces/${workspaceId}/automations/${id}`);
+    },
+
+    runs(workspaceId, id, params) {
+        return axios.get(`/workspaces/${workspaceId}/automations/${id}/runs`, { params });
+    },
+
+    channels(workspaceId, q) {
+        return axios.get(`/workspaces/${workspaceId}/automations/channels`, { params: { q } });
+    },
+
+    test(workspaceId, automation, rowId) {
+        return axios.post(`/workspaces/${workspaceId}/automations/test`, {
+            automation,
+            row_id: rowId,
+        });
+    },
+};
+
+export default automationService;

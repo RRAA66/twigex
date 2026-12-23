@@ -42,6 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
+    BoltIcon,
     Cog6ToothIcon,
     FolderArrowDownIcon,
     ListBulletIcon,
@@ -154,6 +155,21 @@ const items = computed(() => {
             label: t.value("projects.table_rules.menu"),
             icon: ListBulletIcon,
             action: () => openRules(item),
+        });
+    }
+
+    if (kind === "table" && rolesStore.hasPermission("update_workspace")) {
+        list.push({
+            label: t.value("projects.automations.menu"),
+            icon: BoltIcon,
+            action: () => {
+                router.push({
+                    name: "workspace-settings",
+                    params: { id: item.workspace_id || route.params.id, tab: "automations" },
+                    query: { table: item.id },
+                });
+                emit("close");
+            },
         });
     }
 
