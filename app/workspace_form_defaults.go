@@ -77,6 +77,18 @@ func (a *App) presetFormValues(ctx context.Context, form *model.WorkspaceFormWit
 	return nil
 }
 
+func (a *App) prepareBuilderForm(ctx context.Context, user model.User, form *model.WorkspaceFormWithFields) *model.AppError {
+	a.nameFormDefaults(ctx, user, form.WorkspaceID, form.Fields)
+
+	tables, appErr := a.formLinkTables(ctx, user, form)
+	if appErr != nil {
+		return appErr
+	}
+	form.LinkTables = tables
+
+	return nil
+}
+
 // A default the submitter cannot see or change is left out once it no
 // longer holds, such as a deleted option or row or a member who left, so
 // the form keeps taking submissions until an editor saves it again.
