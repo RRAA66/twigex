@@ -905,11 +905,13 @@ type WorkspaceApp struct {
 	// as their lines.
 	TableRules []WorkspaceTableRules `json:"-"`
 }
+
 type TableFieldInfo struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
 	FieldType   string `json:"field_type"`
 }
+
 type AggregationRule struct {
 	TargetField     string `json:"target_field"`
 	SourceSectionID string `json:"source_section_id"`
@@ -951,14 +953,42 @@ type WorkspaceAppSection struct {
 	LinesOfTableID string `json:"lines_of_table_id,omitempty"`
 	LinesLinkField string `json:"lines_link_field,omitempty"`
 }
+
 type WorkspaceAppSectionField struct {
-	HeaderName string      `json:"header_name"`
-	FieldType  string      `json:"field_type"`
-	Formula    interface{} `json:"formula,omitempty"`
+	ID               string             `json:"id"`
+	SectionID        string             `json:"section_id"`
+	HeaderName       string             `json:"header_name"`
+	Label            string             `json:"label"`
+	Placeholder      string             `json:"placeholder"`
+	Description      string             `json:"description"`
+	Required         bool               `json:"required"`
+	Visible          bool               `json:"visible"`
+	SortOrder        int                `json:"sort_order"`
+	ColumnPosition   int                `json:"column_position"`
+	FieldType        string             `json:"field_type"`
+	LinkedID         string             `json:"linked_id"`
+	ParentTableID    string             `json:"parent_table_id"`
+	SingleSelect     bool               `json:"single_select"`
+	WorkspaceFieldID string             `json:"workspace_field_id,omitempty"`
+	Formula          interface{}        `json:"formula,omitempty"`
+	FetchFromField   string             `json:"fetch_from_field,omitempty"`
+	FetchFromCol     string             `json:"fetch_from_col,omitempty"`
+	TableColumn      bool               `json:"table_column"`
+	ColumnWidth      int                `json:"column_width,omitempty"`
+	VisibilityRule   *AppVisibilityRule `json:"visibility_rule,omitempty"`
+	// DefaultValue fills an empty field: AppFieldDefaultToday for a date.
+	DefaultValue string `json:"default_value,omitempty"`
+	// ReadOnly is set for the user reading the app: their role may see the
+	// field but not change it. It is not stored.
+	ReadOnly bool `json:"read_only,omitempty"`
 	// SetFormula is the formula the table's rules set the field from, which
 	// the app previews; it is not stored.
 	SetFormula *FormulaSpec `json:"set_formula,omitempty"`
 }
+
+// AppVisibilityRule makes an app field's Required flag depend on other
+// fields: one condition, or several Conditions joined by Combinator ("and"
+// unless "or"), in which case the single condition is unused.
 type AppVisibilityRule struct {
 	TriggerField string                `json:"trigger_field,omitempty"`
 	Operator     string                `json:"operator,omitempty"`
@@ -966,6 +996,7 @@ type AppVisibilityRule struct {
 	Conditions   []VisibilityCondition `json:"conditions,omitempty"`
 	Combinator   string                `json:"combinator,omitempty"`
 }
+
 type VisibilityCondition struct {
 	TriggerField string `json:"trigger_field"`
 	Operator     string `json:"operator"`
@@ -979,4 +1010,15 @@ type WorkspaceAppSession struct {
 	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
 	// Title is the Name of the session's main record, when the reader sees it.
 	Title string `json:"title,omitempty"`
+}
+type WorkspaceAppSubmission struct {
+	ID            string          `json:"id"`
+	SessionID     string          `json:"session_id"`
+	AppID         string          `json:"app_id"`
+	SectionID     string          `json:"section_id"`
+	TaskID        string          `json:"task_id"`
+	ParentTaskID  string          `json:"parent_task_id"`
+	SubmittedBy   string          `json:"submitted_by"`
+	SubmittedAt   int64           `json:"submitted_at"`
+	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
 }

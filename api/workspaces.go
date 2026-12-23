@@ -2646,6 +2646,8 @@ func (a *API) initGridSingleLink() {
 }
 
 // requireWorkspaceRoles refuses a request unless the licence and the
+// enterprise module allow workspace roles: App Builder and role rules are part
+// of them.
 func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if appErr := a.app.RequireWorkspaceRoles(); appErr != nil {
@@ -2680,6 +2682,11 @@ func (a *API) initWorkspaceApps() {
 		return
 	}
 
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.getWorkspaceApps)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.createWorkspaceApp)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.getWorkspaceApp)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.updateWorkspaceApp)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.deleteWorkspaceApp)).Methods("DELETE")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.getTableRules)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rollup-sources", a.requireWorkspaceRoles(a.getRollupSources)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.saveTableRules)).Methods("PUT")
@@ -2860,4 +2867,197 @@ func (a *API) unmarkLines(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, view)
+}
+
+func (a *API) initApps() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}", a.requireWorkspaceRoles(a.getPublicApp)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/linked/{tableId}", a.requireWorkspaceRoles(a.getPublicAppLinkedItems)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/list/{sectionId}", a.requireWorkspaceRoles(a.getPublicAppListSection)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/files", a.requireWorkspaceRoles(a.uploadPublicAppFiles)).Methods("POST")
+	a.BaseRoutes.Apps.Use(a.RequireCSRF)
+}
+
+func (a *API) getWorkspaceApps(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	apps, appErr := a.app.GetWorkspaceApps(r.Context(), params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, apps)
+}
+
+func (a *API) createWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.WorkspaceApp
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.CreateWorkspaceApp(r.Context(), params["id"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusCreated, app)
+}
+
+func (a *API) getWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.GetWorkspaceApp(r.Context(), params["appId"], params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) updateWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.WorkspaceApp
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.UpdateWorkspaceApp(r.Context(), params["appId"], params["id"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) deleteWorkspaceApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	if appErr := a.app.DeleteWorkspaceApp(r.Context(), params["appId"], params["id"], *user); appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getPublicApp(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.GetPublicApp(r.Context(), params["token"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) getPublicAppLinkedItems(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+	search := r.URL.Query().Get("search")
+	page := parse.Int(r.URL.Query().Get("page"), 1)
+	limit := parse.Int(r.URL.Query().Get("limit"), 50)
+	if limit > 50 {
+		limit = 50
+	}
+
+	items, appErr := a.app.GetPublicAppLinkedItems(r.Context(), params["token"], params["tableId"], user, search, page, limit)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, items)
+}
+
+func (a *API) getPublicAppListSection(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+	page := parse.Int(r.URL.Query().Get("page"), 1)
+	limit := parse.Int(r.URL.Query().Get("limit"), 25)
+	if limit > 25 {
+		limit = 25
+	}
+
+	search := r.URL.Query().Get("search")
+
+	rows, appErr := a.app.GetPublicAppListSection(r.Context(), params["token"], params["sectionId"], user, page, limit, search)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, rows)
+}
+
+func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	app, appErr := a.app.CheckAppUpload(r.Context(), mux.Vars(r)["token"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	files, ok := parseUploadedFiles(w, r, maxFormUploadBytes, "files")
+	if !ok {
+		return
+	}
+
+	uploaded, appErr := a.app.UploadAppFiles(r.Context(), app, files, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, uploaded)
 }

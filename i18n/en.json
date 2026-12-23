@@ -2668,6 +2668,58 @@
     "translation": "A status change names a table or status that is not valid here."
   },
   {
+    "id": "server.error",
+    "translation": "Server error. Please try again."
+  },
+  {
+    "id": "workspace.app_create_failed",
+    "translation": "Failed to create app"
+  },
+  {
+    "id": "workspace.app_get_failed",
+    "translation": "Failed to load app"
+  },
+  {
+    "id": "workspace.app_not_found",
+    "translation": "App not found"
+  },
+  {
+    "id": "workspace.app_list_failed",
+    "translation": "Failed to load apps"
+  },
+  {
+    "id": "workspace.app_update_failed",
+    "translation": "Failed to update app"
+  },
+  {
+    "id": "workspace.app_delete_failed",
+    "translation": "Failed to delete app"
+  },
+  {
+    "id": "workspace.app_retrieval_failed",
+    "translation": "Failed to retrieve app"
+  },
+  {
+    "id": "workspace.app_submit_failed",
+    "translation": "Failed to submit app"
+  },
+  {
+    "id": "workspace.app_linked_failed",
+    "translation": "Failed to load linked items"
+  },
+  {
+    "id": "workspace.app_linked_not_found",
+    "translation": "Linked table not found"
+  },
+  {
+    "id": "workspace.app_section_locked",
+    "translation": "This section cannot be changed because it has existing submissions"
+  },
+  {
+    "id": "workspace.table_fields_failed",
+    "translation": "Failed to load table fields"
+  },
+  {
     "id": "collimato.query.unknown_field",
     "translation": "This chart uses {{.Detail}}, which the data model no longer has."
   },

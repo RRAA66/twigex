@@ -129,7 +129,6 @@ func TestAppCalculationWorksDateFunctionsOut(t *testing.T) {
 	}
 }
 
-// A number is worked out as it is stored, so the saved calculation matches
 func TestFormCalculationWorksOutAnAdvancedFormula(t *testing.T) {
 	row := calculationRow(map[string]any{"qty": float64(3), "price": "2.50", "client": []model.LinkedItem{{ID: "c1", Name: "Nord"}}, "day": "2026-11-30", "days": float64(30)})
 	cases := []struct{ source, want string }{

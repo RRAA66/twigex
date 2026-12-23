@@ -87,6 +87,27 @@ func TestHiddenValuesAndHeadersAreLeftOut(t *testing.T) {
 	}
 }
 
+func TestUsableSectionFields(t *testing.T) {
+	fields := []model.WorkspaceAppSectionField{{HeaderName: "cost"}, {HeaderName: "discount"}, {HeaderName: "notes"}}
+	restricted := map[string]string{"cost": "hidden", "discount": "read_only"}
+
+	names := func(fs []model.WorkspaceAppSectionField) []string {
+		var out []string
+		for _, f := range fs {
+			out = append(out, f.HeaderName)
+		}
+		return out
+	}
+
+	got := usableSectionFields(fields, restricted)
+	if names := names(got); len(names) != 2 || names[0] != "discount" || names[1] != "notes" {
+		t.Fatalf("keeps %v, want discount and notes", names)
+	}
+	if !got[0].ReadOnly || got[1].ReadOnly {
+		t.Errorf("read-only %v %v, want only discount read-only", got[0].ReadOnly, got[1].ReadOnly)
+	}
+}
+
 func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
 	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
 	a, ws := assignedOnlyApp(nil)

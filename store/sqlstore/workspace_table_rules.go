@@ -1029,3 +1029,41 @@ func (w *workspaceRepository) EnsureAutoNumberIndex(ctx context.Context, tableNa
 
 	return err
 }
+
+// GetAppLinePairs lists, for one app or every app when appID is empty, each
+// table a repeating section adds rows to with the table of a form section
+// of the same app and workspace.
+func (w *workspaceRepository) GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error) {
+	query := `SELECT DISTINCT r.app_id, COALESCE(NULLIF(r.workspace_id, ''), a.workspace_id), r.table_id, f.table_id,
+			EXISTS (SELECT 1 FROM workspace_app_sections x WHERE x.table_id = r.table_id AND x.section_type = 'form')
+		FROM workspace_app_sections r
+		JOIN workspace_apps a ON a.id = r.app_id
+		JOIN workspace_app_sections f ON f.app_id = r.app_id AND f.section_type = 'form' AND f.table_id <> r.table_id
+			AND COALESCE(NULLIF(f.workspace_id, ''), a.workspace_id) = COALESCE(NULLIF(r.workspace_id, ''), a.workspace_id)
+		WHERE r.section_type = 'repeating'`
+
+	var args []any
+	if appID != "" {
+		query += " AND r.app_id = ?"
+		args = append(args, appID)
+	}
+
+	rows, err := w.Db.QueryContext(ctx, query+" ORDER BY r.table_id, f.table_id, r.app_id", args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	var pairs []model.AppLinePair
+	for rows.Next() {
+		var p model.AppLinePair
+		if err := rows.Scan(&p.AppID, &p.WorkspaceID, &p.TableID, &p.ParentTableID, &p.FilledAsForm); err != nil {
+			return nil, err
+		}
+
+		pairs = append(pairs, p)
+	}
+
+	return pairs, rows.Err()
+}

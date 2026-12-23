@@ -13,6 +13,28 @@ import (
 	"github.com/twigex/twigex/store"
 )
 
+// salesApp is an invoice form with a repeating section of its lines.
+func salesApp() *model.WorkspaceApp {
+	return &model.WorkspaceApp{
+		Name: "Sales",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-inv", Name: "Invoice", TableID: "t-inv", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{{HeaderName: "number"}, {HeaderName: "net"}},
+			},
+			{
+				ID: "sec-items", Name: "Items", TableID: "t-items", SectionType: "repeating",
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "invoice", FieldType: "link", ParentTableID: "t-inv"},
+					{HeaderName: "product", FieldType: "link", ParentTableID: "t-prod"},
+					{HeaderName: "rate"},
+					{HeaderName: "qty"},
+				},
+			},
+		},
+	}
+}
+
 func markedRules() []model.WorkspaceTableRules {
 	return []model.WorkspaceTableRules{
 		{
@@ -27,6 +49,61 @@ func markedRules() []model.WorkspaceTableRules {
 				NameFrom:   &model.TableNameFrom{Field: "number"},
 			},
 		},
+	}
+}
+
+func TestAMarkedTableGivesTheAppItsRules(t *testing.T) {
+	app := salesApp()
+	app.TableRules = markedRules()
+
+	applyTableRules(app)
+
+	inv, items := app.Sections[0], app.Sections[1]
+	if items.LinesOfTableID != "t-inv" || items.LinesLinkField != "invoice" {
+		t.Fatalf("items %+v, want the lines of invoices", items)
+	}
+
+	if inv.NameFillSectionID != "sec-inv" || inv.NameFillField != "number" || items.NameFillField != "" {
+		t.Errorf("names from %s.%s and %q, want the invoice named after its number", inv.NameFillSectionID, inv.NameFillField, items.NameFillField)
+	}
+
+	if !inv.AutoNumberEnabled || inv.AutoNumberPrefix != "INV-" || inv.AutoNumberPadding != 4 {
+		t.Errorf("numbering %v %q %d, want the table's INV- with 4 digits", inv.AutoNumberEnabled, inv.AutoNumberPrefix, inv.AutoNumberPadding)
+	}
+
+	want := []model.AggregationRule{{TargetField: "grand", SourceSectionID: "sec-items", SourceField: "amount", Op: "MAX"}}
+	if !slices.Equal(inv.AggregationRules, want) {
+		t.Errorf("totals %v, want %v", inv.AggregationRules, want)
+	}
+
+	if f := items.Fields[2]; f.FetchFromField != "product" || f.FetchFromCol != "list_price" {
+		t.Errorf("rate fetches %s.%s, want product.list_price", f.FetchFromField, f.FetchFromCol)
+	}
+
+	if f := items.Fields[3]; f.FetchFromField != "" {
+		t.Errorf("qty still fetches %s.%s, which the table does not", f.FetchFromField, f.FetchFromCol)
+	}
+}
+
+func TestATableWithoutLinesGivesItsSectionsItsRulesButNoTotals(t *testing.T) {
+	app := salesApp()
+	app.TableRules = []model.WorkspaceTableRules{
+		{TableID: "t-inv", Rules: model.TableRules{
+			AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "X-", Padding: 3},
+			Totals:     []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-items", SourceField: "amount", Op: "SUM"}},
+		}},
+		{TableID: "t-items", Rules: model.TableRules{FetchFrom: []model.TableFetchRule{{Field: "qty", LinkField: "product", Col: "pack"}}}},
+	}
+
+	applyTableRules(app)
+
+	inv, items := app.Sections[0], app.Sections[1]
+	if !inv.AutoNumberEnabled || inv.AutoNumberPrefix != "X-" || len(inv.AggregationRules) != 0 {
+		t.Errorf("invoice %+v, want the table's numbering and no totals over rows that are not its lines", inv)
+	}
+
+	if f := items.Fields[3]; f.FetchFromField != "product" || f.FetchFromCol != "pack" || items.LinesOfTableID != "" {
+		t.Errorf("items %+v, want qty fetched by the table's rule", items)
 	}
 }
 
@@ -186,6 +263,27 @@ func TestAnyTableMaySetADateByARuleAndItsRowsTakeIt(t *testing.T) {
 	restricted := a.withKeptFields(context.Background(), "t-plain", nil)
 	if restricted["due_date"] != model.FieldAccessReadOnly {
 		t.Errorf("restricted %v, want the due date read-only in the grid", restricted)
+	}
+}
+
+func TestAnAppShowsTheDateATableRuleSetsReadOnly(t *testing.T) {
+	app := salesApp()
+	app.Sections[0].Fields = append(app.Sections[0].Fields, model.WorkspaceAppSectionField{HeaderName: "due_date"})
+	app.TableRules = []model.WorkspaceTableRules{{TableID: "t-inv", Rules: model.TableRules{SetFields: []model.TableSetField{dueRule("[net]")}}}}
+
+	applyTableRules(app)
+
+	due := app.Sections[0].Fields[2]
+	if !due.ReadOnly || due.SetFormula == nil || due.SetFormula.Source != "[net]" {
+		t.Errorf("due date %+v, want it read-only with the rule's formula to preview", due)
+	}
+
+	if app.Sections[0].Fields[1].ReadOnly || app.Sections[0].AutoNumberEnabled || len(app.Sections[0].AggregationRules) > 0 {
+		t.Errorf("a table that only sets a date changed the rest of the app: %+v", app.Sections[0])
+	}
+
+	if fields := usableSectionFields(app.Sections[0].Fields, map[string]string{"net": model.FieldAccessReadOnly}); !fields[2].ReadOnly {
+		t.Error("a role's field access made the date the table sets editable")
 	}
 }
 

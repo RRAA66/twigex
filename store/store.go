@@ -800,6 +800,21 @@ type WorkspaceStore interface {
 	CreateFormTask(ctx context.Context, workspaceID, tableID string, task model.FormTask, submission model.WorkspaceFormSubmission) (map[string]any, error)
 	GetFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter, limit, offset int) ([]model.WorkspaceFormSubmission, error)
 	CountFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter) (int, error)
+
+	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
+	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
+	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
+	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
+	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
+	GetAppsByWorkspace(ctx context.Context, workspaceID string) ([]model.WorkspaceApp, error)
+	UpdateApp(ctx context.Context, app *model.WorkspaceApp) error
+	DeleteApp(ctx context.Context, appID, workspaceID string) (bool, error)
+	GetDataTableID(ctx context.Context, workspaceID, tableID string) (string, error)
+	GetAppLinkedTableInfo(ctx context.Context, linkedTableID string) (string, bool, error)
+	// extraCols must stay exactly the columns a fetch-from field needs: the
+	// public caller is only token-scoped.
+	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
+	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
 	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
 	// UnmarkLines saves a table's rules without its lines mark, and drops
@@ -832,6 +847,8 @@ type WorkspaceStore interface {
 	GetCalculatedTableIDs(ctx context.Context) ([]string, error)
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
+	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
+	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }
 
 type UploadSessionStore interface {

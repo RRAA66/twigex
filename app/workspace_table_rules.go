@@ -14,6 +14,77 @@ import (
 	"github.com/twigex/twigex/tlog"
 )
 
+// applyTableRules shows each section its table's totals, numbering, fetched
+// values and name, which the app page previews and a submission reads.
+func applyTableRules(app *model.WorkspaceApp) {
+	own := map[string]model.WorkspaceTableRules{}
+	for _, r := range app.TableRules {
+		own[r.TableID] = r
+	}
+
+	linesOf := func(lines, parent string) bool { return own[lines].LinesOfTableID == parent && parent != "" }
+
+	for i := range app.Sections {
+		s := &app.Sections[i]
+		table := own[s.TableID]
+		setFieldsFromTable(s, table.Rules.SetFields)
+		s.LinesOfTableID, s.LinesLinkField = table.LinesOfTableID, table.LinesLinkField
+
+		s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, s.AutoNumberPadding = false, "", "", 0
+		if n := table.Rules.AutoNumber; n != nil && n.Field != "" {
+			s.AutoNumberEnabled, s.AutoNumberField, s.AutoNumberPrefix, s.AutoNumberPadding = true, n.Field, n.Prefix, n.Padding
+		}
+
+		s.NameFillSectionID, s.NameFillField = "", ""
+		if n := table.Rules.NameFrom; n != nil && n.Field != "" {
+			s.NameFillSectionID, s.NameFillField = s.ID, n.Field
+		}
+
+		s.AggregationRules = nil
+		for _, t := range table.Rules.Totals {
+			j := slices.IndexFunc(app.Sections, func(src model.WorkspaceAppSection) bool {
+				return src.TableID == t.LinesTableID && src.SectionType == "repeating"
+			})
+			if s.SectionType == "form" && j >= 0 && linesOf(t.LinesTableID, s.TableID) {
+				s.AggregationRules = append(s.AggregationRules, model.AggregationRule{
+					TargetField: t.TargetField, SourceSectionID: app.Sections[j].ID, SourceField: t.SourceField, Op: t.Op,
+				})
+			}
+		}
+
+		fetch := map[string]model.TableFetchRule{}
+		for _, f := range table.Rules.FetchFrom {
+			fetch[f.Field] = f
+		}
+
+		fields := slices.Clone(s.Fields)
+		for j := range fields {
+			r := fetch[fields[j].HeaderName]
+			fields[j].FetchFromField, fields[j].FetchFromCol = r.LinkField, r.Col
+			fields[j].ReadOnly = fields[j].ReadOnly || r.Field != ""
+		}
+
+		s.Fields = fields
+	}
+}
+
+// setFieldsFromTable shows the fields the table's rules set read-only, with
+// the formula the app previews them from.
+func setFieldsFromTable(s *model.WorkspaceAppSection, rules []model.TableSetField) {
+	if len(rules) == 0 {
+		return
+	}
+
+	s.Fields = slices.Clone(s.Fields)
+	for j := range s.Fields {
+		k := slices.IndexFunc(rules, func(r model.TableSetField) bool { return r.Field == s.Fields[j].HeaderName })
+		if k >= 0 {
+			s.Fields[j].ReadOnly = true
+			s.Fields[j].SetFormula = &rules[k].Formula
+		}
+	}
+}
+
 func (a *App) checkTableRulesAccess(ctx context.Context, user model.User, workspaceID, tableID string) *model.AppError {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspaceTable) {
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)

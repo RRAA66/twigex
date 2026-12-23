@@ -741,6 +741,13 @@ them with `settingsStore.isFeatureEnabled("<Name>")`.
 ### Flags
 
 
+App Builder is also Enterprise only. With its flag on, its endpoints and the
+role rule endpoints it added still answer 402 without a licence for workspace
+roles and 501 without the enterprise module (`App.RequireWorkspaceRoles`), and
+its cleanup sweep does nothing. The frontend shows it only when the licence's
+`workspace_roles` feature is on and the enterprise module is present (`EnterpriseModule` in the
+client config).
+
 ### Adding a flag
 
 1. Add a `*bool` field to `model.FeatureFlags`.

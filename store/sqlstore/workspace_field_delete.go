@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 
 	"github.com/twigex/twigex/model"
 )
@@ -209,6 +210,60 @@ func usedByRuleTx(ctx context.Context, tx *sql.Tx, tableID, field string) error 
 	}
 
 	return e
+}
+
+// dropColumnFromAppsTx takes a deleted column out of the apps: the section
+// fields that show it, and the visibility rules that read it.
+func dropColumnFromAppsTx(ctx context.Context, tx *sql.Tx, c tableColumn) error {
+	if _, err := tx.ExecContext(ctx, `DELETE sf FROM workspace_app_section_fields sf
+		JOIN workspace_app_sections s ON s.id = sf.section_id
+		WHERE s.table_id = ? AND sf.header_name = ?`, c.tableID, c.name); err != nil {
+		return err
+	}
+
+	return dropColumnFromVisibilityTx(ctx, tx, c)
+}
+
+// A rule that watched the column is dropped whole, as a form's is: a
+// condition left out would change what the rest of it means.
+func dropColumnFromVisibilityTx(ctx context.Context, tx *sql.Tx, c tableColumn) error {
+	rows, err := tx.QueryContext(ctx, `SELECT sf.id, sf.visibility_rule FROM workspace_app_section_fields sf
+		JOIN workspace_app_sections s ON s.id = sf.section_id
+		WHERE s.table_id = ? AND sf.visibility_rule IS NOT NULL AND sf.visibility_rule <> ''`, c.tableID)
+	if err != nil {
+		return err
+	}
+
+	var watching []string
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			rows.Close()
+			return err
+		}
+
+		var rule model.AppVisibilityRule
+		if json.Unmarshal([]byte(raw), &rule) != nil {
+			continue
+		}
+
+		if rule.TriggerField == c.name || slices.ContainsFunc(rule.Conditions, func(v model.VisibilityCondition) bool { return v.TriggerField == c.name }) {
+			watching = append(watching, id)
+		}
+	}
+
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, id := range watching {
+		if _, err := tx.ExecContext(ctx, `UPDATE workspace_app_section_fields SET visibility_rule = NULL WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // readsFieldRef is whether an expression reads the field as [name], so that

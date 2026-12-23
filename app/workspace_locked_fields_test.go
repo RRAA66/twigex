@@ -4,6 +4,9 @@
 package app
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -43,12 +46,8 @@ func TestCanEditLockedFields(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			role := workspaceRole("member")
-			if c.perTable {
-				role = perTableRole("member")
-			}
-
-			a := accessApp(&fakeAccessWorkspaceStore{memberRoleName: "member", roles: []model.ProjectWorkspaceRole{role}})
+			ws := &fakeAppExportStore{memberRole: "member", perTableRole: c.perTable}
+			a := exportAppTestApp(ws)
 			if c.resolver != nil {
 				a.WorkspaceRoles = c.resolver
 			}
@@ -69,5 +68,26 @@ func TestTheAdminRoleCanAlwaysEditLockedFields(t *testing.T) {
 	a := accessApp(&fakeAccessWorkspaceStore{memberRoleName: admin.Name, roles: []model.ProjectWorkspaceRole{admin}})
 	if !a.canEditLockedFields(model.User{ID: "u1"}, "ws1", "t1") {
 		t.Error("want the admin role allowed to edit locked fields")
+	}
+}
+
+func TestLockedFieldsCannotBeChangedAroundTheGrid(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	ws.lockedTasks = map[string]bool{"own": true}
+	upload := httptest.NewRequest(http.MethodPost, "/", nil)
+
+	checks := map[string]*model.AppError{}
+	checks["delete a file"] = a.DeleteWorkspaceAttachment(context.Background(), "f-own", "ws-a", anna)
+	_, checks["upload a file"] = a.UploadWorkspaceFiles("ws-a", "t-mine", "own", "files", "", anna, upload)
+	_, checks["assign the task"] = a.AddMemberToTask(context.Background(), "ws-a", "t-mine", "own", "anna", "assignee", anna)
+
+	for action, appErr := range checks {
+		if appErr == nil || appErr.ID != "workspace.field_locked" {
+			t.Errorf("%s: got %v, want field_locked", action, appErr)
+		}
+	}
+	if len(ws.deleted) != 0 {
+		t.Errorf("deleted %v, want nothing", ws.deleted)
 	}
 }

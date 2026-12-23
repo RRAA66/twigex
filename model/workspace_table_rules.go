@@ -49,6 +49,18 @@ type WorkspaceTableRules struct {
 	UpdatedAt   int64                `json:"updated_at"`
 }
 
+// AppLinePair is a table an app adds lines to, from a repeating section, and
+// the table its form section adds their parent to.
+type AppLinePair struct {
+	AppID         string
+	WorkspaceID   string
+	TableID       string
+	ParentTableID string
+	// FilledAsForm is set when a form section of some app adds rows to the
+	// table itself, so its rows may be records of their own.
+	FilledAsForm bool
+}
+
 type TableRules struct {
 	Totals     []TableTotalRule `json:"totals,omitempty"`
 	AutoNumber *TableAutoNumber `json:"auto_number,omitempty"`
