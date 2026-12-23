@@ -18,35 +18,26 @@ SPDX-License-Identifier: AGPL-3.0-only
                     v-model="draft.name"
                     type="text"
                     :placeholder="t('projects.automations.name_placeholder')"
-                    class="w-80 rounded-md border-0 py-1.5 text-sm font-semibold text-gray-900 ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600"
+                    :aria-label="t('projects.automations.name')"
+                    class="block w-80 rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
                 />
                 <AutomationStateBadge :state="draft.state || 'draft'" />
             </div>
             <div class="flex items-center gap-2">
-                <button
-                    type="button"
-                    class="rounded-md px-3 py-2 text-sm font-semibold text-gray-900 ring-1 ring-inset ring-gray-300 hover:bg-gray-50"
-                    :disabled="saving"
-                    @click="save"
-                >
+                <BaseButton type="button" variant="secondary" :is-disabled="saving" @click="save">
                     {{
                         draft.state === "on"
                             ? t("projects.automations.save")
                             : t("projects.automations.save_draft")
                     }}
-                </button>
-                <button
-                    type="button"
-                    class="rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
-                    :disabled="saving"
-                    @click="toggleState"
-                >
+                </BaseButton>
+                <BaseButton type="button" :is-disabled="saving" @click="toggleState">
                     {{
                         draft.state === "on"
                             ? t("projects.automations.pause")
                             : t("projects.automations.turn_on")
                     }}
-                </button>
+                </BaseButton>
             </div>
         </div>
 
@@ -63,8 +54,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :class="[
                     tab === item.id
                         ? 'border-indigo-500 text-indigo-600'
-                        : 'border-transparent text-gray-500 hover:text-gray-700 disabled:opacity-40',
-                    'border-b-2 px-1 pb-2 text-sm font-medium',
+                        : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 disabled:opacity-40',
+                    'whitespace-nowrap border-b-2 px-1 pb-3 text-sm font-medium',
                 ]"
                 @click="tab = item.id"
             >
@@ -80,74 +71,57 @@ SPDX-License-Identifier: AGPL-3.0-only
 
         <div v-else class="grid gap-5 xl:grid-cols-3">
             <div class="space-y-5 xl:col-span-2">
-                <section class="rounded-lg p-4 ring-1 ring-gray-200">
-                    <h3 class="text-sm font-semibold text-gray-900">
-                        {{ t("projects.automations.when") }}
-                    </h3>
-                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                        <label class="text-sm text-gray-700">
-                            {{ t("projects.automations.table") }}
-                            <select
-                                v-model="draft.scope_id"
-                                class="mt-1 block w-full rounded-md border-0 py-1.5 text-sm ring-1 ring-inset ring-gray-300"
-                            >
-                                <option v-for="tbl in tables" :key="tbl.id" :value="tbl.id">
-                                    {{ tableTitle(tbl) }}
-                                </option>
-                            </select>
-                        </label>
-                        <label class="text-sm text-gray-700">
-                            {{ t("projects.automations.trigger") }}
-                            <select
-                                v-model="draft.trigger_type"
-                                class="mt-1 block w-full rounded-md border-0 py-1.5 text-sm ring-1 ring-inset ring-gray-300"
-                            >
-                                <option value="row.created">
-                                    {{ t("projects.automations.trigger_created") }}
-                                </option>
-                                <option value="row.field_changed">
-                                    {{ t("projects.automations.trigger_field_changed") }}
-                                </option>
-                            </select>
-                        </label>
+                <SectionCard :title="t('projects.automations.when')">
+                    <div class="grid gap-4 p-4 sm:grid-cols-2">
+                        <BaseSelect
+                            v-model="draft.scope_id"
+                            :options="tableOptions"
+                            :label="t('projects.automations.table')"
+                        />
+                        <BaseSelect
+                            v-model="draft.trigger_type"
+                            :options="triggerOptions"
+                            :label="t('projects.automations.trigger')"
+                        />
                     </div>
                     <div
                         v-if="draft.trigger_type === 'row.field_changed'"
-                        class="mt-3 grid gap-3 sm:grid-cols-2"
+                        class="grid gap-4 px-4 pb-4 sm:grid-cols-2"
                     >
-                        <label class="text-sm text-gray-700">
-                            {{ t("projects.automations.field") }}
-                            <select
-                                v-model="draft.trigger_config.field"
-                                class="mt-1 block w-full rounded-md border-0 py-1.5 text-sm ring-1 ring-inset ring-gray-300"
-                                @change="draft.trigger_config.to = []"
+                        <BaseSelect
+                            :model-value="draft.trigger_config.field"
+                            :options="fieldOptions"
+                            :label="t('projects.automations.field')"
+                            @update:model-value="setTriggerField"
+                        />
+                        <div>
+                            <label
+                                :for="`${id}-to`"
+                                class="block text-sm font-medium leading-6 text-gray-900"
                             >
-                                <option v-for="h in headers" :key="h.name" :value="h.name">
-                                    {{ fieldLabel(h) }}
-                                </option>
-                            </select>
-                        </label>
-                        <div class="text-sm text-gray-700">
-                            {{ t("projects.automations.changes_to") }}
-                            <div v-if="valueOptions.length" class="mt-1 flex flex-wrap gap-2">
+                                {{ t("projects.automations.changes_to") }}
+                            </label>
+                            <div v-if="valueOptions.length" class="mt-2 flex flex-wrap gap-2">
                                 <label
                                     v-for="option in valueOptions"
                                     :key="option.id"
-                                    class="inline-flex items-center gap-1 rounded-md px-2 py-1 ring-1 ring-gray-300"
+                                    class="inline-flex items-center gap-2 rounded-md px-2 py-1 text-sm text-gray-700 ring-1 ring-inset ring-gray-300"
                                 >
                                     <input
                                         v-model="draft.trigger_config.to"
                                         type="checkbox"
                                         :value="option.id"
+                                        class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
                                     />
                                     {{ option.name }}
                                 </label>
                             </div>
                             <input
                                 v-else
+                                :id="`${id}-to`"
                                 :value="(draft.trigger_config.to || []).join(', ')"
                                 type="text"
-                                class="mt-1 block w-full rounded-md border-0 py-1.5 text-sm ring-1 ring-inset ring-gray-300"
+                                class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
                                 @change="setTypedValues($event.target.value)"
                             />
                         </div>
@@ -155,16 +129,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                             {{ t("projects.automations.changes_to_help") }}
                         </p>
                     </div>
-                </section>
+                </SectionCard>
 
-                <section class="rounded-lg p-4 ring-1 ring-gray-200">
-                    <h3 class="text-sm font-semibold text-gray-900">
-                        {{ t("projects.automations.if") }}
-                    </h3>
-                    <p class="mt-1 text-xs text-gray-500">
-                        {{ t("projects.automations.if_help") }}
-                    </p>
-                    <div class="mt-3">
+                <SectionCard
+                    :title="t('projects.automations.if')"
+                    :description="t('projects.automations.if_help')"
+                >
+                    <div class="p-4">
                         <FilterBuilder
                             v-if="filterReady"
                             :key="filterKey"
@@ -172,28 +143,31 @@ SPDX-License-Identifier: AGPL-3.0-only
                             @change="draft.conditions = $event"
                         />
                     </div>
-                </section>
+                </SectionCard>
 
-                <section class="rounded-lg p-4 ring-1 ring-gray-200">
-                    <h3 class="text-sm font-semibold text-gray-900">
-                        {{ t("projects.automations.then") }}
-                    </h3>
-                    <p class="mt-1 text-sm text-gray-700">
-                        {{ t("projects.automations.action_chat") }}
-                    </p>
-                    <div class="relative mt-3 max-w-md text-sm text-gray-700">
-                        {{ t("projects.automations.channel") }}
+                <SectionCard
+                    :title="t('projects.automations.then')"
+                    :description="t('projects.automations.action_chat')"
+                >
+                    <div class="relative max-w-md px-4 pt-4">
+                        <label
+                            :for="`${id}-channel`"
+                            class="block text-sm font-medium leading-6 text-gray-900"
+                        >
+                            {{ t("projects.automations.channel") }}
+                        </label>
                         <input
+                            :id="`${id}-channel`"
                             v-model="channelQuery"
                             type="text"
                             :placeholder="t('projects.automations.channel_search')"
-                            class="mt-1 block w-full rounded-md border-0 py-1.5 text-sm ring-1 ring-inset ring-gray-300"
+                            class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
                             @focus="channelsOpen = true"
                             @input="searchChannels"
                         />
                         <ul
                             v-if="channelsOpen && channelResults.length"
-                            class="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md bg-white py-1 shadow-lg ring-1 ring-black/5"
+                            class="absolute z-10 mt-1 max-h-48 w-full overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black/5"
                         >
                             <li v-for="ch in channelResults" :key="ch.id">
                                 <button
@@ -206,19 +180,24 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </li>
                         </ul>
                     </div>
-                    <div class="mt-4">
+                    <div class="p-4">
                         <div class="flex items-center justify-between">
-                            <span class="text-sm text-gray-700">
+                            <label
+                                :for="`${id}-message`"
+                                class="block text-sm font-medium leading-6 text-gray-900"
+                            >
                                 {{ t("projects.automations.message") }}
-                            </span>
+                            </label>
                             <div class="relative">
-                                <button
+                                <BaseButton
                                     type="button"
-                                    class="rounded-md px-2 py-1 text-xs font-medium text-indigo-600 ring-1 ring-inset ring-indigo-200 hover:bg-indigo-50"
+                                    size="small"
+                                    variant="soft"
+                                    :prepend-icon="PlusIcon"
                                     @click="insertOpen = !insertOpen"
                                 >
-                                    + {{ t("projects.automations.insert_field") }}
-                                </button>
+                                    {{ t("projects.automations.insert_field") }}
+                                </BaseButton>
                                 <ul
                                     v-if="insertOpen"
                                     class="absolute right-0 z-10 mt-1 max-h-64 w-56 overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black/5"
@@ -236,117 +215,135 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </div>
                         </div>
                         <textarea
+                            :id="`${id}-message`"
                             ref="messageInput"
                             v-model="message"
                             rows="4"
-                            class="mt-1 block w-full rounded-md border-0 py-1.5 font-mono text-sm ring-1 ring-inset ring-gray-300"
+                            class="mt-2 font-mono block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
                         />
                         <p class="mt-1 text-xs text-gray-500">
                             {{ t("projects.automations.message_help") }}
                         </p>
                     </div>
-                </section>
+                </SectionCard>
             </div>
 
-            <section class="h-fit space-y-3 rounded-lg p-4 ring-1 ring-gray-200">
-                <h3 class="text-sm font-semibold text-gray-900">
-                    {{ t("projects.automations.test") }}
-                </h3>
-                <p class="text-xs text-gray-500">{{ t("projects.automations.test_help") }}</p>
-                <input
-                    v-model="rowQuery"
-                    type="text"
-                    :placeholder="t('projects.automations.row_search')"
-                    class="block w-full rounded-md border-0 py-1.5 text-sm ring-1 ring-inset ring-gray-300"
-                    @input="searchRows"
-                />
-                <ul
-                    v-if="rowResults.length"
-                    class="max-h-40 overflow-auto rounded-md ring-1 ring-gray-200"
-                >
-                    <li v-for="row in rowResults" :key="row.id">
-                        <button
-                            type="button"
-                            :class="[
-                                testRow?.id === row.id ? 'bg-indigo-50 font-medium' : '',
-                                'block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100',
-                            ]"
-                            @click="testRow = row"
-                        >
-                            {{ row.name }}
-                        </button>
-                    </li>
-                </ul>
-                <button
-                    type="button"
-                    class="w-full rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 ring-1 ring-inset ring-gray-300 hover:bg-gray-50 disabled:opacity-40"
-                    :disabled="!testRow || testing"
-                    @click="runTest"
-                >
-                    {{ t("projects.automations.run_test") }}
-                </button>
-                <div v-if="testResult" class="space-y-3 text-sm">
-                    <p :class="testResult.conditions_met ? 'text-green-700' : 'text-yellow-800'">
-                        {{
-                            testResult.conditions_met
-                                ? t("projects.automations.conditions_met")
-                                : t("projects.automations.conditions_not_met")
-                        }}
-                    </p>
-                    <div v-if="testResult.message">
-                        <p class="text-xs font-medium text-gray-500">
-                            {{ t("projects.automations.preview") }}
-                        </p>
-                        <div class="mt-1 rounded-md bg-gray-50 p-3 ring-1 ring-gray-200">
-                            <span
-                                class="inline-flex rounded-md bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-700"
-                            >
-                                {{ t("channels.message.automation") }}
-                            </span>
-                            <div class="prose chat-markdown mt-1 break-all text-sm text-gray-700">
-                                <MessageContent :text="testResult.message" />
-                            </div>
-                        </div>
-                    </div>
-                    <p v-if="testResult.error" class="text-red-700">{{ testResult.error }}</p>
-                    <div
-                        :class="[
-                            testResult.blocked.length
-                                ? 'bg-red-50 text-red-800 ring-red-200'
-                                : 'bg-green-50 text-green-800 ring-green-200',
-                            'rounded-md p-3 ring-1',
-                        ]"
+            <SectionCard
+                class="h-fit"
+                :title="t('projects.automations.test')"
+                :description="t('projects.automations.test_help')"
+            >
+                <div class="space-y-3 p-4">
+                    <input
+                        v-model="rowQuery"
+                        type="text"
+                        :placeholder="t('projects.automations.row_search')"
+                        :aria-label="t('projects.automations.row_search')"
+                        class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                        @input="searchRows"
+                    />
+                    <ul
+                        v-if="rowResults.length"
+                        class="max-h-40 overflow-auto rounded-md ring-1 ring-gray-200"
                     >
-                        <p class="font-medium">{{ t("projects.automations.leak_check") }}</p>
-                        <p v-if="!testResult.blocked.length">
+                        <li v-for="row in rowResults" :key="row.id">
+                            <button
+                                type="button"
+                                :class="[
+                                    testRow?.id === row.id ? 'bg-indigo-50 font-medium' : '',
+                                    'block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100',
+                                ]"
+                                @click="testRow = row"
+                            >
+                                {{ row.name }}
+                            </button>
+                        </li>
+                    </ul>
+                    <BaseButton
+                        type="button"
+                        variant="secondary"
+                        class="w-full"
+                        :is-disabled="!testRow"
+                        :is-loading="testing"
+                        @click="runTest"
+                    >
+                        {{ t("projects.automations.run_test") }}
+                    </BaseButton>
+                    <div v-if="testResult" class="space-y-3 text-sm">
+                        <p
+                            :class="
+                                testResult.conditions_met ? 'text-green-700' : 'text-yellow-800'
+                            "
+                        >
                             {{
-                                t("projects.automations.leak_ok", {
-                                    count: testResult.members_checked,
-                                })
+                                testResult.conditions_met
+                                    ? t("projects.automations.conditions_met")
+                                    : t("projects.automations.conditions_not_met")
                             }}
                         </p>
-                        <template v-else>
-                            <p>
+                        <div v-if="testResult.message">
+                            <p class="text-xs font-medium text-gray-500">
+                                {{ t("projects.automations.preview") }}
+                            </p>
+                            <div class="mt-1 rounded-md bg-gray-50 p-3 ring-1 ring-gray-200">
+                                <span
+                                    class="inline-flex rounded-md bg-purple-100 px-2 py-0.5 text-xs font-medium text-purple-700"
+                                >
+                                    {{ t("channels.message.automation") }}
+                                </span>
+                                <div
+                                    class="prose chat-markdown mt-1 break-all text-sm text-gray-700"
+                                >
+                                    <MessageContent :text="testResult.message" />
+                                </div>
+                            </div>
+                        </div>
+                        <p v-if="testResult.error" class="text-red-700">{{ testResult.error }}</p>
+                        <div
+                            :class="[
+                                testResult.blocked.length
+                                    ? 'bg-red-50 text-red-800 ring-red-200'
+                                    : 'bg-green-50 text-green-800 ring-green-200',
+                                'rounded-md p-3 ring-1',
+                            ]"
+                        >
+                            <p class="font-medium">{{ t("projects.automations.leak_check") }}</p>
+                            <p v-if="!testResult.blocked.length">
                                 {{
-                                    t("projects.automations.leak_blocked", {
-                                        count: testResult.blocked.length,
+                                    t("projects.automations.leak_ok", {
+                                        count: testResult.members_checked,
                                     })
                                 }}
                             </p>
-                            <ul class="mt-1 list-disc pl-5">
-                                <li v-for="name in testResult.blocked" :key="name">{{ name }}</li>
-                            </ul>
-                        </template>
+                            <template v-else>
+                                <p>
+                                    {{
+                                        t("projects.automations.leak_blocked", {
+                                            count: testResult.blocked.length,
+                                        })
+                                    }}
+                                </p>
+                                <ul class="mt-1 list-disc pl-5">
+                                    <li v-for="name in testResult.blocked" :key="name">
+                                        {{ name }}
+                                    </li>
+                                </ul>
+                            </template>
+                        </div>
                     </div>
                 </div>
-            </section>
+            </SectionCard>
         </div>
     </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from "vue";
+import { PlusIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
+import BaseButton from "@/components/BaseButton.vue";
+import BaseSelect from "@/components/BaseSelect.vue";
+import SectionCard from "@/components/SectionCard.vue";
 import FilterBuilder from "@/components/Projects/Filters/FilterBuilder.vue";
 import MessageContent from "@/components/Chat/Messages/MessageContent.vue";
 import automationService from "@/services/automationService";
@@ -370,6 +367,7 @@ const props = defineProps({
 
 const emit = defineEmits(["close", "saved"]);
 const workspaceStore = useWorkspaceStore();
+const id = useId();
 
 const draft = reactive(JSON.parse(JSON.stringify(props.automation)));
 
@@ -410,6 +408,19 @@ const table = computed(() => props.tables.find((tbl) => tbl.id === draft.scope_i
 const headers = computed(() => (table.value?.headers || []).filter((h) => h.name !== "id"));
 const action = computed(() => draft.actions[0].config);
 
+const tableOptions = computed(() =>
+    props.tables.map((tbl) => ({ value: tbl.id, label: tableTitle(tbl) })),
+);
+
+const triggerOptions = computed(() => [
+    { value: "row.created", label: t.value("projects.automations.trigger_created") },
+    { value: "row.field_changed", label: t.value("projects.automations.trigger_field_changed") },
+]);
+
+const fieldOptions = computed(() =>
+    headers.value.map((h) => ({ value: h.name, label: fieldLabel(h) })),
+);
+
 const triggerHeader = computed(() =>
     headers.value.find((h) => h.name === draft.trigger_config.field),
 );
@@ -431,6 +442,13 @@ function tableTitle(tbl) {
     return tbl.display_name?.Valid && tbl.display_name.String?.trim()
         ? tbl.display_name.String
         : tbl.name;
+}
+
+function setTriggerField(field) {
+    if (field === draft.trigger_config.field) return;
+
+    draft.trigger_config.field = field;
+    draft.trigger_config.to = [];
 }
 
 function setTypedValues(text) {
