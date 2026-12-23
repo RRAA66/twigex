@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"sync"
 	"testing"
@@ -362,5 +363,41 @@ func TestCleanupKeepsRecentAndFailedRuns(t *testing.T) {
 
 	if !kept["new-done"] || kept["old-done"] || !kept["old-failed"] || kept["ancient-failed"] {
 		t.Errorf("kept %v, want new-done and old-failed only", kept)
+	}
+}
+
+func TestManageAutomationsIsGivenToEveryAdminRoleOnce(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_roles")
+
+	for _, r := range []struct {
+		id, name    string
+		permissions sql.NullString
+	}{
+		{"r-admin", "admin", sql.NullString{String: "views_grid update_workspace", Valid: true}},
+		{"r-null", "admin", sql.NullString{}},
+		{"r-has", "admin", sql.NullString{String: "manage_automations views_grid", Valid: true}},
+		{"r-user", "user", sql.NullString{String: "views_grid", Valid: true}},
+	} {
+		mustExec(t, `INSERT INTO workspace_roles (id, workspace_id, name, permissions) VALUES (?, 'w1', ?, ?)`, r.id, r.name, r.permissions)
+	}
+
+	runMigrationFile(t, "122_add_manage_automations.up.sql")
+	runMigrationFile(t, "122_add_manage_automations.up.sql")
+
+	for id, want := range map[string]string{
+		"r-admin": "views_grid update_workspace manage_automations",
+		"r-null":  "manage_automations",
+		"r-has":   "manage_automations views_grid",
+		"r-user":  "views_grid",
+	} {
+		var got sql.NullString
+		if err := testDB.QueryRow("SELECT permissions FROM workspace_roles WHERE id = ?", id).Scan(&got); err != nil {
+			t.Fatalf("read %s: %v", id, err)
+		}
+
+		if got.String != want {
+			t.Errorf("%s permissions = %q, want %q", id, got.String, want)
+		}
 	}
 }

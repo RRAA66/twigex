@@ -2761,7 +2761,7 @@
   },
   {
     "id": "automation.forbidden",
-    "translation": "Automatyzacjami mogą zarządzać tylko administratorzy obszaru roboczego."
+    "translation": "Nie możesz zarządzać automatyzacjami w tej przestrzeni. Poproś administratora o uprawnienie „Zarządzaj automatyzacjami”."
   },
   {
     "id": "automation.not_found",

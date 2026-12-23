@@ -2745,6 +2745,7 @@
     "projects.create_role.delete_app.label": "Қолданбаны жою",
     "projects.create_role.delete_app.description": "Пайдаланушыға Қолданба құрастырушы қолданбаларын жоюға рұқсат етіледі.",
     "projects.create_role.section.apps": "Қолданбалар",
+    "projects.create_role.section.automations": "Автоматтандырулар",
     "projects.create_role.per_table.create_without_view_hint": "Тапсырмаларды қараусыз Тапсырма жасау: рөл бұл кестеге тек қолданбалар арқылы қоса алады және оны тор көрінісінде көрмейді.",
     "projects.create_role.row_rules.title": "Жол ережелері",
     "projects.create_role.row_rules.description": "Кестені таңдалған жазбалармен байланысқан жолдармен шектеңіз, мысалы Клиенті Acme болатын жолдар ғана. Рөл кестелерінің ережелері қосылады.",
@@ -3510,5 +3511,7 @@
     "projects.automations.test_sent": "Тест хабары #{channel} арнасына жарияланды.",
     "projects.automations.test_not_sent": "Жарияланбады: арнадағы біреу бұл жолды көре алмайды.",
     "projects.automations.open_channel": "#{channel} ашу",
-    "projects.automations.status_test": "Тест"
+    "projects.automations.status_test": "Тест",
+    "projects.create_role.manage_automations.label": "Автоматтандыруларды басқару",
+    "projects.create_role.manage_automations.description": "Пайдаланушыға автоматтандыруларды жасауға, өңдеуге, қосуға, қабылдап алуға және жоюға рұқсат етіледі. Автоматтандырулар иесінің атынан жариялайды."
 }

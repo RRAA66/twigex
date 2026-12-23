@@ -2821,7 +2821,7 @@
   },
   {
     "id": "automation.forbidden",
-    "translation": "Only workspace admins can manage automations."
+    "translation": "You may not manage automations in this workspace. Ask a workspace admin for the Manage automations permission."
   },
   {
     "id": "automation.not_found",

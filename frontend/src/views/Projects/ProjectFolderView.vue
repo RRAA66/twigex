@@ -72,7 +72,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             @move="movingItem = $event"
                             @edit="itemActions?.rename($event)"
                             :can-automate="
-                                !item.isFolder && rolesStore.hasPermission('update_workspace')
+                                !item.isFolder && rolesStore.hasPermission('manage_automations')
                             "
                             @rules="itemActions?.openRules($event)"
                             @automations="openAutomations"

@@ -123,12 +123,16 @@ const canEdit = computed(
         (workspace.value?.user_permissions || []).includes("update_workspace"),
 );
 
+const canAutomate = computed(() =>
+    (workspace.value?.user_permissions || []).includes("manage_automations"),
+);
+
 const tabs = computed(() => [
     ...(canEdit.value
         ? [{ id: "general", label: t.value("projects.workspace_settings.general") }]
         : []),
     { id: "members", label: t.value("projects.workspace_settings.members") },
-    ...(canEdit.value
+    ...(canAutomate.value
         ? [{ id: "automations", label: t.value("projects.workspace_settings.automations") }]
         : []),
 ]);

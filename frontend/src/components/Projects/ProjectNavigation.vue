@@ -79,8 +79,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <button
                                         v-if="
                                             workspace.can_delete ||
-                                            (workspace.user_permissions || []).includes(
-                                                'update_workspace',
+                                            (workspace.user_permissions || []).some((p) =>
+                                                ['update_workspace', 'manage_automations'].includes(
+                                                    p,
+                                                ),
                                             )
                                         "
                                         @click.stop="togglePopover($event, workspace)"

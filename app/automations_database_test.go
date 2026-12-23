@@ -348,14 +348,22 @@ func TestARunToAnArchivedChannelFailsAtOnce(t *testing.T) {
 	}
 }
 
-func TestOnlyWorkspaceAdminsManageAutomations(t *testing.T) {
+func TestOnlyMembersWhoMayManageAutomationsManageThem(t *testing.T) {
 	s := newAutomationScene(t)
 
 	if _, appErr := s.a.ListAutomations(context.Background(), s.ws, "", 0, 10, s.clerk); appErr == nil || appErr.ID != "automation.forbidden" {
-		t.Errorf("clerk listing automations: %v, want automation.forbidden", appErr)
+		t.Errorf("clerk without the permission listing automations: %v, want automation.forbidden", appErr)
 	}
 
 	if _, appErr := s.a.ListAutomations(context.Background(), s.ws, "", 0, 10, s.boss); appErr != nil {
-		t.Errorf("boss listing automations: %v", appErr)
+		t.Errorf("admin listing automations: %v", appErr)
+	}
+
+	if _, err := s.db.Exec(`UPDATE workspace_roles SET permissions = CONCAT(permissions, ' manage_automations') WHERE workspace_id = ? AND name = 'clerk'`, s.ws); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, appErr := s.a.ListAutomations(context.Background(), s.ws, "", 0, 10, s.clerk); appErr != nil {
+		t.Errorf("clerk with the permission listing automations: %v", appErr)
 	}
 }

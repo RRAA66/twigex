@@ -2761,7 +2761,7 @@
   },
   {
     "id": "automation.forbidden",
-    "translation": "Automatizācijas var pārvaldīt tikai darbvietas administratori."
+    "translation": "Jūs nevarat pārvaldīt automatizācijas šajā darbvietā. Lūdziet darbvietas administratoram atļauju “Pārvaldīt automatizācijas”."
   },
   {
     "id": "automation.not_found",

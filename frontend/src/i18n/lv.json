@@ -2745,6 +2745,7 @@
     "projects.create_role.delete_app.label": "Dzēst lietotni",
     "projects.create_role.delete_app.description": "Lietotājam ir atļauts dzēst Lietotņu veidotāja lietotnes.",
     "projects.create_role.section.apps": "Lietotnes",
+    "projects.create_role.section.automations": "Automatizācijas",
     "projects.create_role.per_table.create_without_view_hint": "Izveidot uzdevumu bez Skatīt uzdevumus: loma var pievienot šai tabulai tikai caur lietotnēm un neredz to režģa skatā.",
     "projects.create_role.row_rules.title": "Rindu noteikumi",
     "projects.create_role.row_rules.description": "Ierobežojiet tabulu līdz rindām, kas saistītas ar izvēlētiem ierakstiem, piemēram, tikai rindām, kuru Klients ir Acme. Lomas tabulu noteikumi summējas.",
@@ -3510,5 +3511,7 @@
     "projects.automations.test_sent": "Testa ziņa publicēta kanālā #{channel}.",
     "projects.automations.test_not_sent": "Nav publicēts: kāds kanālā nevar redzēt šo rindu.",
     "projects.automations.open_channel": "Atvērt #{channel}",
-    "projects.automations.status_test": "Tests"
+    "projects.automations.status_test": "Tests",
+    "projects.create_role.manage_automations.label": "Pārvaldīt automatizācijas",
+    "projects.create_role.manage_automations.description": "Lietotājam ir atļauts izveidot, labot, ieslēgt, pārņemt un dzēst automatizācijas. Automatizācijas publicē sava īpašnieka vārdā."
 }

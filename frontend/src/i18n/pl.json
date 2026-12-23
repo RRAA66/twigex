@@ -2745,6 +2745,7 @@
     "projects.create_role.delete_app.label": "Usuwanie aplikacji",
     "projects.create_role.delete_app.description": "Użytkownik może usuwać aplikacje Kreatora aplikacji.",
     "projects.create_role.section.apps": "Aplikacje",
+    "projects.create_role.section.automations": "Automatyzacje",
     "projects.create_role.per_table.create_without_view_hint": "Tworzenie zadania bez Wyświetlania zadań: rola może dodawać do tej tabeli tylko przez aplikacje i nie widzi jej w widoku siatki.",
     "projects.create_role.row_rules.title": "Reguły wierszy",
     "projects.create_role.row_rules.description": "Ogranicz tabelę do wierszy powiązanych z wybranymi rekordami, np. tylko wierszy, których Klient to Acme. Reguły tabel roli sumują się.",
@@ -3510,5 +3511,7 @@
     "projects.automations.test_sent": "Wiadomość testowa opublikowana w #{channel}.",
     "projects.automations.test_not_sent": "Nie opublikowano: ktoś na kanale nie widzi tego wiersza.",
     "projects.automations.open_channel": "Otwórz #{channel}",
-    "projects.automations.status_test": "Test"
+    "projects.automations.status_test": "Test",
+    "projects.create_role.manage_automations.label": "Zarządzaj automatyzacjami",
+    "projects.create_role.manage_automations.description": "Użytkownik może tworzyć, edytować, włączać, przejmować i usuwać automatyzacje. Automatyzacje publikują jako ich właściciel."
 }

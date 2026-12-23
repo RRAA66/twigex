@@ -2745,6 +2745,7 @@
     "projects.create_role.delete_app.label": "Delete App",
     "projects.create_role.delete_app.description": "User is allowed to delete App Builder apps.",
     "projects.create_role.section.apps": "Apps",
+    "projects.create_role.section.automations": "Automations",
     "projects.create_role.per_table.create_without_view_hint": "Create Task without View Tasks: the role can add to that table only through apps, and does not see it in Grid.",
     "projects.create_role.row_rules.title": "Row rules",
     "projects.create_role.row_rules.description": "Limit a table to the rows linked to chosen records, for example only the rows whose Client is Acme. Rules of a role's tables add up.",
@@ -3510,5 +3511,7 @@
     "projects.automations.test_sent": "Test message posted to #{channel}.",
     "projects.automations.test_not_sent": "Not posted: someone in the channel cannot see this row.",
     "projects.automations.open_channel": "Open #{channel}",
-    "projects.automations.status_test": "Test"
+    "projects.automations.status_test": "Test",
+    "projects.create_role.manage_automations.label": "Manage automations",
+    "projects.create_role.manage_automations.description": "User is allowed to create, edit, turn on, take over and delete automations. Automations post as their owner."
 }

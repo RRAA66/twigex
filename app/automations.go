@@ -21,7 +21,7 @@ import (
 const automationPageLimit = 100
 
 func (a *App) canManageAutomations(user model.User, workspaceID string) *model.AppError {
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspace) {
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionManageAutomations) {
 		return model.NewAppError("automation.forbidden", http.StatusForbidden)
 	}
 
