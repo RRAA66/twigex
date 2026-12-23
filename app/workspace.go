@@ -4890,6 +4890,12 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 		return nil, model.NewAppError("workspace.field_type_invalid", http.StatusBadRequest)
 	}
 
+	// The UI always sends it; a request written by hand may not, and the
+	// field would be stored with no type.
+	if selectedType == "" {
+		selectedType = fieldType
+	}
+
 	switch selectedType {
 	case "", "single select", "text", "assignee", "link", "calculations", "master link", "url", "file", "bool", "number", "date", "decimal":
 	default:

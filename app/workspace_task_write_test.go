@@ -394,6 +394,18 @@ func TestANewFieldCannotReachOtherTables(t *testing.T) {
 	}
 }
 
+func TestANewFieldWithoutASelectedTypeIsStoredWithItsFieldType(t *testing.T) {
+	a, ws := taskWriteApp()
+	if _, appErr := a.CreateWorkspaceTableField(context.Background(), "ws", "t-a", "text", "", workspaceAdmin,
+		"", false, "Notes", "", "", nil); appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if ws.field == nil || ws.field.SelectedType != "text" {
+		t.Errorf("field stored as %+v, want type text", ws.field)
+	}
+}
+
 func TestOnlyALinkFieldKeepsTheTableItPointsAt(t *testing.T) {
 	admin := workspaceAdmin
 
