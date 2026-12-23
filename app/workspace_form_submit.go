@@ -373,14 +373,7 @@ func (a *App) requireFormSubmissionsAccess(ctx context.Context, user model.User,
 	return nil
 }
 
-// GetFormSubmissions lists a page of who submitted a form, newest first,
-// with the row each made as the grid would show it now. Rows are table data,
-// so it asks for reading the table as well as what reading the form asks for.
-func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, formID string, page int, user model.User) (*model.FormSubmissionsPage, *model.AppError) {
-	if !a.Server.License.HasForms() {
-		return nil, model.NewAppError("license.feature_unavailable", http.StatusPaymentRequired)
-	}
-
+func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, formID string, filter model.FormSubmissionsFilter, page int, user model.User) (*model.FormSubmissionsPage, *model.AppError) {
 	if page < 1 {
 		page = 1
 	}
@@ -388,11 +381,7 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	if appErr := a.requireFormSubmissionsAccess(ctx, user, workspaceID, tableID); appErr != nil {
-		return nil, appErr
-	}
-
-	form, appErr := a.getTableForm(ctx, workspaceID, tableID, formID, user)
+	form, appErr := a.submissionsForm(ctx, workspaceID, tableID, formID, user)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -411,7 +400,8 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 
 	// The grid leaves out rows an assigned-only user may not see, so their
 	// submissions are left out too rather than shown without their answers.
-	filter := model.FormSubmissionsFilter{TableName: tableName, Access: a.assignedOnlyFilter(user, workspaceID, tableID)}
+	filter.TableName = tableName
+	filter.Access = a.assignedOnlyFilter(user, workspaceID, tableID)
 
 	submissions, err := a.Store.Workspace.GetFormSubmissions(ctx, formID, filter, submissionsPageSize, (page-1)*submissionsPageSize)
 	if err != nil {
@@ -450,6 +440,18 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 	}
 
 	return result, nil
+}
+
+func (a *App) submissionsForm(ctx context.Context, workspaceID, tableID, formID string, user model.User) (*model.WorkspaceFormWithFields, *model.AppError) {
+	if !a.Server.License.HasForms() {
+		return nil, model.NewAppError("license.feature_unavailable", http.StatusPaymentRequired)
+	}
+
+	if appErr := a.requireFormSubmissionsAccess(ctx, user, workspaceID, tableID); appErr != nil {
+		return nil, appErr
+	}
+
+	return a.getTableForm(ctx, workspaceID, tableID, formID, user)
 }
 
 func (a *App) nameSubmitters(submissions []model.WorkspaceFormSubmission) error {

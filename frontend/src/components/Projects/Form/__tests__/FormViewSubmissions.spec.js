@@ -9,6 +9,7 @@ import FormViewSubmissions from "@/components/Projects/Form/FormViewSubmissions.
 import formService from "@/services/formService";
 import workspaceService from "@/services/workspaceService";
 import { onProjectChange } from "@/js/websocket";
+import { useUserStore } from "@/store/user";
 
 const openTask = vi.fn();
 
@@ -62,6 +63,7 @@ describe("FormViewSubmissions", () => {
 
     beforeEach(() => {
         setActivePinia(createPinia());
+        useUserStore().setUser({ id: "me", timezone: { manualTimezone: "UTC" } });
         vi.clearAllMocks();
     });
 
@@ -143,7 +145,88 @@ describe("FormViewSubmissions", () => {
         w.findComponent({ name: "DataTable" }).vm.$emit("update:currentPage", 2);
         await flushPromises();
 
-        expect(formService.getSubmissions).toHaveBeenLastCalledWith("w1", "t1", "f1", 2);
+        expect(formService.getSubmissions).toHaveBeenLastCalledWith("w1", "t1", "f1", { page: 2 });
+    });
+
+    it("lists only the submissions sent on the days picked", async () => {
+        respond([]);
+        w = await mountList();
+
+        const [from, to] = w.findAllComponents({ name: "DatePickerField" });
+
+        from.vm.$emit("update:modelValue", "2026-11-03");
+        to.vm.$emit("update:modelValue", "2026-11-04");
+        await flushPromises();
+
+        expect(formService.getSubmissions).toHaveBeenLastCalledWith("w1", "t1", "f1", {
+            page: 1,
+            from: Date.UTC(2026, 10, 3) / 1000,
+            to: Date.UTC(2026, 10, 5) / 1000,
+        });
+    });
+
+    it("warns about a From day after the To day and lists nothing for it", async () => {
+        respond([submission("s1", { name: "A" })]);
+        w = await mountList();
+        formService.getSubmissions.mockClear();
+
+        const [from, to] = w.findAllComponents({ name: "DatePickerField" });
+
+        from.vm.$emit("update:modelValue", "2026-11-05");
+        to.vm.$emit("update:modelValue", "2026-11-04");
+        await flushPromises();
+
+        expect(formService.getSubmissions).not.toHaveBeenCalled();
+        expect(w.find("[role='alert']").text()).toBe(
+            "The From day is after the To day. Pick a From day on or before it.",
+        );
+        expect(w.text()).toContain("No submissions in this date range");
+        expect(w.findComponent({ name: "DataTable" }).props("items")).toEqual([]);
+
+        const exportButton = w.findAll("button").find((b) => b.text() === "Export CSV");
+
+        expect(exportButton.attributes("disabled")).toBeDefined();
+    });
+
+    it("says no submission was sent in the days picked", async () => {
+        respond([]);
+        w = await mountList();
+
+        w.findAllComponents({ name: "DatePickerField" })[0].vm.$emit(
+            "update:modelValue",
+            "2026-11-03",
+        );
+        await flushPromises();
+
+        expect(w.text()).toContain("No submissions in this date range");
+    });
+
+    it("downloads the submissions of the days picked as a CSV", async () => {
+        respond([]);
+        w = await mountList();
+
+        w.findComponent({ name: "DatePickerField" }).vm.$emit("update:modelValue", "2026-11-03");
+        await flushPromises();
+
+        const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+        await w
+            .findAll("button")
+            .find((b) => b.text() === "Export CSV")
+            .trigger("click");
+
+        const href = new URL(click.mock.contexts[0].href);
+
+        expect(href.pathname).toBe("/api/workspaces/w1/table/t1/forms/f1/submissions/export");
+        expect(href.searchParams.get("from")).toBe(String(Date.UTC(2026, 10, 3) / 1000));
+        expect(href.searchParams.get("tz")).toBe("UTC");
+        expect(JSON.parse(href.searchParams.get("labels"))).toEqual({
+            submitted_by: "Submitted by",
+            submitted_at: "Date",
+            "field:name": "Title",
+            "field:status": "Status",
+        });
+        click.mockRestore();
     });
 
     it("reloads when a row of its table changes", async () => {

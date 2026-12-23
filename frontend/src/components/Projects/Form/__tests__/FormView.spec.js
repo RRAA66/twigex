@@ -178,7 +178,7 @@ describe("FormView", () => {
             user: { permissions: ["views_form", "views_grid", "create_task"] },
         });
 
-        expect(formService.getSubmissions).toHaveBeenCalledWith("w1", "t1", "f1", 1);
+        expect(formService.getSubmissions).toHaveBeenCalledWith("w1", "t1", "f1", { page: 1 });
         expect(w.text()).toContain("You can view this form but not edit it.");
         expect(w.text()).not.toContain("You need permission to edit views");
         expect(w.text()).toContain("see below what was sent");
@@ -452,7 +452,7 @@ describe("FormView", () => {
             await tab(w, "Submissions").trigger("click");
             await flushPromises();
 
-            expect(formService.getSubmissions).toHaveBeenCalledWith("w1", "t1", "f1", 1);
+            expect(formService.getSubmissions).toHaveBeenCalledWith("w1", "t1", "f1", { page: 1 });
             expect(w.text()).toContain("Ann Lee");
             expect(w.text()).toContain("Title");
             expect(w.text()).toContain("Repair the roof");

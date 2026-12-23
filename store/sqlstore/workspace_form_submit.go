@@ -167,6 +167,16 @@ func (w *workspaceRepository) submissionsWhere(ctx context.Context, formID strin
 	where := "s.form_id = ?"
 	args := []any{formID}
 
+	if filter.From > 0 {
+		where += " AND s.submitted_at >= ?"
+		args = append(args, filter.From)
+	}
+
+	if filter.To > 0 {
+		where += " AND s.submitted_at < ?"
+		args = append(args, filter.To)
+	}
+
 	if filter.Access.SQL != "" {
 		table, err := quoteIdent(filter.TableName)
 		if err != nil {

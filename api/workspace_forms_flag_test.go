@@ -63,6 +63,7 @@ func TestFormRoutesAreRegisteredWithFormsOn(t *testing.T) {
 		"DELETE /{id}/table/{tid}/forms/{fid}",
 		"GET /{id}/table/{tid}/forms/{fid}",
 		"GET /{id}/table/{tid}/forms/{fid}/submissions",
+		"GET /{id}/table/{tid}/forms/{fid}/submissions/export",
 		"POST /{id}/table/{tid}/forms/{fid}/images/{kind}",
 		"DELETE /{id}/table/{tid}/forms/{fid}/images/{kind}",
 		"POST /{id}/table/{tid}/forms",

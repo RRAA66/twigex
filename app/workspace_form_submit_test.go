@@ -30,11 +30,11 @@ type fakeFormSubmitStore struct {
 	recorded          []model.WorkspaceFormSubmission
 	submissions       []model.WorkspaceFormSubmission
 	rows              []map[string]any
+	submissionsFilter model.FormSubmissionsFilter
 	linkedRows        int
 	linkedLimit       int
 	linkedOffset      int
 	linkedAccess      model.SQLFilter
-	submissionsFilter model.FormSubmissionsFilter
 	privateView       bool
 	viewShares        []string
 }
@@ -682,7 +682,7 @@ func TestFormSubmissionsNamesTheSubmitters(t *testing.T) {
 		{ID: "s3", FormID: "form-1", TaskID: "task-3", SubmittedBy: "submitter"},
 	}
 
-	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, workspaceAdmin)
+	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, workspaceAdmin)
 	if appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}
@@ -701,12 +701,12 @@ func TestFormSubmissionsLeaveOutRowsAnAssignedOnlyUserDoesNotSee(t *testing.T) {
 	a, ws, _ := submitApp()
 	a.WorkspaceRoles = assignedOnlyRoles{tables: map[string]bool{tbl1: true}}
 
-	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, workspaceAdmin); appErr != nil {
+	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{From: 5}, 1, workspaceAdmin); appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}
 
 	access := ws.submissionsFilter.Access
-	if ws.submissionsFilter.TableName != "tbl_"+tbl1 || len(access.Args) != 1 || access.Args[0] != workspaceAdmin.ID {
+	if ws.submissionsFilter.From != 5 || ws.submissionsFilter.TableName != "tbl_"+tbl1 || len(access.Args) != 1 || access.Args[0] != workspaceAdmin.ID {
 		t.Errorf("filtered by %+v, want the user's own tasks", ws.submissionsFilter)
 	}
 }
@@ -719,7 +719,7 @@ func TestFormSubmissionsCarryTheRowsTheUserMaySee(t *testing.T) {
 	}
 	ws.rows = []map[string]any{{"id": "task-1", "name": "Order"}}
 
-	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, workspaceAdmin)
+	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, workspaceAdmin)
 	if appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}
@@ -738,7 +738,7 @@ func TestFormSubmissionsArePaged(t *testing.T) {
 		ws.submissions = append(ws.submissions, model.WorkspaceFormSubmission{ID: fmt.Sprintf("s%d", i), FormID: "form-1"})
 	}
 
-	first, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, workspaceAdmin)
+	first, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, workspaceAdmin)
 	if appErr != nil {
 		t.Fatalf("first page: %v", appErr)
 	}
@@ -746,7 +746,7 @@ func TestFormSubmissionsArePaged(t *testing.T) {
 		t.Errorf("first page has %d of %d; want a full page of all %d", len(first.Items), first.Total, submissionsPageSize+5)
 	}
 
-	second, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 2, workspaceAdmin)
+	second, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 2, workspaceAdmin)
 	if appErr != nil {
 		t.Fatalf("second page: %v", appErr)
 	}
@@ -760,7 +760,7 @@ func TestFormSubmissionsAreOpenToWhoManagesTheTablesViews(t *testing.T) {
 	ws.fakeAccessWorkspaceStore = perTableViewManager(tbl1)
 	a.WorkspaceRoles = formRoles{}
 
-	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, accessUser()); appErr != nil {
+	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, accessUser()); appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}
 }
@@ -770,7 +770,7 @@ func TestFormSubmissionsAreOpenToAViewerOfFormsAndGrids(t *testing.T) {
 	ws.fakeAccessWorkspaceStore = memberWithPermissions(model.PermissionViewForm, model.PermissionViewGrid)
 	a.WorkspaceRoles = formRoles{}
 
-	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, accessUser()); appErr != nil {
+	if _, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, accessUser()); appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}
 }
@@ -780,7 +780,7 @@ func TestFormSubmissionsRefuseAViewerWithoutTheGrid(t *testing.T) {
 	ws.fakeAccessWorkspaceStore = memberWithPermissions(model.PermissionViewForm)
 	a.WorkspaceRoles = formRoles{}
 
-	_, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, accessUser())
+	_, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, accessUser())
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("want 403, got %v", appErr)
 	}
@@ -789,7 +789,7 @@ func TestFormSubmissionsRefuseAViewerWithoutTheGrid(t *testing.T) {
 func TestFormSubmissionsCarryTheFormsFieldsAndLink(t *testing.T) {
 	a, _, _ := submitApp(model.WorkspaceFormField{HeaderName: "budget", FieldType: "number", Visible: true})
 
-	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, workspaceAdmin)
+	page, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, workspaceAdmin)
 	if appErr != nil {
 		t.Fatalf("GetFormSubmissions: %v", appErr)
 	}
@@ -803,7 +803,7 @@ func TestFormSubmissionsRefusesAMemberWhoCannotChangeViews(t *testing.T) {
 	ws.fakeAccessWorkspaceStore = memberWithoutViewPermissions()
 	a.WorkspaceRoles = formRoles{}
 
-	_, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", 1, accessUser())
+	_, appErr := a.GetFormSubmissions(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, 1, accessUser())
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("want 403, got %v", appErr)
 	}
@@ -820,7 +820,7 @@ func TestFormSubmissionsOfAnotherTableIsNotFound(t *testing.T) {
 			a, ws, _ := submitApp()
 			ws.onlyMember = ""
 
-			_, appErr := a.GetFormSubmissions(context.Background(), place[0], place[1], "form-1", 1, workspaceAdmin)
+			_, appErr := a.GetFormSubmissions(context.Background(), place[0], place[1], "form-1", model.FormSubmissionsFilter{}, 1, workspaceAdmin)
 			if appErr == nil || appErr.Status != http.StatusNotFound {
 				t.Fatalf("want 404, got %v", appErr)
 			}

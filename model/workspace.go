@@ -705,9 +705,12 @@ type WorkspaceFormSubmission struct {
 	Row map[string]any `json:"row,omitempty"`
 }
 
-// FormSubmissionsFilter keeps, when Access narrows the table named TableName,
-// only the submissions whose row the user may see there.
+// FormSubmissionsFilter keeps the submissions sent from From until before To,
+// in unix seconds; zero leaves that end open. When Access narrows the table
+// named TableName, it keeps only those whose row the user may see there.
 type FormSubmissionsFilter struct {
+	From      int64
+	To        int64
 	TableName string
 	Access    SQLFilter
 }
