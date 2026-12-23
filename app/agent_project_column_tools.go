@@ -348,7 +348,7 @@ func (a *App) setAgentTaskColumn(ctx context.Context, user model.User, projectID
 			return errors.New(agentColumnTitle(header) + " takes a list of task ids")
 		}
 
-		_, appErr := a.ChangeTaskLinks(ctx, projectID, tableID, taskID, header.Name, taskIDs, nil, user)
+		_, appErr := a.ChangeTaskLinks(ctx, projectID, tableID, taskID, header.Name, taskIDs, nil, user, false)
 		if appErr != nil {
 			return agentToolError(appErr)
 		}

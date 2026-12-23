@@ -180,6 +180,7 @@ export function useProjectRealtime() {
         onDeleteSingleField,
         onDeleteField,
         onGridHeaderUpdate,
+        onFieldSingleLinkUpdated,
     } = fieldChanges({ ...ctx, removeTaskRow });
     const { onNewKanbanSection, onKanbanSectionRename, onKanbanLayout } = boardChanges(ctx);
     const { onCreateGridView, onFilterSaved, onDeleteView, onViewVisibility, onViewCreated } =
@@ -281,6 +282,7 @@ export function useProjectRealtime() {
         DELETE_WORKSPACE: onDeleteWorkspace,
         KANBAN_COLUMNS: onKanbanLayout,
         KANBAN_CARD_MOVED: onKanbanLayout,
+        FIELD_SINGLE_LINK_UPDATED: onFieldSingleLinkUpdated,
     };
 
     const stopProjectChanges = onProjectChange(handleProjectChange);

@@ -621,7 +621,7 @@ type WorkspaceStore interface {
 	GetStatusTypeMap(tableID string) (map[string]string, error)
 	GetStatusOptions(ctx context.Context, tableID string) ([]map[string]string, error)
 	CreateTableField(params model.CreateFieldParams) (*model.WorkspaceHeaders, error)
-	ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string) (*map[string]interface{}, error)
+	ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string, by string) (*map[string]interface{}, error)
 	GetMembers(workspaceID string) ([]model.WorkspaceMember, error)
 	GetMembersForWorkspaces(ctx context.Context, workspaceIDs []string) (map[string][]model.WorkspaceMember, error)
 	GetGroupCounts(ctx context.Context, workspaceIDs []string) (map[string]int, error)
@@ -656,6 +656,9 @@ type WorkspaceStore interface {
 	CreateFieldValue(workspaceID string, tableID string, linkedTableID string, tableName string, name string, field string, optionID string, color string) (*model.TaskOrderField, error)
 	GetLinkedTaskData(parentTableID string, parentTaskID string) (*model.TaskOrderField, error)
 	UpdateFieldDisplayName(workspaceID, tableID, fieldName, displayName string) error
+	UpdateRelationshipSingleLink(ctx context.Context, workspaceID, tableID, fieldName string, singleLink bool) error
+	CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error)
+	TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error
 	CreateMemberToTask(workspaceID string, tableID string, taskID string, userID string, fieldName string) error
 	Delete(workspaceID string) (bool, error)
@@ -673,7 +676,7 @@ type WorkspaceStore interface {
 	GetTasksAcrossTables(ctx context.Context, sources []model.TaskSource, limit int) ([]map[string]interface{}, error)
 	GetTableRowsPage(ctx context.Context, tableName string, filter model.SQLFilter, firstIDs []string, limit int) ([]map[string]interface{}, error)
 	TaskOrParentMatches(ctx context.Context, tableName, taskID string, filter model.SQLFilter) (bool, error)
-	GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error)
+	GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error)
 	GetSingleSelectOptions(ctx context.Context, linkedID string, ids []string) (map[string]*model.TaskOrderField, error)
 	StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error
 	GetTaskPageKeys(ctx context.Context, sources []model.TaskSource, sort []model.SortParam, limit, offset int) ([]model.TaskKey, error)

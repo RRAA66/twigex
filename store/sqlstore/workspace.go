@@ -2699,6 +2699,120 @@ func (w *workspaceRepository) linkTable(tableID string, tableName string) string
 	return linkedTableID
 }
 
+func (w *workspaceRepository) UpdateRelationshipSingleLink(ctx context.Context, workspaceID, tableID, fieldName string, singleLink bool) error {
+	_, err := w.Db.ExecContext(ctx,
+		`UPDATE workspace_relationships SET single_link = ? WHERE workspace_id = ? AND table_id = ? AND table_name = ? AND deleted_at = 0`,
+		singleLink, workspaceID, tableID, fieldName,
+	)
+
+	return err
+}
+
+func (w *workspaceRepository) resolveLinkTable(ctx context.Context, workspaceID, tableID, field string) (string, string, error) {
+	var linkTableID string
+	if err := w.Db.QueryRowContext(ctx, `SELECT linked_table_id FROM workspace_relationships
+		WHERE workspace_id = ? AND table_id = ? AND table_name = ? AND deleted_at = 0
+		ORDER BY created_at DESC LIMIT 1`,
+		workspaceID, tableID, field).Scan(&linkTableID); err != nil {
+		return "", "", err
+	}
+
+	var linkTable string
+	if err := w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+		linkTableID, workspaceID).Scan(&linkTable); err != nil {
+		return "", "", err
+	}
+
+	return linkTable, linkTableID, nil
+}
+
+func (w *workspaceRepository) CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error) {
+	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
+	if err != nil {
+		return 0, err
+	}
+
+	if err := checkIdents(linkTable); err != nil {
+		return 0, err
+	}
+
+	var count int
+	err = w.Db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM (SELECT table_item_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id HAVING COUNT(*) > 1) t",
+		tableID, linkTableID,
+	).Scan(&count)
+
+	return count, err
+}
+
+// The junction table has no creation-order column, so the lowest id
+// survives, not necessarily the first one linked. A link both ways has the
+// same pair in the other table's junction, which goes with it, in the same
+// transaction.
+func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error {
+	linkTable, linkTableID, err := w.resolveLinkTable(ctx, workspaceID, tableID, field)
+	if err != nil {
+		return err
+	}
+
+	var bothDirections bool
+	var reverseTableID string
+	err = w.Db.QueryRowContext(ctx, `SELECT both_direction_link, COALESCE(second_table_id, '')
+		FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+		linkTableID, workspaceID).Scan(&bothDirections, &reverseTableID)
+	if err != nil {
+		return err
+	}
+
+	if err := checkIdents(linkTable); err != nil {
+		return err
+	}
+
+	var reverseTable string
+	if bothDirections {
+		err = w.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ? AND workspace_id = ?`,
+			reverseTableID, workspaceID).Scan(&reverseTable)
+		if err != nil {
+			return err
+		}
+
+		if err := checkIdents(reverseTable); err != nil {
+			return err
+		}
+	}
+
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	dropped := "l.table_id = ? AND l.parent_table_id = ? AND l.id NOT IN (" +
+		"SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM `" + linkTable + "` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id) x)"
+
+	if bothDirections {
+		_, err = tx.ExecContext(ctx,
+			"DELETE r FROM `"+reverseTable+"` r JOIN `"+linkTable+"` l "+
+				"ON r.parent_table_item_id = l.table_item_id AND r.table_item_id = l.parent_table_item_id WHERE "+dropped,
+			tableID, linkTableID, tableID, linkTableID,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = tx.ExecContext(ctx,
+		"DELETE l FROM `"+linkTable+"` l WHERE "+dropped,
+		tableID, linkTableID, tableID, linkTableID,
+	)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}
+
 // Public wrappers for private single-query helpers
 
 func (w *workspaceRepository) GetTableParentID(tableID string) string {
@@ -4851,12 +4965,13 @@ func (w *workspaceRepository) DeleteMember(workspaceID string, memberID string) 
 
 // GetTableHeaderMeta loads what a table's headers are built from in four
 // queries, whatever the number of columns.
-func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHeaderMeta, error) {
+func (w *workspaceRepository) GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error) {
 	meta := &model.TableHeaderMeta{
 		Fields:           map[string]model.WorkspaceFieldData{},
 		Links:            map[string]string{},
 		LinkedTables:     map[string]model.LinkedTableMeta{},
 		LinkedFieldNames: map[string]string{},
+		SingleLinkFields: map[string]bool{},
 	}
 
 	rows, err := w.Db.Query(`
@@ -4895,7 +5010,7 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 		return nil, err
 	}
 
-	rows, err = w.Db.Query(`SELECT table_name, linked_table_id FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
+	rows, err = w.Db.Query(`SELECT table_name, linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships WHERE table_id = ? ORDER BY created_at DESC`, tableID)
 	if err != nil {
 		return nil, err
 	}
@@ -4903,13 +5018,15 @@ func (w *workspaceRepository) GetTableHeaderMeta(tableID string) (*model.TableHe
 	var linkedIDs []any
 	for rows.Next() {
 		var name, linked string
-		if err := rows.Scan(&name, &linked); err != nil {
+		var singleLink bool
+		if err := rows.Scan(&name, &linked, &singleLink); err != nil {
 			rows.Close()
 			return nil, err
 		}
 
 		if _, seen := meta.Links[name]; !seen {
 			meta.Links[name] = linked
+			meta.SingleLinkFields[name] = singleLink
 			linkedIDs = append(linkedIDs, linked)
 		}
 	}
@@ -5199,7 +5316,7 @@ type LinkedItem struct {
 // task's own table in the workspace, never taken from the caller. It returns
 // sql.ErrNoRows when the table, field or task is not there, and
 // model.ErrLinkTargetMissing when a row to link is not in the linked table.
-func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string) (*map[string]interface{}, error) {
+func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID, field string, add, remove []string, by string) (*map[string]interface{}, error) {
 	// Read committed, so that once the task is locked every read sees what
 	// an earlier save to the same task wrote, rather than the snapshot taken
 	// before it was locked.

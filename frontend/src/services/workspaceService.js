@@ -294,6 +294,19 @@ const workspaceService = {
         );
     },
 
+    setFieldSingleLink(workspaceId, tableId, field, singleLink, force = false) {
+        return axios.post(
+            `/workspaces/${workspaceId}/table/${tableId}/field/single-link`,
+            { field, single_link: singleLink, force },
+            {
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json;charset=UTF-8",
+                },
+            },
+        );
+    },
+
     updateDisplayName(data) {
         return axios.post(
             `/workspaces/${data.workspace_id}/table/${data.table_id}/view/${data.view_id}/display-name-update`,

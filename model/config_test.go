@@ -25,11 +25,11 @@ func TestFeatureFlagsAreOffByDefault(t *testing.T) {
 }
 
 func TestFeatureFlagsEnabledListsFlagsThatAreOn(t *testing.T) {
-	flags := FeatureFlags{KnowledgeGraph: NewBool(true), Forms: NewBool(true), Agents: NewBool(false)}
+	flags := FeatureFlags{KnowledgeGraph: NewBool(true), Forms: NewBool(true), AppBuilder: NewBool(true), Agents: NewBool(false)}
 
 	enabled := flags.Enabled()
 
-	want := []string{"Forms", "KnowledgeGraph"}
+	want := []string{"AppBuilder", "Forms", "KnowledgeGraph"}
 	if !slices.Equal(enabled, want) {
 		t.Fatalf("want %v, got %v", want, enabled)
 	}

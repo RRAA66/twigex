@@ -109,7 +109,7 @@ func TestChangeTaskLinksLeavesLinksItIsNotGiven(t *testing.T) {
 	w := setupTaskLinks(t)
 	ctx := context.Background()
 	change := func(add, remove []string) error {
-		_, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a1", "related", add, remove)
+		_, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a1", "related", add, remove, "")
 		return err
 	}
 
@@ -153,7 +153,7 @@ func TestChangeTaskLinksLeavesLinksItIsNotGiven(t *testing.T) {
 func TestChangeTaskLinksRefusesWhatItCannotCheck(t *testing.T) {
 	w := setupTaskLinks(t)
 	ctx := context.Background()
-	if _, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a1", "related", []string{"b1"}, nil); err != nil {
+	if _, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a1", "related", []string{"b1"}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -175,7 +175,7 @@ func TestChangeTaskLinksRefusesWhatItCannotCheck(t *testing.T) {
 		{"a deleted task", "ws", "t-a", "a2", "related", []string{"b7"}, nil, sql.ErrNoRows},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := w.ChangeTaskLinks(ctx, tc.workspace, tc.table, tc.task, tc.field, tc.add, tc.remove)
+			_, err := w.ChangeTaskLinks(ctx, tc.workspace, tc.table, tc.task, tc.field, tc.add, tc.remove, "")
 			if !errors.Is(err, tc.want) {
 				t.Errorf("error = %v, want %v", err, tc.want)
 			}
@@ -197,7 +197,7 @@ func TestChangeTaskLinksKeepsEveryConcurrentChange(t *testing.T) {
 			wg.Add(1)
 			go func(id string) {
 				defer wg.Done()
-				_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{id}, nil)
+				_, err := w.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{id}, nil, "")
 				errs <- err
 			}(id)
 		}
@@ -228,7 +228,7 @@ func TestLinkingFromBothEndsAtOnceStoresTheLinkOnce(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, err := w.ChangeTaskLinks(context.Background(), "ws", change.table, change.task, change.field, []string{change.target}, nil)
+				_, err := w.ChangeTaskLinks(context.Background(), "ws", change.table, change.task, change.field, []string{change.target}, nil, "")
 				errs <- err
 			}()
 		}
@@ -357,5 +357,39 @@ func TestGetTasksByIDsLeavesOutDeletedAndHiddenTasks(t *testing.T) {
 	}
 	if got := orderedIDs(mine); !slices.Equal(got, []string{"t1"}) {
 		t.Errorf("rows = %v, want only t1", got)
+	}
+}
+
+func TestTruncateMultiLinkedRowsTakesTheOtherSidesLinksWithThem(t *testing.T) {
+	w := setupTaskLinks(t)
+	ctx := context.Background()
+
+	if _, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a1", "related", []string{"b1", "b2", "b3"}, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.ChangeTaskLinks(ctx, "ws", "t-a", "a2", "related", []string{"b4"}, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.TruncateMultiLinkedRows(ctx, "ws", "t-a", "related"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := linksOf(t, "a1"); len(got) != 1 {
+		t.Errorf("a1 links %v, want one", got)
+	}
+
+	if got := linksOf(t, "a2"); !slices.Equal(got, []string{"b4"}) {
+		t.Errorf("a2 links %v, want [b4]", got)
+	}
+
+	var back int
+	if err := testDB.QueryRow("SELECT COUNT(*) FROM zz_links_ba").Scan(&back); err != nil {
+		t.Fatal(err)
+	}
+
+	if back != 2 {
+		t.Errorf("the other side holds %d links, want 2", back)
 	}
 }

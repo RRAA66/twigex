@@ -17,13 +17,15 @@ import (
 
 type fakeTaskLinkStore struct {
 	fakeReadAccessStore
+	singleLink  bool
+	linked      []string
 	calls       int
 	field       string
 	add, remove []string
 	err         error
 }
 
-func (f *fakeTaskLinkStore) ChangeTaskLinks(_ context.Context, _, _, _, field string, add, remove []string) (*map[string]interface{}, error) {
+func (f *fakeTaskLinkStore) ChangeTaskLinks(_ context.Context, _, _, _, field string, add, remove []string, _ string) (*map[string]interface{}, error) {
 	f.calls++
 	f.field, f.add, f.remove = field, add, remove
 	if f.err != nil {
@@ -35,6 +37,21 @@ func (f *fakeTaskLinkStore) ChangeTaskLinks(_ context.Context, _, _, _, field st
 
 func (f *fakeTaskLinkStore) GetTableMeta(string) (string, bool, error) {
 	return "", false, errors.New("not needed")
+}
+
+func (f *fakeTaskLinkStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{
+		Links:            map[string]string{"related": "j-related"},
+		SingleLinkFields: map[string]bool{"related": f.singleLink},
+	}, nil
+}
+
+func (f *fakeTaskLinkStore) GetLinkedIDsBatch(_ context.Context, _ string, taskIDs []string) (map[string][]model.LinkedItem, error) {
+	out := map[string][]model.LinkedItem{}
+	for _, id := range f.linked {
+		out[taskIDs[0]] = append(out[taskIDs[0]], model.LinkedItem{ID: id})
+	}
+	return out, nil
 }
 
 func TestChangeTaskLinksChecksTheRequestBeforeTheStore(t *testing.T) {
@@ -62,7 +79,7 @@ func TestChangeTaskLinksChecksTheRequestBeforeTheStore(t *testing.T) {
 			a := readAccessApp(&ws.fakeReadAccessStore)
 			a.Store.Workspace = ws
 
-			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", tc.task, tc.field, tc.add, tc.remove, admin)
+			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", tc.task, tc.field, tc.add, tc.remove, admin, false)
 			if appErr == nil || appErr.Status != http.StatusBadRequest || ws.calls != 0 {
 				t.Errorf("error = %v after %d store calls, want a bad request before the store", appErr, ws.calls)
 			}
@@ -73,7 +90,7 @@ func TestChangeTaskLinksChecksTheRequestBeforeTheStore(t *testing.T) {
 	ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
 	a := readAccessApp(&ws.fakeReadAccessStore)
 	a.Store.Workspace = ws
-	if _, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1", "b-2"}, []string{"b3"}, admin); appErr != nil {
+	if _, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1", "b-2"}, []string{"b3"}, admin, false); appErr != nil {
 		t.Fatal(appErr)
 	}
 	if ws.field != "related" || !slices.Equal(ws.add, []string{"b1", "b-2"}) || !slices.Equal(ws.remove, []string{"b3"}) {
@@ -96,9 +113,63 @@ func TestChangeTaskLinksAnswersForWhatTheStoreRefused(t *testing.T) {
 		a := readAccessApp(&ws.fakeReadAccessStore)
 		a.Store.Workspace = ws
 
-		_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1"}, nil, admin)
+		_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", []string{"b1"}, nil, admin, false)
 		if appErr == nil || appErr.Status != tc.want {
 			t.Errorf("store error %v gave %v, want status %d", tc.err, appErr, tc.want)
 		}
+	}
+}
+
+func TestChangeTaskLinksKeepsASingleLinkFieldToOneRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		add, remove []string
+		ok          bool
+	}{
+		{"a second record", []string{"b1"}, nil, false},
+		{"two records at once", []string{"b1", "b2"}, []string{"b0"}, false},
+		{"replacing the record", []string{"b1"}, []string{"b0"}, true},
+		{"removing the record", nil, []string{"b0"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ws := &fakeTaskLinkStore{singleLink: true, linked: []string{"b0"}}
+			ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
+			a := readAccessApp(&ws.fakeReadAccessStore)
+			a.Store.Workspace = ws
+
+			_, appErr := a.ChangeTaskLinks(context.Background(), "ws", "t-a", "a1", "related", tc.add, tc.remove, workspaceAdmin, false)
+			if tc.ok && appErr != nil {
+				t.Fatalf("got %v, want the change made", appErr)
+			}
+			if !tc.ok && (appErr == nil || appErr.Status != http.StatusBadRequest || ws.calls != 0) {
+				t.Fatalf("got %v after %d store calls, want a bad request and no write", appErr, ws.calls)
+			}
+		})
+	}
+}
+
+type fakeSingleLinkStore struct {
+	fakeReadAccessStore
+	updated bool
+}
+
+func (f *fakeSingleLinkStore) GetLinkedTableID(string, string) (string, error) {
+	return "t-b", nil
+}
+
+func (f *fakeSingleLinkStore) UpdateRelationshipSingleLink(context.Context, string, string, string, bool) error {
+	f.updated = true
+	return nil
+}
+
+func TestSetFieldSingleLinkRefusesATableOfAnotherWorkspace(t *testing.T) {
+	ws := &fakeSingleLinkStore{fakeReadAccessStore: fakeReadAccessStore{tableOwner: map[string]string{"t-other": "ws-other"}}}
+	ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
+	a := readAccessApp(&ws.fakeReadAccessStore)
+	a.Store.Workspace = ws
+
+	_, appErr := a.SetFieldSingleLink(context.Background(), "ws", "t-other", "related", false, false, workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusForbidden || ws.updated {
+		t.Fatalf("got %v, updated %v; want 403 and no change", appErr, ws.updated)
 	}
 }

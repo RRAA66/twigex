@@ -33,7 +33,7 @@ func (f *fakeDisplayNameStore) UpdateFieldDisplayName(_, _, _, name string) erro
 	return nil
 }
 
-func (f *fakeDisplayNameStore) GetTableHeaderMeta(string) (*model.TableHeaderMeta, error) {
+func (f *fakeDisplayNameStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return &model.TableHeaderMeta{Fields: f.fields}, nil
 }
 
