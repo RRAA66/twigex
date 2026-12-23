@@ -664,7 +664,7 @@ type WorkspaceStore interface {
 	GetJunctionTablesForLinkedTable(tableID string) ([]string, error)
 	GetJunctionTablesForMainTable(tableID string) ([]string, error)
 	DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade) (bool, error)
-	DeleteTableView(workspaceID string, tableID string, viewID string) (bool, error)
+	DeleteTableView(ctx context.Context, workspaceID string, tableID string, viewID string) (bool, error)
 	DeleteTableField(workspaceID string, tableID string, fieldID string, parentFieldID string) error
 	GetFieldParentInfo(fieldID string) (parentFieldID string, parentTableID string, err error)
 	DeleteTableSingleField(workspaceID string, tableID string, fieldID string, linkedTableID string, linkedTableName string) (bool, error)
@@ -749,6 +749,11 @@ type WorkspaceStore interface {
 	UpdateGroupRoles(ctx context.Context, workspaceID, groupID string, roles []string) error
 	SearchMembers(ctx context.Context, workspaceIDs []string, query string, limit, offset int) ([]model.User, error)
 	GetGroupRolesForUser(userID, workspaceID string) ([]string, error)
+
+	CreateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) error
+	GetForm(ctx context.Context, formID string) (*model.WorkspaceFormWithFields, error)
+	UpdateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) error
+	DeleteForm(ctx context.Context, formID string) error
 }
 
 type UploadSessionStore interface {

@@ -48,13 +48,21 @@ type tableViewAccess struct {
 }
 
 func (v tableViewAccess) CanPerformRowAction(tableID, workspacePerm, tableAction string) bool {
-	for _, r := range v.in.Roles {
+	return rolesAddUp(v.in, tableID, workspacePerm, tableAction)
+}
+
+// rolesAddUp is the enterprise row action rule: a workspace-level role's
+// permission, or the per-table permission on the table.
+func rolesAddUp(in interfaces.AccessInput, tableID, workspacePerm, tableAction string) bool {
+	for _, r := range in.Roles {
 		if !r.PerTableMode && slices.Contains(r.Permissions, workspacePerm) {
 			return true
 		}
 	}
 
-	return slices.Contains(v.in.TablePerms, model.TablePermission{TableID: tableID, Action: tableAction})
+	return slices.ContainsFunc(in.TablePerms, func(p model.TablePermission) bool {
+		return p.TableID == tableID && p.Action == tableAction
+	})
 }
 
 func createViewApp(memberRole string) (*App, *fakeCreateViewStore) {
@@ -194,6 +202,19 @@ func TestDeleteViewNeedsTheWorkspacePermissionOutsidePerTableMode(t *testing.T) 
 	}
 }
 
+func TestCreateViewRefusesAFormView(t *testing.T) {
+	a, ws := createViewApp("member")
+	member := model.User{ID: "u1", Role: model.SystemUserRoleId}
+
+	_, appErr := a.CreateView(context.Background(), "ws-a", "t-a", "", "Signup", "form", true, member, "", "")
+	if appErr == nil || appErr.Status != http.StatusBadRequest {
+		t.Errorf("got %v, want 400", appErr)
+	}
+	if len(ws.created) != 0 {
+		t.Errorf("created %d views, want none", len(ws.created))
+	}
+}
+
 // ceViewApp is the Community Edition: the member has one built-in role and no
 // enterprise roles are installed.
 func ceViewApp(roleID string) (*App, *fakeCreateViewStore) {
@@ -202,7 +223,7 @@ func ceViewApp(roleID string) (*App, *fakeCreateViewStore) {
 	return a, ws
 }
 
-func (f *fakeCreateViewStore) DeleteTableView(_, _, _ string) (bool, error) {
+func (f *fakeCreateViewStore) DeleteTableView(_ context.Context, _, _, _ string) (bool, error) {
 	return true, nil
 }
 

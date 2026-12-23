@@ -1436,6 +1436,11 @@ func (a *App) CreateView(ctx context.Context, workspaceID string, tableID string
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	// A form view is made with its form by CreateForm; one made here would have none.
+	if viewType == "form" {
+		return nil, model.NewAppError("workspace.view_form_type_invalid", http.StatusBadRequest)
+	}
+
 	exists, err := a.Store.Workspace.ViewExistsByName(tableID, name)
 	if err != nil {
 		tlog.Errorw("Failed to check view name",
@@ -4392,7 +4397,10 @@ func (a *App) DeleteWorkspaceTableView(ctx context.Context, workspaceID string, 
 		deleted.onlyUsers = audience
 	}
 
-	ok, err := a.Store.Workspace.DeleteTableView(workspaceID, tableID, viewID)
+	dbCtx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	ok, err := a.Store.Workspace.DeleteTableView(dbCtx, workspaceID, tableID, viewID)
 	if err != nil {
 		tlog.Errorw("Failed to delete table view",
 			"workspace_id", workspaceID,
