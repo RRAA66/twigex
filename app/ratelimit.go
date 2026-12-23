@@ -28,6 +28,10 @@ func (a *App) formUploadLimiter() ratelimit.Limiter {
 	return ratelimit.New(a.Store.Auth, "form_upload", 30, time.Minute)
 }
 
+func (a *App) appSubmitLimiter() ratelimit.Limiter {
+	return ratelimit.New(a.Store.Auth, "app_submit", 20, time.Minute)
+}
+
 func (a *App) appUploadLimiter() ratelimit.Limiter {
 	return ratelimit.New(a.Store.Auth, "app_upload", 30, time.Minute)
 }

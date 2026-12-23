@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -37,6 +39,23 @@ func (f *fakeAppVisibilityStore) GetRolesByName(names []string, workspaceID stri
 		roles[i].Permissions = append(roles[i].Permissions, model.PermissionViewGrid)
 	}
 	return roles, err
+}
+
+func TestGetWorkspaceApp_HiddenFromNonWorkspaceMember(t *testing.T) {
+	ws := &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+	}
+	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	_, appErr := a.GetWorkspaceApp(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr == nil {
+		t.Fatal("expected someone outside the workspace to be denied, got no error")
+	}
+	if appErr.Status != http.StatusForbidden {
+		t.Errorf("got status %d, want %d", appErr.Status, http.StatusForbidden)
+	}
 }
 
 // Who may use an app is set on workspace roles, so an app still stored as
@@ -95,5 +114,28 @@ func TestGetWorkspaceApps_IncludesEveryAppForNonAppMember(t *testing.T) {
 	}
 	if len(apps) != 2 {
 		t.Errorf("got %+v, want both apps: members_only no longer needs an app_members row", apps)
+	}
+}
+
+// Without update_app a member who may open the app gets the sections filling
+// it in needs.
+func TestGetWorkspaceApp_WithoutUpdateAppGivesWhatFillingNeeds(t *testing.T) {
+	ws := &fakeAppVisibilityStore{
+		fakeAppExportStore: fakeAppExportStore{memberRole: "member"},
+		workspaceMembers:   map[string]bool{"u1": true},
+	}
+	ws.app = &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+		{ID: "open", TableID: "t1", SectionType: "list"},
+		{ID: "also-open", TableID: "t1", SectionType: "list"},
+	}}
+	a := exportAppTestApp(&ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+
+	app, appErr := a.GetWorkspaceApp(context.Background(), "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetWorkspaceApp: %v", appErr)
+	}
+	if got := sectionIDs(app); !slices.Equal(got, []string{"open", "also-open"}) {
+		t.Fatalf("sections = %v, want both", got)
 	}
 }

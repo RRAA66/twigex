@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"math"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,6 +131,66 @@ func TestAppCalculationWorksDateFunctionsOut(t *testing.T) {
 	}
 }
 
+// The vectors are shared with frontend/src/utils/projects/__tests__/selectVectors.spec.js.
+func TestAppCalculationReadsASelectFieldByItsOptionName(t *testing.T) {
+	raw, err := os.ReadFile("testdata/select_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []struct {
+		Name    string                       `json:"name"`
+		Source  string                       `json:"source"`
+		Fields  map[string]interface{}       `json:"fields"`
+		Options map[string]map[string]string `json:"options"`
+		Want    string                       `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			s := &appSubmitSection{optionName: func(linkedID, id string) (string, bool) {
+				name, ok := v.Options[strings.TrimPrefix(linkedID, "options-")][id]
+				return name, ok
+			}}
+			for name := range v.Fields {
+				f := model.WorkspaceAppSectionField{HeaderName: name, FieldType: "text"}
+				if _, isSelect := v.Options[name]; isSelect {
+					f.FieldType, f.LinkedID, f.SingleSelect = "single select", "options-"+name, true
+				}
+				s.Fields = append(s.Fields, f)
+			}
+
+			got, ok := appCalculation(map[string]interface{}{"type": "expression", "source": v.Source}, s.Fields, s.calculationInput(v.Fields))
+			if !ok || got != v.Want {
+				t.Errorf("got %q, %v; want %q", got, ok, v.Want)
+			}
+		})
+	}
+}
+
+// A number is worked out as it is stored, so the saved calculation matches
+// the one the grid shows from the stored values.
+func TestAppCalculationUsesNumbersAsStored(t *testing.T) {
+	s := &appSubmitSection{WorkspaceAppSection: model.WorkspaceAppSection{Fields: []model.WorkspaceAppSectionField{
+		{HeaderName: "price", FieldType: "decimal"},
+		{HeaderName: "qty", FieldType: "number"},
+	}}}
+	answers := map[string]interface{}{"price": "2.675", "qty": "2.5"}
+
+	got, ok := appCalculation(map[string]interface{}{"type": "expression", "source": "[price] * [qty]"}, s.Fields, s.calculationInput(answers))
+	if n, err := strconv.ParseFloat(got, 64); !ok || err != nil || math.Round(n*100) != 804 {
+		t.Errorf("got %q, %v; want 8.04 from the stored 2.68 and 3", got, ok)
+	}
+	if answers["price"] != "2.675" {
+		t.Errorf("the answer itself changed to %v", answers["price"])
+	}
+}
+
+// A form's Advanced calculation is worked out for the submissions export
+// with the same evaluator the app uses, reading the row's columns.
 func TestFormCalculationWorksOutAnAdvancedFormula(t *testing.T) {
 	row := calculationRow(map[string]any{"qty": float64(3), "price": "2.50", "client": []model.LinkedItem{{ID: "c1", Name: "Nord"}}, "day": "2026-11-30", "days": float64(30)})
 	cases := []struct{ source, want string }{
@@ -187,6 +249,20 @@ func TestAppCalculationSubtractsAndDivides(t *testing.T) {
 		if got != tc.want || !ok {
 			t.Errorf("%s of %v: got %q, %v; want %q, true", tc.fn, tc.values, got, ok, tc.want)
 		}
+	}
+}
+
+func TestDecimalAmountsCountsASubtractionAndADivision(t *testing.T) {
+	args := []interface{}{fieldArg("price"), fieldArg("price")}
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "price", FieldType: "decimal"},
+		{HeaderName: "left", FieldType: "calculations", Formula: map[string]interface{}{"name": "SUBTRACT", "args": args}},
+		{HeaderName: "share", FieldType: "calculations", Formula: map[string]interface{}{"name": "DIVIDE", "args": args}},
+	}
+
+	got := decimalAmounts(fields)
+	if !got["left"] || !got["share"] || len(got) != 2 {
+		t.Errorf("got %v, want left and share", got)
 	}
 }
 

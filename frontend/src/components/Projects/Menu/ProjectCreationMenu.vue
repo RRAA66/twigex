@@ -63,6 +63,22 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 {{ t("projects.menu.project_creation_menu.new_folder") }}
                             </div>
                         </MenuItem>
+
+                        <MenuItem v-if="canCreateApp" v-slot="{ active }">
+                            <div
+                                @click="createApp(route.params.id)"
+                                :class="[
+                                    active ? 'bg-gray-100 text-gray-900' : 'text-gray-700',
+                                    'group flex items-center px-4 py-2 text-sm cursor-pointer',
+                                ]"
+                            >
+                                <RectangleGroupIcon
+                                    class="mr-3 h-5 w-5 text-indigo-500 group-hover:text-indigo-600"
+                                    aria-hidden="true"
+                                />
+                                {{ t("projects.menu.project_creation_menu.new_app") }}
+                            </div>
+                        </MenuItem>
                     </div>
                 </MenuItems>
             </transition>
@@ -108,17 +124,22 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { t } from "@/i18n/index.js";
 import { computed, ref } from "vue";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/vue";
-import { PlusIcon, FolderIcon, TableCellsIcon } from "@heroicons/vue/20/solid";
+import { PlusIcon, FolderIcon, TableCellsIcon, RectangleGroupIcon } from "@heroicons/vue/20/solid";
 import { useRoute } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+import { useSettingsStore } from "@/store/settings";
+import { useCreateApp } from "@/composables/projects/useCreateApp";
 import { extractErrorMessage } from "@/utils/errors";
 import { findTreeNode } from "@/utils/projects/tree";
 import FormDialog from "@/components/FormDialog.vue";
 
 const workspaceStore = useWorkspaceStore();
 const route = useRoute();
+const rolesStore = useWorkspaceRolesStore();
+const { createApp } = useCreateApp();
 const createSubtasks = ref(false);
 
 const currentWorkspace = computed({
@@ -129,6 +150,11 @@ const currentWorkspace = computed({
         workspaceStore.setCurrentWorkspace(value);
     },
 });
+
+const settingsStore = useSettingsStore();
+const canCreateApp = computed(
+    () => settingsStore.isAppBuilderAvailable && rolesStore.hasPermission("create_app"),
+);
 
 const workspaceTableName = ref("");
 const workspaceFolderName = ref("");

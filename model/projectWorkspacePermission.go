@@ -14,6 +14,17 @@ type TablePermission struct {
 	UpdatedAt   int64  `json:"updated_at"`
 }
 
+// AppPermission is one row in workspace_app_permissions.
+type AppPermission struct {
+	ID          string `json:"id"`
+	RoleID      string `json:"role_id"`
+	WorkspaceID string `json:"workspace_id"`
+	AppID       string `json:"app_id"`
+	Action      string `json:"action"`
+	CreatedAt   int64  `json:"created_at"`
+	UpdatedAt   int64  `json:"updated_at"`
+}
+
 // RowRule is one row in workspace_role_row_rules: in TableID the role sees
 // only rows whose link field FieldName links to one of its rules' records.
 type RowRule struct {

@@ -198,6 +198,7 @@ func TestSubmitFormSeesARuleWatchingAFieldTheRoleHidesAsThePageDoes(t *testing.T
 	comment := shownWhen(formTextField("comment", true), "priority", "equals", "High")
 
 	a, ws, _ := submitApp(formTextField("name", false), priority, comment)
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"priority": model.FieldAccessHidden}}}
 
 	if _, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}); appErr != nil {
 		t.Fatalf("SubmitForm: %v, want the comment hidden as the page hides it, since the page has no priority", appErr)

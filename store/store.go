@@ -795,6 +795,7 @@ type WorkspaceStore interface {
 	UpdateForm(ctx context.Context, form model.WorkspaceForm, fields []model.WorkspaceFormField) error
 	DeleteForm(ctx context.Context, formID string) error
 	SetFormImage(ctx context.Context, formID, kind string, image *model.WorkspaceAttachment, replacedID string) error
+	SetAppImage(ctx context.Context, appID, kind string, image *model.WorkspaceAttachment, replacedID string) error
 	GetFormByToken(ctx context.Context, token string) (*model.WorkspaceFormWithFields, error)
 	GetLinkableTables(ctx context.Context, workspaceID, excludeTableID string) ([]model.FormLinkTable, error)
 	CreateFormTask(ctx context.Context, workspaceID, tableID string, task model.FormTask, submission model.WorkspaceFormSubmission) (map[string]any, error)
@@ -803,6 +804,8 @@ type WorkspaceStore interface {
 
 	DataTableBelongsToWorkspace(ctx context.Context, tableID, workspaceID string) (bool, error)
 	GetTableFieldsForApp(ctx context.Context, workspaceID, tableID string) ([]model.TableFieldInfo, error)
+	GetAppSectionRow(ctx context.Context, tableName, rowID string) (map[string]interface{}, error)
+	GetAppSectionRows(ctx context.Context, tableName string, ids []string) (map[string]map[string]interface{}, error)
 	CreateApp(ctx context.Context, app *model.WorkspaceApp) error
 	GetApp(ctx context.Context, appID, workspaceID string) (*model.WorkspaceApp, error)
 	GetAppByToken(ctx context.Context, token string) (*model.WorkspaceApp, error)
@@ -815,6 +818,7 @@ type WorkspaceStore interface {
 	// public caller is only token-scoped.
 	GetAppLinkedTableRows(ctx context.Context, tableName string, singleSelect bool, search string, page, limit int, extraCols []string, access model.SQLFilter) ([]map[string]interface{}, int, error)
 	GetAppListSectionRows(ctx context.Context, tableName string, columns []string, page, limit int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error)
+	CreateAppSession(ctx context.Context, session model.AppSessionWrite) error
 	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
 	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
 	// UnmarkLines saves a table's rules without its lines mark, and drops
@@ -848,6 +852,17 @@ type WorkspaceStore interface {
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
+	// visible keeps the sessions holding a row of one of its sections; nil
+	// keeps every session.
+	GetAppSessions(ctx context.Context, appID string, limit, offset int, dateFrom, dateTo int64, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, int, error)
+	// GetAppSessionsPage reads one page of the app's sessions, newest first,
+	// without counting them: the first page with after nil, then the page
+	// after the last session read.
+	GetAppSessionsPage(ctx context.Context, appID string, dateFrom, dateTo int64, limit int, after *model.WorkspaceAppSession) ([]model.WorkspaceAppSession, error)
+	GetAppSessionsSubmissions(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmission, error)
+	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error)
+	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string, visible []model.AppSessionScope) (string, error)
+	GetAppSessionsLinkedItems(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmissionLink, error)
 	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }
 

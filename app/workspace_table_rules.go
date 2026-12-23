@@ -7,12 +7,18 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
+
+const maxLinesListed = 50
 
 // applyTableRules shows each section its table's totals, numbering, fetched
 // values and name, which the app page previews and a submission reads.
@@ -515,6 +521,168 @@ func (a *App) UnmarkLines(ctx context.Context, workspaceID, tableID string, user
 	return view, nil
 }
 
+// linesConversion is a conversion worked out: what the preview shows and
+// what applying it writes.
+type linesConversion struct {
+	preview model.LinesConvertPreview
+	write   model.LinesConversionWrite
+}
+
+// PreviewLinesConversion shows what marking a table as the lines of another
+// would copy, place and change, without writing anything.
+func (a *App) PreviewLinesConversion(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, user model.User) (*model.LinesConvertPreview, *model.AppError) {
+	started := time.Now()
+
+	c, appErr := a.workOutLinesConversion(ctx, workspaceID, tableID, req, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	c.preview.Took = time.Since(started).Milliseconds()
+
+	return &c.preview, nil
+}
+
+const linesConversionTimeout = 10 * time.Minute
+
+// ConvertLines marks a table as the lines of another: it copies the apps'
+// rules to the tables, places each line it can under its parent in its
+// current order, and sets the parents' totals.
+func (a *App) ConvertLines(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, user model.User) (*model.LinesConvertPreview, *model.AppError) {
+	started := time.Now()
+
+	c, appErr := a.workOutLinesConversion(ctx, workspaceID, tableID, req, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	// A conversion of a large table outlasts a request's usual time.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), linesConversionTimeout)
+	defer cancel()
+
+	if err := a.Store.Workspace.ApplyLinesConversion(ctx, c.write); err != nil {
+		tlog.Errorw("Failed to convert a lines table", "table_id", tableID, "error", err)
+		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
+	}
+
+	a.footers.tableWritten(c.write.Query.TableID, c.write.Query.ParentTableID)
+
+	for _, r := range c.write.Rules {
+		a.indexAutoNumber(ctx, r.TableID, r.Rules)
+	}
+
+	a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, []string{})
+
+	c.preview.Took = time.Since(started).Milliseconds()
+
+	return &c.preview, nil
+}
+
+func (a *App) workOutLinesConversion(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, user model.User) (*linesConversion, *model.AppError) {
+	if appErr := a.checkLinesConversionAccess(ctx, user, workspaceID, tableID, req.LinesOfTableID); appErr != nil {
+		return nil, appErr
+	}
+
+	return a.linesConversionFor(ctx, workspaceID, tableID, req)
+}
+
+func (a *App) checkLinesConversionAccess(ctx context.Context, user model.User, workspaceID, tableID, linesOfTableID string) *model.AppError {
+	if appErr := a.checkTableRulesAccess(ctx, user, workspaceID, tableID); appErr != nil {
+		return appErr
+	}
+
+	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	return a.CheckTableInWorkspace(ctx, workspaceID, linesOfTableID)
+}
+
+// linesConversionFor works out a conversion, with the totals the parent
+// table keeps over the lines.
+func (a *App) linesConversionFor(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest) (*linesConversion, *model.AppError) {
+	ctx, cancel := a.dbCtx(ctx)
+	defer cancel()
+
+	failed := func(what string, err error) *model.AppError {
+		tlog.Errorw("Failed to work out a lines conversion: "+what, "table_id", tableID, "error", err)
+		return model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
+	}
+
+	invalid := model.NewAppError("workspace.table_rules_invalid", http.StatusBadRequest)
+	view, appErr := a.tableRulesView(ctx, workspaceID, tableID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	parentView, appErr := a.tableRulesView(ctx, workspaceID, req.LinesOfTableID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	i := slices.IndexFunc(view.LinkFields, func(f model.TableLinkField) bool { return f.Name == req.LinkField })
+	switch {
+	case req.LinesOfTableID == tableID, i < 0, view.LinkFields[i].TargetTableID != req.LinesOfTableID:
+		return nil, invalid
+	case view.Rules.LinesOfTableID != "" && view.Rules.LinesOfTableID != req.LinesOfTableID:
+		return nil, invalid
+	case parentView.Rules.LinesOfTableID == tableID:
+		return nil, invalid
+	}
+
+	if appErr := a.checkLinesDepth(ctx, tableID, req.LinesOfTableID); appErr != nil {
+		return nil, appErr
+	}
+
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
+	if err != nil {
+		return nil, failed("fields", err)
+	}
+
+	q := model.LinesQuery{TableID: tableID, ParentTableID: req.LinesOfTableID, LinkTableID: meta.Links[req.LinkField]}
+	if q.TableName, err = a.Store.Workspace.GetTableName(tableID); err != nil {
+		return nil, failed("table", err)
+	}
+
+	if q.ParentTableName, err = a.Store.Workspace.GetTableName(req.LinesOfTableID); err != nil {
+		return nil, failed("parent table", err)
+	}
+
+	if q.LinkTableName, err = a.Store.Workspace.GetTableName(q.LinkTableID); err != nil {
+		return nil, failed("link table", err)
+	}
+
+	name := a.fieldNames(ctx, workspaceID)
+	c := &linesConversion{}
+	lineRules := view.Rules
+	lineRules.WorkspaceID, lineRules.LinesOfTableID, lineRules.LinesLinkField = workspaceID, req.LinesOfTableID, req.LinkField
+	lineRules.ConvertedAt, lineRules.Conversion = time.Now().Unix(), &c.preview
+	parentRules := parentView.Rules
+	parentRules.WorkspaceID = workspaceID
+
+	var totals []model.TableTotalRule
+	for _, t := range parentRules.Rules.Totals {
+		if t.LinesTableID == tableID {
+			totals = append(totals, t)
+			q.SourceFields = append(q.SourceFields, t.SourceField)
+			q.TargetFields = append(q.TargetFields, t.TargetField)
+		}
+	}
+
+	q.SourceFields, q.TargetFields = slices.Compact(slices.Sorted(slices.Values(q.SourceFields))), slices.Compact(slices.Sorted(slices.Values(q.TargetFields)))
+
+	snap, err := a.Store.Workspace.ReadLinesSnapshot(ctx, q)
+	if err != nil {
+		return nil, failed("lines", err)
+	}
+
+	c.write = model.LinesConversionWrite{Query: q, NewLinks: map[string]string{}, Totals: map[string]map[string]string{}, Rules: []model.WorkspaceTableRules{lineRules, parentRules}}
+	placed := placeLines(snap, &c.preview, &c.write)
+	sumLines(snap, placed, totals, func(field string) string { return name(req.LinesOfTableID, field) }, &c.preview, &c.write)
+
+	return c, nil
+}
+
 // checkLinesDepth refuses marking a table as the lines of parentID when its
 // lines would come round to it again, through any number of tables, or nest
 // deeper than a document's save works out.
@@ -576,6 +744,141 @@ func (a *App) checkLinesDepth(ctx context.Context, tableID, parentID string) *mo
 	return nil
 }
 
+// placeLines gives each line its parent, from its link or, failing that, the
+// app's submission that added it; lines already placed keep their place. A
+// line with no parent or two stays out, listed.
+func placeLines(snap *model.LinesSnapshot, preview *model.LinesConvertPreview, write *model.LinesConversionWrite) map[string][]model.LineRow {
+	last := map[string]int{}
+	for _, p := range snap.Positions {
+		last[p.ParentID] = max(last[p.ParentID], p.Position)
+	}
+
+	placed := map[string][]model.LineRow{}
+	preview.Lines = len(snap.Lines)
+	preview.NoParent, preview.TwoParents = []model.LineProblem{}, []model.LineProblem{}
+	for _, line := range snap.Lines {
+		if p, ok := snap.Positions[line.ID]; ok {
+			if _, live := snap.Parents[p.ParentID]; live {
+				placed[p.ParentID] = append(placed[p.ParentID], line)
+				continue
+			}
+		}
+
+		parents := slices.Clone(snap.Linked[line.ID])
+		for _, id := range snap.Submitted[line.ID] {
+			if !slices.Contains(parents, id) {
+				parents = append(parents, id)
+			}
+		}
+
+		problem := model.LineProblem{ID: line.ID, Name: line.Name}
+		switch len(parents) {
+		case 0:
+			preview.NoParentCount++
+			if len(preview.NoParent) < maxLinesListed {
+				preview.NoParent = append(preview.NoParent, problem)
+			}
+
+			continue
+		case 1:
+		default:
+			preview.TwoParentsCount++
+			if len(preview.TwoParents) < maxLinesListed {
+				preview.TwoParents = append(preview.TwoParents, problem)
+			}
+
+			continue
+		}
+
+		parent := parents[0]
+		last[parent]++
+		write.Positions = append(write.Positions, model.LinePosition{RowID: line.ID, TableID: write.Query.TableID, ParentID: parent, Position: last[parent]})
+		if !slices.Contains(snap.Linked[line.ID], parent) {
+			write.NewLinks[line.ID] = parent
+		}
+
+		placed[parent] = append(placed[parent], line)
+	}
+
+	for _, lines := range placed {
+		preview.Placed += len(lines)
+	}
+
+	return placed
+}
+
+// sumLines works out each parent's totals over its placed lines, as an app
+// submission does, and lists the parents whose totals change.
+func sumLines(snap *model.LinesSnapshot, placed map[string][]model.LineRow, totals []model.TableTotalRule, name func(field string) string, preview *model.LinesConvertPreview, write *model.LinesConversionWrite) {
+	preview.ChangedTotals = []model.LinesTotalChange{}
+	parents := slices.Collect(maps.Values(snap.Parents))
+	slices.SortFunc(parents, func(x, y model.LineRow) int {
+		return cmp.Or(cmp.Compare(x.CreatedAt, y.CreatedAt), cmp.Compare(x.ID, y.ID))
+	})
+
+	for _, parent := range parents {
+		changed := false
+		for _, t := range totals {
+			values := make([]float64, 0, len(placed[parent.ID]))
+			for _, line := range placed[parent.ID] {
+				values = append(values, toFloatValue(line.Values[t.SourceField]))
+			}
+
+			total := math.Round(reduceAggregateValues(t.Op, values)*100) / 100
+			old := parent.Values[t.TargetField]
+			if (old == "" && total == 0) || math.Abs(toFloatValue(old)-total) < 0.005 && old != "" {
+				continue
+			}
+
+			if write.Totals[parent.ID] == nil {
+				write.Totals[parent.ID] = map[string]string{}
+			}
+
+			write.Totals[parent.ID][t.TargetField] = strconv.FormatFloat(total, 'f', -1, 64)
+			changed = true
+			if len(preview.ChangedTotals) < maxLinesListed {
+				preview.ChangedTotals = append(preview.ChangedTotals, model.LinesTotalChange{
+					ID: parent.ID, Name: parent.Name, Field: name(t.TargetField), Old: old, New: fmt.Sprintf("%.2f", total),
+				})
+			}
+		}
+
+		if changed {
+			preview.ChangedTotalsCount++
+		}
+	}
+}
+
+// fieldNames gives the shown name of a table's field, reading each table's
+// fields once.
+func (a *App) fieldNames(ctx context.Context, workspaceID string) func(tableID, field string) string {
+	tables := map[string]map[string]string{}
+
+	return func(tableID, field string) string {
+		shown, ok := tables[tableID]
+		if !ok {
+			shown = map[string]string{}
+			fields, err := a.Store.Workspace.GetTableFieldsForApp(ctx, workspaceID, tableID)
+			if err != nil {
+				tlog.Warnw("Failed to read the field names of a table", "table_id", tableID, "error", err)
+			}
+
+			for _, f := range fields {
+				shown[f.Name] = f.DisplayName
+			}
+
+			tables[tableID] = shown
+		}
+
+		sys := ""
+		if d := model.SystemFieldData(tableID, field); d != nil {
+			sys = d.DisplayName
+		}
+
+		return cmp.Or(shown[field], sys, field)
+	}
+}
+
 // linesBelow are the lines of the rows at every depth, as lines may have
 // lines of their own, each table's with the subtasks of its lines.
 func (a *App) linesBelow(ctx context.Context, tableID string, rowIDs []string) ([]model.RowsDelete, error) {
@@ -627,6 +930,36 @@ func (a *App) linesDeletedWith(ctx context.Context, user model.User, workspaceID
 	if err != nil {
 		tlog.Errorw("Failed to find the lines of a deleted row", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
+	}
+
+	for i, l := range lines {
+		if !a.CanPerformRowAction(user, workspaceID, l.TableID, model.PermissionDeleteTask, model.PermissionDeleteTask) {
+			return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+		}
+
+		if access := a.rowScope(user, workspaceID, l.TableID); access.SQL != "" {
+			visible, err := a.Store.Workspace.RowsMatching(ctx, l.TableName, l.TaskIDs, access)
+			if err != nil {
+				tlog.Errorw("Failed to check the lines a deleted row's user sees", "workspace_id", workspaceID, "table_id", l.TableID, "error", err)
+				return nil, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
+			}
+
+			if len(visible) != len(l.TaskIDs) {
+				return nil, model.NewAppError("workspace.lines_not_all_visible", http.StatusForbidden)
+			}
+		}
+
+		locked, err := a.Store.Workspace.AnyRowLocked(ctx, l.TableID, l.TaskIDs)
+		if err != nil {
+			tlog.Errorw("Failed to check the locks of a deleted row's lines", "workspace_id", workspaceID, "table_id", l.TableID, "error", err)
+			return nil, model.NewAppError("workspace.task_delete_failed", http.StatusInternalServerError)
+		}
+
+		if locked && !a.canEditLockedFields(user, workspaceID, l.TableID) {
+			return nil, model.NewAppError("workspace.row_locked", http.StatusForbidden)
+		}
+
+		lines[i].Cascades = a.taskDeleteCascades(l.TableID, false)
 	}
 
 	return lines, nil
@@ -716,4 +1049,138 @@ func (a *App) BackfillLinePositionDates() {
 	if err := a.Store.Workspace.BackfillLinePositionDates(context.Background()); err != nil {
 		tlog.Errorw("Failed to date the places of lines", "error", err)
 	}
+}
+
+// convertSavedAppLines converts the tables a saved app adds lines to, as the
+// first start after the update did for the apps it found, where the user who
+// saved it may convert them by hand. The app is saved whatever happens, so a
+// failure is only logged.
+func (a *App) convertSavedAppLines(ctx context.Context, appID string, user model.User) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), linesConversionTimeout)
+	defer cancel()
+
+	if err := a.convertAppLines(ctx, appID, &user); err != nil {
+		tlog.Errorw("Failed to make an app's tables lines of their parent", "app_id", appID, "error", err)
+	}
+}
+
+// convertAppLines converts the tables of one app, or of every app when appID
+// is empty, that no conversion has touched yet. A table that is the lines
+// of several tables' forms, that an app also fills as a form of its own, or
+// that links to its parent through more than one field, is left as it is
+// and logged: deleting a parent would delete rows that may not be lines.
+func (a *App) convertAppLines(ctx context.Context, appID string, user *model.User) error {
+	pairs, err := a.Store.Workspace.GetAppLinePairs(ctx, appID)
+	if err != nil {
+		return err
+	}
+
+	parents := map[string][]model.AppLinePair{}
+	var tables []string
+	for _, p := range pairs {
+		if parents[p.TableID] == nil {
+			tables = append(tables, p.TableID)
+		}
+
+		if !slices.ContainsFunc(parents[p.TableID], func(q model.AppLinePair) bool { return q.ParentTableID == p.ParentTableID }) {
+			parents[p.TableID] = append(parents[p.TableID], p)
+		}
+	}
+
+	for _, tableID := range tables {
+		if len(parents[tableID]) > 1 {
+			tlog.Warnw("Left a table as it is: apps add its rows as lines of more than one table", "table_id", tableID)
+			continue
+		}
+
+		if parents[tableID][0].FilledAsForm {
+			tlog.Warnw("Left a table as it is: an app also fills it as a form of its own", "table_id", tableID)
+			continue
+		}
+
+		if user != nil {
+			p := parents[tableID][0]
+			if appErr := a.checkLinesConversionAccess(ctx, *user, p.WorkspaceID, p.TableID, p.ParentTableID); appErr != nil {
+				tlog.Infow("Left a table as it is: the user who saved the app may not convert it to lines", "table_id", tableID, "user_id", user.ID)
+				continue
+			}
+		}
+
+		if err := a.convertLinesOnce(ctx, parents[tableID][0]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (a *App) convertLinesOnce(ctx context.Context, p model.AppLinePair) error {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{p.TableID, p.ParentTableID})
+	if err != nil {
+		return err
+	}
+
+	for _, r := range rules {
+		if r.TableID == p.TableID && (r.LinesOfTableID != "" || r.ConvertedAt > 0) {
+			return nil
+		}
+
+		if r.TableID == p.ParentTableID && r.LinesOfTableID == p.TableID {
+			tlog.Warnw("Left a table as it is: its parent table is already marked as its lines", "table_id", p.TableID, "parent_table_id", p.ParentTableID)
+			return nil
+		}
+	}
+
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, p.TableID)
+	if err != nil {
+		return err
+	}
+
+	var links []string
+	for name, linkID := range meta.Links {
+		if linked := meta.LinkedTables[linkID]; !linked.SingleSelect && linked.ParentTableID == p.ParentTableID {
+			links = append(links, name)
+		}
+	}
+
+	if len(links) != 1 {
+		tlog.Warnw("Left a table as it is: it does not link to its parent table through exactly one field", "table_id", p.TableID, "parent_table_id", p.ParentTableID, "links", len(links))
+		return nil
+	}
+
+	started := time.Now()
+	c, appErr := a.linesConversionFor(ctx, p.WorkspaceID, p.TableID, model.LinesConvertRequest{LinesOfTableID: p.ParentTableID, LinkField: links[0]})
+	if appErr != nil {
+		tlog.Warnw("Left a table as it is: its conversion to lines could not be worked out", "table_id", p.TableID, "error", appErr.ID)
+		return nil
+	}
+
+	// A row linked to two parents is no line: once its table is marked, the
+	// links that made it so are refused, and a save that writes them fails.
+	if c.preview.TwoParentsCount > 0 {
+		tlog.Warnw("Left a table as it is: some of its rows link to more than one row of its parent table",
+			"table_id", p.TableID, "parent_table_id", p.ParentTableID, "two_parents", c.preview.TwoParentsCount)
+		return nil
+	}
+
+	c.preview.Took = time.Since(started).Milliseconds()
+	if err := a.Store.Workspace.ApplyLinesConversion(ctx, c.write); err != nil {
+		return err
+	}
+
+	for _, r := range c.write.Rules {
+		a.indexAutoNumber(ctx, r.TableID, r.Rules)
+	}
+
+	log := tlog.Infow
+	if c.preview.NoParentCount+c.preview.TwoParentsCount+c.preview.ChangedTotalsCount > 0 {
+		log = tlog.Warnw
+	}
+
+	log("Made a table the lines of its parent table; its table settings list what to check",
+		"table_id", p.TableID, "parent_table_id", p.ParentTableID, "lines", c.preview.Lines, "placed", c.preview.Placed,
+		"no_parent", c.preview.NoParentCount, "two_parents", c.preview.TwoParentsCount,
+		"changed_totals", c.preview.ChangedTotalsCount, "took_ms", time.Since(started).Milliseconds())
+
+	return nil
 }

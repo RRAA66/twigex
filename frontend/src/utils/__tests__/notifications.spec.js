@@ -1,10 +1,20 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { beforeEach, describe, it, expect } from "vitest";
-import { setActivePinia, createPinia } from "pinia";
-import { useUserStore } from "@/store/user";
+import { describe, it, expect, vi } from "vitest";
 import constructNotificationMessage, { postNotificationText } from "@/utils/notifications.js";
+
+const users = {
+    u1: { name: "Ada", lastname: "Abele" },
+    "user-caller": { id: "user-caller", name: "Anna", lastname: "Ozola" },
+};
+
+vi.mock("@/store/user", () => ({
+    useUserStore: () => ({
+        getUserById: (id) => users[id],
+        ensureUsers: () => {},
+    }),
+}));
 
 describe("postNotificationText", () => {
     it("prefixes the sender's handle", () => {
@@ -22,17 +32,34 @@ describe("postNotificationText", () => {
     });
 });
 
+describe("constructNotificationMessage", () => {
+    it("describes an app submission", () => {
+        const message = constructNotificationMessage({
+            app: "projects",
+            sender: "u1",
+            details: { notificationType: "app_submission", appName: "Orders" },
+        });
+
+        expect(message).toContain("Orders");
+    });
+
+    it("does not throw on a type it does not know, so the rest of the list still renders", () => {
+        const message = constructNotificationMessage({
+            app: "projects",
+            sender: "u1",
+            details: { notificationType: "something_new" },
+        });
+
+        expect(typeof message).toBe("string");
+    });
+});
+
 describe("missed call notification", () => {
     const missedCall = {
         app: "chat",
         sender: "user-caller",
         details: { notificationType: "call_missed" },
     };
-
-    beforeEach(() => {
-        setActivePinia(createPinia());
-        useUserStore().user = { id: "user-caller", name: "Anna", lastname: "Ozola" };
-    });
 
     it("names the caller where no name is shown above it", () => {
         expect(constructNotificationMessage(missedCall, true)).toBe("Missed call from Anna Ozola");

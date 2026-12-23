@@ -413,6 +413,66 @@ func TestATenThousandLineDocumentSavesFast(t *testing.T) {
 	}
 }
 
+func TestAnAppSubmissionStoresWhatTheSaveWorksOut(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	write := model.AppSessionWrite{
+		Session: model.WorkspaceAppSession{ID: "s1", AppID: "app", SubmittedBy: "u1", SubmittedAt: 100},
+		Rows: []model.AppRowWrite{{ID: "p9", WorkspaceID: "ws", TableID: "t-inv", TableName: "zz_inv", CreatedAt: 100,
+			Values: map[string]any{"name": "New", "net": "999"}}},
+	}
+
+	for i, id := range []string{"n1", "n2"} {
+		write.Rows = append(write.Rows, model.AppRowWrite{
+			ID: id, WorkspaceID: "ws", TableID: "t-items", TableName: "zz_items", CreatedAt: 100,
+			Values: map[string]any{"name": id, "amount": strconv.Itoa(5 * (i + 1))}, Links: map[string][]string{"invoice": {"p9"}},
+		})
+	}
+
+	if err := w.CreateAppSession(context.Background(), write); err != nil {
+		t.Fatalf("CreateAppSession: %v", err)
+	}
+
+	if got := cell(t, "zz_inv", "p9", "net"); got != "15" {
+		t.Errorf("net %q, want 15 worked out from the lines saved, not the 999 sent", got)
+	}
+
+	if got := cell(t, "zz_items", "n2", "doubled"); got != "20" {
+		t.Errorf("n2 doubled %q, want 20", got)
+	}
+
+	if got := cell(t, "zz_inv", "p9", "number"); got != "INV-0001" {
+		t.Errorf("number %q, want INV-0001 from the table's rule", got)
+	}
+}
+
+func TestAnAppSubmissionTotalsBlankLinesToZero(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	write := model.AppSessionWrite{
+		Session: model.WorkspaceAppSession{ID: "s1", AppID: "app", SubmittedBy: "u1", SubmittedAt: 100},
+		Rows: []model.AppRowWrite{
+			{ID: "p9", WorkspaceID: "ws", TableID: "t-inv", TableName: "zz_inv", CreatedAt: 100, Values: map[string]any{"name": "New"}},
+			{ID: "n1", WorkspaceID: "ws", TableID: "t-items", TableName: "zz_items", CreatedAt: 100,
+				Values: map[string]any{"name": "n1"}, Links: map[string][]string{"invoice": {"p9"}}},
+		},
+	}
+
+	if err := w.CreateAppSession(context.Background(), write); err != nil {
+		t.Fatalf("CreateAppSession: %v", err)
+	}
+
+	if got := cell(t, "zz_inv", "p9", "net"); got != "0" {
+		t.Errorf("net %q, want 0 over a line without an amount, as apps stored it", got)
+	}
+
+	if _, err := w.CreateTask(context.Background(), "ws", "t-inv", "Grid", "u1", "", "p8", 1, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cell(t, "zz_inv", "p8", "net"); got != "" {
+		t.Errorf("net %q, want none for a row added without lines", got)
+	}
+}
+
 func TestAFormAddingALineSavesItsParent(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 	cleanTables(t, "workspace_form_submissions", "workspace_forms")

@@ -2608,6 +2608,10 @@
     "translation": "Statusa maiņa norāda tabulu vai statusu, kas šeit nav derīgs."
   },
   {
+    "id": "workspace.app_submit_incomplete_access",
+    "translation": "Jūs nevarat iesniegt šo lietotni: tai vajadzīgas daļas, kurām jūsu lomai nav piekļuves. Vērsieties pie darbvietas administratora."
+  },
+  {
     "id": "server.error",
     "translation": "Servera kļūda. Lūdzu, mēģiniet vēlreiz."
   },
@@ -2644,6 +2648,22 @@
     "translation": "Neizdevās iesniegt lietotni"
   },
   {
+    "id": "workspace.app_submit_invalid",
+    "translation": "Nederīgs iesniegums"
+  },
+  {
+    "id": "workspace.app_submit_required_field",
+    "translation": "Šis lauks ir obligāts"
+  },
+  {
+    "id": "workspace.app_submit_too_many_rows",
+    "translation": "Atkārtojošā sadaļā var būt ne vairāk kā 50 rindu vienā iesniegumā"
+  },
+  {
+    "id": "workspace.app_submit_create_disabled",
+    "translation": "Šī sadaļa nepieņem jaunus iesniegumus"
+  },
+  {
     "id": "workspace.app_linked_failed",
     "translation": "Neizdevās ielādēt saistītos ierakstus"
   },
@@ -2658,6 +2678,10 @@
   {
     "id": "workspace.table_fields_failed",
     "translation": "Neizdevās ielādēt tabulas laukus"
+  },
+  {
+    "id": "workspace.app_tables_retrieval_failed",
+    "translation": "Neizdevās ielādēt tabulas"
   },
   {
     "id": "collimato.query.unknown_field",

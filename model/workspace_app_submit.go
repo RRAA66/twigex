@@ -5,6 +5,15 @@ package model
 
 import "fmt"
 
+// AppSessionWrite is everything one app submission writes, so it can be
+// written in one transaction.
+type AppSessionWrite struct {
+	Session     WorkspaceAppSession
+	Rows        []AppRowWrite
+	Submissions []WorkspaceAppSubmission
+	Links       []WorkspaceAppSubmissionLink
+}
+
 // AppRowWrite is one row an app submission adds. Its rows are written in
 // order, so a row may link to one written before it.
 type AppRowWrite struct {

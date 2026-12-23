@@ -6,7 +6,7 @@ import en from "@/i18n/en.json";
 import lv from "@/i18n/lv.json";
 import kk from "@/i18n/kk.json";
 import pl from "@/i18n/pl.json";
-import { rolePermissionGroups } from "../rolePermissions";
+import { rolePermissionGroups, shownRolePermissions } from "../rolePermissions";
 
 const keysOf = (perTable) => {
     const keys = [];
@@ -31,5 +31,28 @@ describe("rolePermissionGroups", () => {
 
         expect(fields(false).map((p) => p.value)).toEqual(["create_fields", "edit_fields"]);
         expect(fields(true)).toEqual([]);
+    });
+
+    it("offers no form permissions, as forms follow the view permissions", () => {
+        const values = rolePermissionGroups((key) => key, false).flatMap((g) =>
+            g.items.map((p) => p.value),
+        );
+
+        expect(values.filter((v) => v.endsWith("_form"))).toEqual([]);
+    });
+});
+
+describe("shownRolePermissions", () => {
+    it("leaves out App Builder's permissions while App Builder is off", () => {
+        expect(
+            shownRolePermissions(["update_task", "edit_locked_fields", "create_app"], false),
+        ).toEqual(["update_task"]);
+    });
+
+    it("lists every permission with App Builder", () => {
+        expect(shownRolePermissions(["update_task", "edit_locked_fields"], true)).toEqual([
+            "update_task",
+            "edit_locked_fields",
+        ]);
     });
 });

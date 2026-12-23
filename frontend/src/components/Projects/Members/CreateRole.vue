@@ -679,6 +679,7 @@ function formState() {
         statusMoves: statusMoves.value
             .map((m) => `${m.table_id}:${m.from_status}:${m.to_status}:${!!m.locks_row}`)
             .sort(),
+        appPerms: appPerms.value.map((p) => `${p.app_id}:${p.action}`).sort(),
     });
 }
 
@@ -693,7 +694,11 @@ const createdRoleId = ref(null);
 const rules = { name: { required } };
 const v$ = useVuelidate(rules, { name });
 
-const permissionGroups = computed(() => rolePermissionGroups(t.value, tableRestrictEnabled.value));
+const permissionGroups = computed(() =>
+    rolePermissionGroups(t.value, tableRestrictEnabled.value).filter(
+        (g) => g.key !== "apps" || appBuilderEnabled.value,
+    ),
+);
 
 const viewTypeOptions = [
     {
@@ -804,6 +809,7 @@ const shownTableActions = computed(() =>
 // separate from the workspace-level permissions array.
 const tablePerms = ref([]);
 
+const appPerms = ref([]);
 // Row rules, field access and status moves are read and saved only while
 // the AppBuilder flag is on, so turning it off leaves them as stored.
 const roleRulesLoaded = ref(false);

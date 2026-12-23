@@ -201,6 +201,43 @@ func (w *workspaceRepository) SetFormImage(ctx context.Context, formID, kind str
 	return tx.Commit()
 }
 
+// SetAppImage sets an app's cover or logo, or clears it with a nil image,
+// and drops the file record it replaces.
+func (w *workspaceRepository) SetAppImage(ctx context.Context, appID, kind string, image *model.WorkspaceAttachment, replacedID string) error {
+	column, err := formImageColumn(kind)
+	if err != nil {
+		return err
+	}
+
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	imageID := ""
+	if image != nil {
+		if err := insertAttachmentTx(ctx, tx, *image); err != nil {
+			return err
+		}
+
+		imageID = image.ID
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE workspace_apps SET `+column+` = ? WHERE id = ?`, imageID, appID); err != nil {
+		return err
+	}
+
+	if replacedID != "" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_attachments WHERE id = ? AND task_id = ?`, replacedID, appID); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
 func formImageColumn(kind string) (string, error) {
 	switch kind {
 	case model.FormImageCover:

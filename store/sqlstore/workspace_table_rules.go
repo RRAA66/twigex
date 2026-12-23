@@ -714,6 +714,13 @@ func (w *workspaceRepository) ReadLinesSnapshot(ctx context.Context, q model.Lin
 		return nil, err
 	}
 
+	err = pairs(s.Submitted, `SELECT sub.task_id, sub.parent_task_id FROM workspace_app_submissions sub
+		JOIN workspace_app_sections sec ON sec.id = sub.section_id
+		WHERE sec.table_id = ? AND sub.parent_task_id <> ''`, q.TableID)
+	if err != nil {
+		return nil, err
+	}
+
 	rows, err := w.Db.QueryContext(ctx, `SELECT row_id, parent_id, position FROM workspace_line_positions WHERE table_id = ?`, q.TableID)
 	if err != nil {
 		return nil, err

@@ -20,7 +20,7 @@ import (
 func setupInvoiceLines(t *testing.T, mark bool) *workspaceRepository {
 	t.Helper()
 	requireDB(t)
-	cleanTables(t, "workspace_tables", "workspace_relationships", "workspace_table_rules", "workspace_line_positions")
+	cleanTables(t, append(slices.Clone(appSubmitTables), "workspace_tables", "workspace_relationships", "workspace_table_rules", "workspace_line_positions")...)
 
 	createDynamicTable(t, "zz_inv", createTaskTable)
 	createDynamicTable(t, "zz_items", createTaskTable)
@@ -205,6 +205,45 @@ func mustScan(t *testing.T, query string, dest ...any) {
 	t.Helper()
 	if err := testDB.QueryRow(query).Scan(dest...); err != nil {
 		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func TestAnAppSubmissionPlacesItsLinesInTheOrderSent(t *testing.T) {
+	w := setupInvoiceLines(t, true)
+	session := model.WorkspaceAppSession{ID: "s1", AppID: "app", SubmittedBy: "u1", SubmittedAt: 100}
+	write := model.AppSessionWrite{
+		Session: session,
+		Rows:    []model.AppRowWrite{{ID: "p9", WorkspaceID: "ws", TableID: "t-inv", TableName: "zz_inv", CreatedAt: 100, Values: map[string]any{"name": "New"}}},
+	}
+
+	for _, id := range []string{"n3", "n1", "n2"} {
+		write.Rows = append(write.Rows, model.AppRowWrite{
+			ID: id, WorkspaceID: "ws", TableID: "t-items", TableName: "zz_items", CreatedAt: 100,
+			Values: map[string]any{"name": id}, Links: map[string][]string{"invoice": {"p9"}},
+		})
+		write.Submissions = append(write.Submissions, model.WorkspaceAppSubmission{ID: "sub-" + id, SessionID: "s1", AppID: "app", SectionID: "lines", TaskID: id, ParentTaskID: "p9", SubmittedAt: 100})
+	}
+
+	if err := w.CreateAppSession(context.Background(), write); err != nil {
+		t.Fatalf("CreateAppSession: %v", err)
+	}
+
+	if got, want := placesOf(t, "p9"), []string{"n3@1", "n1@2", "n2@3"}; !slices.Equal(got, want) {
+		t.Errorf("places %v, want %v", got, want)
+	}
+
+	subs, err := w.GetAppSessionsSubmissions(context.Background(), "app", []string{"s1"})
+	if err != nil {
+		t.Fatalf("GetAppSessionsSubmissions: %v", err)
+	}
+
+	var order []string
+	for _, s := range subs {
+		order = append(order, s.TaskID)
+	}
+
+	if want := []string{"n3", "n1", "n2"}; !slices.Equal(order, want) {
+		t.Errorf("submissions read %v, want the lines in their places %v", order, want)
 	}
 }
 

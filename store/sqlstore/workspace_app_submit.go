@@ -16,6 +16,65 @@ import (
 	"github.com/twigex/twigex/model"
 )
 
+// CreateAppSession writes a submission's rows through the document save,
+// which gives each row the name its table's rule works out in its Values.
+func (w *workspaceRepository) CreateAppSession(ctx context.Context, s model.AppSessionWrite) error {
+	// Read committed, as changeTaskLinksTx needs.
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	doc := w.newDocSave()
+	for _, row := range s.Rows {
+		if err := w.createAppRowTx(ctx, tx, row, doc); err != nil {
+			return err
+		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
+		return err
+	}
+
+	for _, row := range s.Rows {
+		if name := doc.names[row.ID]; name != "" && blank(row.Values["name"]) {
+			row.Values["name"] = name
+		}
+	}
+
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO workspace_app_sessions (id, app_id, submitted_by, submitted_at, submitter_info) VALUES (?, ?, ?, ?, ?)`,
+		s.Session.ID, s.Session.AppID, s.Session.SubmittedBy, s.Session.SubmittedAt, s.Session.SubmitterInfo,
+	)
+	if err != nil {
+		return err
+	}
+
+	for _, sub := range s.Submissions {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO workspace_app_submissions (id, session_id, app_id, section_id, task_id, parent_task_id, submitted_by, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			sub.ID, sub.SessionID, sub.AppID, sub.SectionID, sub.TaskID, sub.ParentTaskID, sub.SubmittedBy, sub.SubmittedAt,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, link := range s.Links {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO workspace_app_submission_links (id, session_id, app_id, section_id, workspace_id, table_id, record_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			link.ID, link.SessionID, link.AppID, link.SectionID, link.WorkspaceID, link.TableID, link.RecordID, link.CreatedAt,
+		)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
 const (
 	autoNumberBatch    = 20
 	maxAutoNumberSkips = 1000

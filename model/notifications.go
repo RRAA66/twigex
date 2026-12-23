@@ -22,6 +22,7 @@ const (
 	NOTIFICATION_PROJECT_TASK_ASSIGNED       = "task_assigned"
 	NOTIFICATION_PROJECT_TASK_STATUS_CHANGED = "task_status_changed"
 	NOTIFICATION_TASK_COMMENT                = "task_comment"
+	NOTIFICATION_APP_SUBMISSION              = "app_submission"
 
 	NOTIFICATION_CHANNEL_UPDATE        = "channel_update"
 	NOTIFICATION_CHANNEL_POST          = "post"

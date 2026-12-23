@@ -986,6 +986,9 @@ type WorkspaceAppSectionField struct {
 	SetFormula *FormulaSpec `json:"set_formula,omitempty"`
 }
 
+// AppFieldDefaultToday fills a date field with the day the app is filled in.
+const AppFieldDefaultToday = "today"
+
 // AppVisibilityRule makes an app field's Required flag depend on other
 // fields: one condition, or several Conditions joined by Combinator ("and"
 // unless "or"), in which case the single condition is unused.
@@ -1002,6 +1005,7 @@ type VisibilityCondition struct {
 	Operator     string `json:"operator"`
 	Value        string `json:"value,omitempty"`
 }
+
 type WorkspaceAppSession struct {
 	ID            string          `json:"id"`
 	AppID         string          `json:"app_id"`
@@ -1011,6 +1015,17 @@ type WorkspaceAppSession struct {
 	// Title is the Name of the session's main record, when the reader sees it.
 	Title string `json:"title,omitempty"`
 }
+
+// AppSessionScope is an app section whose rows a viewer sees: the rows of
+// TableName that Rows matches. A list section's rows are the records it
+// picked.
+type AppSessionScope struct {
+	SectionID string
+	TableName string
+	Rows      SQLFilter
+	Picked    bool
+}
+
 type WorkspaceAppSubmission struct {
 	ID            string          `json:"id"`
 	SessionID     string          `json:"session_id"`
@@ -1021,4 +1036,51 @@ type WorkspaceAppSubmission struct {
 	SubmittedBy   string          `json:"submitted_by"`
 	SubmittedAt   int64           `json:"submitted_at"`
 	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
+}
+
+type WorkspaceAppSubmissionLink struct {
+	ID          string `json:"id"`
+	SessionID   string `json:"session_id"`
+	AppID       string `json:"app_id"`
+	SectionID   string `json:"section_id"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+	RecordID    string `json:"record_id"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+type SessionDetailLinkedItem struct {
+	RecordID    string `json:"record_id"`
+	Name        string `json:"name"`
+	WorkspaceID string `json:"workspace_id"`
+	TableID     string `json:"table_id"`
+}
+
+type SessionDetailSection struct {
+	SectionID   string                     `json:"section_id"`
+	SectionName string                     `json:"section_name"`
+	SectionType string                     `json:"section_type"`
+	WorkspaceID string                     `json:"workspace_id"`
+	TableID     string                     `json:"table_id"`
+	Headers     []WorkspaceAppSectionField `json:"headers,omitempty"`
+	Tasks       []map[string]interface{}   `json:"tasks,omitempty"`
+	LinkedItems []SessionDetailLinkedItem  `json:"linked_items,omitempty"`
+}
+
+type SessionDetail struct {
+	SessionID string                 `json:"session_id"`
+	Sections  []SessionDetailSection `json:"sections"`
+}
+
+type AppSubmitRequest struct {
+	Sections []AppSectionSubmit `json:"sections"`
+	Honeypot string             `json:"honeypot,omitempty"`
+}
+
+type AppSectionSubmit struct {
+	SectionID   string                 `json:"section_id"`
+	TableID     string                 `json:"table_id"`
+	WorkspaceID string                 `json:"workspace_id"`
+	Fields      map[string]interface{} `json:"fields"`
+	LinkedItems []string               `json:"linked_items,omitempty"`
 }

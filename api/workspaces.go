@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gorilla/mux"
@@ -2682,15 +2684,24 @@ func (a *API) initWorkspaceApps() {
 		return
 	}
 
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/all-tables", a.requireWorkspaceRoles(a.getAllTablesForUser)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/table-fields/{tableId}", a.requireWorkspaceRoles(a.getTableFieldsForApp)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.getWorkspaceApps)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps", a.requireWorkspaceRoles(a.createWorkspaceApp)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.getWorkspaceApp)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.updateWorkspaceApp)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}", a.requireWorkspaceRoles(a.deleteWorkspaceApp)).Methods("DELETE")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/images/{kind}", a.requireWorkspaceRoles(a.setAppImage)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/images/{kind}", a.requireWorkspaceRoles(a.removeAppImage)).Methods("DELETE")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions", a.requireWorkspaceRoles(a.getAppSessions)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/export", a.requireWorkspaceRoles(a.exportAppSessionsCSV)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/apps/{appId}/sessions/{sessionId}/detail", a.requireWorkspaceRoles(a.getSessionDetail)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.getTableRules)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rollup-sources", a.requireWorkspaceRoles(a.getRollupSources)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.saveTableRules)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules/set-field-preview", a.requireWorkspaceRoles(a.previewSetField)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/preview", a.requireWorkspaceRoles(a.previewLinesConversion)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/convert", a.requireWorkspaceRoles(a.convertLines)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/unmark", a.requireWorkspaceRoles(a.unmarkLines)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/count", a.requireWorkspaceRoles(a.countLinesDeletedWith)).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document", a.requireWorkspaceRoles(a.getDocumentState)).Methods("GET")
@@ -2828,6 +2839,15 @@ func (a *API) previewSetField(w http.ResponseWriter, r *http.Request) {
 
 	respondJSON(w, http.StatusOK, previews)
 }
+
+func (a *API) previewLinesConversion(w http.ResponseWriter, r *http.Request) {
+	a.linesConversion(w, r, a.app.PreviewLinesConversion)
+}
+
+func (a *API) convertLines(w http.ResponseWriter, r *http.Request) {
+	a.linesConversion(w, r, a.app.ConvertLines)
+}
+
 func (a *API) countLinesDeletedWith(w http.ResponseWriter, r *http.Request) {
 	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
@@ -2850,6 +2870,30 @@ func (a *API) countLinesDeletedWith(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, map[string]int{"count": count})
+}
+
+type linesConversionFunc func(ctx context.Context, workspaceID, tableID string, req model.LinesConvertRequest, user model.User) (*model.LinesConvertPreview, *model.AppError)
+
+func (a *API) linesConversion(w http.ResponseWriter, r *http.Request, run linesConversionFunc) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req model.LinesConvertRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+	preview, appErr := run(r.Context(), params["id"], params["tid"], req, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, preview)
 }
 
 func (a *API) unmarkLines(w http.ResponseWriter, r *http.Request) {
@@ -2875,10 +2919,47 @@ func (a *API) initApps() {
 	}
 
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}", a.requireWorkspaceRoles(a.getPublicApp)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/submit", a.requireWorkspaceRoles(a.submitPublicApp)).Methods("POST")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/linked/{tableId}", a.requireWorkspaceRoles(a.getPublicAppLinkedItems)).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/list/{sectionId}", a.requireWorkspaceRoles(a.getPublicAppListSection)).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/files", a.requireWorkspaceRoles(a.uploadPublicAppFiles)).Methods("POST")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions", a.requireWorkspaceRoles(a.getMyAppSubmissions)).Methods("GET")
+	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions/{sessionId}", a.requireWorkspaceRoles(a.getMyAppSubmission)).Methods("GET")
 	a.BaseRoutes.Apps.Use(a.RequireCSRF)
+}
+
+func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	tables, appErr := a.app.GetAllTablesForUser(r.Context(), mux.Vars(r)["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, tables)
+}
+
+func (a *API) getTableFieldsForApp(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableFieldsForApp(r.Context(), params["id"], params["tableId"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
 }
 
 func (a *API) getWorkspaceApps(w http.ResponseWriter, r *http.Request) {
@@ -2963,6 +3044,52 @@ func (a *API) updateWorkspaceApp(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, app)
 }
 
+func (a *API) setAppImage(w http.ResponseWriter, r *http.Request) {
+	files, ok := parseUploadedFiles(w, r, maxFormImageBytes, "file")
+	if !ok {
+		return
+	}
+
+	if len(files) != 1 {
+		respondAppError(w, r, model.NewAppError("request.invalid", http.StatusBadRequest))
+		return
+	}
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.SetAppImage(r.Context(), params["id"], params["appId"], params["kind"], files[0], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) removeAppImage(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	app, appErr := a.app.RemoveAppImage(r.Context(), params["id"], params["appId"], params["kind"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, app)
+}
+
 func (a *API) deleteWorkspaceApp(w http.ResponseWriter, r *http.Request) {
 	user, appErr := a.app.GetCurrentUser(r)
 	if appErr != nil {
@@ -2980,6 +3107,40 @@ func (a *API) deleteWorkspaceApp(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (a *API) getMyAppSubmissions(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	sessions, appErr := a.app.GetMyAppSubmissions(r.Context(), mux.Vars(r)["token"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, sessions)
+}
+
+func (a *API) getMyAppSubmission(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	detail, appErr := a.app.GetMyAppSubmission(r.Context(), params["token"], params["sessionId"], user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, detail)
+}
+
 func (a *API) getPublicApp(w http.ResponseWriter, r *http.Request) {
 	user, _ := a.app.GetCurrentUser(r)
 
@@ -2992,6 +3153,27 @@ func (a *API) getPublicApp(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, app)
+}
+
+func (a *API) submitPublicApp(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+
+	user, _ := a.app.GetCurrentUser(r)
+
+	params := mux.Vars(r)
+
+	var body model.AppSubmitRequest
+	if !decodeBody(w, r, &body) {
+		return
+	}
+
+	sessionID, appErr := a.app.SubmitPublicApp(r.Context(), params["token"], body, user, a.app.ClientIP(r))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]string{"id": sessionID})
 }
 
 func (a *API) getPublicAppLinkedItems(w http.ResponseWriter, r *http.Request) {
@@ -3060,4 +3242,82 @@ func (a *API) uploadPublicAppFiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respondJSON(w, http.StatusOK, uploaded)
+}
+
+func (a *API) getAppSessions(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	limit := parse.Int(r.URL.Query().Get("limit"), 50)
+	if limit > 200 {
+		limit = 200
+	}
+
+	offset := parse.Int(r.URL.Query().Get("offset"), 0)
+	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
+	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)
+
+	sessions, total, appErr := a.app.GetAppSessions(r.Context(), params["appId"], params["id"], *user, limit, offset, dateFrom, dateTo)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]interface{}{"sessions": sessions, "total": total})
+}
+
+func (a *API) exportAppSessionsCSV(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	dateFrom, _ := strconv.ParseInt(r.URL.Query().Get("date_from"), 10, 64)
+	dateTo, _ := strconv.ParseInt(r.URL.Query().Get("date_to"), 10, 64)
+
+	export, appErr := a.app.PrepareAppSessionsExport(r.Context(), params["appId"], params["id"], *user, dateFrom, dateTo, r.URL.Query().Get("tz"), r.URL.Query().Get("clock"))
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/csv")
+	w.Header().Set("Content-Disposition", `attachment; filename="submissions.csv"`)
+
+	flusher, _ := w.(http.Flusher)
+	flush := func() {
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
+	if err := export.WriteCSV(r.Context(), w, flush); err != nil {
+		tlog.Errorw("Failed to export app submissions", "app_id", params["appId"], "user_id", user.ID, "error", err)
+	}
+}
+
+func (a *API) getSessionDetail(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	detail, appErr := a.app.GetSessionDetail(r.Context(), params["sessionId"], params["appId"], params["id"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, detail)
 }

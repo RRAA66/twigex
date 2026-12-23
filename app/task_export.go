@@ -8,8 +8,10 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -183,6 +185,16 @@ func (a *App) newTaskExport(user model.User, timezone, clock string) *TaskExport
 	return export
 }
 
+// formatTime writes a moment in the export's time zone and clock.
+func (e *TaskExport) formatTime(unix int64) string {
+	layout := e.dateLayout + " 15:04"
+	if e.dateLayout == "01/02/2006" {
+		layout = e.dateLayout + " 3:04 PM"
+	}
+
+	return time.Unix(unix, 0).In(e.loc).Format(layout)
+}
+
 // FileName names the export after its workspace when it covers only one, with
 // the day it was made.
 func (e *TaskExport) FileName() string {
@@ -272,8 +284,9 @@ func (e *TaskExport) WriteCSV(ctx context.Context, w io.Writer, flush func()) er
 
 // exportLookups are the names a chunk of rows refers to by id.
 type exportLookups struct {
-	users map[string]string
-	files map[string]map[string][]string // field name to task id to file names
+	users       map[string]string
+	files       map[string]map[string][]string // field name to task id to file names
+	twoDecimals map[string]bool
 }
 
 func (e *TaskExport) writeChunk(ctx context.Context, out *csv.Writer, t taskExportTable, rows []map[string]interface{}) error {
@@ -316,7 +329,7 @@ func (e *TaskExport) writeChunk(ctx context.Context, out *csv.Writer, t taskExpo
 }
 
 func (e *TaskExport) lookups(ctx context.Context, t taskExportTable, rows []map[string]interface{}) (exportLookups, error) {
-	l := exportLookups{users: map[string]string{}, files: map[string]map[string][]string{}}
+	l := exportLookups{users: map[string]string{}, files: map[string]map[string][]string{}, twoDecimals: shownWithTwoDecimals(t.list)}
 	var userIDs, taskIDs, tableIDs []string
 	for _, row := range rows {
 		if id, _ := row["id"].(string); id != "" {
@@ -430,6 +443,12 @@ func (e *TaskExport) cell(h model.WorkspaceHeaders, row map[string]interface{}, 
 
 	raw := fmt.Sprint(row[h.Name])
 	switch {
+	case l.twoDecimals[h.Name]:
+		if n, err := strconv.ParseFloat(raw, 64); err == nil {
+			return strconv.FormatFloat(roundDecimals(n, 2, math.Round), 'f', 2, 64)
+		}
+
+		return raw
 	case isUserHeader(h):
 		return l.users[raw]
 	case h.HeaderUsage == "master link":
@@ -448,6 +467,44 @@ func (e *TaskExport) cell(h model.WorkspaceHeaders, row map[string]interface{}, 
 
 	return raw
 }
+
+// shownWithTwoDecimals names the calculations the grid shows with two
+// decimals, as formatCellValue does: a rollup that sums, averages or picks a
+// number, an Advanced calculation, and a Simple one that works an amount out
+// from a decimal field.
+func shownWithTwoDecimals(headers []model.WorkspaceHeaders) map[string]bool {
+	decimals := map[string]bool{}
+	for _, h := range headers {
+		if h.HeaderUsage == "decimal" {
+			decimals[h.Name] = true
+		}
+	}
+
+	shown := map[string]bool{}
+	for _, h := range headers {
+		if h.HeaderUsage != "calculations" || h.Formula == nil {
+			continue
+		}
+
+		f := h.Formula
+		switch {
+		case f.Type == "expression":
+			shown[h.Name] = true
+		case f.Type == model.FormulaRollup:
+			shown[h.Name] = slices.ContainsFunc(f.Args, func(arg model.FormulaArg) bool {
+				return arg.Type == "op" && slices.Contains(numericRollupOps, strings.ToUpper(arg.Value))
+			})
+		case f.Type == "" && slices.Contains(amountFunctions, strings.ToUpper(f.Name)):
+			shown[h.Name] = slices.ContainsFunc(f.Args, func(arg model.FormulaArg) bool {
+				return arg.Type == "field" && decimals[stripFormulaQuotes(arg.Value)]
+			})
+		}
+	}
+
+	return shown
+}
+
+var numericRollupOps = []string{"SUM", "AVERAGE", "MIN", "MAX"}
 
 func isDateHeader(h model.WorkspaceHeaders) bool {
 	switch h.Name {

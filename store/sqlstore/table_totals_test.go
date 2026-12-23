@@ -150,6 +150,14 @@ func TestKeptTotalsFollowEveryWriteToATable(t *testing.T) {
 
 	checkKeptTotals(t, w, "a form's row added")
 
+	session := model.AppSessionWrite{
+		Session: model.WorkspaceAppSession{ID: "s1", AppID: "app", SubmittedAt: 1},
+		Rows:    []model.AppRowWrite{{ID: "a1", WorkspaceID: "ws", TableID: "t-i", TableName: "zz_roll_i", CreatedAt: 1, Values: map[string]any{"amount": "1.25"}}},
+	}
+	if err := w.CreateAppSession(ctx, session); err != nil {
+		t.Fatalf("CreateAppSession: %v", err)
+	}
+
 	checkKeptTotals(t, w, "an app's row added")
 
 	w.SetDocumentRules(tripledRules{})
