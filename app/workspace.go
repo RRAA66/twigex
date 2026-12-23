@@ -2082,6 +2082,14 @@ func (a *App) UpdateView(ctx context.Context, itemID string, workspaceID string,
 			err = a.Store.Workspace.UpdateViewName(itemID, workspaceID, tableID, name)
 		}
 	default:
+		if viewType == "grid" {
+			if dropsNameColumn(order) {
+				return nil, nameColumnRequired()
+			}
+
+			order = withNameColumn(withOmittedColumns(current.TaskOrder, order))
+		}
+
 		_, err = a.Store.Workspace.UpdateView(itemID, workspaceID, tableID, order, name, viewType)
 	}
 
@@ -3552,6 +3560,10 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 }
 
 func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID string, viewID string, displayName string, tableFieldName string, visible bool, user model.User) (*map[string]interface{}, *model.AppError) {
+	if tableFieldName == "name" && !visible {
+		return nil, nameColumnRequired()
+	}
+
 	if appErr := a.requireViewAccess(ctx, user.ID, viewID); appErr != nil {
 		return nil, appErr
 	}
@@ -3597,7 +3609,28 @@ func (a *App) UpdateDisplayName(ctx context.Context, workspaceID string, tableID
 	}
 
 	if !updated {
-		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+		// A column some paths added to the table without the view's order
+		// shows in the grid all the same, so it is put in the order now.
+		meta, err := a.Store.Workspace.GetTableHeaderMeta(tableID)
+		if err != nil {
+			tlog.Errorw("Failed to read a table's fields to rename one",
+				"workspace_id", workspaceID,
+				"table_id", tableID,
+				"error", err,
+			)
+			return nil, model.NewAppError("workspace.display_name_update_failed", http.StatusInternalServerError)
+		}
+
+		if _, ok := meta.Fields[tableFieldName]; !ok {
+			return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+		}
+
+		items = append(items, map[string]interface{}{
+			"name":         tableFieldName,
+			"display_name": displayName,
+			"visible":      visible,
+			"width":        "100",
+		})
 	}
 
 	updatedJSON, err := json.Marshal(items)
@@ -4011,6 +4044,10 @@ func (a *App) UpdateGridHeaders(ctx context.Context, workspaceID string, tableID
 		}
 	}
 
+	if !slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == "name" }) {
+		return nil, nameColumnRequired()
+	}
+
 	headers = idNameFirst(headers)
 
 	var newHeaderObjects []map[string]interface{}
@@ -4020,6 +4057,10 @@ func (a *App) UpdateGridHeaders(ctx context.Context, workspaceID string, tableID
 		name := h.Name
 		newHeaderOrderNames = append(newHeaderOrderNames, name)
 		if existing, ok := headerMap[name]; ok {
+			if name == "name" {
+				existing["visible"] = true
+			}
+
 			newHeaderObjects = append(newHeaderObjects, existing)
 		} else {
 			newHeaderObjects = append(newHeaderObjects, map[string]interface{}{
@@ -4299,6 +4340,10 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspaceTable) &&
 		!a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionCreateFields, model.PermissionCreateFields) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if fieldID == "name" {
+		return nil, model.NewAppError("workspace.name_field_required", http.StatusConflict)
 	}
 
 	var parentFieldID, parentTableID string

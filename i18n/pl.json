@@ -2296,6 +2296,14 @@
     "translation": "To nie jest prawidłowa rola w kanale."
   },
   {
+    "id": "workspace.name_field_required",
+    "translation": "Pola Nazwa tabeli nie można usunąć ani ukryć. Można zmienić jego nazwę."
+  },
+  {
+    "id": "workspace.name_column_required",
+    "translation": "Kolumna Nazwa jest wymagana i nie można jej ukryć ani usunąć."
+  },
+  {
     "id": "collimato.query.unknown_field",
     "translation": "Ten wykres używa pola {{.Detail}}, którego nie ma już w modelu danych."
   },

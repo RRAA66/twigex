@@ -157,7 +157,7 @@ async function renameField() {
             view_id: route.params.fid,
             header_name: field.name,
             display_name: name.value,
-            visible: field.visible,
+            visible: field.name === "name" || field.visible,
         });
 
         const header = (workspaceStore.getTableHeaders || []).find(
