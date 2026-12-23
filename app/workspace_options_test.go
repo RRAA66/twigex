@@ -23,6 +23,10 @@ func (f fakeOptionStore) GetTableHeaderMeta(context.Context, string) (*model.Tab
 	return &model.TableHeaderMeta{}, nil
 }
 
+func (f fakeOptionStore) GetRollupTables(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func (f fakeOptionStore) GetOptionTableField(_ context.Context, tableID string) (string, string, error) {
 	switch tableID {
 	case "t-priority":
