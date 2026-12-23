@@ -212,7 +212,7 @@ export function formRequestError(error, translate) {
 
 export function missingRequiredFields(fields, values) {
     return fields
-        .filter((f) => f.required && isEmptyFormValue(values[f.header_name]))
+        .filter((f) => f.required && !f.read_only && isEmptyFormValue(values[f.header_name]))
         .map((f) => f.header_name);
 }
 
@@ -226,6 +226,45 @@ function submitValue(value) {
 
 export function formSubmitFields(fields, values) {
     return fields.map((f) => ({ name: f.header_name, value: submitValue(values[f.header_name]) }));
+}
+
+export function defaultAnswer(field) {
+    if (!field.default_value) return undefined;
+
+    switch (formFieldType(field)) {
+        case "link":
+            return field.default_items || [];
+        case "single-select":
+            return field.default_items?.[0] ?? null;
+        case "checkbox":
+            return field.default_value !== "false" && field.default_value !== "0";
+        default:
+            return field.default_value;
+    }
+}
+
+// No one can answer such a field, so it stays empty on every submission.
+export function readOnlyWithoutDefault(field) {
+    return Boolean(field.required && field.read_only && isEmptyFormValue(defaultAnswer(field)));
+}
+
+export function defaultAnswers(fields) {
+    return Object.fromEntries(
+        (fields || []).filter((f) => f.default_value).map((f) => [f.header_name, defaultAnswer(f)]),
+    );
+}
+
+export function defaultFromAnswer(field, answer) {
+    const type = formFieldType(field);
+
+    if (type === "checkbox") return { default_value: answer ? "1" : "", default_items: [] };
+
+    let items = [];
+
+    if (type === "link") items = answer || [];
+    if (type === "single-select" && answer) items = [answer];
+
+    return { default_value: String(submitValue(answer)), default_items: items };
 }
 
 export const CONDITION_OPERATORS = ["equals", "not_equals", "contains", "is_empty", "is_not_empty"];

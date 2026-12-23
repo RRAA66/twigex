@@ -400,6 +400,30 @@ var systemFields = map[string][2]string{
 	"status":     {"status", "Status"},
 }
 
+// Reports false for a field the table no longer has.
+func (m *TableHeaderMeta) DescribeFormField(tableID string, f *WorkspaceFormField) bool {
+	field := SystemFieldData(tableID, f.HeaderName)
+	if field == nil {
+		stored, ok := m.Fields[f.HeaderName]
+		if !ok {
+			return false
+		}
+
+		field = &stored
+	}
+
+	linkedID := m.Links[f.HeaderName]
+	linked := m.LinkedTables[linkedID]
+
+	f.FieldType = field.FieldType
+	f.DisplayName = field.DisplayName
+	f.LinkedID = linkedID
+	f.SingleSelect = linked.SingleSelect
+	f.ParentTableID = linked.ParentTableID
+
+	return true
+}
+
 func SystemFieldData(tableID, fieldName string) *WorkspaceFieldData {
 	meta, ok := systemFields[fieldName]
 	if !ok {
@@ -638,15 +662,20 @@ type WorkspaceFormField struct {
 	Visible        bool   `json:"visible"`
 	SortOrder      int    `json:"sort_order"`
 	ColumnPosition string `json:"column_position,omitempty"`
+	// A hidden or read-only field always answers its default, written as a
+	// submitted answer is.
+	DefaultValue string `json:"default_value"`
+	ReadOnly     bool   `json:"read_only"`
 
 	VisibilityRule *VisibilityRule `json:"visibility_rule"`
 
 	// Read from the table's field and its link, not stored with the form.
-	FieldType     string `json:"field_type,omitempty"`
-	LinkedID      string `json:"linked_id,omitempty"`
-	SingleSelect  bool   `json:"single_select,omitempty"`
-	ParentTableID string `json:"parent_table_id,omitempty"`
-	DisplayName   string `json:"display_name,omitempty"`
+	FieldType     string           `json:"field_type,omitempty"`
+	LinkedID      string           `json:"linked_id,omitempty"`
+	SingleSelect  bool             `json:"single_select,omitempty"`
+	ParentTableID string           `json:"parent_table_id,omitempty"`
+	DisplayName   string           `json:"display_name,omitempty"`
+	DefaultItems  []FormLinkedItem `json:"default_items,omitempty"`
 }
 
 type WorkspaceFormWithFields struct {

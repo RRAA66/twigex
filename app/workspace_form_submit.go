@@ -33,11 +33,22 @@ func (a *App) GetPublicForm(ctx context.Context, token string, user *model.User)
 		return nil, appErr
 	}
 
+	// A hidden field's default is answered on the server, so it is not shown.
+	fields := slices.Clone(form.Fields)
+	for i := range fields {
+		if !fields[i].Visible {
+			fields[i].DefaultValue = ""
+		}
+	}
+
+	a.nameFormDefaults(ctx, *user, form.WorkspaceID, fields)
+
 	public := model.PublicForm{
 		WorkspaceFormWithFields: *form,
 		LinkTables:              []model.FormLinkTable{},
 		CanSubmit:               a.canSubmitForm(*user, form),
 	}
+	public.Fields = fields
 
 	if formShows(form, isMasterLinkField) {
 		tables, appErr := a.formLinkTables(ctx, *user, form)
@@ -53,6 +64,15 @@ func (a *App) GetPublicForm(ctx context.Context, token string, user *model.User)
 
 // Only the tables of its workspace the user may see.
 func (a *App) formLinkTables(ctx context.Context, user model.User, form *model.WorkspaceFormWithFields) ([]model.FormLinkTable, *model.AppError) {
+	tables, appErr := a.formLinkableTables(ctx, form)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	return a.visibleLinkTables(user, form, tables), nil
+}
+
+func (a *App) formLinkableTables(ctx context.Context, form *model.WorkspaceFormWithFields) ([]model.FormLinkTable, *model.AppError) {
 	tables, err := a.Store.Workspace.GetLinkableTables(ctx, form.WorkspaceID, form.TableID)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve tables for a form",
@@ -62,6 +82,10 @@ func (a *App) formLinkTables(ctx context.Context, user model.User, form *model.W
 		return nil, model.NewAppError("workspace.form_get_failed", http.StatusInternalServerError)
 	}
 
+	return tables, nil
+}
+
+func (a *App) visibleLinkTables(user model.User, form *model.WorkspaceFormWithFields, tables []model.FormLinkTable) []model.FormLinkTable {
 	candidates := make([]model.WorkspaceTable, 0, len(tables))
 	for _, t := range tables {
 		candidates = append(candidates, model.WorkspaceTable{ID: t.ID})
@@ -72,7 +96,7 @@ func (a *App) formLinkTables(ctx context.Context, user model.User, form *model.W
 		visible[t.ID] = true
 	}
 
-	return slices.DeleteFunc(tables, func(t model.FormLinkTable) bool { return !visible[t.ID] }), nil
+	return slices.DeleteFunc(slices.Clone(tables), func(t model.FormLinkTable) bool { return !visible[t.ID] })
 }
 
 func (a *App) GetPublicLinkedItems(ctx context.Context, token, tableID, search string, page, limit int, user *model.User) (*model.LinkedItemsResponse, *model.AppError) {
@@ -195,8 +219,14 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 
 	submitted := make(map[string]any, len(request.Fields))
 	for _, v := range request.Fields {
-		if _, ok := fields[v.Name]; ok {
+		if f, ok := fields[v.Name]; ok && !f.ReadOnly {
 			submitted[v.Name] = v.Value
+		}
+	}
+
+	for name, f := range fields {
+		if f.ReadOnly {
+			submitted[name] = f.DefaultValue
 		}
 	}
 
@@ -221,49 +251,73 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 
 	fileIDs := map[string][]string{}
 	linkTables := map[string]bool{}
-	if formShows(form, isMasterLinkField) {
-		tables, appErr := a.formLinkTables(ctx, *user, form)
+	// The editor's defaults were checked against the tables the editor sees,
+	// so the submitter's narrower view must not refuse them.
+	defaultLinkTables := map[string]bool{}
+	if slices.ContainsFunc(form.Fields, func(f model.WorkspaceFormField) bool {
+		return isMasterLinkField(f) && (f.Visible || f.DefaultValue != "")
+	}) {
+		tables, appErr := a.formLinkableTables(ctx, form)
 		if appErr != nil {
 			return "", appErr
 		}
 
 		for _, t := range tables {
+			defaultLinkTables[t.ID] = true
+		}
+
+		for _, t := range a.visibleLinkTables(*user, form, tables) {
 			linkTables[t.ID] = true
 		}
 	}
 
 	sentFiles := map[string]bool{}
 	for _, v := range request.Fields {
-		if _, ok := fileFields[v.Name]; ok {
-			ids, ok := formFileIDs(v.Value)
-			if !ok {
-				return "", model.NewAppError("request.invalid", http.StatusBadRequest)
-			}
-
-			for _, id := range ids {
-				if sentFiles[id] {
-					return "", model.NewAppError("request.invalid", http.StatusBadRequest)
-				}
-
-				sentFiles[id] = true
-			}
-
-			fileIDs[v.Name] = ids
+		if _, ok := fileFields[v.Name]; !ok {
 			continue
 		}
 
-		field, ok := fields[v.Name]
+		ids, ok := formFileIDs(v.Value)
+		if !ok {
+			return "", model.NewAppError("request.invalid", http.StatusBadRequest)
+		}
+
+		for _, id := range ids {
+			if sentFiles[id] {
+				return "", model.NewAppError("request.invalid", http.StatusBadRequest)
+			}
+
+			sentFiles[id] = true
+		}
+
+		fileIDs[v.Name] = ids
+	}
+
+	for name, value := range submitted {
+		field, ok := fields[name]
 		if !ok {
 			continue
 		}
 
-		if appErr := a.setFormValue(ctx, form.WorkspaceID, field, v.Value, linkTables, &task); appErr != nil {
+		if field.ReadOnly {
+			if appErr := a.setFormDefault(ctx, form.WorkspaceID, field, defaultLinkTables, &task); appErr != nil {
+				return "", appErr
+			}
+
+			continue
+		}
+
+		if appErr := a.setFormValue(ctx, form.WorkspaceID, field, value, linkTables, &task); appErr != nil {
 			return "", appErr
 		}
 	}
 
+	if appErr := a.presetFormValues(ctx, form, defaultLinkTables, &task); appErr != nil {
+		return "", appErr
+	}
+
 	for _, f := range fields {
-		if !f.Required {
+		if !f.Required || f.ReadOnly {
 			continue
 		}
 

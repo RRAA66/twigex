@@ -31,6 +31,7 @@ type fakeFormSubmitStore struct {
 	submissions       []model.WorkspaceFormSubmission
 	rows              []map[string]any
 	submissionsFilter model.FormSubmissionsFilter
+	meta              *model.TableHeaderMeta
 	linkedRows        int
 	linkedLimit       int
 	linkedOffset      int
