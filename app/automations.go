@@ -131,6 +131,10 @@ func (a *App) loadAutomationWarned(ctx context.Context, workspaceID, id string) 
 	}
 
 	found.Warnings = a.automationWarnings(ctx, found)
+	if owner, err := a.Store.User.Get(found.OwnerID); err == nil && owner != nil {
+		found.OwnerName = strings.TrimSpace(owner.Name + " " + owner.LastName)
+	}
+
 	return found, nil
 }
 
@@ -171,7 +175,7 @@ func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state str
 	}
 
 	a.recordAutomation(ctx, found, action, user.ID, nil)
-	return a.loadAutomation(ctx, workspaceID, id)
+	return a.loadAutomationWarned(ctx, workspaceID, id)
 }
 
 func (a *App) DeleteAutomation(ctx context.Context, workspaceID, id string, user model.User) *model.AppError {
@@ -201,7 +205,7 @@ func (a *App) TakeOverAutomation(ctx context.Context, workspaceID, id string, us
 		return nil, appErr
 	}
 
-	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	found, appErr := a.loadAutomationWarned(ctx, workspaceID, id)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -222,8 +226,8 @@ func (a *App) TakeOverAutomation(ctx context.Context, workspaceID, id string, us
 		return nil, model.NewAppError("automation.save_failed", http.StatusInternalServerError)
 	}
 
-	a.recordAutomation(ctx, found, model.AutomationDidTakeOver, user.ID, map[string]string{"from": found.OwnerID})
-	return a.loadAutomation(ctx, workspaceID, id)
+	a.recordAutomation(ctx, found, model.AutomationDidTakeOver, user.ID, map[string]string{"from": found.OwnerName})
+	return a.loadAutomationWarned(ctx, workspaceID, id)
 }
 
 // RetryAutomationRun queues a failed run of an automation that is on for

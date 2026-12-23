@@ -203,6 +203,18 @@ export default function useNotificationOperations() {
                 break;
             }
 
+            case "automation_alert":
+                router
+                    .push({
+                        name: "workspace-settings",
+                        params: { id: details.workspace_id, tab: "automations" },
+                        query: { automation: details.automationID },
+                    })
+                    .finally(() => {
+                        notificationRedirect.value = false;
+                    });
+                break;
+
             case "project_deleted":
                 notificationRedirect.value = true;
                 router

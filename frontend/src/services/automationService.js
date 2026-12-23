@@ -32,6 +32,18 @@ const automationService = {
         return axios.get(`/workspaces/${workspaceId}/automations/${id}/runs`, { params });
     },
 
+    retryRun(workspaceId, id, runId) {
+        return axios.post(`/workspaces/${workspaceId}/automations/${id}/runs/${runId}/retry`);
+    },
+
+    takeOver(workspaceId, id) {
+        return axios.post(`/workspaces/${workspaceId}/automations/${id}/take-over`);
+    },
+
+    activity(workspaceId, id, params) {
+        return axios.get(`/workspaces/${workspaceId}/automations/${id}/activity`, { params });
+    },
+
     channels(workspaceId, q) {
         return axios.get(`/workspaces/${workspaceId}/automations/channels`, { params: { q } });
     },

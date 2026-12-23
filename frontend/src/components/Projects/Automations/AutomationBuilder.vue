@@ -41,16 +41,47 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
         </div>
 
-        <p v-if="draft.paused_reason" class="text-sm text-yellow-800">
-            {{ t("projects.automations.paused_because", { reason: draft.paused_reason }) }}
+        <p
+            v-if="draft.paused_reason"
+            class="rounded-md bg-yellow-50 p-3 text-sm text-yellow-800 ring-1 ring-yellow-200"
+        >
+            {{
+                t("projects.automations.turned_off_because", {
+                    reason: automationReason(draft.paused_reason),
+                })
+            }}
         </p>
+
+        <div
+            v-if="draft.warnings?.length"
+            class="rounded-md bg-amber-50 p-3 text-sm text-amber-800 ring-1 ring-amber-200"
+        >
+            <p class="font-medium">{{ t("projects.automations.warnings_title") }}</p>
+            <ul class="mt-1 list-disc pl-5">
+                <li v-for="text in warningTexts" :key="text">{{ text }}</li>
+            </ul>
+        </div>
+
+        <div v-if="draft.id" class="flex items-center gap-3 text-sm text-gray-600">
+            <span>{{ t("projects.automations.owner_label", { name: draft.owner_name }) }}</span>
+            <BaseButton
+                v-if="draft.owner_id !== userStore.user?.id"
+                type="button"
+                size="small"
+                variant="secondary"
+                :is-disabled="saving"
+                @click="takeOver"
+            >
+                {{ t("projects.automations.take_over") }}
+            </BaseButton>
+        </div>
 
         <nav class="flex gap-x-6 border-b border-gray-200">
             <button
                 v-for="item in tabs"
                 :key="item.id"
                 type="button"
-                :disabled="item.id === 'history' && !draft.id"
+                :disabled="item.id !== 'builder' && !draft.id"
                 :class="[
                     tab === item.id
                         ? 'border-indigo-500 text-indigo-600'
@@ -65,6 +96,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
         <AutomationHistory
             v-if="tab === 'history'"
+            :workspace-id="workspaceId"
+            :automation="draft"
+        />
+
+        <AutomationChanges
+            v-else-if="tab === 'changes'"
             :workspace-id="workspaceId"
             :automation="draft"
         />
@@ -379,13 +416,16 @@ import MessageContent from "@/components/Chat/Messages/MessageContent.vue";
 import automationService from "@/services/automationService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
+import { useUserStore } from "@/store/user";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { extractErrorMessage } from "@/utils/errors";
+import { automationReason, automationWarningTexts } from "@/utils/projects/automationTexts.js";
 import {
     fieldLabel,
     templateForEditor,
     templateForSave,
 } from "@/utils/projects/automationTemplate.js";
+import AutomationChanges from "./AutomationChanges.vue";
 import AutomationHistory from "./AutomationHistory.vue";
 import AutomationStateBadge from "./AutomationStateBadge.vue";
 
@@ -397,6 +437,7 @@ const props = defineProps({
 
 const emit = defineEmits(["close", "saved"]);
 const workspaceStore = useWorkspaceStore();
+const userStore = useUserStore();
 const id = useId();
 
 const draft = reactive(JSON.parse(JSON.stringify(props.automation)));
@@ -434,7 +475,10 @@ const kept = {
 const tabs = computed(() => [
     { id: "builder", label: t.value("projects.automations.builder") },
     { id: "history", label: t.value("projects.automations.history") },
+    { id: "changes", label: t.value("projects.automations.changes") },
 ]);
+
+const warningTexts = computed(() => automationWarningTexts(draft.warnings));
 
 const table = computed(() => props.tables.find((tbl) => tbl.id === draft.scope_id));
 const headers = computed(() => (table.value?.headers || []).filter((h) => h.name !== "id"));
@@ -595,7 +639,7 @@ async function save() {
     try {
         const res = await automationService.save(props.workspaceId, payload());
 
-        Object.assign(draft, res.data);
+        applySaved(res.data);
         emit("saved", res.data);
         useAlertStore().showSuccess(t.value("projects.automations.saved"));
 
@@ -609,8 +653,21 @@ async function save() {
     }
 }
 
+function applySaved(saved) {
+    Object.assign(draft, { warnings: [] }, saved);
+}
+
+function warnedTurnOn() {
+    if (!warningTexts.value.length) return true;
+
+    return window.confirm(
+        [...warningTexts.value, t.value("projects.automations.turn_on_confirm")].join("\n\n"),
+    );
+}
+
 async function toggleState() {
     if (draft.state !== "on" && !(await save())) return;
+    if (draft.state !== "on" && !warnedTurnOn()) return;
 
     saving.value = true;
 
@@ -621,8 +678,28 @@ async function toggleState() {
             draft.state === "on" ? "paused" : "on",
         );
 
-        Object.assign(draft, res.data);
+        applySaved(res.data);
         emit("saved", res.data);
+    } catch (error) {
+        useAlertStore().showError(extractErrorMessage(error));
+    } finally {
+        saving.value = false;
+    }
+}
+
+async function takeOver() {
+    if (!window.confirm(t.value("projects.automations.take_over_confirm", { name: draft.name }))) {
+        return;
+    }
+
+    saving.value = true;
+
+    try {
+        const res = await automationService.takeOver(props.workspaceId, draft.id);
+
+        applySaved(res.data);
+        emit("saved", res.data);
+        useAlertStore().showSuccess(t.value("projects.automations.taken_over"));
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     } finally {

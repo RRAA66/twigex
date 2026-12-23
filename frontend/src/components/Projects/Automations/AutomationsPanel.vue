@@ -69,7 +69,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                 </template>
 
                 <template #state="{ item }">
-                    <AutomationStateBadge :state="item.state" />
+                    <AutomationStateBadge
+                        :state="item.state"
+                        :title="
+                            item.paused_reason ? automationReason(item.paused_reason) : undefined
+                        "
+                    />
                 </template>
 
                 <template #last_run="{ item }">
@@ -124,6 +129,7 @@ import automationService from "@/services/automationService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { automationReason, automationWarningTexts } from "@/utils/projects/automationTexts.js";
 import AutomationBuilder from "./AutomationBuilder.vue";
 import AutomationStateBadge from "./AutomationStateBadge.vue";
 
@@ -223,15 +229,42 @@ function open(item) {
 
 function closeBuilder() {
     editing.value = null;
+    if (route.query.automation) {
+        router.replace({ query: { ...route.query, automation: undefined } });
+    }
+
     load();
+}
+
+async function openLinked(id) {
+    if (!id) return;
+
+    try {
+        const res = await automationService.get(props.workspaceId, id);
+
+        editing.value = res.data;
+    } catch (error) {
+        useAlertStore().showError(extractErrorMessage(error));
+    }
 }
 
 function onSaved(saved) {
     editing.value = saved;
 }
 
+async function confirmWarnings(item) {
+    const res = await automationService.get(props.workspaceId, item.id);
+    const texts = automationWarningTexts(res.data.warnings);
+
+    if (!texts.length) return true;
+
+    return window.confirm([...texts, t.value("projects.automations.turn_on_confirm")].join("\n\n"));
+}
+
 async function toggle(item) {
     try {
+        if (item.state !== "on" && !(await confirmWarnings(item))) return;
+
         await automationService.setState(
             props.workspaceId,
             item.id,
@@ -257,9 +290,11 @@ async function remove(item) {
 }
 
 watch(tableFilter, load);
+watch(() => route.query.automation, openLinked);
 
 onMounted(async () => {
     load();
+    openLinked(route.query.automation);
 
     try {
         const res = await workspaceService.getWorkspaceTables(props.workspaceId, "nav");

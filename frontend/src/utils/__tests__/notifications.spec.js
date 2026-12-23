@@ -43,6 +43,39 @@ describe("constructNotificationMessage", () => {
         expect(message).toContain("Orders");
     });
 
+    it("words an automation alert without naming its sender, even with the prefix", () => {
+        const off = constructNotificationMessage(
+            {
+                app: "projects",
+                sender: "u1",
+                details: {
+                    notificationType: "automation_alert",
+                    automationName: "New ticket",
+                    kind: "turned_off",
+                    detail: "channel_gone",
+                },
+            },
+            true,
+        );
+
+        expect(off).toBe(
+            "Automation “New ticket” was turned off: its channel was deleted or archived. Pick another channel.",
+        );
+
+        const failed = constructNotificationMessage({
+            app: "projects",
+            sender: "u1",
+            details: {
+                notificationType: "automation_alert",
+                automationName: "New ticket",
+                kind: "failed",
+                detail: "connection lost",
+            },
+        });
+
+        expect(failed).toBe("Automation “New ticket” failed: connection lost");
+    });
+
     it("does not throw on a type it does not know, so the rest of the list still renders", () => {
         const message = constructNotificationMessage({
             app: "projects",

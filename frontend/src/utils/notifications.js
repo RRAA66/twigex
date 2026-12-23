@@ -4,6 +4,7 @@
 import { useUserStore } from "@/store/user";
 import { app } from "@/constants/system";
 import { t } from "@/i18n/index";
+import { automationReason } from "@/utils/projects/automationTexts.js";
 
 const notificationMessages = {
     file_create: (user, file) => t.value("notifications.message.file_create", { file }),
@@ -69,6 +70,16 @@ const notificationMessages = {
         t.value("notifications.message.app_submission", {
             app: data.details.appName,
         }),
+    automation_alert: (user, item, data) =>
+        data.details.kind === "turned_off"
+            ? t.value("notifications.message.automation_alert_turned_off", {
+                  name: data.details.automationName,
+                  reason: automationReason(data.details.detail),
+              })
+            : t.value("notifications.message.automation_alert_failed", {
+                  name: data.details.automationName,
+                  detail: data.details.detail,
+              }),
 };
 
 // A type this build does not know yet (a newer server) gets a generic line
@@ -81,7 +92,7 @@ function messageBuilderFor(notificationType) {
 
 // A public download has no signed-in actor, so the stored sender is the owner
 // and naming them would credit them with someone else's action.
-export const actorlessNotifications = new Set(["file_public_download"]);
+export const actorlessNotifications = new Set(["file_public_download", "automation_alert"]);
 
 export function postNotificationText(handle, message) {
     return handle ? `@${handle}: ${message}` : message;
@@ -131,7 +142,7 @@ function constructProjectNotificationMessage(user, data, prefix) {
 
     let message = messageBuilder(user.name + " " + user.lastname, taskName, data);
 
-    if (prefix) {
+    if (prefix && !actorlessNotifications.has(notificationType)) {
         message = user.name + " " + user.lastname + message;
     }
 

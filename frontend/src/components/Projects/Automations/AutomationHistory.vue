@@ -58,6 +58,15 @@ SPDX-License-Identifier: AGPL-3.0-only
         <template #details="{ item }">
             <div class="max-w-md">
                 <p v-if="item.error" class="truncate" :title="item.error">{{ item.error }}</p>
+                <button
+                    v-if="item.status === 'failed' && automation.state === 'on'"
+                    type="button"
+                    class="text-xs font-medium text-indigo-600 hover:text-indigo-500"
+                    :disabled="retrying === item.id"
+                    @click="retry(item)"
+                >
+                    {{ t("projects.automations.retry") }}
+                </button>
                 <template v-for="(step, i) in item.steps || []" :key="i">
                     <p class="truncate" :title="step.output">{{ step.output }}</p>
                     <RouterLink
@@ -103,6 +112,7 @@ const offset = ref(0);
 const items = ref([]);
 const total = ref(0);
 const loading = ref(false);
+const retrying = ref("");
 
 const currentPage = computed(() => Math.floor(offset.value / limit) + 1);
 
@@ -135,6 +145,20 @@ async function load() {
         useAlertStore().showError(extractErrorMessage(error));
     } finally {
         loading.value = false;
+    }
+}
+
+async function retry(run) {
+    retrying.value = run.id;
+
+    try {
+        await automationService.retryRun(props.workspaceId, props.automation.id, run.id);
+        useAlertStore().showSuccess(t.value("projects.automations.retry_queued"));
+        await load();
+    } catch (error) {
+        useAlertStore().showError(extractErrorMessage(error));
+    } finally {
+        retrying.value = "";
     }
 }
 

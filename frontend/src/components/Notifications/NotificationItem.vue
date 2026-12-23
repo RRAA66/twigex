@@ -91,6 +91,7 @@ import {
     ChatBubbleLeftIcon,
     CheckIcon,
     DocumentPlusIcon,
+    ExclamationTriangleIcon,
     LinkIcon,
     PencilIcon,
     PhoneArrowDownLeftIcon,
@@ -144,6 +145,7 @@ const typeIcons = {
     meeting_cancelled: XCircleIcon,
     post_mention: AtSymbolIcon,
     call_missed: PhoneArrowDownLeftIcon,
+    automation_alert: ExclamationTriangleIcon,
 };
 
 const userStore = useUserStore();
