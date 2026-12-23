@@ -113,9 +113,9 @@ func formApp(access fakeAccessWorkspaceStore, licensed bool) (*App, *fakeFormSto
 	return a, ws
 }
 
-// formRoles stands in for enterprise roles that grant no table permissions,
-// so only workspace permissions let a member manage views, and that hide one
-// table from everyone they resolve.
+// formRoles stands in for enterprise roles that add up a member's workspace
+// and per-table permissions, and that hide one table from everyone they
+// resolve.
 type formRoles struct{ hiddenTable string }
 
 func (r formRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
@@ -142,6 +142,11 @@ func (f formAccess) VisibleTables(tables []model.WorkspaceTable) []model.Workspa
 	}
 
 	return visible
+}
+
+func memberWithPermissions(permissions ...string) fakeAccessWorkspaceStore {
+	role := model.ProjectWorkspaceRole{ID: "viewer-id", Name: "viewer", Permissions: permissions}
+	return fakeAccessWorkspaceStore{memberRoleName: role.Name, roles: []model.ProjectWorkspaceRole{role}}
 }
 
 func memberWithoutViewPermissions() fakeAccessWorkspaceStore {

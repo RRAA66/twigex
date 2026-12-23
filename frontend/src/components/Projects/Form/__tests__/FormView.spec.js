@@ -22,6 +22,7 @@ vi.mock("@/services/formService", () => ({
         getForm: vi.fn(),
         createForm: vi.fn(),
         updateForm: vi.fn(),
+        getSubmissions: vi.fn(),
         getPublicForm: vi.fn(),
     },
 }));
@@ -151,10 +152,78 @@ describe("FormView", () => {
     it("explains a missing permission instead of showing an error", async () => {
         formService.getForm.mockRejectedValue({ response: { status: 403 } });
 
-        const { w } = await mountAt("/p/w1/form/t1/view/f1");
+        const { w } = await mountAt("/p/w1/form/t1/view/f1", {
+            user: { permissions: [...viewPermissions, "create_task"] },
+        });
 
         expect(w.text()).toContain("You need permission to edit views");
+        expect(w.text()).toContain("ask whoever built it for its link");
+        expect(formService.getSubmissions).not.toHaveBeenCalled();
         expect(useAlertStore().show).toBeFalsy();
+        w.unmount();
+    });
+
+    it("shows a viewer of forms and grids the submissions and the link to fill in", async () => {
+        formService.getForm.mockRejectedValue({ response: { status: 403 } });
+        formService.getSubmissions.mockResolvedValue({
+            data: {
+                items: [],
+                total: 0,
+                public_token: "tok",
+                fields: [{ header_name: "budget", label: "Cost", visible: true }],
+            },
+        });
+
+        const { w } = await mountAt("/p/w1/form/t1/view/f1", {
+            user: { permissions: ["views_form", "views_grid", "create_task"] },
+        });
+
+        expect(formService.getSubmissions).toHaveBeenCalledWith("w1", "t1", "f1", 1);
+        expect(w.text()).toContain("You can view this form but not edit it.");
+        expect(w.text()).not.toContain("You need permission to edit views");
+        expect(w.text()).toContain("see below what was sent");
+        expect(w.text()).toContain("Cost");
+        expect(w.find("a[href='/forms/public/tok']").text()).toBe("Fill in the form");
+        w.unmount();
+    });
+
+    it.each([
+        ["a workspace role", { permissions: ["views_form", "views_grid"] }],
+        [
+            "a per-table role",
+            {
+                permissions: ["views_form", "views_grid"],
+                per_table_mode: true,
+                table_permissions: [
+                    { table_id: "t1", action: "view" },
+                    { table_id: "t2", action: "create_task" },
+                ],
+            },
+        ],
+    ])(
+        "tells a viewer who may not add rows, by %s, that they cannot fill the form in",
+        async (_, user) => {
+            formService.getForm.mockRejectedValue({ response: { status: 403 } });
+            formService.getSubmissions.mockResolvedValue({
+                data: { items: [], total: 0, public_token: "tok", fields: [] },
+            });
+
+            const { w } = await mountAt("/p/w1/form/t1/view/f1", { user });
+
+            expect(w.text()).toContain("cannot fill it in");
+            expect(w.text()).not.toContain("You can still fill in");
+            expect(w.find("a[href='/forms/public/tok']").exists()).toBe(false);
+            w.unmount();
+        },
+    );
+
+    it("tells a member who may neither add rows nor see submissions that they cannot fill the form in", async () => {
+        formService.getForm.mockRejectedValue({ response: { status: 403 } });
+
+        const { w } = await mountAt("/p/w1/form/t1/view/f1");
+
+        expect(w.text()).toContain("cannot fill in this form");
+        expect(w.text()).not.toContain("ask whoever built it");
         w.unmount();
     });
 
@@ -359,6 +428,35 @@ describe("FormView", () => {
             expect(formService.getPublicForm).toHaveBeenCalledWith("tok");
             expect(w.text()).toContain("Tell us");
             expect(w.find("button[type='submit']").exists()).toBe(true);
+            w.unmount();
+        });
+
+        it("lists who submitted it and the answers in its row", async () => {
+            formService.getSubmissions.mockResolvedValue({
+                data: {
+                    items: [
+                        {
+                            id: "s1",
+                            task_id: "task-1",
+                            submitted_by: "u1",
+                            submitted_at: 1700000000,
+                            submitter_info: { id: "u1", name: "Ann", lastname: "Lee", photo: "" },
+                            row: { id: "task-1", name: "Repair the roof" },
+                        },
+                    ],
+                    total: 1,
+                },
+            });
+            const { w } = await mountAt("/p/w1/form/t1/view/f1");
+
+            await tab(w, "Submissions").trigger("click");
+            await flushPromises();
+
+            expect(formService.getSubmissions).toHaveBeenCalledWith("w1", "t1", "f1", 1);
+            expect(w.text()).toContain("Ann Lee");
+            expect(w.text()).toContain("Title");
+            expect(w.text()).toContain("Repair the roof");
+            expect(w.text()).not.toContain("task-1");
             w.unmount();
         });
 

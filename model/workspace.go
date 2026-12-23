@@ -694,6 +694,25 @@ type WorkspaceFormSubmission struct {
 	SubmittedBy   string      `json:"submitted_by"`
 	SubmittedAt   int64       `json:"submitted_at"`
 	SubmitterInfo *FormMember `json:"submitter_info,omitempty"`
+	// Row is the row the submission made as it is now, left out when it was
+	// deleted or the user may not see it.
+	Row map[string]any `json:"row,omitempty"`
+}
+
+// FormSubmissionsFilter keeps, when Access narrows the table named TableName,
+// only the submissions whose row the user may see there.
+type FormSubmissionsFilter struct {
+	TableName string
+	Access    SQLFilter
+}
+
+// FormSubmissionsPage carries the form's fields and link too, for a member
+// who sees the submissions but may not open the form's builder.
+type FormSubmissionsPage struct {
+	Items       []WorkspaceFormSubmission `json:"items"`
+	Total       int                       `json:"total"`
+	Fields      []WorkspaceFormField      `json:"fields"`
+	PublicToken string                    `json:"public_token"`
 }
 
 type WorkspaceAppSectionField struct {

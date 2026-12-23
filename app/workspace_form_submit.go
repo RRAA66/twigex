@@ -18,7 +18,10 @@ import (
 	"github.com/twigex/twigex/tlog"
 )
 
-const maxLinkedItemsPage = 50
+const (
+	maxLinkedItemsPage  = 50
+	submissionsPageSize = 50
+)
 
 func (a *App) GetPublicForm(ctx context.Context, token string, user *model.User) (*model.PublicForm, *model.AppError) {
 	ctx, cancel := a.dbCtx(ctx)
@@ -269,35 +272,105 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	return task.ID, nil
 }
 
-// GetFormSubmissions lists who submitted a form and which row each made.
-// Rows are table data, so it asks for reading the table as well as what
-// reading the form asks for.
-func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, formID string, user model.User) ([]model.WorkspaceFormSubmission, *model.AppError) {
+// requireFormSubmissionsAccess opens a form's submissions to who builds the
+// form, and to who may open both form views and the table's grid, since the
+// submissions are the grid's rows.
+func (a *App) requireFormSubmissionsAccess(ctx context.Context, user model.User, workspaceID, tableID string) *model.AppError {
+	builds := a.canChangeTableViews(user, workspaceID, tableID, model.PermissionUpdateWorkspaceView)
+	views := a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewForm) &&
+		a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid)
+
+	if !builds && !views {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	if !a.canReadTable(ctx, user, workspaceID, tableID) {
+		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	return nil
+}
+
+// GetFormSubmissions lists a page of who submitted a form, newest first,
+// with the row each made as the grid would show it now. Rows are table data,
+// so it asks for reading the table as well as what reading the form asks for.
+func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, formID string, page int, user model.User) (*model.FormSubmissionsPage, *model.AppError) {
 	if !a.Server.License.HasForms() {
 		return nil, model.NewAppError("license.feature_unavailable", http.StatusPaymentRequired)
+	}
+
+	if page < 1 {
+		page = 1
 	}
 
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateWorkspaceView) ||
-		!a.canReadTable(ctx, user, workspaceID, tableID) {
-		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
-	}
-
-	if _, appErr := a.getTableForm(ctx, workspaceID, tableID, formID, user); appErr != nil {
+	if appErr := a.requireFormSubmissionsAccess(ctx, user, workspaceID, tableID); appErr != nil {
 		return nil, appErr
 	}
 
-	submissions, err := a.Store.Workspace.GetFormSubmissions(ctx, formID)
+	form, appErr := a.getTableForm(ctx, workspaceID, tableID, formID, user)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	failed := model.NewAppError("workspace.form_submissions_failed", http.StatusInternalServerError)
+
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		tlog.Errorw("Failed to retrieve the table of form submissions",
+			"form_id", formID,
+			"table_id", tableID,
+			"error", err,
+		)
+		return nil, failed
+	}
+
+	// The grid leaves out rows an assigned-only user may not see, so their
+	// submissions are left out too rather than shown without their answers.
+	filter := model.FormSubmissionsFilter{TableName: tableName, Access: a.assignedOnlyFilter(user, workspaceID, tableID)}
+
+	submissions, err := a.Store.Workspace.GetFormSubmissions(ctx, formID, filter, submissionsPageSize, (page-1)*submissionsPageSize)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve form submissions",
 			"form_id", formID,
 			"error", err,
 		)
-		return nil, model.NewAppError("workspace.form_submissions_failed", http.StatusInternalServerError)
+		return nil, failed
 	}
 
+	total, err := a.Store.Workspace.CountFormSubmissions(ctx, formID, filter)
+	if err != nil {
+		tlog.Errorw("Failed to count form submissions",
+			"form_id", formID,
+			"error", err,
+		)
+		return nil, failed
+	}
+
+	result := &model.FormSubmissionsPage{Items: submissions, Total: total, Fields: form.Fields, PublicToken: form.PublicToken}
+
+	if err := a.nameSubmitters(result.Items); err != nil {
+		tlog.Errorw("Failed to retrieve form submitters",
+			"form_id", formID,
+			"error", err,
+		)
+		return nil, failed
+	}
+
+	if err := a.attachSubmissionRows(ctx, result.Items, workspaceID, tableID, user); err != nil {
+		tlog.Errorw("Failed to retrieve the rows of form submissions",
+			"form_id", formID,
+			"error", err,
+		)
+		return nil, failed
+	}
+
+	return result, nil
+}
+
+func (a *App) nameSubmitters(submissions []model.WorkspaceFormSubmission) error {
 	var submitterIDs []string
 	for _, s := range submissions {
 		if s.SubmittedBy != "" && !slices.Contains(submitterIDs, s.SubmittedBy) {
@@ -307,11 +380,7 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 
 	users, err := a.Store.User.GetByIDs(submitterIDs)
 	if err != nil {
-		tlog.Errorw("Failed to retrieve form submitters",
-			"form_id", formID,
-			"error", err,
-		)
-		return nil, model.NewAppError("workspace.form_submissions_failed", http.StatusInternalServerError)
+		return err
 	}
 
 	submitters := make(map[string]model.FormMember, len(users))
@@ -325,7 +394,51 @@ func (a *App) GetFormSubmissions(ctx context.Context, workspaceID, tableID, form
 		}
 	}
 
-	return submissions, nil
+	return nil
+}
+
+func (a *App) attachSubmissionRows(ctx context.Context, submissions []model.WorkspaceFormSubmission, workspaceID, tableID string, user model.User) error {
+	if len(submissions) == 0 {
+		return nil
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return err
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return err
+	}
+
+	taskIDs := make([]string, 0, len(submissions))
+	for _, s := range submissions {
+		taskIDs = append(taskIDs, s.TaskID)
+	}
+
+	rows, err := a.Store.Workspace.GetTasksByIDs(ctx, tableName, taskIDs, a.assignedOnlyFilter(user, workspaceID, tableID))
+	if err != nil {
+		return err
+	}
+
+	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
+	a.restrictLinkedItems(ctx, rows, headers, user, workspaceID)
+	a.hydrateFileAttachments(ctx, rows, headers, tableID)
+
+	byID := make(map[string]map[string]any, len(rows))
+	for _, row := range rows {
+		if id, _ := row["id"].(string); id != "" {
+			byID[id] = row
+		}
+	}
+
+	for i, s := range submissions {
+		submissions[i].Row = byID[s.TaskID]
+	}
+
+	return nil
 }
 
 // Open to whoever would see its view in the grid: a member of its workspace who
