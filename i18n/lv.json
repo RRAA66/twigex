@@ -2758,5 +2758,73 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} ir kļūdas, un to nevar izmantot, kamēr tās nav izlabotas: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "Automatizācijas var pārvaldīt tikai darbvietas administratori."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "Automatizācija netika atrasta."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "Automatizācijas neizdevās ielādēt."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "Automatizāciju neizdevās saglabāt."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "Šis stāvoklis nav atļauts."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "Automatizācijas īpašnieks vairs nepastāv."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Norādiet automatizācijas nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Automatizācijas pagaidām var darboties tikai tabulā."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Izvēlieties tabulu šajā darbvietā."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Izvēlieties trigeri, bet lauka maiņai — lauku un vismaz vienu vērtību."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Pievienojiet tērzēšanas ziņas darbību."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Uzrakstiet publicējamo ziņu."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Izvēlieties kanālu, kurā var publicēt."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "Automatizācijas īpašniekam jābūt kanāla dalībniekam."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Izvēlieties tabulas rindu testam."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "Testu neizdevās palaist."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Count}} rindas atbilst “{{.Automation}}” tabulā {{.Table}}: {{.Names}} un vēl {{.More}}. {{.Link}}"
   }
 ]

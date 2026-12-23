@@ -2758,5 +2758,73 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} zawiera błędy i nie można go używać, dopóki nie zostaną poprawione: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "Automatyzacjami mogą zarządzać tylko administratorzy obszaru roboczego."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "Nie znaleziono automatyzacji."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "Nie udało się wczytać automatyzacji."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "Nie udało się zapisać automatyzacji."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "Ten stan jest niedozwolony."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "Właściciel automatyzacji już nie istnieje."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Nadaj automatyzacji nazwę o długości do 255 znaków."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Na razie automatyzacje działają tylko na tabeli."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Wybierz tabelę w tym obszarze roboczym."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Wybierz wyzwalacz, a dla zmiany pola — pole i co najmniej jedną wartość."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Dodaj akcję wiadomości na czacie."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Napisz wiadomość do opublikowania."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Wybierz kanał, w którym można publikować."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "Właściciel automatyzacji musi być członkiem kanału."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Wybierz wiersz tabeli do testu."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "Nie udało się uruchomić testu."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Count}} wierszy w {{.Table}} spełnia „{{.Automation}}”: {{.Names}} i {{.More}} więcej. {{.Link}}"
   }
 ]

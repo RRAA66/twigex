@@ -2758,5 +2758,73 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} ішінде қателер бар және олар түзетілмейінше пайдалану мүмкін емес: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "Автоматтандыруды тек жұмыс кеңістігінің әкімшілері басқара алады."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "Автоматтандыру табылмады."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "Автоматтандыруларды жүктеу мүмкін болмады."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "Автоматтандыруды сақтау мүмкін болмады."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "Бұл күйге рұқсат етілмейді."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "Автоматтандыру иесі енді жоқ."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Автоматтандыруға 255 таңбаға дейінгі атау беріңіз."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Әзірге автоматтандыру тек кестеде жұмыс істей алады."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Осы жұмыс кеңістігіндегі кестені таңдаңыз."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Триггерді, ал өріс өзгерісі үшін өрісті және кемінде бір мәнді таңдаңыз."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Чат хабарламасы әрекетін қосыңыз."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Жариялайтын хабарламаны жазыңыз."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Жариялауға ашық арнаны таңдаңыз."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "Автоматтандыру иесі арна мүшесі болуы керек."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Тексеру үшін кесте жолын таңдаңыз."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "Тексеруді іске қосу мүмкін болмады."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Table}} кестесінде {{.Count}} жол “{{.Automation}}” шартына сәйкес келді: {{.Names}} және тағы {{.More}}. {{.Link}}"
   }
 ]

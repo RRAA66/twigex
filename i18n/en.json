@@ -2818,5 +2818,73 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} has errors and cannot be used until they are fixed: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "Only workspace admins can manage automations."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "The automation could not be found."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "The automations could not be loaded."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "The automation could not be saved."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "This state is not allowed."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "The automation's owner no longer exists."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Give the automation a name of up to 255 characters."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Automations can only run on a table for now."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Choose a table in this workspace."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Choose a trigger, and for a field change the field and at least one value."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Add a chat message action."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Write the message to post."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Choose a channel that is open for posting."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "The automation's owner must be a member of the channel."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Choose a row of the table to test with."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "The test could not be run."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Count}} rows matched “{{.Automation}}” in {{.Table}}: {{.Names}} and {{.More}} more. {{.Link}}"
   }
 ]

@@ -168,7 +168,7 @@ func (a *App) InitJobs() error {
 
 	handlers := []jobs.Job{
 		jobs.NewMoveFilesJob(a.Store.File, a),
-		jobs.NewCleanupJob(a.Store.Jobs, append(a.pendingFileSweeps(), a.sweepTaskExports)...),
+		jobs.NewCleanupJob(a.Store.Jobs, append(a.pendingFileSweeps(), a.sweepTaskExports, a.sweepAutomations)...),
 		jobs.NewDeleteChannelJob(a),
 		storeReadersJob{a},
 		taskExportJob{a},
@@ -191,6 +191,7 @@ func (a *App) InitJobs() error {
 	}
 
 	jobs.NewRegistry(a.Store.Jobs, handlers...).Start(a.ctx)
+	a.startAutomations(a.ctx)
 	a.startUserInactivityMonitor()
 
 	return nil

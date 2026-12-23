@@ -1,0 +1,700 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/twigex/twigex/internal/i18n"
+	"github.com/twigex/twigex/internal/ratelimit"
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
+)
+
+const (
+	automationWorkers = 4
+	automationTick    = time.Second
+	automationStale   = 5 * time.Minute
+)
+
+var automationBackoff = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 6 * time.Hour}
+
+// errAutomationSkip ends a run as skipped: nothing is wrong with it, but
+// it must not act, as when a channel member could not see the row.
+type errAutomationSkip struct{ reason string }
+
+func (e errAutomationSkip) Error() string { return e.reason }
+
+// errAutomationStop ends a run as failed without a retry, as no later
+// attempt could go through.
+type errAutomationStop struct{ reason string }
+
+func (e errAutomationStop) Error() string { return e.reason }
+
+// startAutomations runs a dispatcher, which turns events into runs, and a
+// pool of workers, which do the runs, until ctx ends. Every server runs
+// them; each event and run is claimed by one.
+func (a *App) startAutomations(ctx context.Context) {
+	if a.Store.Automations == nil {
+		return
+	}
+
+	by, _ := os.Hostname()
+	by = fmt.Sprintf("%s-%d", by, os.Getpid())
+
+	requeue := func() {
+		if err := a.Store.Automations.Requeue(ctx, time.Now().Add(-automationStale).Unix()); err != nil {
+			tlog.Errorw("Failed to queue again the automation work a stopped server left", "error", err)
+		}
+	}
+
+	requeue()
+	go a.everyTick(ctx, func() {
+		for ctx.Err() == nil {
+			event, err := a.Store.Automations.ClaimEvent(ctx, by)
+			if err != nil {
+				tlog.Errorw("Failed to claim an automation event", "error", err)
+				return
+			}
+
+			if event == nil {
+				return
+			}
+
+			if err := a.dispatchAutomationEvent(ctx, event); err != nil {
+				tlog.Errorw("Failed to dispatch an automation event", "event_id", event.ID, "error", err)
+			}
+		}
+	})
+
+	for range automationWorkers {
+		go a.everyTick(ctx, func() {
+			for ctx.Err() == nil {
+				run, err := a.Store.Automations.ClaimRun(ctx, time.Now().Unix())
+				if err != nil {
+					tlog.Errorw("Failed to claim an automation run", "error", err)
+					return
+				}
+
+				if run == nil {
+					return
+				}
+
+				a.executeAutomationRun(ctx, run)
+			}
+		})
+	}
+
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				requeue()
+			}
+		}
+	}()
+}
+
+func (a *App) everyTick(ctx context.Context, work func()) {
+	ticker := time.NewTicker(automationTick)
+	defer ticker.Stop()
+
+	for {
+		work()
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// dispatchAutomationEvent finds the automations of the event's table that
+// it fires and whose conditions its rows meet, and queues their runs: one
+// per row, or one summary run above model.AutomationBatchAbove rows.
+func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.AutomationEvent) error {
+	automations, err := a.Store.Automations.ActiveForTable(ctx, event.TableID)
+	if err != nil {
+		return err
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(event.TableID)
+	if err != nil {
+		return a.Store.Automations.FinishEvent(ctx, event.ID, nil)
+	}
+
+	chain, err := a.automationChain(ctx, event)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	var runs []model.AutomationRun
+	for i := range automations {
+		auto := &automations[i]
+		run := model.AutomationRun{
+			AutomationID: auto.ID, WorkspaceID: auto.WorkspaceID, AutomationVersion: auto.Version,
+			EventID: event.ID, Depth: event.Depth, Status: model.AutomationRunQueued, NextAt: now, CreatedAt: now,
+		}
+
+		if event.Depth >= model.AutomationMaxDepth || chain[auto.ID] {
+			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, event.RowIDs, len(event.RowIDs)
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "loop guard", now
+			runs = append(runs, run)
+			continue
+		}
+
+		ids := automationMatch(auto, event)
+		if len(ids) == 0 {
+			continue
+		}
+
+		owner, err := a.Store.User.Get(auto.OwnerID)
+		if err != nil || owner == nil {
+			continue
+		}
+
+		if ids, err = a.automationConditions(ctx, auto, *owner, tableName, ids); err != nil {
+			return err
+		}
+
+		if len(ids) > model.AutomationBatchAbove {
+			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, ids, len(ids)
+			runs = append(runs, run)
+			continue
+		}
+
+		for _, id := range ids {
+			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), id, []string{id}, 1
+			runs = append(runs, run)
+		}
+	}
+
+	return a.Store.Automations.FinishEvent(ctx, event.ID, runs)
+}
+
+// automationChain gives the automations whose runs led to the event.
+func (a *App) automationChain(ctx context.Context, event *model.AutomationEvent) (map[string]bool, error) {
+	chain := map[string]bool{}
+	origin := event.OriginRunID
+	for range model.AutomationMaxDepth + 1 {
+		if origin == "" {
+			break
+		}
+
+		run, err := a.Store.Automations.GetRun(ctx, origin)
+		if err != nil || run == nil {
+			return chain, err
+		}
+
+		chain[run.AutomationID] = true
+		before, err := a.Store.Automations.GetEvent(ctx, run.EventID)
+		if err != nil || before == nil {
+			return chain, err
+		}
+
+		origin = before.OriginRunID
+	}
+
+	return chain, nil
+}
+
+// automationMatch gives the event's rows that fire the automation's
+// trigger. "Field changes to" fires only on a row whose field was not one
+// of the values before the save and is one after it.
+func automationMatch(auto *model.Automation, event *model.AutomationEvent) []string {
+	switch auto.TriggerType {
+	case model.AutomationTriggerRowCreated:
+		if event.Kind == model.AutomationEventRowCreated {
+			return event.RowIDs
+		}
+	case model.AutomationTriggerFieldChanged:
+		var cfg model.AutomationFieldChange
+		if event.Kind != model.AutomationEventRowUpdated || json.Unmarshal(auto.TriggerConfig, &cfg) != nil {
+			return nil
+		}
+
+		is := func(v any) bool { return v != nil && slices.Contains(cfg.To, fmt.Sprint(v)) }
+		var ids []string
+		for _, id := range event.RowIDs {
+			change, changed := event.Changes[id][cfg.Field]
+			if changed && !is(change.Old) && is(change.New) {
+				ids = append(ids, id)
+			}
+		}
+
+		return ids
+	}
+
+	return nil
+}
+
+// automationConditions gives the rows of ids that meet the automation's
+// conditions as the owner would filter them now.
+func (a *App) automationConditions(ctx context.Context, auto *model.Automation, owner model.User, tableName string, ids []string) ([]string, error) {
+	filter, err := a.taskFilterSQL(ctx, auto.WorkspaceID, auto.ScopeID, tableName, auto.Conditions, owner)
+	if err != nil || filter.SQL == "" {
+		return ids, err
+	}
+
+	var met []string
+	for chunk := range slices.Chunk(ids, model.AutomationEventMaxRows) {
+		matching, err := a.Store.Workspace.RowsMatching(ctx, tableName, chunk, filter)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, id := range chunk {
+			if matching[id] {
+				met = append(met, id)
+			}
+		}
+	}
+
+	return met, nil
+}
+
+func (a *App) automationLimits() (ratelimit.Limiter, ratelimit.Limiter) {
+	return ratelimit.New(a.Store.Auth, "automation_run", 60, time.Minute),
+		ratelimit.New(a.Store.Auth, "automation_workspace", 600, time.Minute)
+}
+
+// executeAutomationRun does a run's actions in order, from the first one
+// not done yet, and records how it went.
+func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun) {
+	auto, err := a.Store.Automations.Get(ctx, run.WorkspaceID, run.AutomationID)
+	if err == nil && auto != nil && auto.State == model.AutomationStateOn {
+		perAutomation, perWorkspace := a.automationLimits()
+		ok, limitErr := perAutomation.Allow(auto.ID)
+		if limitErr == nil && ok {
+			ok, limitErr = perWorkspace.Allow(auto.WorkspaceID)
+		}
+
+		if limitErr == nil && !ok {
+			run.Status, run.Attempt, run.NextAt = model.AutomationRunQueued, run.Attempt-1, time.Now().Add(15*time.Second).Unix()
+			a.saveAutomationRun(ctx, run)
+			return
+		}
+	}
+
+	switch {
+	case err != nil:
+		err = fmt.Errorf("load automation: %w", err)
+	case auto == nil || auto.State != model.AutomationStateOn:
+		err = errAutomationSkip{"automation is not on"}
+	default:
+		err = a.runAutomationActions(ctx, auto, run)
+	}
+
+	now := time.Now().Unix()
+	var stop errAutomationStop
+	var skip errAutomationSkip
+	switch {
+	case err == nil:
+		run.Status, run.Error, run.FinishedAt = model.AutomationRunDone, "", now
+	case errors.As(err, &skip):
+		run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, skip.reason, now
+		tlog.Infow("Skipped an automation run", "automation_id", run.AutomationID, "run_id", run.ID, "reason", skip.reason)
+	case !errors.As(err, &stop) && run.Attempt <= len(automationBackoff):
+		run.Status, run.Error = model.AutomationRunQueued, err.Error()
+		run.NextAt = time.Now().Add(automationBackoff[run.Attempt-1]).Unix()
+	default:
+		run.Status, run.Error, run.FinishedAt = model.AutomationRunFailed, err.Error(), now
+	}
+
+	a.saveAutomationRun(ctx, run)
+	if auto == nil || (run.Status != model.AutomationRunDone && run.Status != model.AutomationRunFailed) {
+		return
+	}
+
+	failures, err := a.Store.Automations.CountFailure(ctx, auto.ID, run.Status == model.AutomationRunFailed)
+	if err != nil {
+		tlog.Errorw("Failed to count an automation's failures", "automation_id", auto.ID, "error", err)
+		return
+	}
+
+	if failures >= model.AutomationPauseFailures {
+		if err := a.Store.Automations.SetState(ctx, auto.ID, model.AutomationStatePaused, "failed runs in a row", auto.OwnerID); err != nil {
+			tlog.Errorw("Failed to pause an automation", "automation_id", auto.ID, "error", err)
+		}
+	}
+}
+
+func (a *App) saveAutomationRun(ctx context.Context, run *model.AutomationRun) {
+	if err := a.Store.Automations.SaveRun(ctx, run); err != nil {
+		tlog.Errorw("Failed to save an automation run", "run_id", run.ID, "error", err)
+	}
+}
+
+func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, run *model.AutomationRun) error {
+	owner, err := a.Store.User.Get(auto.OwnerID)
+	if err != nil {
+		return err
+	}
+
+	if owner == nil || a.canManageAutomations(*owner, auto.WorkspaceID) != nil {
+		if err := a.Store.Automations.SetState(ctx, auto.ID, model.AutomationStatePaused, "owner lost access", auto.OwnerID); err != nil {
+			return err
+		}
+
+		return errAutomationStop{"the owner may no longer manage automations"}
+	}
+
+	for len(run.Steps) < len(auto.Actions) {
+		run.Steps = append(run.Steps, model.AutomationStep{Type: auto.Actions[len(run.Steps)].Type})
+	}
+
+	for i, action := range auto.Actions {
+		if run.Steps[i].Status == model.AutomationRunDone {
+			continue
+		}
+
+		var cfg model.AutomationChatPost
+		if action.Type != model.AutomationActionChatPost || json.Unmarshal(action.Config, &cfg) != nil {
+			return errAutomationStop{"unknown action"}
+		}
+
+		output, err := a.automationChatPost(ctx, auto, *owner, cfg, run.RowIDs)
+		if err != nil {
+			run.Steps[i].Status, run.Steps[i].Error = model.AutomationRunFailed, err.Error()
+			if errors.As(err, new(errAutomationSkip)) {
+				run.Steps[i].Status = model.AutomationRunSkipped
+			}
+
+			return err
+		}
+
+		run.Steps[i] = model.AutomationStep{Type: action.Type, Status: model.AutomationRunDone, Output: output, DoneAt: time.Now().Unix()}
+		a.saveAutomationRun(ctx, run)
+	}
+
+	return nil
+}
+
+type automationPost struct {
+	channel *model.Channel
+	message string
+	members []model.User
+	blocked []model.User
+}
+
+// prepareAutomationPost renders the message for the rows and finds the
+// channel members who may not see a row or a field the message shows.
+func (a *App) prepareAutomationPost(ctx context.Context, auto *model.Automation, owner model.User, cfg model.AutomationChatPost, rowIDs []string) (*automationPost, error) {
+	channel, appErr := a.writableChannel(cfg.ChannelID)
+	if appErr != nil {
+		return nil, errAutomationStop{"the channel is gone or archived"}
+	}
+
+	if member, err := a.Store.Channels.IsMember(channel.ID, owner.ID); err != nil {
+		return nil, err
+	} else if !member {
+		return nil, errAutomationStop{"the owner is not a member of the channel"}
+	}
+
+	members, err := a.Store.Channels.GetMembers(channel.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		ids = append(ids, m.UserID)
+	}
+
+	users, err := a.Store.User.GetByIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+
+	r, err := a.newAutomationRender(ctx, auto, owner, rowIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(r.rows) == 0 {
+		return nil, errAutomationSkip{"the row is gone"}
+	}
+
+	post := &automationPost{channel: channel, members: users}
+	if len(rowIDs) > model.AutomationBatchAbove {
+		post.message = r.summary(a.emailLocale(owner.ID))
+	} else {
+		post.message = r.message(cfg.Template)
+	}
+
+	post.blocked = a.automationBlocked(ctx, auto.WorkspaceID, auto.ScopeID, r.tableName, r.ids(), templateFields(cfg.Template), users)
+	return post, nil
+}
+
+func (a *App) automationChatPost(ctx context.Context, auto *model.Automation, owner model.User, cfg model.AutomationChatPost, rowIDs []string) (string, error) {
+	post, err := a.prepareAutomationPost(ctx, auto, owner, cfg, rowIDs)
+	if err != nil {
+		return "", err
+	}
+
+	if n := len(post.blocked); n > 0 {
+		return "", errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
+	}
+
+	if _, appErr := a.CreateAutomationPost(ctx, owner, post.channel, post.message); appErr != nil {
+		if appErr.Status < http.StatusInternalServerError {
+			return "", errAutomationStop{appErr.ID}
+		}
+
+		return "", errors.New(appErr.ID)
+	}
+
+	return post.message, nil
+}
+
+// automationBlocked gives the users who may not see one of the rows, or
+// one of the fields, as the grid would show them; a user who is not in the
+// workspace sees none.
+func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, tableName string, rowIDs, fields []string, users []model.User) []model.User {
+	var blocked []model.User
+	inputs := a.buildAccessInputs(ctx, users, workspaceID)
+	for _, user := range users {
+		if !a.IsWorkspaceMemberOrGroupMember(workspaceID, user.ID) {
+			blocked = append(blocked, user)
+			continue
+		}
+
+		access := a.resolveAccess(inputs[user.ID])
+		if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 {
+			blocked = append(blocked, user)
+			continue
+		}
+
+		hidden := hiddenOnly(access.RestrictedFields(tableID))
+		if slices.ContainsFunc(fields, func(f string) bool { return hidden[f] }) {
+			blocked = append(blocked, user)
+			continue
+		}
+
+		scope := a.rowScopeFilter(access, user.ID, tableID)
+		if scope.SQL == "" {
+			continue
+		}
+
+		visible, err := a.Store.Workspace.RowsMatching(ctx, tableName, rowIDs, scope)
+		if err != nil || slices.ContainsFunc(rowIDs, func(id string) bool { return !visible[id] }) {
+			blocked = append(blocked, user)
+		}
+	}
+
+	return blocked
+}
+
+// CreateAutomationPost posts an automation's message to a channel as its
+// owner, marked as an automation's.
+func (a *App) CreateAutomationPost(ctx context.Context, owner model.User, channel *model.Channel, message string) (*model.Post, *model.AppError) {
+	if utf8.RuneCountInString(message) > model.MaxPostMessageRunes {
+		message = string([]rune(message)[:model.MaxPostMessageRunes])
+	}
+
+	now := time.Now().UnixMilli()
+	post, err := a.Store.Posts.Create(model.Post{
+		ID:        model.NewID(),
+		UserID:    owner.ID,
+		ChannelID: channel.ID,
+		Message:   message,
+		Type:      model.PostTypeAutomation,
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
+	if err != nil {
+		tlog.Errorw("Failed to create an automation post", "channel_id", channel.ID, "error", err)
+		return nil, model.NewAppError("post.create_failed", http.StatusInternalServerError)
+	}
+
+	a.showDirectChannel(channel)
+	mentions := a.resolvePostMentions(*post)
+	a.CreatePostNotification(ctx, *post, owner, model.NOTIFICATION_CHANNEL_POST, mentions)
+	go a.ApplyMentions(*post, owner, mentions)
+
+	return post, nil
+}
+
+var automationTokenRe = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
+
+func templateFields(template string) []string {
+	var fields []string
+	for _, m := range automationTokenRe.FindAllStringSubmatch(template, -1) {
+		if f, ok := strings.CutPrefix(m[1], "f:"); ok && !slices.Contains(fields, f) {
+			fields = append(fields, f)
+		}
+	}
+
+	return fields
+}
+
+// automationRender holds rows with their values as the grid shows them.
+type automationRender struct {
+	auto      *model.Automation
+	tableName string
+	title     string
+	link      string
+	rows      []map[string]any
+	texts     []map[string]string
+}
+
+func (a *App) newAutomationRender(ctx context.Context, auto *model.Automation, owner model.User, rowIDs []string) (*automationRender, error) {
+	tableName, err := a.Store.Workspace.GetTableName(auto.ScopeID)
+	if err != nil {
+		return nil, err
+	}
+
+	colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	list := a.buildTableHeaders(auto.ScopeID, colTypes, true, true)
+	r := &automationRender{auto: auto, tableName: tableName}
+	for _, id := range rowIDs {
+		row, err := a.Store.Workspace.GetTableRowByID(tableName, id)
+		if err != nil {
+			return nil, err
+		}
+
+		if row != nil {
+			r.rows = append(r.rows, row)
+		}
+	}
+
+	tables, err := a.Store.Workspace.GetTablesByIDs([]string{auto.ScopeID})
+	if err == nil && len(tables) == 1 {
+		r.title = exportTableName(tables[0])
+	}
+
+	views, err := a.Store.Workspace.GetMainViewIDs(map[string]string{auto.ScopeID: auto.WorkspaceID})
+	if err == nil && a.ConfigStore.Config != nil && a.ConfigStore.Config.ServerSettings.SiteURL != nil {
+		site := strings.TrimSuffix(*a.ConfigStore.Config.ServerSettings.SiteURL, "/")
+		r.link = fmt.Sprintf("%s/projects/%s/grid/%s/view/%s", site, url.PathEscape(auto.WorkspaceID), url.PathEscape(auto.ScopeID), url.PathEscape(views[auto.ScopeID]))
+	}
+
+	export := a.newTaskExport(owner, "", "")
+	t := taskExportTable{table: model.WorkspaceTable{ID: auto.ScopeID}, headers: map[string]model.WorkspaceHeaders{}, list: list}
+	for _, h := range list {
+		t.headers[h.Name] = h
+	}
+
+	a.withCalculatedValues(withEveryRollupRow(ctx), auto.ScopeID, list, r.rows)
+	a.hydrateLinkedAndSingleSelect(ctx, r.rows, list)
+	lookups, err := export.lookups(ctx, t, r.rows)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, row := range r.rows {
+		texts := map[string]string{}
+		for name, h := range t.headers {
+			texts[name] = export.cell(h, row, lookups)
+		}
+
+		r.texts = append(r.texts, texts)
+	}
+
+	return r, nil
+}
+
+func (r *automationRender) ids() []string {
+	ids := make([]string, 0, len(r.rows))
+	for _, row := range r.rows {
+		ids = append(ids, cellText(row["id"]))
+	}
+
+	return ids
+}
+
+func (r *automationRender) rowLink(i int) string {
+	if r.link == "" {
+		return ""
+	}
+
+	return r.link + "?task=" + url.QueryEscape(cellText(r.rows[i]["id"]))
+}
+
+// message fills the template for the first row. A value is escaped, so a
+// row's text can neither mention anyone nor add a link or formatting.
+func (r *automationRender) message(template string) string {
+	return automationTokenRe.ReplaceAllStringFunc(template, func(token string) string {
+		key := strings.TrimSpace(token[2 : len(token)-2])
+		switch {
+		case key == "link":
+			return r.rowLink(0)
+		case key == "automation":
+			return escapeChat(r.auto.Name)
+		case key == "table":
+			return escapeChat(r.title)
+		case strings.HasPrefix(key, "f:"):
+			if v := r.texts[0][strings.TrimPrefix(key, "f:")]; strings.TrimSpace(v) != "" {
+				return escapeChat(v)
+			}
+		}
+
+		return "—"
+	})
+}
+
+// summary is the one message for many rows: how many, the first names and
+// a link to the table.
+func (r *automationRender) summary(locale string) string {
+	names := make([]string, 0, 3)
+	for _, texts := range r.texts[:min(3, len(r.texts))] {
+		names = append(names, escapeChat(texts["name"]))
+	}
+
+	return i18n.Tf(locale, "automation.summary", map[string]any{
+		"Count":      len(r.rows),
+		"Automation": escapeChat(r.auto.Name),
+		"Table":      escapeChat(r.title),
+		"Names":      strings.Join(names, ", "),
+		"More":       strconv.Itoa(max(len(r.rows)-len(names), 0)),
+		"Link":       r.link,
+	})
+}
+
+var chatSpecial = strings.NewReplacer(
+	`\`, `\\`, "*", `\*`, "_", `\_`, "`", "\\`", "~", `\~`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`,
+	"#", `\#`, "<", `\<`, ">", `\>`, "|", `\|`, "!", `\!`, "@", "@​", "\n", " ", "\r", " ",
+)
+
+func escapeChat(s string) string {
+	return chatSpecial.Replace(s)
+}
+
+// sweepAutomations deletes old automation events and runs.
+func (a *App) sweepAutomations(ctx context.Context) error {
+	if a.Store.Automations == nil {
+		return nil
+	}
+
+	keep, keepFailed := 30, 90
+	if days, err := strconv.Atoi(os.Getenv("TWIGEX_AUTOMATION_RUN_DAYS")); err == nil && days > 0 {
+		keep = days
+		keepFailed = max(keepFailed, days)
+	}
+
+	return a.Store.Automations.Cleanup(ctx, time.Now().Unix(), keep, keepFailed)
+}
