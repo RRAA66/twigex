@@ -285,7 +285,7 @@ func (w *workspaceRepository) UpdateTaskTx(ctx context.Context, workspaceID, tab
 		}
 	} else if err = doc.storeReadersTx(ctx, tx); err != nil {
 		return nil, err
-	} else if err = doc.auto.writeTx(ctx, tx, w); err != nil {
+	} else if err = doc.auto.writeTx(ctx, tx); err != nil {
 		return nil, err
 	}
 
@@ -846,11 +846,17 @@ func (w *workspaceRepository) CreateMemberToTask(ctx context.Context, workspaceI
 	}
 
 	doc := w.newDocSave()
-	if t, err := doc.table(ctx, w.Db, tableID); err != nil || t == nil {
-		if err != nil {
-			return err
-		}
+	t, err := doc.table(ctx, w.Db, tableID)
+	if err != nil {
+		return err
+	}
 
+	watched, err := doc.auto.watches(ctx, w.Db, tableID)
+	if err != nil {
+		return err
+	}
+
+	if t == nil && !watched {
 		_, err = w.Db.Exec(
 			fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, field),
 			userID, taskID)
@@ -2999,8 +3005,13 @@ func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, works
 		return err
 	}
 
+	watched, err := doc.auto.watches(ctx, tx, tableID)
+	if err != nil {
+		return err
+	}
+
 	var trimmed []string
-	if t != nil {
+	if t != nil || watched {
 		trimmed, err = queryIDsTx(ctx, tx, "SELECT table_item_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id HAVING COUNT(*) > 1",
 			tableID, linkTableID)
 		if err != nil {
@@ -8089,7 +8100,12 @@ func (w *workspaceRepository) ClearAssigneeByUserID(ctx context.Context, tableNa
 		return err
 	}
 
-	if t == nil {
+	watched, err := doc.auto.watches(ctx, w.Db, tableID)
+	if err != nil {
+		return err
+	}
+
+	if t == nil && !watched {
 		_, err = w.Db.Exec(
 			fmt.Sprintf("UPDATE %s SET %s = '' WHERE %s = ?", table, field, field),
 			userID,

@@ -24,6 +24,7 @@ const (
 	AutomationEventRowUpdated = "row_updated"
 
 	AutomationEventPending = "pending"
+	AutomationEventHeld    = "held"
 	AutomationEventClaimed = "claimed"
 	AutomationEventDone    = "done"
 
@@ -185,4 +186,18 @@ func WithAutomationOrigin(ctx context.Context, origin AutomationOrigin) context.
 func AutomationOriginFrom(ctx context.Context) AutomationOrigin {
 	origin, _ := ctx.Value(automationOriginKey{}).(AutomationOrigin)
 	return origin
+}
+
+type automationBatchKey struct{}
+
+// WithAutomationBatch marks the saves of one user action that changes many
+// rows one by one; their events wait, and are merged into one when the
+// action calls the store's ReleaseBatch.
+func WithAutomationBatch(ctx context.Context, batchID string) context.Context {
+	return context.WithValue(ctx, automationBatchKey{}, batchID)
+}
+
+func AutomationBatchFrom(ctx context.Context) string {
+	batchID, _ := ctx.Value(automationBatchKey{}).(string)
+	return batchID
 }

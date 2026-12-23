@@ -299,7 +299,7 @@ func (d *docSave) lockTx(ctx context.Context, tx *sql.Tx, refs ...rowRef) error 
 		return model.ErrDocumentClosed
 	}
 
-	return nil
+	return d.auto.keepTx(ctx, tx, refs)
 }
 
 // ownersTx gives each row the documents it is or belongs to, from the row
@@ -563,7 +563,7 @@ func (w *workspaceRepository) RefreshReaders(ctx context.Context, tableID string
 // remember keeps a row as it is before the caller writes it, so its history
 // shows the old values; nothing when no history is kept.
 func (d *docSave) remember(ctx context.Context, tx *sql.Tx, tableID, rowID string) error {
-	if err := d.auto.remember(ctx, tx, d.w, tableID, rowID); err != nil {
+	if err := d.auto.remember(ctx, tx, tableID, rowID); err != nil {
 		return err
 	}
 
@@ -601,7 +601,7 @@ func (d *docSave) finishTx(ctx context.Context, tx *sql.Tx) error {
 				return err
 			}
 
-			if err := d.auto.writeTx(ctx, tx, d.w); err != nil {
+			if err := d.auto.writeTx(ctx, tx); err != nil {
 				return err
 			}
 

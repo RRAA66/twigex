@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -442,11 +443,149 @@ func (r *automationRepository) ListRuns(ctx context.Context, automationID, statu
 	return list, rows.Err()
 }
 
+// ReleaseBatch merges the held events of a batch into one per table and
+// kind, which keeps each row's value from before the first save and after
+// the last one, and lets it be dispatched. A row whose watched values end
+// as they began is left out.
+func (r *automationRepository) ReleaseBatch(ctx context.Context, batchID string) error {
+	tx, err := r.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `SELECT `+eventColumns+` FROM workspace_automation_events
+		WHERE status = ? AND JSON_UNQUOTE(JSON_EXTRACT(source, '$.batch')) = ? ORDER BY created_at, id FOR UPDATE`,
+		model.AutomationEventHeld, batchID)
+	if err != nil {
+		return err
+	}
+
+	var events []*model.AutomationEvent
+	for rows.Next() {
+		e, err := scanEvent(rows.Scan)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+
+		events = append(events, e)
+	}
+
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	merged := map[string]*model.AutomationEvent{}
+	var order []*model.AutomationEvent
+	var gone []string
+	for _, e := range events {
+		into := merged[e.TableID+"/"+e.Kind]
+		if into == nil {
+			merged[e.TableID+"/"+e.Kind] = e
+			order = append(order, e)
+			continue
+		}
+
+		mergeEvent(into, e)
+		gone = append(gone, e.ID)
+	}
+
+	for _, e := range order {
+		if e.Kind == model.AutomationEventRowUpdated {
+			settleChanges(e)
+		}
+
+		if len(e.RowIDs) == 0 {
+			gone = append(gone, e.ID)
+			continue
+		}
+
+		ids, err := json.Marshal(e.RowIDs)
+		if err != nil {
+			return err
+		}
+
+		var changes any
+		if len(e.Changes) > 0 {
+			if changes, err = json.Marshal(e.Changes); err != nil {
+				return err
+			}
+		}
+
+		if _, err := tx.ExecContext(ctx, `UPDATE workspace_automation_events SET row_ids = ?, changes = ?, status = ? WHERE id = ?`,
+			ids, changes, model.AutomationEventPending, e.ID); err != nil {
+			return err
+		}
+	}
+
+	for _, id := range gone {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_automation_events WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func mergeEvent(into, e *model.AutomationEvent) {
+	for _, id := range e.RowIDs {
+		if !slices.Contains(into.RowIDs, id) {
+			into.RowIDs = append(into.RowIDs, id)
+		}
+	}
+
+	if len(e.Changes) > 0 && into.Changes == nil {
+		into.Changes = map[string]map[string]model.AutomationChange{}
+	}
+
+	for id, fields := range e.Changes {
+		if into.Changes[id] == nil {
+			into.Changes[id] = map[string]model.AutomationChange{}
+		}
+
+		for f, change := range fields {
+			if first, seen := into.Changes[id][f]; seen {
+				change.Old = first.Old
+			}
+
+			into.Changes[id][f] = change
+		}
+	}
+}
+
+// settleChanges drops the fields that end as they began, and the rows left
+// with none.
+func settleChanges(e *model.AutomationEvent) {
+	for id, fields := range e.Changes {
+		for f, change := range fields {
+			if sameValue(change.Old, change.New) {
+				delete(fields, f)
+			}
+		}
+
+		if len(fields) == 0 {
+			delete(e.Changes, id)
+		}
+	}
+
+	e.RowIDs = slices.DeleteFunc(e.RowIDs, func(id string) bool { return e.Changes[id] == nil })
+}
+
 // Requeue gives back the events and runs a stopped server left claimed or
-// running since before.
+// running since before, and lets the events of a batch that was never
+// released go, unmerged.
 func (r *automationRepository) Requeue(ctx context.Context, before int64) error {
 	_, err := r.Db.ExecContext(ctx, `UPDATE workspace_automation_events SET status = ?, claimed_by = '', claimed_at = 0
 		WHERE status = ? AND claimed_at < ?`, model.AutomationEventPending, model.AutomationEventClaimed, before)
+	if err != nil {
+		return err
+	}
+
+	_, err = r.Db.ExecContext(ctx, `UPDATE workspace_automation_events SET status = ? WHERE status = ? AND created_at < ?`,
+		model.AutomationEventPending, model.AutomationEventHeld, before)
 	if err != nil {
 		return err
 	}

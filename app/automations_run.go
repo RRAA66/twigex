@@ -114,6 +114,18 @@ func (a *App) startAutomations(ctx context.Context) {
 	}()
 }
 
+// releaseAutomationBatch lets the events of a user action's saves go as
+// one, even when the action failed half way or its request ended.
+func (a *App) releaseAutomationBatch(ctx context.Context, batchID string) {
+	if a.Store.Automations == nil {
+		return
+	}
+
+	if err := a.Store.Automations.ReleaseBatch(context.WithoutCancel(ctx), batchID); err != nil {
+		tlog.Errorw("Failed to release a batch of automation events", "batch_id", batchID, "error", err)
+	}
+}
+
 func (a *App) everyTick(ctx context.Context, work func()) {
 	ticker := time.NewTicker(automationTick)
 	defer ticker.Stop()
@@ -221,7 +233,8 @@ func (a *App) automationChain(ctx context.Context, event *model.AutomationEvent)
 
 // automationMatch gives the event's rows that fire the automation's
 // trigger. "Field changes to" fires only on a row whose field was not one
-// of the values before the save and is one after it.
+// of the values before the save and is one after it; a link field is one
+// when it links one of them.
 func automationMatch(auto *model.Automation, event *model.AutomationEvent) []string {
 	switch auto.TriggerType {
 	case model.AutomationTriggerRowCreated:
@@ -234,7 +247,17 @@ func automationMatch(auto *model.Automation, event *model.AutomationEvent) []str
 			return nil
 		}
 
-		is := func(v any) bool { return v != nil && slices.Contains(cfg.To, fmt.Sprint(v)) }
+		is := func(v any) bool {
+			switch v := v.(type) {
+			case nil:
+				return false
+			case []any:
+				return slices.ContainsFunc(v, func(x any) bool { return slices.Contains(cfg.To, fmt.Sprint(x)) })
+			default:
+				return slices.Contains(cfg.To, fmt.Sprint(v))
+			}
+		}
+
 		var ids []string
 		for _, id := range event.RowIDs {
 			change, changed := event.Changes[id][cfg.Field]
