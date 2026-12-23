@@ -12,6 +12,7 @@ import {
 } from "@/utils/projects/formulas";
 
 const EXCLUDED_USAGE = new Set(["link", "master link", "status", "assignee", "default_assignee"]);
+const DEFAULT_SEPARATOR = ", ";
 const USAGE_KEY = "calc_header_usage_v1";
 
 const headerKey = (h) => h?.header_name || h?.name || "";
@@ -26,6 +27,8 @@ export function useFormulaEditor(tableHeaders) {
     const chosenFormula = ref(null);
     const formulaArgs = ref([]);
     const useMultipleFields = ref(false);
+    const joinSeparator = ref(DEFAULT_SEPARATOR);
+
     // Both modes save to the formula column, in the two shapes payload()
     // returns.
     const mode = ref("simple");
@@ -139,6 +142,8 @@ export function useFormulaEditor(tableHeaders) {
                       }))
                     : [];
 
+            if (f.separator) args.unshift({ type: "const", value: joinSeparator.value });
+
             return { name: f.name, args };
         }
 
@@ -161,6 +166,7 @@ export function useFormulaEditor(tableHeaders) {
         chosenFormula.value = null;
         formulaArgs.value = [];
         useMultipleFields.value = false;
+        joinSeparator.value = DEFAULT_SEPARATOR;
         mode.value = "simple";
         expressionSource.value = "";
     };
@@ -169,6 +175,7 @@ export function useFormulaEditor(tableHeaders) {
         chosenFormula,
         formulaArgs,
         useMultipleFields,
+        joinSeparator,
         mode,
         expressionSource,
         expressionValidation,

@@ -11,7 +11,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <Teleport to="body">
             <div
                 ref="popoverContent"
-                :style="{ ...fieldPopupStyles, maxWidth: '250px' }"
+                :style="{ ...fieldPopupStyles, ...popoverSize }"
                 class="z-[60] rounded-lg bg-white p-4 shadow-xl ring-1 ring-black/5"
                 @click.stop
             >
@@ -111,10 +111,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </div>
 
                     <FormulaFieldEditor
-                        v-if="
-                            selected.value === 'calculations' ||
-                            (isEditMode && editingFieldIsCalculations)
-                        "
+                        v-if="showsFormulaEditor"
                         class="mt-3 space-y-3"
                         :editor="formulaEditor"
                     />
@@ -365,7 +362,7 @@ import { useSettingsStore } from "@/store/settings";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { fieldLabel } from "@/utils/projects/rows";
-import { formulaArgsFor, normalizeFormulaSpec } from "@/utils/projects/formulas";
+import { formulaArgsFor, joinSeparatorOf, normalizeFormulaSpec } from "@/utils/projects/formulas";
 import { workspaceTables } from "@/utils/projects/tree";
 
 const props = defineProps({
@@ -517,6 +514,7 @@ const {
     chosenFormula,
     formulaArgs,
     useMultipleFields,
+    joinSeparator,
     mode: formulaMode,
     expressionSource,
     expressionValidation,
@@ -531,6 +529,10 @@ const isValidFormulaSpec = (spec) => !!spec && (!!spec.name || spec.type === "ex
 // Why the formula cannot be saved, or "" when it can.
 function formulaProblem(spec) {
     if (!isValidFormulaSpec(spec)) return t.value("projects.grid_view.pick_formula_alert");
+
+    if (spec.name === "JOIN" && spec.args.length < 3) {
+        return t.value("projects.grid_view.formula_join_needs_two");
+    }
 
     const { ok, error } = expressionValidation.value;
 
@@ -685,6 +687,18 @@ const editingFieldIsCalculations = computed(
     () => (editingField.value?.header_usage || "").toLowerCase() === "calculations",
 );
 
+const showsFormulaEditor = computed(
+    () =>
+        selected.value.value === "calculations" ||
+        (isEditMode.value && editingFieldIsCalculations.value),
+);
+
+const popoverSize = computed(() =>
+    showsFormulaEditor.value
+        ? { width: "min(340px, calc(100vw - 1rem))", maxWidth: "min(340px, calc(100vw - 1rem))" }
+        : { maxWidth: "250px" },
+);
+
 async function handleEditField(field, anchor) {
     editingField.value = null; // clear stale state before re-populating
     editingField.value = field;
@@ -737,6 +751,7 @@ async function handleEditField(field, anchor) {
     // that watch(chosenFormula) fires first and doesn't wipe what we set.
     let pendingUseMultipleFields = false;
     let pendingFormulaArgs = [];
+    let pendingSeparator = ", ";
 
     const spec = usage === "calculations" ? normalizeFormulaSpec(field.formula) : null;
 
@@ -754,6 +769,7 @@ async function handleEditField(field, anchor) {
             if (spec.args?.length) {
                 pendingUseMultipleFields = formula.arity === "variadic";
                 pendingFormulaArgs = formulaArgsFor(formula, spec, allHeaders.value);
+                if (formula.separator) pendingSeparator = joinSeparatorOf(spec);
             }
         }
     }
@@ -766,6 +782,7 @@ async function handleEditField(field, anchor) {
     await nextTick();
     useMultipleFields.value = pendingUseMultipleFields;
     formulaArgs.value = pendingFormulaArgs;
+    joinSeparator.value = pendingSeparator;
 
     document.addEventListener("mousedown", handleClickOutside);
 }

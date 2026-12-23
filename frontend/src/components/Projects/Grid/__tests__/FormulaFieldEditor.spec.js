@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { nextTick, ref } from "vue";
 import FormulaFieldEditor from "@/components/Projects/Grid/FormulaFieldEditor.vue";
 import { useFormulaEditor } from "@/composables/projects/useFormulaEditor";
+import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 import { useSettingsStore } from "@/store/settings";
 
 function appBuilder(on) {
@@ -62,6 +63,66 @@ describe("FormulaFieldEditor", () => {
 
         await w.find("textarea").setValue("TAX_TOTAL([Qty], 3.5, 21)");
         expect(w.text()).toContain("21 for 21%");
+    });
+
+    it("names each argument's control after the argument", async () => {
+        const { editor, w } = mountEditor();
+
+        editor.chosenFormula.value = POPULAR_FORMULAS.find((f) => f.name === "ROUND");
+        await nextTick();
+
+        const labels = editor.chosenFormula.value.args.map((a) => a.label);
+        const named = w
+            .findAll("[aria-label]")
+            .map((el) => el.attributes("aria-label"))
+            .filter((label) => labels.includes(label));
+
+        expect(named).toEqual(labels);
+    });
+
+    it("groups the formula list under Numbers, Dates and Text", async () => {
+        const { w } = mountEditor();
+
+        await w.find("button[aria-label='Formula']").trigger("click");
+
+        const headings = w.findAll("li[role='presentation']").map((li) => li.text());
+
+        expect(headings).toEqual(["Numbers", "Dates", "Text"]);
+    });
+
+    it("sends a person who needs more to the Advanced tab", async () => {
+        const { editor, w } = mountEditor();
+
+        await w.find("[data-testid='formula-need-more']").trigger("click");
+
+        expect(editor.mode.value).toBe("advanced");
+    });
+
+    it("offers no way to Advanced while App Builder is off", () => {
+        appBuilder(false);
+        const { w } = mountEditor();
+
+        expect(w.find("[data-testid='formula-need-more']").exists()).toBe(false);
+    });
+
+    it("asks for a separator when joining, and keeps it in the formula", async () => {
+        const { editor, w } = mountEditor();
+
+        editor.chosenFormula.value = POPULAR_FORMULAS.find((f) => f.name === "JOIN");
+        await nextTick();
+
+        await w.find("input[id$='-separator']").setValue(" / ");
+
+        expect(editor.joinSeparator.value).toBe(" / ");
+    });
+
+    it("lets the amount of DATEADD be negative", async () => {
+        const { editor, w } = mountEditor();
+
+        editor.chosenFormula.value = POPULAR_FORMULAS.find((f) => f.name === "DATEADD");
+        await nextTick();
+
+        expect(w.find("input[aria-label='Amount']").attributes("min")).toBeUndefined();
     });
 
     describe("a half-typed expression", () => {

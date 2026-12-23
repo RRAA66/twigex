@@ -217,3 +217,23 @@ func TestAppCalculationWorksTheDateAndJoinFunctionsOutAsAdvancedDoes(t *testing.
 		})
 	}
 }
+
+func TestFormCalculationWorksTheNewSimpleFunctionsOut(t *testing.T) {
+	inRiga(t)
+
+	row := map[string]any{"d": "2026-03-13", "a": "Ann", "b": "Bob"}
+	cases := []struct {
+		formula *model.FormulaSpec
+		want    string
+	}{
+		{&model.FormulaSpec{Name: "WORKDAY", Args: []model.FormulaArg{{Type: "field", Value: "d"}, {Type: "const", Value: "1"}}}, "16.03.2026"},
+		{&model.FormulaSpec{Name: "NETWORKDAYS", Args: []model.FormulaArg{{Type: "field", Value: "d"}, {Type: "field", Value: "d"}}}, "1"},
+		{&model.FormulaSpec{Name: "JOIN", Args: []model.FormulaArg{{Type: "const", Value: ", "}, {Type: "field", Value: "a"}, {Type: "field", Value: "b"}}}, "Ann, Bob"},
+	}
+
+	for _, tc := range cases {
+		if got := formCalculation(tc.formula, row, time.Local, time.Now()); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.formula.Name, got, tc.want)
+		}
+	}
+}
