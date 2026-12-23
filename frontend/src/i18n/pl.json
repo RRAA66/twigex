@@ -3450,7 +3450,7 @@
     "projects.automations.owner": "Właściciel",
     "projects.automations.last_run": "Ostatnie uruchomienie",
     "projects.automations.runs_24h": "Uruchomienia (24 h)",
-    "projects.automations.failures": "Nieudane (24 h)",
+    "projects.automations.runs_failed": "one {count} nieudane | few {count} nieudane | many {count} nieudanych | other {count} nieudanych",
     "projects.automations.empty": "Brak automatyzacji.",
     "projects.automations.pause": "Wstrzymaj",
     "projects.automations.turn_on": "Włącz",

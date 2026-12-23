@@ -85,6 +85,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <span v-else class="text-gray-400">—</span>
                 </template>
 
+                <template #runs_24h="{ item }">
+                    <span class="whitespace-nowrap">
+                        {{ item.runs_24h }}
+                        <span v-if="item.failed_24h" class="text-red-600">
+                            ·
+                            {{ t("projects.automations.runs_failed", { count: item.failed_24h }) }}
+                        </span>
+                    </span>
+                </template>
+
                 <template #actions="{ item }">
                     <div class="flex items-center justify-end gap-x-4 font-medium">
                         <button
@@ -165,7 +175,6 @@ const columns = computed(() => [
     { key: "owner_name", label: t.value("projects.automations.owner") },
     { key: "last_run", label: t.value("projects.automations.last_run") },
     { key: "runs_24h", label: t.value("projects.automations.runs_24h"), align: "right" },
-    { key: "failed_24h", label: t.value("projects.automations.failures"), align: "right" },
     { key: "actions", label: t.value("data_table.actions"), srOnly: true, align: "right" },
 ]);
 

@@ -3450,7 +3450,7 @@
     "projects.automations.owner": "Owner",
     "projects.automations.last_run": "Last run",
     "projects.automations.runs_24h": "Runs (24 h)",
-    "projects.automations.failures": "Failed (24 h)",
+    "projects.automations.runs_failed": "{count} failed",
     "projects.automations.empty": "No automations yet.",
     "projects.automations.pause": "Pause",
     "projects.automations.turn_on": "Turn on",

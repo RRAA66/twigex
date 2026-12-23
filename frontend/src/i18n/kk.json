@@ -3450,7 +3450,7 @@
     "projects.automations.owner": "Иесі",
     "projects.automations.last_run": "Соңғы іске қосу",
     "projects.automations.runs_24h": "Іске қосулар (24 сағ)",
-    "projects.automations.failures": "Сәтсіз (24 сағ)",
+    "projects.automations.runs_failed": "{count} сәтсіз",
     "projects.automations.empty": "Әзірге автоматтандыру жоқ.",
     "projects.automations.pause": "Тоқтата тұру",
     "projects.automations.turn_on": "Қосу",

@@ -3450,7 +3450,7 @@
     "projects.automations.owner": "Īpašnieks",
     "projects.automations.last_run": "Pēdējā izpilde",
     "projects.automations.runs_24h": "Izpildes (24 h)",
-    "projects.automations.failures": "Neizdevās (24 h)",
+    "projects.automations.runs_failed": "{count} neizdevās",
     "projects.automations.empty": "Automatizāciju vēl nav.",
     "projects.automations.pause": "Apturēt",
     "projects.automations.turn_on": "Ieslēgt",

@@ -1,0 +1,51 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, it, expect, vi } from "vitest";
+import { mount, flushPromises } from "@vue/test-utils";
+import { createPinia } from "pinia";
+import { createRouter, createMemoryHistory } from "vue-router";
+import AutomationsPanel from "@/components/Projects/Automations/AutomationsPanel.vue";
+
+const items = [
+    { id: "a1", name: "Quiet", state: "on", runs_24h: 4, failed_24h: 0 },
+    { id: "a2", name: "Failing", state: "on", runs_24h: 4, failed_24h: 1 },
+];
+
+vi.mock("@/services/automationService", () => ({
+    default: { list: () => Promise.resolve({ data: { items, total: items.length } }) },
+}));
+
+vi.mock("@/services/workspaceService", () => ({
+    default: { getWorkspaceTables: () => Promise.resolve({ data: [] }) },
+}));
+
+describe("AutomationsPanel", () => {
+    it("shows a day's runs and failures in one column, the failures in red", async () => {
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [{ path: "/:pathMatch(.*)*", component: { template: "<div/>" } }],
+        });
+
+        const wrapper = mount(AutomationsPanel, {
+            props: { workspaceId: "w1" },
+            global: { plugins: [createPinia(), router] },
+        });
+
+        await flushPromises();
+
+        const headers = wrapper.findAll("th").map((th) => th.text());
+
+        expect(headers).toContain("Runs (24 h)");
+        expect(headers.some((h) => h.startsWith("Failed"))).toBe(false);
+
+        const rows = wrapper.findAll("tbody tr");
+        const cells = (row) => row.findAll("td").map((td) => td.text().replace(/\s+/g, " "));
+
+        expect(cells(rows[0])).toContain("4");
+        expect(cells(rows[1])).toContain("4 · 1 failed");
+        expect(rows[0].find("span.text-red-600").exists()).toBe(false);
+        expect(rows[1].find("span.text-red-600").text().replace(/\s+/g, " ")).toBe("· 1 failed");
+        wrapper.unmount();
+    });
+});
