@@ -19,6 +19,10 @@ func (f fakeOptionStore) IsTableSingleSelect(tableID string) (bool, error) {
 	return tableID == "t-priority" || tableID == "t-status" || tableID == "t-other-options", nil
 }
 
+func (f fakeOptionStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{}, nil
+}
+
 func (f fakeOptionStore) GetOptionTableField(_ context.Context, tableID string) (string, string, error) {
 	switch tableID {
 	case "t-priority":
@@ -151,6 +155,17 @@ func TestUserRoleCannotAddAChoice(t *testing.T) {
 	_, appErr := a.AddFieldValue(context.Background(), "ws", "t-a", "Urgent", "priority", workspaceUser)
 	if appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("want 403, got %v", appErr)
+	}
+}
+
+func TestAChoiceIsNotAddedAsATask(t *testing.T) {
+	a, ws := optionApp(model.ProjectWorkspaceAdminRoleID)
+
+	_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-priority", "Urgent", "", "", model.NewTaskFields{}, workspaceUser, "")
+	requireAppErr(t, appErr, "request.invalid", http.StatusBadRequest)
+
+	if ws.created != nil {
+		t.Errorf("want nothing created, got %v", ws.created)
 	}
 }
 

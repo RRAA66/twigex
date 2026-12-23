@@ -60,11 +60,20 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </p>
                         </div>
 
+                        <input
+                            v-if="!props.singleSelect"
+                            v-model="searchText"
+                            type="search"
+                            class="mt-2 w-full flex-shrink-0 rounded-md border border-gray-300 px-3 py-1.5 text-sm"
+                            :placeholder="t('projects.dialogs.grid_view_dialog.search_placeholder')"
+                        />
+
                         <!-- Grid, no flex-1 so the dialog shrinks to fit content -->
-                        <div class="mt-2 overflow-auto">
+                        <div class="mt-2 flex flex-col overflow-auto">
                             <GridView
                                 v-if="isReady"
                                 :key="gridKey"
+                                class="flex min-h-0 flex-col"
                                 :isDialog="true"
                                 :tableHeaders="headers"
                                 :tableData="data"
@@ -81,6 +90,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 :dialogViewId="dialogViewId"
                                 :dialogTableId="props.tableId"
                                 :dialogSelectedIds="selectedIds"
+                                :dialogSearch="search"
                             />
                         </div>
 
@@ -138,6 +148,15 @@ const columnWidths = ref([]);
 const data = ref([]);
 const dialogTotal = ref(0);
 const dialogViewId = ref("");
+const searchText = ref("");
+const search = ref("");
+let searchTimer = null;
+
+// The rows are searched as typing pauses, not at every key.
+watch(searchText, (text) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => (search.value = text), 300);
+});
 const selectedItems = ref([]);
 const selectedIds = ref([]);
 const initialIds = ref([]);
@@ -768,6 +787,9 @@ function resetState() {
     columnWidths.value = [];
     data.value = [];
     isReady.value = false;
+    clearTimeout(searchTimer);
+    searchText.value = "";
+    search.value = "";
 }
 
 let openToken = 0;

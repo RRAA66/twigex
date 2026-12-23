@@ -29,6 +29,15 @@ type workspaceRepository struct {
 	// rowIDCollations holds each row table's id collation by table name, as a
 	// table keeps the one it was created with.
 	rowIDCollations sync.Map
+
+	// typedColumns holds, by table name, the fields that have a typed column.
+	typedColumns sync.Map
+
+	// totalsTables holds, by table name, the id of the task table whose
+	// totals a write keeps, "" for a table that keeps none.
+	totalsTables sync.Map
+
+	documentRules model.DocumentRules
 }
 
 func NewWorkspaceRepository(Db *sql.DB) (*workspaceRepository, error) {
@@ -107,10 +116,24 @@ func (w *workspaceRepository) CreateTask(ctx context.Context, workspaceID, table
 	}
 
 	if len(fields) > 0 {
-		if _, err = tx.Exec(`UPDATE `+table+` SET `+strings.Join(set, ", ")+
-			`, updated_at = UNIX_TIMESTAMP() WHERE id = ?`, args...); err != nil {
+		err = w.totalsAroundTx(ctx, tx, tableName, []string{taskID}, columns, func() error {
+			_, err := tx.Exec(`UPDATE `+table+` SET `+strings.Join(set, ", ")+
+				`, updated_at = UNIX_TIMESTAMP() WHERE id = ?`, args...)
+
+			return err
+		})
+		if err != nil {
 			return nil, err
 		}
+	}
+
+	doc := w.newDocSave()
+	if err = doc.add(ctx, tx, tableID, taskID, columns...); err != nil {
+		return nil, err
+	}
+
+	if err = doc.finishTx(ctx, tx); err != nil {
+		return nil, err
 	}
 
 	task, err := w.SelectTaskByIDTx(tx, tableName, taskID)
@@ -196,8 +219,12 @@ func (w *workspaceRepository) CreateTx(workspaceID, userID, name, description, p
 }
 
 // UpdateTaskTx updates a task field and conditionally syncs kanban sections/colors in one transaction.
-func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool) (*map[string]interface{}, error) {
-	tx, err := w.Db.Begin()
+// The row's document is locked first and worked out again after; the guard
+// is checked once the row is locked.
+func (w *workspaceRepository) UpdateTaskTx(ctx context.Context, workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error) {
+	// Read committed, so the checks below and the document's totals read
+	// what an earlier save committed while this one waited for its lock.
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -208,8 +235,52 @@ func (w *workspaceRepository) UpdateTaskTx(workspaceID, tableID, taskID, field, 
 		}
 	}()
 
+	doc := w.newDocSave()
+	doc.by = by
+	if err = doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}); err != nil {
+		return nil, err
+	}
+
+	kept, err := doc.keptField(ctx, tx, tableID, field)
+	if err != nil {
+		return nil, err
+	}
+
+	if kept {
+		err = model.ErrFieldKeptByRules
+		return nil, err
+	}
+
+	if err = w.checkRowGuardTx(ctx, tx, tableID, taskID, field, guard); err != nil {
+		return nil, err
+	}
+
+	if err = doc.remember(ctx, tx, tableID, taskID); err != nil {
+		return nil, err
+	}
+
 	result, err := w.UpdateTaskFieldTx(tx, workspaceID, tableID, taskID, field, typedValue, hasUpdatedAt)
 	if err != nil {
+		return nil, err
+	}
+
+	if result != nil {
+		err = doc.touch(ctx, tx, tableID, taskID, field)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	if len(doc.rows) > 0 {
+		if err = doc.finishTx(ctx, tx); err != nil {
+			return nil, err
+		}
+
+		if result, err = w.SelectTaskByIDTx(tx, doc.tables[tableID].name, taskID); err != nil {
+			return nil, err
+		}
+	} else if err = doc.storeReadersTx(ctx, tx); err != nil {
 		return nil, err
 	}
 
@@ -260,7 +331,12 @@ func (w *workspaceRepository) UpdateTaskFieldTx(tx *sql.Tx, workspaceID, tableID
 		args = []interface{}{typedValue, taskID}
 	}
 
-	if _, err = tx.Exec(updateQuery, args...); err != nil {
+	err = w.totalsAroundTx(context.Background(), tx, tableName, []string{taskID}, []string{field}, func() error {
+		_, err := tx.Exec(updateQuery, args...)
+
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -281,8 +357,12 @@ func (w *workspaceRepository) InsertTaskTx(tx *sql.Tx, tableName, newID, name, u
 	}
 
 	query := `INSERT INTO ` + table + ` (id, name, created_at, created_by, parent_task_id) VALUES (?, ?, ?, ?, ?)`
-	_, err = tx.Exec(query, newID, name, timestamp, userID, parent)
-	return err
+
+	return w.totalsAroundTx(context.Background(), tx, tableName, []string{newID}, nil, func() error {
+		_, err := tx.Exec(query, newID, name, timestamp, userID, parent)
+
+		return err
+	})
 }
 
 func (w *workspaceRepository) SelectTaskByIDTx(tx *sql.Tx, tableName, taskID string) (*map[string]interface{}, error) {
@@ -692,10 +772,24 @@ func (w *workspaceRepository) GetTaskFieldValue(tableName, taskID, fieldName str
 	return value.String, nil
 }
 
-// GetColumnNames returns a table's column names as the table spells them.
+// GetColumnNames returns a table's column names as the table spells them,
+// without the invisible ones the server keeps for itself.
 func (w *workspaceRepository) GetColumnNames(ctx context.Context, tableName string) ([]string, error) {
-	rows, err := w.Db.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`, tableName)
+	return w.columnNames(ctx, tableName, false)
+}
+
+// allColumnNames is GetColumnNames with the invisible columns.
+func (w *workspaceRepository) allColumnNames(ctx context.Context, tableName string) ([]string, error) {
+	return w.columnNames(ctx, tableName, true)
+}
+
+func (w *workspaceRepository) columnNames(ctx context.Context, tableName string, invisible bool) ([]string, error) {
+	query := `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`
+	if !invisible {
+		query += visibleColumnSQL
+	}
+
+	rows, err := w.Db.QueryContext(ctx, query, tableName)
 	if err != nil {
 		return nil, err
 	}
@@ -746,10 +840,33 @@ func (w *workspaceRepository) CreateMemberToTask(ctx context.Context, workspaceI
 		return err
 	}
 
-	_, err = w.Db.Exec(
-		fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, field),
-		userID, taskID)
-	return err
+	doc := w.newDocSave()
+	if t, err := doc.table(ctx, w.Db, tableID); err != nil || t == nil {
+		if err != nil {
+			return err
+		}
+
+		_, err = w.Db.Exec(
+			fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, field),
+			userID, taskID)
+		return err
+	}
+
+	return w.inTx(ctx, func(tx *sql.Tx) error {
+		if err := doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s = ? WHERE id = ?", table, field), userID, taskID); err != nil {
+			return err
+		}
+
+		if err := doc.touch(ctx, tx, tableID, taskID, fieldName); err != nil {
+			return err
+		}
+
+		return doc.finishTx(ctx, tx)
+	})
 }
 
 // appendFieldToGridItemOrder adds field to the grid view item_order JSON array if it is not already present.
@@ -1622,6 +1739,10 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 
 	opU := strings.ToLower(f.Operator)
 
+	if header.Rollup != nil || (header.Formula != nil && header.Formula.Type == model.FormulaRollup) {
+		return rollupCondition(opU, f.Value, f.Value2, header.Rollup)
+	}
+
 	if header.ParentTableID != "" && !header.SingleSelect {
 		linkedTableName := tableNames[header.LinkedID]
 		if linkedTableName == "" {
@@ -1681,12 +1802,28 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 		return model.SQLFilter{}
 	}
 
+	if header.HeaderUsage == "file" && opU == "is_set" {
+		return model.SQLFilter{SQL: `EXISTS (
+			SELECT 1
+			FROM workspace_attachments AS file
+			WHERE file.task_id = main.id AND file.field_id = ? AND file.deleted_at = 0
+		)`, Args: []any{header.ID}}
+	}
+
+	if header.HeaderUsage == "file" && opU == "is_not_set" {
+		return model.SQLFilter{SQL: "NOT " + model.FileRowsSQL("?"), Args: []any{header.ID}}
+	}
+
 	if f.Operator == "is_set" || f.Operator == "is_not_set" {
-		if header.HeaderType == "DATE" || header.Name == "start_date" || header.Name == "due_date" {
+		if header.HeaderType == "DATE" || header.Name == "start_date" || header.Name == "due_date" || header.FilterKind() == model.FilterKindNumber {
 			return nullCondition(col, f.Operator)
 		}
 
 		return setCondition(col, f.Operator)
+	}
+
+	if cond, ok := operatorCondition(col, header, f); ok {
+		return cond
 	}
 
 	if header.Name == "start_date" || header.Name == "due_date" {
@@ -1722,6 +1859,67 @@ func inlineFilterCondition(f model.Filter, header *model.WorkspaceHeaders, loc *
 	}
 
 	return equalityCondition(col, f.Operator, f.Value)
+}
+
+// rollupCondition filters by a rollup as it is shown. A rollup with no SQL
+// is one the user may not sort or filter by, so it is left out like a hidden
+// field. Numbers are compared as numbers when both sides are ones; the
+// operators are named as for any other field.
+func rollupCondition(op, value, value2 string, r *model.RollupSQL) model.SQLFilter {
+	if r == nil || r.Expr == "" {
+		return model.SQLFilter{}
+	}
+
+	text := "COALESCE(CAST(" + r.Expr + " AS CHAR), '')"
+	if r.Number != "" && r.Number == r.Expr {
+		// The grid shows a worked-out number without trailing zeros, so text
+		// operators match 5, not the 5.00 that ROUND gives.
+		shown := "CAST(" + r.Expr + " AS CHAR)"
+		text = "COALESCE(CASE WHEN " + shown + " LIKE '%.%' THEN TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM " + shown + ")) ELSE " + shown + " END, '')"
+	}
+
+	like := map[string]string{"contains": "%" + escapeLike(value) + "%", "not_contains": "%" + escapeLike(value) + "%", "starts_with": escapeLike(value) + "%", "ends_with": "%" + escapeLike(value)}
+	switch op {
+	case "is_set":
+		return model.SQLFilter{SQL: text + " != ''"}
+	case "is_not_set":
+		return model.SQLFilter{SQL: text + " = ''"}
+	case "not_contains":
+		return model.SQLFilter{SQL: text + " NOT LIKE ?", Args: []any{like[op]}}
+	case "contains", "starts_with", "ends_with":
+		return model.SQLFilter{SQL: text + " LIKE ?", Args: []any{like[op]}}
+	}
+
+	if op == model.FilterOpBetween {
+		low, high := strings.TrimSpace(value), strings.TrimSpace(value2)
+		_, lowErr := strconv.ParseFloat(low, 64)
+		_, highErr := strconv.ParseFloat(high, 64)
+		if lowErr == nil && highErr == nil && r.Number != "" {
+			return model.SQLFilter{SQL: r.Number + " BETWEEN CAST(? AS DECIMAL(30,6)) AND CAST(? AS DECIMAL(30,6))", Args: []any{low, high}}
+		}
+
+		return model.SQLFilter{SQL: text + " BETWEEN ? AND ?", Args: []any{low, high}}
+	}
+
+	compare := map[string]string{"is": "=", "is_not": "!=", "greater_than": ">", "greater_or_equal": ">=", "less_than": "<", "less_or_equal": "<=", "before": "<", "after": ">", "on_or_before": "<=", "on_or_after": ">="}[op]
+	if compare == "" {
+		return model.SQLFilter{}
+	}
+
+	number := strings.TrimSpace(value)
+	if _, err := strconv.ParseFloat(number, 64); err == nil && r.Number != "" {
+		if compare == "!=" {
+			return model.SQLFilter{SQL: "NOT (" + r.Number + " <=> CAST(? AS DECIMAL(30,6)))", Args: []any{number}}
+		}
+
+		return model.SQLFilter{SQL: r.Number + " " + compare + " CAST(? AS DECIMAL(30,6))", Args: []any{number}}
+	}
+
+	if compare == "!=" {
+		return model.SQLFilter{SQL: "NOT (" + text + " <=> ?)", Args: []any{value}}
+	}
+
+	return model.SQLFilter{SQL: text + " " + compare + " ?", Args: []any{value}}
 }
 
 func inlineDateBounds(f model.Filter, loc *time.Location) (string, string, bool) {
@@ -2788,6 +2986,26 @@ func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, works
 
 	defer tx.Rollback()
 
+	doc := w.newDocSave()
+	doc.fetch = true
+	t, err := doc.table(ctx, tx, tableID)
+	if err != nil {
+		return err
+	}
+
+	var trimmed []string
+	if t != nil {
+		trimmed, err = queryIDsTx(ctx, tx, "SELECT table_item_id FROM `"+linkTable+"` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id HAVING COUNT(*) > 1",
+			tableID, linkTableID)
+		if err != nil {
+			return err
+		}
+
+		if err := doc.lockTx(ctx, tx, rowRef{tableID, trimmed}); err != nil {
+			return err
+		}
+	}
+
 	dropped := "l.table_id = ? AND l.parent_table_id = ? AND l.id NOT IN (" +
 		"SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM `" + linkTable + "` WHERE table_id = ? AND parent_table_id = ? GROUP BY table_item_id) x)"
 
@@ -2807,6 +3025,16 @@ func (w *workspaceRepository) TruncateMultiLinkedRows(ctx context.Context, works
 		tableID, linkTableID, tableID, linkTableID,
 	)
 	if err != nil {
+		return err
+	}
+
+	for _, id := range trimmed {
+		if err := doc.touch(ctx, tx, tableID, id, field); err != nil {
+			return err
+		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
 		return err
 	}
 
@@ -3215,7 +3443,9 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		return nil, 0, 0, err
 	}
 
-	roots, rootArgs := effectiveRootsFrom(table, access, filter)
+	roots, rootArgs := effectiveRootsFrom(table, access, filter, model.TopLevelTaskSQL)
+	fullSort := sortSQL
+	roots, sortSQL = withOrderJoins(roots, table, sortSQL)
 
 	var total int
 	if count {
@@ -3224,18 +3454,30 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 		}
 	}
 
-	q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
-	if limit > 0 {
-		q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+	var all []map[string]interface{}
+	paged := false
+	if linesTable, collation, ok := linesFast(fullSort); ok && access.SQL == "" && filter.SQL == "" && limit > 0 {
+		if all, paged, err = w.linesPage(ctx, tableName, linesTable, collation, limit, offset); err != nil {
+			return nil, 0, 0, err
+		}
 	}
 
-	rows, err := w.Db.QueryContext(ctx, q, rootArgs...)
-	if err != nil {
-		return nil, 0, 0, err
+	if !paged {
+		q := fmt.Sprintf("SELECT main.* FROM %s %s", roots, sortSQL)
+		if limit > 0 {
+			q += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
+		}
+		rows, err := w.Db.QueryContext(ctx, q, rootArgs...)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+
+		defer rows.Close()
+		if all, err = scanRowsToMaps(rows); err != nil {
+			return nil, 0, 0, err
+		}
 	}
 
-	defer rows.Close()
-	all, err := scanRowsToMaps(rows)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -3291,6 +3533,28 @@ func (w *workspaceRepository) GetRootTasksPagedWithSubtasks(ctx context.Context,
 	return all, total, total, nil
 }
 
+// GetBranchRoots reads, in sortSQL order, the first limit tasks that head the
+// branches GetRootTasksPagedWithSubtasks pages by, without the tasks below
+// them.
+func (w *workspaceRepository) GetBranchRoots(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit int) ([]map[string]interface{}, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	roots, args := effectiveRootsFrom(table, access, filter, model.TopLevelTaskSQL)
+	roots, sortSQL = withOrderJoins(roots, table, sortSQL)
+
+	rows, err := w.Db.QueryContext(ctx, fmt.Sprintf("SELECT main.* FROM %s %s LIMIT %d", roots, sortSQL, limit), args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	return scanRowsToMaps(rows)
+}
+
 // CountBranches returns how many branches GetRootTasksPagedWithSubtasks pages
 // by under access and filter.
 func (w *workspaceRepository) CountBranches(ctx context.Context, tableName string, access, filter model.SQLFilter) (int, error) {
@@ -3299,11 +3563,200 @@ func (w *workspaceRepository) CountBranches(ctx context.Context, tableName strin
 		return 0, err
 	}
 
-	roots, args := effectiveRootsFrom(table, access, filter)
+	roots, args := effectiveRootsFrom(table, access, filter, model.TopLevelTaskIndexSQL)
 
 	var total int
 	err = w.Db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+roots, args...).Scan(&total)
 	return total, err
+}
+
+// StreamBranchRows calls fn with the given columns of every row of the
+// branches GetRootTasksPagedWithSubtasks pages by: the tasks that head one
+// under access and filter, and every task below them. It reads them as fn
+// takes them, so a table of any size is never held in memory; with odd set,
+// only the rows it picks.
+func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, odd model.OddRows, fn func(map[string]interface{}) error) error {
+	if err := checkIdents(slices.Concat(columns, odd.Other, odd.Digits)...); err != nil {
+		return err
+	}
+
+	picked := make([]string, len(columns))
+	for i, c := range columns {
+		picked[i] = "main.`" + c + "`"
+	}
+
+	typed, err := w.typedColumnsOf(ctx, w.Db, tableName)
+	if err != nil {
+		return err
+	}
+
+	var where model.SQLFilter
+	var picks []string
+	for _, c := range odd.Other {
+		if typed.plain[c] {
+			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+c+plainSuffix+"` IS NULL)")
+			continue
+		}
+
+		picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+c+"` NOT REGEXP ?)")
+		where.Args = append(where.Args, model.PlainNumberPattern)
+	}
+
+	for _, c := range odd.Digits {
+		picks = append(picks, "main.`"+c+"` REGEXP '[0-9]'")
+	}
+
+	where.SQL = strings.Join(picks, " OR ")
+
+	query, args, err := w.branchRowsQuery(ctx, tableName, access, filter, model.SQLFilter{SQL: strings.Join(picked, ", ")}, where)
+	if err != nil {
+		return err
+	}
+
+	rows, err := w.Db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+
+	defer rows.Close()
+	values := make([]interface{}, len(columns))
+	ptrs := make([]interface{}, len(columns))
+	for i := range values {
+		ptrs[i] = &values[i]
+	}
+
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+
+		row := make(map[string]interface{}, len(columns))
+		for i, col := range columns {
+			if b, ok := values[i].([]byte); ok {
+				row[col] = string(b)
+			} else {
+				row[col] = values[i]
+			}
+		}
+
+		if err := fn(row); err != nil {
+			return err
+		}
+	}
+
+	return rows.Err()
+}
+
+// TotalBranchColumns totals the stored values of each column over the rows
+// StreamBranchRows reads, in the order columns names them.
+func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string) ([]model.ColumnTotals, error) {
+	if err := checkIdents(columns...); err != nil {
+		return nil, err
+	}
+
+	typed, err := w.typedColumnsOf(ctx, w.Db, tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	var list model.SQLFilter
+	for _, c := range columns {
+		col := "main.`" + c + "`"
+		number := "CASE WHEN " + col + " REGEXP ? THEN CAST(" + col + " AS DECIMAL(65,20)) END"
+		parts := []string{
+			"SUM(" + number + ")", "MIN(" + number + ")", "MAX(" + number + ")", "COUNT(" + number + ")",
+			"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + col + " NOT REGEXP ? THEN 1 END)",
+		}
+
+		var args []any
+		for range 5 {
+			args = append(args, model.PlainNumberPattern)
+		}
+
+		if typed.plain[c] {
+			plain := "main.`" + c + plainSuffix + "`"
+			parts = []string{
+				"CAST(SUM(" + plain + ") AS DECIMAL(65,20))", "CAST(MIN(" + plain + ") AS DECIMAL(65,20))", "CAST(MAX(" + plain + ") AS DECIMAL(65,20))", "COUNT(" + plain + ")",
+				"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + plain + " IS NULL THEN 1 END)",
+			}
+			args = nil
+		}
+
+		parts = append(parts, "COUNT(CASE WHEN "+col+" REGEXP '[0-9]' THEN 1 END)")
+
+		if list.SQL != "" {
+			list.SQL += ", "
+		}
+
+		list.SQL += strings.Join(parts, ", ")
+		list.Args = append(list.Args, args...)
+	}
+
+	query, args, err := w.branchRowsQuery(ctx, tableName, access, filter, list, model.SQLFilter{})
+	if err != nil {
+		return nil, err
+	}
+
+	totals := make([]model.ColumnTotals, len(columns))
+	sums := make([]sql.NullString, 3*len(columns))
+	dest := make([]any, 0, 6*len(columns))
+	for i := range totals {
+		t := &totals[i]
+		dest = append(dest, &sums[3*i], &sums[3*i+1], &sums[3*i+2], &t.Count, &t.Other, &t.Digits)
+	}
+
+	if err := w.Db.QueryRowContext(ctx, query, args...).Scan(dest...); err != nil {
+		return nil, err
+	}
+
+	for i := range totals {
+		totals[i].Sum, totals[i].Min, totals[i].Max = sums[3*i].String, sums[3*i+1].String, sums[3*i+2].String
+	}
+
+	return totals, nil
+}
+
+// branchRowsQuery selects list over the rows StreamBranchRows reads that
+// where also matches, with the arguments in the order the query takes them.
+func (w *workspaceRepository) branchRowsQuery(ctx context.Context, tableName string, access, filter model.SQLFilter, list, where model.SQLFilter) (string, []any, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return "", nil, err
+	}
+
+	roots, rootArgs := effectiveRootsFrom(table, access, filter, model.TopLevelTaskIndexSQL)
+
+	// Without a subtask the roots are every row, and the common table has none.
+	var hasSubtasks bool
+	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s AS main WHERE main.parent_task_id IS NOT NULL AND %s)", table, taskSourceWhere)).Scan(&hasSubtasks)
+	if err != nil {
+		return "", nil, err
+	}
+
+	if !hasSubtasks {
+		query := fmt.Sprintf("SELECT %s FROM %s", list.SQL, roots)
+		args := append(slices.Clone(list.Args), rootArgs...)
+		if where.SQL != "" {
+			query += " AND (" + where.SQL + ")"
+			args = append(args, where.Args...)
+		}
+
+		return query, args, nil
+	}
+
+	// UNION, not UNION ALL, so that a parent cycle ends the walk.
+	query := fmt.Sprintf(`WITH RECURSIVE branch (id) AS (
+		SELECT main.id FROM %s
+		UNION
+		SELECT main.id FROM %s AS main JOIN branch ON main.parent_task_id = branch.id WHERE %s
+	) SELECT %s FROM %s AS main JOIN branch ON branch.id = main.id`, roots, table, taskSourceWhere, list.SQL, table)
+	args := append(slices.Clone(rootArgs), list.Args...)
+	if where.SQL != "" {
+		query += " WHERE " + where.SQL
+		args = append(args, where.Args...)
+	}
+
+	return query, args, nil
 }
 
 // effectiveRootsFrom returns the FROM and WHERE of a query over the tasks
@@ -3311,11 +3764,12 @@ func (w *workspaceRepository) CountBranches(ctx context.Context, tableName strin
 // no parent the user may see. A subtask whose parent the filter hides is
 // hidden with it rather than shown on its own. A deleted task takes its
 // subtasks with it, so a task's parent is missing only when access hides it;
-// without access having no parent is enough, which the database counts from
-// the (parent_task_id, deleted_at) index alone. The joined derived table has
-// its own "main" alias, so access is applied to the parent row unchanged.
-// table is already quoted.
-func effectiveRootsFrom(table string, access, filter model.SQLFilter) (string, []any) {
+// without access having no parent is enough, written as topLevel:
+// model.TopLevelTaskIndexSQL where the rows are read in no order, which the
+// database counts from the (parent_task_id, deleted_at) index alone. The
+// joined derived table has its own "main" alias, so access is applied to the
+// parent row unchanged. table is already quoted.
+func effectiveRootsFrom(table string, access, filter model.SQLFilter, topLevel string) (string, []any) {
 	visible := "(main.deleted_at IS NULL OR main.deleted_at = 0)"
 	if access.SQL != "" {
 		visible += " AND " + access.SQL
@@ -3327,7 +3781,7 @@ func effectiveRootsFrom(table string, access, filter model.SQLFilter) (string, [
 	}
 
 	if access.SQL == "" {
-		return table + " AS main WHERE " + shown + " AND " + model.TopLevelTaskSQL, slices.Clone(filter.Args)
+		return table + " AS main WHERE " + shown + " AND " + topLevel, slices.Clone(filter.Args)
 	}
 
 	from := fmt.Sprintf(`%s AS main
@@ -3379,7 +3833,9 @@ func (w *workspaceRepository) GetBranchPosition(ctx context.Context, tableName, 
 		return 0, err
 	}
 
-	from, args := effectiveRootsFrom(table, access, filter)
+	from, args := effectiveRootsFrom(table, access, filter, model.TopLevelTaskSQL)
+	from, sortSQL = withOrderJoins(from, table, sortSQL)
+
 	return w.positionIn(from, args, root, sortSQL)
 }
 
@@ -3484,6 +3940,31 @@ func (w *workspaceRepository) GetSubtaskIDs(ctx context.Context, tableName, task
 	}
 
 	return ids, rows.Err()
+}
+
+// GetSubtasksOf returns the live subtasks at any depth below the tasks.
+func (w *workspaceRepository) GetSubtasksOf(ctx context.Context, tableName string, taskIDs []string) ([]string, error) {
+	if len(taskIDs) == 0 {
+		return nil, nil
+	}
+
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	notDeleted := "(main.deleted_at IS NULL OR main.deleted_at = 0)"
+	q := fmt.Sprintf(`WITH RECURSIVE subtree (id) AS (
+			SELECT main.id FROM %[1]s AS main WHERE main.parent_task_id IN (%[3]s) AND main.id <> main.parent_task_id AND %[2]s
+			UNION
+			SELECT main.id FROM %[1]s AS main JOIN subtree ON main.parent_task_id = subtree.id
+			WHERE main.id <> main.parent_task_id AND %[2]s
+		)
+		SELECT id FROM subtree WHERE id NOT IN (%[3]s)`, table, notDeleted, sqlPlaceholders(len(taskIDs)))
+
+	args := append(toInterfaceSlice(taskIDs), toInterfaceSlice(taskIDs)...)
+
+	return w.queryIDs(ctx, q, args...)
 }
 
 // GetTableRowByID fetches a single row from a dynamic table by its id column.
@@ -3727,6 +4208,10 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 			return false, err
 		}
 
+		if err = w.staleTotalsTx(context.Background(), tx, parentTable); err != nil {
+			return false, err
+		}
+
 		_, err = tx.Exec(fmt.Sprintf("UPDATE %s SET %s = NULL WHERE %s = ?", quotedParent, quotedColumn, quotedColumn), fieldID)
 		if err != nil {
 			return false, err
@@ -3790,8 +4275,36 @@ func (w *workspaceRepository) DeleteTableField(ctx context.Context, workspaceID 
 		}
 	}()
 
-	_, err = tx.Exec("UPDATE workspace_fields SET deleted_at = UNIX_TIMESTAMP() WHERE workspace_id = ? AND table_id = ? AND id = ?", workspaceID, tableID, fieldID)
+	columns, err := fieldColumnsTx(ctx, tx, fieldID, parentFieldID)
 	if err != nil {
+		return err
+	}
+
+	for _, c := range columns {
+		var used bool
+		if used, err = columnInTableRulesTx(ctx, tx, c); err != nil {
+			return err
+		}
+
+		if used {
+			err = model.ErrFieldUsedByRules
+			return err
+		}
+	}
+
+	var res sql.Result
+	res, err = tx.Exec("UPDATE workspace_fields SET deleted_at = UNIX_TIMESTAMP() WHERE workspace_id = ? AND table_id = ? AND id = ? AND deleted_at = 0", workspaceID, tableID, fieldID)
+	if err != nil {
+		return err
+	}
+
+	var deleted int64
+	if deleted, err = res.RowsAffected(); err != nil {
+		return err
+	}
+
+	if deleted == 0 {
+		err = model.ErrFieldNotFound
 		return err
 	}
 
@@ -3917,23 +4430,51 @@ func (w *workspaceRepository) GetJunctionTablesForMainTable(tableID string) ([]s
 // operations inside a single transaction. cascades contains pre-resolved cleanup info.
 // DeleteTaskTx deletes the tasks together, a task and its subtasks, and
 // clears what pointed at each of them.
-func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade) (bool, error) {
-	tx, err := w.Db.Begin()
+// The documents the tasks belong to are locked first, and a deleted line's
+// parent is worked out again.
+func (w *workspaceRepository) DeleteTaskTx(ctx context.Context, tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error) {
+	tx, err := w.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err
 	}
 
 	defer tx.Rollback()
 
-	table, err := quoteIdent(tableName)
-	if err != nil {
+	if _, err := quoteIdent(tableName); err != nil {
+		return false, err
+	}
+
+	doc := w.newDocSave()
+	doc.deleting = true
+	doc.by = by
+	if err := doc.lockTx(ctx, tx, rowRef{tableID, taskIDs}); err != nil {
 		return false, err
 	}
 
 	for _, taskID := range taskIDs {
-		if err := deleteTaskTx(tx, table, isSingleSelect, taskID, cascades); err != nil {
+		if err := doc.noteReaders(ctx, tx, tableID, taskID, nil, true); err != nil {
 			return false, err
 		}
+
+		if err := w.deleteTaskTx(ctx, tx, tableName, isSingleSelect, taskID, cascades); err != nil {
+			return false, err
+		}
+
+		if err := doc.touch(ctx, tx, tableID, taskID); err != nil {
+			return false, err
+		}
+	}
+
+	for _, rows := range also {
+		for _, id := range rows.TaskIDs {
+			if err := w.deleteTaskTx(ctx, tx, rows.TableName, false, id, rows.Cascades); err != nil {
+				return false, err
+			}
+		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
+		return false, err
 	}
 
 	if err = tx.Commit(); err != nil {
@@ -3943,7 +4484,12 @@ func (w *workspaceRepository) DeleteTaskTx(tableName string, isSingleSelect bool
 	return true, nil
 }
 
-func deleteTaskTx(tx *sql.Tx, table string, isSingleSelect bool, taskID string, cascades []model.DeleteCascade) error {
+func (w *workspaceRepository) deleteTaskTx(ctx context.Context, tx *sql.Tx, tableName string, isSingleSelect bool, taskID string, cascades []model.DeleteCascade) error {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return err
+	}
+
 	var q string
 	if isSingleSelect {
 		q = fmt.Sprintf("DELETE FROM %s WHERE id = ?", table)
@@ -3951,7 +4497,12 @@ func deleteTaskTx(tx *sql.Tx, table string, isSingleSelect bool, taskID string, 
 		q = fmt.Sprintf("UPDATE %s SET deleted_at = UNIX_TIMESTAMP() WHERE id = ?", table)
 	}
 
-	if _, err := tx.Exec(q, taskID); err != nil {
+	err = w.totalsAroundTx(ctx, tx, tableName, []string{taskID}, nil, func() error {
+		_, err := tx.Exec(q, taskID)
+
+		return err
+	})
+	if err != nil {
 		return err
 	}
 
@@ -3969,6 +4520,9 @@ func deleteTaskTx(tx *sql.Tx, table string, isSingleSelect bool, taskID string, 
 			}
 
 			q = fmt.Sprintf("UPDATE %s SET %s = NULL WHERE %s = ?", cascadeTable, field, field)
+			if err := w.staleTotalsTx(ctx, tx, c.TableName); err != nil {
+				return err
+			}
 		} else {
 			// Linked table: remove junction rows by the appropriate column
 			col := c.JunctionColumn
@@ -3999,6 +4553,10 @@ func (w *workspaceRepository) DeleteTable(ctx context.Context, workspaceID strin
 	}
 
 	defer tx.Rollback()
+
+	if err := tableInRulesTx(ctx, tx, tableID); err != nil {
+		return nil, err
+	}
 
 	linkedFieldIDs, err := w.deleteTableTx(tx, tableID, deletedAt)
 	if err != nil {
@@ -5259,12 +5817,14 @@ func (w *workspaceRepository) GetLinkedIDsBatch(ctx context.Context, linkedID st
 	}
 
 	var linkTable, parentTable string
+	var lines bool
 	err := w.Db.QueryRowContext(ctx, `
-		SELECT wt.name, pt.name
+		SELECT wt.name, pt.name,
+			EXISTS(SELECT 1 FROM workspace_table_rules r WHERE r.table_id = pt.id AND r.lines_of_table_id <> '')
 		FROM workspace_tables wt
 		JOIN workspace_tables pt ON pt.id = wt.parent_table_id
 		WHERE wt.id = ?
-	`, linkedID).Scan(&linkTable, &parentTable)
+	`, linkedID).Scan(&linkTable, &parentTable, &lines)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -5296,7 +5856,6 @@ func (w *workspaceRepository) GetLinkedIDsBatch(ctx context.Context, linkedID st
 		JOIN %s AS p ON p.id = l.parent_table_item_id
 		WHERE l.table_item_id IN (%s)
 	`, link, parent, strings.Join(placeholders, ","))
-
 	rows, err := w.Db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -5315,7 +5874,11 @@ func (w *workspaceRepository) GetLinkedIDsBatch(ctx context.Context, linkedID st
 		result[taskID] = append(result[taskID], item)
 	}
 
-	return result, rows.Err()
+	if err := rows.Err(); err != nil || !lines {
+		return result, err
+	}
+
+	return result, w.sortLines(ctx, result)
 }
 
 type LinkedItem struct {
@@ -5339,8 +5902,15 @@ func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, 
 
 	defer tx.Rollback()
 
-	result, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, taskID, field, add, remove)
+	doc := w.newDocSave()
+	doc.fetch = true
+	doc.by = by
+	result, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, taskID, field, add, remove, doc)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
 		return nil, err
 	}
 
@@ -5352,8 +5922,9 @@ func (w *workspaceRepository) ChangeTaskLinks(ctx context.Context, workspaceID, 
 }
 
 // changeTaskLinksTx is ChangeTaskLinks inside the caller's transaction, which
-// must be read committed for the reason ChangeTaskLinks gives.
-func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx, workspaceID, tableID, taskID, field string, add, remove []string) (map[string]interface{}, error) {
+// must be read committed for the reason ChangeTaskLinks gives. The rows it
+// links are recorded in doc, for the caller to finish.
+func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx, workspaceID, tableID, taskID, field string, add, remove []string, doc *docSave) (map[string]interface{}, error) {
 	add = slices.Compact(slices.Sorted(slices.Values(add)))
 	remove = slices.Compact(slices.Sorted(slices.Values(remove)))
 
@@ -5391,6 +5962,10 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 		return nil, err
 	}
 
+	if err := doc.lockTx(ctx, tx, rowRef{tableID, []string{taskID}}, rowRef{targetTableID, slices.Concat(add, remove)}); err != nil {
+		return nil, err
+	}
+
 	// Locking the task makes two saves to its links wait for each other. A
 	// link both ways also writes the other tasks' links, so they are locked
 	// too, all in one order by id: two saves from opposite ends then queue
@@ -5423,6 +5998,31 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 	}
 
 	if err := w.requireLinkTargetsTx(ctx, tx, targetTable, add); err != nil {
+		return nil, err
+	}
+
+	// The rows whose rollups read these links are found as they stand
+	// before and after the change, as a row a link leaves is found only
+	// before.
+	noteLinkReaders := func() error {
+		if err := doc.noteReaders(ctx, tx, tableID, taskID, []string{field}, false); err != nil {
+			return err
+		}
+
+		if !bothDirections {
+			return nil
+		}
+
+		for _, id := range slices.Concat(add, remove) {
+			if err := doc.noteReaders(ctx, tx, targetTableID, id, nil, true); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	if err := noteLinkReaders(); err != nil {
 		return nil, err
 	}
 
@@ -5513,6 +6113,37 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 				"linkedItemID":  id,
 				"secondTableID": targetTableID,
 			})
+		}
+	}
+
+	placed, err := w.keepLineParentsTx(ctx, tx, lineLinkChange{
+		tableID: tableID, taskID: taskID, taskTable: taskTable, field: field,
+		linkTableID: linkTableID, linkTable: linkTable,
+		targetTableID: targetTableID, targetTable: targetTable,
+		bothDirections: bothDirections, reverseTableID: reverseTableID, reverseTable: reverseTable,
+		added: added, removed: removed,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, line := range placed {
+		doc.placed[line] = true
+	}
+
+	if err := noteLinkReaders(); err != nil {
+		return nil, err
+	}
+
+	if err := doc.touch(ctx, tx, tableID, taskID, field); err != nil {
+		return nil, err
+	}
+
+	if bothDirections {
+		for _, id := range slices.Concat(added, removed) {
+			if err := doc.touch(ctx, tx, targetTableID, id); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -7341,11 +7972,51 @@ func (w *workspaceRepository) ClearAssigneeByUserID(ctx context.Context, tableNa
 		return err
 	}
 
-	_, err = w.Db.Exec(
-		fmt.Sprintf("UPDATE %s SET %s = '' WHERE %s = ?", table, field, field),
-		userID,
-	)
-	return err
+	var tableID string
+	if err := w.Db.QueryRowContext(ctx, `SELECT id FROM workspace_tables WHERE name = ?`, tableName).Scan(&tableID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
+	doc := w.newDocSave()
+	t, err := doc.table(ctx, w.Db, tableID)
+	if err != nil {
+		return err
+	}
+
+	if t == nil {
+		_, err = w.Db.Exec(
+			fmt.Sprintf("UPDATE %s SET %s = '' WHERE %s = ?", table, field, field),
+			userID,
+		)
+		return err
+	}
+
+	return w.inTx(ctx, func(tx *sql.Tx) error {
+		ids, err := queryIDsTx(ctx, tx, fmt.Sprintf("SELECT id FROM %s WHERE %s = ?", table, field), userID)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+
+		doc.skipClosed = true
+		if err := doc.lockTx(ctx, tx, rowRef{tableID, ids}); err != nil {
+			return err
+		}
+
+		ids = slices.DeleteFunc(ids, func(id string) bool { return doc.closed[id] })
+		for chunk := range slices.Chunk(ids, lineBatch) {
+			if _, err := tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s = '' WHERE id IN (%s)", table, field, sqlPlaceholders(len(chunk))), toInterfaceSlice(chunk)...); err != nil {
+				return err
+			}
+		}
+
+		for _, id := range ids {
+			if err := doc.touch(ctx, tx, tableID, id, fieldName); err != nil {
+				return err
+			}
+		}
+
+		return doc.finishTx(ctx, tx)
+	})
 }
 
 func (w *workspaceRepository) GetRoles(workspaceID string) ([]model.ProjectWorkspaceRole, error) {
@@ -8273,6 +8944,10 @@ func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string
 // Written once at App Builder submission for the fields the section owns;
 // a later edit to one needs PermissionEditLockedFields.
 func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error {
+	return lockRowFields(ctx, w.Db, workspaceID, tableID, rowID, fieldNames)
+}
+
+func lockRowFields(ctx context.Context, db execer, workspaceID, tableID, rowID string, fieldNames []string) error {
 	if len(fieldNames) == 0 {
 		return nil
 	}
@@ -8288,7 +8963,7 @@ func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, ta
 
 	query := "INSERT IGNORE INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES " +
 		strings.Join(placeholders, ", ")
-	_, err := w.Db.ExecContext(ctx, query, args...)
+	_, err := db.ExecContext(ctx, query, args...)
 
 	return err
 }

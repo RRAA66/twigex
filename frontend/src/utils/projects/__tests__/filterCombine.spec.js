@@ -103,3 +103,18 @@ describe("filtersForSave", () => {
         ]);
     });
 });
+
+describe("a between filter", () => {
+    const between = { field: "amount", operator: "between", value: "1", value2: "" };
+
+    it("is left out until both ends are filled in", () => {
+        expect(appliedFlatFilters([between])).toEqual([]);
+        expect(appliedFlatFilters([{ ...between, value2: "9" }])).toHaveLength(1);
+    });
+
+    it("keeps its second value when saved", () => {
+        const saved = filtersForSave([{ ...between, value2: "9" }], []);
+
+        expect(saved.flatFilters[0].value2).toBe("9");
+    });
+});

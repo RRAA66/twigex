@@ -869,6 +869,74 @@ describe("expressionWithIds / expressionWithLabels", () => {
         expect(expressionWithIds("[odd] * 2", [odd])).toBe("[odd] * 2");
     });
 });
+
+describe("a rollup column", () => {
+    const rollupHeader = {
+        header_name: "billed",
+        header_usage: "calculations",
+        formula: { type: "rollup", name: "ROLLUP", args: [] },
+    };
+
+    it("shows the value the server worked out and is not edited in the grid", () => {
+        expect(calculateRowValueForRow(rollupHeader, { billed: "14.5" })).toBe("14.5");
+        expect(isComputedCalculations(rollupHeader)).toBe(true);
+    });
+
+    it("shows the value when the saved formula has no name", () => {
+        const unnamed = { ...rollupHeader, formula: { type: "rollup", args: [] } };
+
+        expect(calculateRowValueForRow(unnamed, { billed: "14.5" })).toBe("14.5");
+    });
+
+    it("shows a numeric rollup with two decimals, like other calculations", () => {
+        const rollupOf = (op) => ({
+            ...rollupHeader,
+            formula: {
+                type: "rollup",
+                name: "ROLLUP",
+                args: [
+                    { type: "table", value: "t" },
+                    { type: "link", value: "l" },
+                    { type: "source", value: "s" },
+                    { type: "op", value: op },
+                ],
+            },
+        });
+
+        for (const op of ["SUM", "AVERAGE", "MIN", "MAX"]) {
+            expect(formatCellValue("1512.5", rollupOf(op))).toBe("1512.50");
+            expect(formatCellValue("1377", rollupOf(op))).toBe("1377.00");
+        }
+
+        expect(formatCellValue("3", rollupOf("COUNT"))).toBe("3");
+        expect(formatCellValue("a, b", rollupOf("JOIN"))).toBe("a, b");
+    });
+
+    it("shows a rollup total the server sends as a number with two decimals", () => {
+        const rollupOf = (op) => ({
+            ...rollupHeader,
+            formula: {
+                type: "rollup",
+                name: "ROLLUP",
+                args: [
+                    { type: "table", value: "t" },
+                    { type: "link", value: "l" },
+                    { type: "source", value: "s" },
+                    { type: "op", value: op },
+                ],
+            },
+        });
+
+        expect(formatCellValue(73.2, rollupOf("SUM"))).toBe("73.20");
+        expect(formatCellValue(23, rollupOf("MAX"))).toBe("23.00");
+        expect(formatCellValue(3, rollupOf("COUNT"))).toBe("3");
+    });
+
+    it("leaves its total to the server", () => {
+        expect(columnTotal(rollupHeader, [{ billed: "14.5" }, { billed: "3" }])).toBe("");
+    });
+});
+
 // The server checks the same inputs and outputs in its Go tests (the vectors
 // of TestSimpleSubtractDivide), so the browser and the server agree.
 const SUBTRACT_DIVIDE_VECTORS = [
@@ -960,5 +1028,39 @@ describe("the four added Simple functions", () => {
 
         expect(columnTotal(moved, rows)).toBe("");
         expect(columnTotal(counted, rows)).toBe(7);
+    });
+});
+
+describe("a calculation over a field the role hides", () => {
+    const amount = calc({ type: "expression", source: "[qty] * [price]" }, { name: "amount" });
+    const simple = calc({ name: "PRODUCT", args: fields("qty", "price") }, { name: "amount" });
+    const doubled = calc({ type: "expression", source: "[amount] * 2" }, { name: "doubled" });
+    const seen = [{ name: "qty" }, amount, doubled];
+    const rows = [
+        { qty: 2, amount: "20" },
+        { qty: 3, amount: 33 },
+    ];
+
+    it("shows the value the server worked out with the hidden price", () => {
+        expect(calculateRowValueForRow(amount, rows[0], seen)).toBe(20);
+        expect(calculateRowValueForRow(simple, rows[1], seen)).toBe(33);
+        expect(formatCellValue(calculateRowValueForRow(amount, rows[0], seen), amount)).toBe(
+            "20.00",
+        );
+    });
+
+    it("works out what reads that value in the browser", () => {
+        expect(calculateRowValueForRow(doubled, rows[0], seen)).toBe(40);
+    });
+
+    it("totals the values the server worked out", () => {
+        expect(columnTotal(amount, rows, seen)).toBe(53);
+        expect(columnTotal(simple, rows, seen)).toBe(53);
+    });
+
+    it("still works it out when every field it reads is shown", () => {
+        const all = [...seen, { name: "price" }];
+
+        expect(calculateRowValueForRow(amount, { qty: 2, price: 5, amount: "20" }, all)).toBe(10);
     });
 });

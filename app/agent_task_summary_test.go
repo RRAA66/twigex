@@ -456,3 +456,5 @@ func TestTheSummaryNamesTheStatusesThatCountAsFinished(t *testing.T) {
 		t.Errorf("want the plainer names, got %s", encoded)
 	}
 }
+
+func (taskListStore) TypedColumns(context.Context, string) (map[string]bool, error) { return nil, nil }

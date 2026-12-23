@@ -208,11 +208,12 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	}
 
 	restricted := a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID)
+	kept := a.withKeptFields(ctx, form.TableID, nil)
 	fields := make(map[string]model.WorkspaceFormField, len(form.Fields))
 	fileFields := map[string]model.WorkspaceFormField{}
 	for _, f := range form.Fields {
 		switch {
-		case !f.Visible || isCalculationField(f) || model.IsServerKeptColumn(f.HeaderName):
+		case !f.Visible || isCalculationField(f) || model.IsServerKeptColumn(f.HeaderName) || kept[f.HeaderName] != "":
 		case isFileField(f):
 			fileFields[f.HeaderName] = f
 		default:
@@ -428,6 +429,8 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 	switch {
 	case errors.Is(err, model.ErrLinkTargetMissing), errors.Is(err, model.ErrValueRejected):
 		return "", model.NewAppError("request.invalid", http.StatusBadRequest)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return "", model.NewAppError("workspace.document_closed", http.StatusConflict)
 	case errors.Is(err, sql.ErrNoRows):
 		return "", model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
 	case err != nil:

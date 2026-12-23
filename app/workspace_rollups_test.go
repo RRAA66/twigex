@@ -1,0 +1,345 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/twigex/twigex/interfaces"
+	"github.com/twigex/twigex/model"
+)
+
+type rollupStore struct {
+	fakeDocumentStore
+	asked int
+	last  model.RollupQuery
+}
+
+func (s *rollupStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
+
+func (s *rollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	s.asked++
+	s.last = q
+	out := make([]model.RollupValues, len(q.Rollups))
+	for i, r := range q.Rollups {
+		switch r.Op {
+		case "COUNT":
+			out[i] = model.RollupValues{Values: map[string]string{"c1": "2"}, Numeric: true}
+		case "MAX":
+			out[i] = model.RollupValues{Values: map[string]string{"c1": "2026-05-01"}}
+		default:
+			out[i] = model.RollupValues{Values: map[string]string{"c1": "14.5", "c2": "3.456"}, Numeric: true}
+		}
+	}
+
+	return out, nil
+}
+
+func (s *rollupStore) GetRollupSQL(_ context.Context, _ string, spec model.RollupSpec, scope string) (model.RollupSQL, error) {
+	s.asked++
+
+	if scope != "" {
+		scope = " within " + scope
+	}
+
+	return model.RollupSQL{Expr: "text_" + spec.Op + scope, Number: "number_" + spec.Op + scope}, nil
+}
+
+func rollupFormula(op string) *model.FormulaSpec {
+	return &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: "t-i"}, {Type: "link", Value: "customer"}, {Type: "source", Value: "total"}, {Type: "op", Value: op},
+	}}
+}
+
+func rollupFixture() (*App, *rollupStore, []model.WorkspaceHeaders) {
+	s := &rollupStore{fakeDocumentStore: fakeDocumentStore{meta: &model.TableHeaderMeta{
+		Fields: map[string]model.WorkspaceFieldData{
+			"billed":   {FieldType: "calculations", Formula: rollupFormula("SUM")},
+			"invoices": {FieldType: "calculations", Formula: rollupFormula("COUNT")},
+			"last":     {FieldType: "calculations", Formula: rollupFormula("MAX")},
+			"twice":    {FieldType: "calculations", Formula: expression("[billed] * 2")},
+		},
+	}}}
+	a := &App{}
+	a.Store.Workspace = s
+
+	headers := []model.WorkspaceHeaders{
+		{Name: "billed", HeaderUsage: "calculations"},
+		{Name: "invoices", HeaderUsage: "calculations"},
+		{Name: "last", HeaderUsage: "calculations"},
+		{Name: "twice", HeaderUsage: "calculations"},
+	}
+
+	return a, s, headers
+}
+
+func TestRowsCarryTheRollupsOfTheirLinkedRowsAndCalculationsMayReadThem(t *testing.T) {
+	a, s, headers := rollupFixture()
+	rows := []map[string]any{{"id": "c1", "billed": "stale"}, {"id": "c2"}, {"id": "c3"}}
+
+	a.withCalculatedValues(withEveryRollupRow(context.Background()), "t-c", headers, rows)
+
+	want := []map[string]any{
+		{"billed": "14.5", "invoices": "2", "last": "2026-05-01", "twice": "29"},
+		{"billed": "3.46", "invoices": "0", "last": "", "twice": "6.92"},
+		{"billed": "0", "invoices": "0", "last": "", "twice": "0"},
+	}
+
+	for i, w := range want {
+		for name, v := range w {
+			if rows[i][name] != v {
+				t.Errorf("row %d %s = %v, want %v", i, name, rows[i][name], v)
+			}
+		}
+	}
+
+	if s.asked != 1 {
+		t.Errorf("the store was asked %d times, want once for all the rollups", s.asked)
+	}
+}
+
+type rollupAccess struct {
+	openAccess
+	scopes     []model.RowScope
+	hidden     map[string]string
+	unreadable bool
+}
+
+func (r rollupAccess) RowScopes(string) []model.RowScope { return r.scopes }
+
+func (r rollupAccess) RestrictedFields(string) map[string]string { return r.hidden }
+
+func (r rollupAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	if r.unreadable {
+		return nil
+	}
+
+	return tables
+}
+
+func rollupRowsFor(access interfaces.WorkspaceAccess) (map[string]any, *rollupStore) {
+	a, s, headers := rollupFixture()
+	rows := []map[string]any{{"id": "c1"}}
+	ctx := context.Background()
+	if access != nil {
+		ctx = withRollupAccess(ctx, access, "anna")
+	}
+
+	a.withCalculatedValues(ctx, "t-c", headers, rows)
+
+	return rows[0], s
+}
+
+func TestARollupCountsOnlyTheLinkedRowsTheViewerMaySee(t *testing.T) {
+	_, s := rollupRowsFor(rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}})
+	scope := s.last.Scope["t-i"]
+	if scope.SQL != "`created_by` = ?" || len(scope.Args) != 1 || scope.Args[0] != "anna" {
+		t.Errorf("scope = %+v, want the rows the viewer created", scope)
+	}
+
+	_, s = rollupRowsFor(rollupAccess{})
+	if scope := s.last.Scope["t-i"]; scope.SQL != "" {
+		t.Errorf("a viewer who sees every row got the scope %q", scope.SQL)
+	}
+
+	_, s = rollupRowsFor(nil)
+	if s.asked != 0 {
+		t.Error("a path with no viewer read the linked rows")
+	}
+}
+
+// A rollup shows its value even when it reads a field or a table the viewer's
+// roles hide, and is empty only on a path that names no viewer.
+func TestARollupIsEmptyOnlyWithoutAViewer(t *testing.T) {
+	for name, access := range map[string]rollupAccess{
+		"hidden field":     {hidden: map[string]string{"total": model.FieldAccessHidden}},
+		"unreadable table": {unreadable: true},
+	} {
+		row, _ := rollupRowsFor(access)
+		if fmt.Sprint(row["billed"], " ", row["last"], " ", row["invoices"]) != "14.5 2026-05-01 2" {
+			t.Errorf("%s: billed = %v, last = %v, invoices = %v, want 14.5, 2026-05-01 and 2", name, row["billed"], row["last"], row["invoices"])
+		}
+	}
+
+	row, s := rollupRowsFor(nil)
+	if row["billed"] != "" || row["last"] != "" || s.asked != 0 {
+		t.Errorf("no viewer: billed = %v, last = %v, read %d times; want both empty and nothing read", row["billed"], row["last"], s.asked)
+	}
+}
+
+func TestARollupsViewDiffersOnlyForAViewerWithLessThanEveryRow(t *testing.T) {
+	a, _, _ := rollupFixture()
+	spec, _ := rollupFormula("SUM").Rollup()
+	rollups := []tableRollup{{name: "billed", spec: spec}}
+
+	cases := []struct {
+		name   string
+		access rollupAccess
+		differ bool
+	}{
+		{"sees every row", rollupAccess{}, false},
+		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, true},
+		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, false},
+		{"unreadable table", rollupAccess{unreadable: true}, false},
+	}
+
+	for _, c := range cases {
+		if got := a.rollupsDiffer(c.access, "anna", rollups); got != c.differ {
+			t.Errorf("%s: differs = %v, want %v", c.name, got, c.differ)
+		}
+	}
+}
+
+func TestAFooterTotalsARollupOverEveryRowInBatches(t *testing.T) {
+	a, s, headers := rollupFixture()
+	q := &gridQuery{headers: headers, isColumn: func(string) bool { return true }}
+	engine := a.tableCalculationsOf(withEveryRollupRow(context.Background()), "t-c")
+	cols, columns, dates := footerColumns(q, engine)
+
+	if !slices.Contains(columns, "id") {
+		t.Fatalf("columns %v lack id, which the rollups are read by", columns)
+	}
+
+	stream := func(fn func(map[string]any) error) error {
+		for i := 0; i < 2500; i++ {
+			id := "c3"
+			if i%2 == 0 {
+				id = "c1"
+			}
+
+			if err := fn(map[string]any{"id": id}); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	totals, err := footerTotals(stream, cols, engine, dates)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if totals["billed"] != 1250*14.5 || totals["invoices"] != 2500.0 || totals["last"] != "" {
+		t.Errorf("totals = %v, want billed 18125, invoices 2500 (a sum of counts) and no total for dates", totals)
+	}
+
+	if s.asked != 3 {
+		t.Errorf("the store was asked %d times, want once for each of 3 batches", s.asked)
+	}
+}
+
+func TestARollupFormulaMustNameWhatItReads(t *testing.T) {
+	cases := map[string]struct {
+		f  *model.FormulaSpec
+		ok bool
+	}{
+		"sum":            {rollupFormula("SUM"), true},
+		"count no field": {&model.FormulaSpec{Type: "rollup", Name: "ROLLUP", Args: []model.FormulaArg{{Type: "table", Value: "t"}, {Type: "link", Value: "l"}, {Type: "op", Value: "COUNT"}}}, true},
+		"sum no field":   {&model.FormulaSpec{Type: "rollup", Name: "ROLLUP", Args: []model.FormulaArg{{Type: "table", Value: "t"}, {Type: "link", Value: "l"}, {Type: "op", Value: "SUM"}}}, false},
+		"unknown op":     {rollupFormula("MEDIAN"), false},
+		"no args":        {&model.FormulaSpec{Type: "rollup", Name: "ROLLUP"}, false},
+	}
+
+	for name, c := range cases {
+		if c.f.IsValid() != c.ok {
+			t.Errorf("%s: IsValid = %v, want %v", name, c.f.IsValid(), c.ok)
+		}
+	}
+}
+
+func TestCalculationsOverARollupAreFoundThroughOtherCalculations(t *testing.T) {
+	a, _, _ := rollupFixture()
+	engine := a.tableCalculationsOf(withEveryRollupRow(context.Background()), "t-c")
+
+	if got := engine.fromRollups(); len(got) != 1 || got[0] != "twice" {
+		t.Errorf("fromRollups = %v, want [twice]", got)
+	}
+}
+
+// A rollup whose rows a row rule limits is sorted and filtered by what the
+// viewer's own rows give, and one that reads a field or a table the viewer's
+// roles hide by what every row gives.
+func TestARollupIsSortedAndFilteredByWhatItsViewersRowsGive(t *testing.T) {
+	cases := []struct {
+		name   string
+		access rollupAccess
+		want   map[string]string
+	}{
+		{"sees every row", rollupAccess{}, map[string]string{"billed": "number_SUM", "invoices": "number_COUNT"}},
+		{"row limit", rollupAccess{scopes: []model.RowScope{{OwnerColumn: "created_by"}}}, map[string]string{
+			"billed": "number_SUM within `created_by` = 'anna'", "invoices": "number_COUNT within `created_by` = 'anna'",
+		}},
+		{"hidden source field", rollupAccess{hidden: map[string]string{"total": model.FieldAccessHidden}}, map[string]string{"billed": "number_SUM", "invoices": "number_COUNT"}},
+		{"unreadable table", rollupAccess{unreadable: true}, map[string]string{"billed": "number_SUM", "invoices": "number_COUNT"}},
+	}
+
+	for _, c := range cases {
+		a, _, _ := rollupFixture()
+		headers := []model.WorkspaceHeaders{
+			{Name: "billed", HeaderUsage: "calculations", Formula: rollupFormula("SUM")},
+			{Name: "invoices", HeaderUsage: "calculations", Formula: rollupFormula("COUNT")},
+			{Name: "twice", HeaderUsage: "calculations", Formula: expression("[billed] * 2")},
+		}
+
+		viewer := &rollupViewer{userID: "anna", load: func() interfaces.WorkspaceAccess { return c.access }}
+		used := model.FilterPayload{Sort: []model.SortParam{{Field: "billed"}}, FlatFilters: []model.Filter{{Field: "invoices", Operator: "is_set"}}}
+		a.withRollupSQL(context.Background(), viewer, "t-c", headers, used)
+
+		order := rollupOrder(headers)
+		if len(order) != 2 || order["billed"] != c.want["billed"] || order["invoices"] != c.want["invoices"] {
+			t.Errorf("%s: order = %v, want %v", c.name, order, c.want)
+		}
+	}
+}
+
+func TestAScopeIsWrittenIntoARollupOnlyWhenItsArgumentsAreSafe(t *testing.T) {
+	for _, c := range []struct {
+		scope model.SQLFilter
+		want  string
+		ok    bool
+	}{
+		{model.SQLFilter{}, "", true},
+		{model.SQLFilter{SQL: "main.id IN (?,?)", Args: []any{"a1-b2", "Order 1"}}, "main.id IN ('a1-b2','Order 1')", true},
+		{model.SQLFilter{SQL: "main.name = ?", Args: []any{"it's"}}, "", false},
+		{model.SQLFilter{SQL: "main.name = ?", Args: []any{`a\`}}, "", false},
+		{model.SQLFilter{SQL: "main.n = ?", Args: []any{5}}, "", false},
+		{model.SQLFilter{SQL: "main.n = ? AND ?", Args: []any{"a"}}, "", false},
+	} {
+		got, ok := inlineScope(c.scope)
+		if got != c.want || ok != c.ok {
+			t.Errorf("inlineScope(%v) = %q, %v; want %q, %v", c.scope, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestAGridSortsByARollupOrLeavesItOut(t *testing.T) {
+	known := func(string) bool { return true }
+	sort := []model.SortParam{{Field: "billed", Direction: "desc"}, {Field: "name"}}
+
+	got := buildSortSQL(sort, known, nil, nil, map[string]string{"billed": "(SELECT 1)"})
+	if want := "ORDER BY (SELECT 1) DESC, main.`name` ASC, main.id ASC"; got != want {
+		t.Errorf("sort = %q, want %q", got, want)
+	}
+
+	got = buildSortSQL(sort, known, nil, nil, map[string]string{"billed": ""})
+	if want := "ORDER BY main.`name` ASC, main.id ASC"; got != want {
+		t.Errorf("sort by a rollup the user may not use = %q, want %q", got, want)
+	}
+}
+
+func TestARollupNoSortOrFilterNamesIsNotWorkedOut(t *testing.T) {
+	a, s, _ := rollupFixture()
+	headers := []model.WorkspaceHeaders{{Name: "billed", HeaderUsage: "calculations", Formula: rollupFormula("SUM")}}
+	viewer := &rollupViewer{userID: "anna", load: func() interfaces.WorkspaceAccess { return rollupAccess{} }}
+
+	a.withRollupSQL(context.Background(), viewer, "t-c", headers, model.FilterPayload{Sort: []model.SortParam{{Field: "name"}}})
+
+	if s.asked != 0 || headers[0].Rollup != nil {
+		t.Errorf("a rollup nothing sorts or filters by was worked out: asked %d, %+v", s.asked, headers[0].Rollup)
+	}
+}

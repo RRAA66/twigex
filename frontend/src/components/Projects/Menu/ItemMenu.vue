@@ -17,6 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <MenuItem v-for="item in items" :key="item.label" v-slot="{ active }">
                         <a
                             href="#"
+                            :title="item.title"
                             :class="[
                                 item.disabled
                                     ? 'opacity-40 cursor-not-allowed text-gray-400'

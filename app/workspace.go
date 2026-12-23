@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -557,6 +558,28 @@ func normalizeStatusFilters(filters model.FilterPayload) model.FilterPayload {
 	return filters
 }
 
+// statusOnlyFilter reads filters, which give the SQL filter, as one that
+// picks rows by their status alone: none, or one status filter whose values
+// are all filled in. ok is false for any other filter.
+func statusOnlyFilter(filters model.FilterPayload, filter model.SQLFilter) (byStatus *model.StatusFilter, ok bool) {
+	all := slices.Clone(filters.FlatFilters)
+	for _, group := range filters.Groups {
+		all = append(all, group.Filters...)
+	}
+
+	if len(all) == 0 {
+		return nil, filter.SQL == ""
+	}
+
+	f := all[0]
+	op := strings.ToLower(f.Operator)
+	if len(all) > 1 || f.Field != "status" || op != "is" && op != "is_not" || len(f.Values) == 0 || slices.Contains(f.Values, "") {
+		return nil, false
+	}
+
+	return &model.StatusFilter{Values: f.Values, Not: op == "is_not"}, true
+}
+
 // rowScope limits rows to those the user's roles show them in the table:
 // their own where a role shows only those, rows meeting a row rule, and rows
 // within record limits. Roles that cannot be read show no row.
@@ -623,6 +646,10 @@ func (a *App) oneScopeFilter(access interfaces.WorkspaceAccess, scope model.RowS
 
 	if len(limits) > 0 {
 		filter = filter.And(a.recordLimitFilter(tableID, limits))
+	}
+
+	if scope.LinesOf != "" {
+		filter = filter.And(a.lineParentFilter(access, userID, tableID, scope.LinesOf, scope.LinesLink))
 	}
 
 	return filter
@@ -792,7 +819,7 @@ func (a *App) keepVisibleRows(ctx context.Context, items []map[string]interface{
 
 // taskFilterSQL turns a filter payload from the filter builder into SQL for
 // the table, or into an empty filter when it holds no conditions.
-func (a *App) taskFilterSQL(tableID, tableName string, filters model.FilterPayload, user model.User) (model.SQLFilter, error) {
+func (a *App) taskFilterSQL(ctx context.Context, workspaceID, tableID, tableName string, filters model.FilterPayload, user model.User) (model.SQLFilter, error) {
 	if len(filters.Groups) == 0 && len(filters.FlatFilters) == 0 {
 		return model.SQLFilter{}, nil
 	}
@@ -803,6 +830,7 @@ func (a *App) taskFilterSQL(tableID, tableName string, filters model.FilterPaylo
 	}
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
 
 	return a.filterSQLForHeaders(tableID, headers, filters, a.filterLocation(filters, user)), nil
 }
@@ -897,6 +925,8 @@ func (a *App) buildTableHeaders(tableID string, colTypes []*sql.ColumnType, with
 			Formula:       field.Formula,
 			StatusType:    field.StatusType,
 		}
+		h.RollupResult = a.rollupResult(field.Formula)
+
 		if withBothDirections {
 			h.LinkBothDirections = linked.BothDirections
 		}
@@ -1859,7 +1889,7 @@ func (a *App) GetTasksByDateRange(ctx context.Context, workspaceID, tableID stri
 	}
 
 	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
-	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve table column types for gantt filter",
 			"table_id", tableID, "error", err,
@@ -1920,7 +1950,7 @@ func (a *App) GetTasksByCalendarRange(ctx context.Context, workspaceID, tableID 
 	}
 
 	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
-	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve table column types for calendar filter", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.calendar_range_failed", http.StatusInternalServerError)
@@ -2088,7 +2118,7 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 		return failed("failed to get columns", err)
 	}
 
-	filter, err := a.taskFilterSQL(tableID, tableName, withoutHiddenFilters(filters, hidden), user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, withoutHiddenFilters(filters, hidden), user)
 	if err != nil {
 		return failed("failed to build filter", err)
 	}
@@ -2652,6 +2682,8 @@ func (a *App) UpdateWorkspaceSingleSelectName(ctx context.Context, workspaceID s
 		return nil, model.NewAppError("workspace.single_select_update_failed", http.StatusInternalServerError)
 	}
 
+	a.storeOptionReadersAgain(ctx, workspaceID, LinkedTableID)
+
 	result := map[string]interface{}{
 		"task_id":  taskID,
 		"old_name": oldName,
@@ -2756,7 +2788,11 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	if fieldType == "url" && value != "" && !safeLink(value) {
-		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+		return nil, model.NewAppError("workspace.task_url_invalid", http.StatusBadRequest)
+	}
+
+	if (fieldType == "link" || fieldType == "master link") && value != "" && !validLinkID(value) {
+		return nil, model.NewAppError("workspace.task_link_value_invalid", http.StatusBadRequest)
 	}
 
 	if field == "start_date" || field == "due_date" {
@@ -2838,6 +2874,7 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	locksRow := false
+	guard := model.RowWriteGuard{RespectLocks: !override || !a.canEditLockedFields(user, workspaceID, tableID)}
 	if field == "status" {
 		current := ""
 		if row, err := a.Store.Workspace.GetTableRowByID(tableName, taskID); err == nil && row != nil {
@@ -2850,12 +2887,28 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 
 		locksRow = locks
+		guard.StatusFrom = &current
 	}
 
-	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors)
-	if err != nil {
+	workspaceTask, err := a.Store.Workspace.UpdateTaskTx(ctx, workspaceID, tableID, taskID, field, value, typedValue, hasUpdatedAt, isKanbanField, syncColors, guard, user.ID)
+	switch {
+	case errors.Is(err, model.ErrFieldLocked):
+		return nil, model.NewAppError("workspace.field_locked", http.StatusForbidden)
+	case errors.Is(err, model.ErrRowChanged):
+		return nil, model.NewAppError("workspace.row_changed", http.StatusConflict)
+	case errors.Is(err, model.ErrFieldKeptByRules):
+		return nil, model.NewAppError("workspace.field_kept_by_rules", http.StatusConflict)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
+	case errors.Is(err, model.ErrValueRejected):
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	case err != nil:
 		tlog.Errorw("Failed to update task", "workspace_id", workspaceID, "table_id", tableID, "task_id", taskID, "error", err)
 		return nil, model.NewAppError("workspace.task_update_failed", http.StatusInternalServerError)
+	}
+
+	if isOption && field == "name" {
+		a.storeOptionReadersAgain(ctx, workspaceID, tableID)
 	}
 
 	if locksRow {
@@ -2871,6 +2924,8 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 	} else {
 		a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	}
+
+	a.publishDocuments(ctx, workspaceID, tableID, []string{taskID})
 
 	if field == "status" {
 		var assignee *model.WorkspaceMember
@@ -3046,6 +3101,12 @@ func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableI
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	if !singleLink {
+		if appErr := a.checkLinkNotInRules(ctx, tableID, field); appErr != nil {
+			return nil, appErr
+		}
+	}
+
 	if singleLink {
 		affected, err := a.Store.Workspace.CountMultiLinkedRows(ctx, workspaceID, tableID, field)
 		if err != nil {
@@ -3056,6 +3117,11 @@ func (a *App) SetFieldSingleLink(ctx context.Context, workspaceID string, tableI
 		if affected > 0 {
 			if !force {
 				return &model.SingleLinkUpdateResult{NeedsConfirmation: true, AffectedRows: affected}, nil
+			}
+
+			err := a.Store.Workspace.TruncateMultiLinkedRows(ctx, workspaceID, tableID, field)
+			if errors.Is(err, model.ErrDocumentClosed) {
+				return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
 			}
 
 			if err != nil {
@@ -3105,19 +3171,36 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 		return 1, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	filters = withoutHiddenFilters(filters, hidden)
+
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
 	if err != nil {
 		return 1, model.NewAppError("workspace.task_page_retrieval_failed", http.StatusInternalServerError)
 	}
 	// Build the filter using the same approach as GetFilteredTableData so positions match fetchPage.
 	var filter model.SQLFilter
+	var headers []model.WorkspaceHeaders
 	colTypes, cErr := a.Store.Workspace.GetTableColumnTypes(tableName)
-	if cErr == nil && (len(filters.FlatFilters) > 0 || len(filters.Groups) > 0) {
-		headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	filtered := len(filters.FlatFilters) > 0 || len(filters.Groups) > 0
+	if cErr == nil && (filtered || len(filters.Sort) > 0) {
+		headers = withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden)
+		filters = a.withoutUnseenLinkNames(ctx, user, workspaceID, headers, filters)
+		a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
+		a.markTypedHeaders(ctx, tableID, tableName, headers)
+	}
+
+	if cErr == nil && filtered {
 		filter = a.filterSQLForHeaders(tableID, headers, filters, a.filterLocation(filters, user))
 	}
 
-	sortSQL := gridSortSQL(filters.Sort, columnSet(colTypes))
+	var linkedSort map[string]string
+	if len(filters.Sort) > 0 {
+		names, _ := a.Store.Workspace.GetTableNamesByIDs(collectLinkedTableIDs(headers))
+		linkedSort = linkSortExprs(headers, names)
+	}
+
+	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers), linkedSort, sortOrders(headers))
 	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
 	if err != nil || position <= 0 {
 		return 1, nil
@@ -3223,7 +3306,7 @@ func (a *App) GetItemForTableByID(ctx context.Context, workspaceID, tableID, ite
 	hidden := hiddenOnly(restricted)
 	stripHiddenValues([]map[string]interface{}{item}, hidden)
 
-	return item, markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), restricted), nil
+	return item, markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), a.withKeptFields(ctx, tableID, restricted)), nil
 }
 
 // GetSubtasks returns the subtasks of a task that the user may see, shaped
@@ -3264,6 +3347,7 @@ func (a *App) GetSubtasks(ctx context.Context, workspaceID, tableID, parentID st
 	}
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	a.withCalculatedValues(a.withRollupViewer(ctx, user, workspaceID), tableID, headers, subtasks)
 	a.hydrateLinkedAndSingleSelect(ctx, subtasks, headers)
 	a.restrictLinkedItems(ctx, subtasks, headers, user, workspaceID)
 
@@ -3743,7 +3827,7 @@ func (a *App) TaskShownByFilter(ctx context.Context, workspaceID, tableID, taskI
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
-	filter, err := a.taskFilterSQL(tableID, tableName, filters, user)
+	filter, err := a.taskFilterSQL(ctx, workspaceID, tableID, tableName, filters, user)
 	if err != nil {
 		tlog.Errorw("Failed to build filter", "workspace_id", workspaceID, "table_id", tableID, "error", err)
 		return false, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
@@ -3763,8 +3847,17 @@ type gridQuery struct {
 	tableName string
 	headers   []model.WorkspaceHeaders
 	hidden    map[string]bool
+	isColumn  func(string) bool
 	access    model.SQLFilter
 	filter    model.SQLFilter
+	sort      []model.SortParam
+
+	// byStatus is the filter as a status filter, nil for none; onlyStatus
+	// is whether it picks rows by their status alone.
+	byStatus   *model.StatusFilter
+	onlyStatus bool
+
+	linkedSort map[string]string
 }
 
 // GetFilteredTableData returns one page of a grid, and how many branches the
@@ -3790,12 +3883,21 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 
 	offset := (page - 1) * limit
 
-	sortSQL := gridSortSQL(filters.Sort, headerSet(q.headers))
+	sortSQL := a.gridOrder(ctx, tableID, q.sort, headerSet(q.headers), calculatedSet(q.headers), q.linkedSort, sortOrders(q.headers))
 
 	dbCtx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	items, total, rootTotal, err := a.Store.Workspace.GetRootTasksPagedWithSubtasks(dbCtx, q.tableName, q.access, q.filter, sortSQL, limit, offset, withCount)
+	items, total, sortedHere, err := a.pageSortedHere(a.withRollupViewer(dbCtx, user, workspaceID), tableID, q, sortSQL, limit, offset)
+	rootTotal := total
+	if err == nil && !sortedHere {
+		items, total, rootTotal, err = a.Store.Workspace.GetRootTasksPagedWithSubtasks(dbCtx, q.tableName, q.access, q.filter, sortSQL, limit, offset, withCount)
+	}
+
+	if !withCount {
+		total, rootTotal = 0, 0
+	}
+
 	if err != nil {
 		if !clientLeft(ctx) {
 			tlog.Errorw("Failed to retrieve filtered table data",
@@ -3812,6 +3914,7 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 	// appended beneath them are not.
 	items = a.keepVisibleRows(dbCtx, items, q.tableName, q.access)
 
+	a.withCalculatedValues(a.withRollupViewer(dbCtx, user, workspaceID), tableID, q.headers, items)
 	a.hydrateLinkedAndSingleSelect(dbCtx, items, q.headers)
 	a.restrictLinkedItems(dbCtx, items, q.headers, user, workspaceID)
 	a.hydrateFileAttachments(dbCtx, items, q.headers, tableID)
@@ -3827,6 +3930,129 @@ func (a *App) GetFilteredTableData(ctx context.Context, workspaceID, tableID, vi
 	}
 
 	return data, nil
+}
+
+// maxRowsSortedHere is the most rows a grid sorts here, rather than in the
+// database, by a column withRollupSQL gave no SQL; with more, the column is
+// left out of the sort.
+var maxRowsSortedHere = 5000
+
+// pageSortedHere reads the page of a grid sorted by a column whose value the
+// viewer under ctx sees differently from what is stored, such as a
+// calculation over a rollup their row rules limit: it works the column out
+// for each of their rows and sorts them here. It reports false, and reads
+// nothing, when no sorted column needs it or there are too many rows.
+func (a *App) pageSortedHere(ctx context.Context, tableID string, q *gridQuery, sortSQL string, limit, offset int) ([]map[string]any, int, bool, error) {
+	known := headerSet(q.headers)
+	if !slices.ContainsFunc(q.sort, func(s model.SortParam) bool { return known(s.Field) && heldBackSort(q.headers, s.Field) }) {
+		return nil, 0, false, nil
+	}
+
+	count, err := a.Store.Workspace.CountBranches(ctx, q.tableName, q.access, q.filter)
+	if err != nil || count > maxRowsSortedHere {
+		return nil, 0, false, err
+	}
+
+	roots, err := a.Store.Workspace.GetBranchRoots(ctx, q.tableName, q.access, q.filter, sortSQL, maxRowsSortedHere)
+	if err != nil {
+		return nil, 0, false, err
+	}
+
+	a.withCalculatedValues(ctx, tableID, q.headers, roots)
+	slices.SortStableFunc(roots, func(x, y map[string]any) int { return compareSortedRows(x, y, q.sort, known) })
+
+	var ids []string
+	for _, row := range roots[min(offset, len(roots)):min(offset+limit, len(roots))] {
+		ids = append(ids, fmt.Sprint(row["id"]))
+	}
+
+	if len(ids) == 0 {
+		return []map[string]any{}, count, true, nil
+	}
+
+	onPage := model.SQLFilter{SQL: "main.id IN (" + placeholders(len(ids)) + ")", Args: stringArgs(ids)}
+	page, _, _, err := a.Store.Workspace.GetRootTasksPagedWithSubtasks(ctx, q.tableName, q.access, q.filter.And(onPage), "ORDER BY main.id ASC", len(ids), 0, false)
+	if err != nil {
+		return nil, 0, false, err
+	}
+
+	place := make(map[string]int, len(ids))
+	for i, id := range ids {
+		place[id] = i
+	}
+
+	slices.SortStableFunc(page, func(x, y map[string]any) int {
+		px, inX := place[fmt.Sprint(x["id"])]
+		py, inY := place[fmt.Sprint(y["id"])]
+		switch {
+		case inX && inY:
+			return px - py
+		case inX:
+			return -1
+		case inY:
+			return 1
+		}
+
+		return 0
+	})
+
+	return page, count, true, nil
+}
+
+// heldBackSort is whether withRollupSQL left a sorted field without the SQL
+// it would be ordered by.
+func heldBackSort(headers []model.WorkspaceHeaders, field string) bool {
+	i := slices.IndexFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == field })
+
+	return i >= 0 && headers[i].Rollup != nil && cmp.Or(headers[i].Rollup.Number, headers[i].Rollup.Expr) == ""
+}
+
+// compareSortedRows orders two rows as the sort asks, the id breaking ties the
+// way the last field runs, as buildSortSQL does.
+func compareSortedRows(x, y map[string]any, sort []model.SortParam, known func(string) bool) int {
+	last := 1
+	for _, s := range sort {
+		if !known(s.Field) {
+			continue
+		}
+
+		last = 1
+		if strings.EqualFold(s.Direction, "desc") {
+			last = -1
+		}
+
+		if c := compareCells(x[s.Field], y[s.Field]); c != 0 {
+			return c * last
+		}
+	}
+
+	return last * strings.Compare(fmt.Sprint(x["id"]), fmt.Sprint(y["id"]))
+}
+
+// compareCells orders two cells as a sort by a number does: numbers by their
+// value, after any blank or text, which the database puts first as it puts
+// NULL first.
+func compareCells(x, y any) int {
+	nx, numberX := rollupNumber(cellText(x))
+	ny, numberY := rollupNumber(cellText(y))
+	switch {
+	case numberX && numberY:
+		return cmp.Compare(nx, ny)
+	case numberX:
+		return 1
+	case numberY:
+		return -1
+	}
+
+	return strings.Compare(strings.ToLower(cellText(x)), strings.ToLower(cellText(y)))
+}
+
+func cellText(v any) string {
+	if v == nil {
+		return ""
+	}
+
+	return fmt.Sprint(v)
 }
 
 // GetFilteredTableCount returns how many branches a grid's filter shows. The
@@ -3900,7 +4126,14 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 
 	restricted := a.restrictedFieldsFor(user, workspaceID, tableID)
 	hidden := hiddenOnly(restricted)
-	headers := markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden), restricted)
+	headers := markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(tableID, colTypes, false, true), hidden), a.withKeptFields(ctx, tableID, restricted))
+	filters = a.withoutUnseenLinkNames(ctx, user, workspaceID, headers, filters)
+	if bad := filters.CheckFilters(headers); bad != nil {
+		return nil, filterConditionAppError(bad)
+	}
+
+	a.withRollupSQL(ctx, a.rollupViewerOf(user, workspaceID), tableID, headers, filters)
+	a.markTypedHeaders(ctx, tableID, tableName, headers)
 	tableIDs := collectLinkedTableIDs(headers)
 	tableNames, err := a.Store.Workspace.GetTableNamesByIDs(tableIDs)
 	if err != nil {
@@ -3912,29 +4145,94 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 		return nil, model.NewAppError("workspace.filtered_table_data_failed", http.StatusInternalServerError)
 	}
 
+	filter := a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames)
+	byStatus, onlyStatus := statusOnlyFilter(filters, filter)
+
 	return &gridQuery{
 		tableName: tableName,
 		headers:   headers,
 		hidden:    hidden,
+		isColumn:  columnSet(colTypes),
 		access:    a.rowScope(user, workspaceID, tableID),
-		filter:    a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames),
+		filter:    filter,
+		sort:      filters.Sort,
+
+		byStatus:   byStatus,
+		onlyStatus: onlyStatus,
+
+		linkedSort: linkSortExprs(headers, tableNames),
 	}, nil
+}
+
+// linkSortExprs gives, for each link or file field of the table, what a grid
+// is ordered by to sort on it: the name of the record it links to, or of the
+// file it holds, which is stored apart from the row.
+func linkSortExprs(headers []model.WorkspaceHeaders, tableNames map[string]string) map[string]string {
+	exprs := map[string]string{}
+	for _, h := range headers {
+		if h.HeaderUsage == "file" {
+			if expr := model.FileSortSQL(h.ID); expr != "" {
+				exprs[h.Name] = expr
+			}
+
+			continue
+		}
+
+		if h.ParentTableID == "" || h.SingleSelect {
+			continue
+		}
+
+		if expr := model.LinkSortSQL(tableNames[h.LinkedID], tableNames[h.ParentTableID]); expr != "" {
+			exprs[h.Name] = expr
+		}
+	}
+
+	return exprs
+}
+
+// filterConditionAppError answers a condition the table's field cannot be
+// filtered by with a 400 that names the field and what is wrong.
+func filterConditionAppError(bad *model.FilterConditionError) *model.AppError {
+	id := "workspace.filter_operator_invalid"
+	if bad.Value {
+		id = "workspace.filter_value_invalid"
+	}
+
+	return model.NewAppErrorWithParams(id, http.StatusBadRequest, map[string]any{"Field": bad.Field, "Operator": bad.Operator})
+}
+
+// gridOrder is gridSortSQL, except that a table of lines with no sort chosen
+// shows each parent's lines together, in their places.
+func (a *App) gridOrder(ctx context.Context, tableID string, sort []model.SortParam, known, calculated func(string) bool, linked, rollups map[string]string) string {
+	if buildSortSQL(sort, known, nil, nil, nil) == buildSortSQL(nil, nil, nil, nil, nil) && known("created_at") {
+		if order, err := a.Store.Workspace.LinesOrderSQL(ctx, tableID); err == nil && order != "" {
+			return order
+		} else if err != nil {
+			tlog.Errorw("Failed to read the order of a table of lines", "table_id", tableID, "error", err)
+		}
+	}
+
+	return gridSortSQL(sort, known, calculated, linked, rollups)
 }
 
 // gridSortSQL orders a grid by the sort asked for or, without one, newest
 // first, so that a task just made is on the first page.
-func gridSortSQL(sort []model.SortParam, known func(string) bool) string {
-	sortSQL := buildSortSQL(sort, known)
-	if sortSQL == buildSortSQL(nil, nil) && known("created_at") {
-		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known)
+func gridSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked, rollups map[string]string) string {
+	sortSQL := buildSortSQL(sort, known, calculated, linked, rollups)
+	if sortSQL == buildSortSQL(nil, nil, nil, nil, nil) && known("created_at") {
+		return buildSortSQL([]model.SortParam{{Field: "created_at", Direction: "desc"}}, known, nil, nil, nil)
 	}
 
 	return sortSQL
 }
 
 // buildSortSQL orders by the fields a request asks for that are among the
-// table's columns, as known tells; any other is left out.
-func buildSortSQL(sort []model.SortParam, known func(string) bool) string {
+// table's columns, as known tells; any other is left out. A calculated field
+// is stored as text, so one holding numbers is ordered by their value first,
+// and a link field is ordered by the expression linked holds for it.
+// A rollup is ordered by what rollups gives for it, and left out when that is
+// empty.
+func buildSortSQL(sort []model.SortParam, known, calculated func(string) bool, linked, rollups map[string]string) string {
 	validField := regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
 	parts := make([]string, 0, len(sort))
 	dir := "ASC"
@@ -3946,6 +4244,22 @@ func buildSortSQL(sort []model.SortParam, known func(string) bool) string {
 		dir = "ASC"
 		if strings.EqualFold(s.Direction, "desc") {
 			dir = "DESC"
+		}
+
+		if expr, ok := rollups[s.Field]; ok {
+			if expr != "" {
+				parts = append(parts, expr+" "+dir)
+			}
+
+			continue
+		}
+
+		if expr := linked[s.Field]; expr != "" {
+			parts = append(parts, expr+" "+dir)
+		}
+
+		if calculated != nil && calculated(s.Field) {
+			parts = append(parts, fmt.Sprintf("CAST(NULLIF(main.`%s`, '') AS DECIMAL(30,6)) %s", s.Field, dir))
 		}
 
 		parts = append(parts, fmt.Sprintf("main.`%s` %s", s.Field, dir))
@@ -3967,6 +4281,25 @@ func columnSet(colTypes []*sql.ColumnType) func(string) bool {
 	}
 
 	return func(name string) bool { return names[name] }
+}
+
+func calculatedSet(headers []model.WorkspaceHeaders) func(string) bool {
+	names := map[string]bool{}
+	for _, h := range headers {
+		if h.HeaderUsage == "calculations" && !holdsTextFormula(h.Formula) {
+			names[h.Name] = true
+		}
+	}
+
+	return func(name string) bool { return names[name] }
+}
+
+func holdsTextFormula(f *model.FormulaSpec) bool {
+	if f == nil {
+		return false
+	}
+
+	return f.Name == "JOIN" || (f.Type == "expression" && expressionReturnsText(f.Source))
 }
 
 func headerSet(headers []model.WorkspaceHeaders) func(string) bool {
@@ -4127,6 +4460,11 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		}
 	}
 
+	rollupsBefore := []map[string][]string{a.rollupParentsOf(ctx, tableID, []string{taskID})}
+	if header != nil && header.LinkBothDirections {
+		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+	}
+
 	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	var linkedViewersBefore map[string]map[string]bool
 	if header != nil && header.LinkBothDirections {
@@ -4138,6 +4476,12 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
 	case errors.Is(err, model.ErrLinkTargetMissing):
+		return nil, invalid
+	case errors.Is(err, model.ErrLineParentFixed):
+		return nil, model.NewAppError("workspace.line_parent_fixed", http.StatusConflict)
+	case errors.Is(err, model.ErrDocumentClosed):
+		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
+	case errors.Is(err, model.ErrValueRejected):
 		return nil, invalid
 	case err != nil:
 		tlog.Errorw("Failed to update task link",
@@ -4151,6 +4495,13 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	}
 
 	a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
+	a.publishDocuments(ctx, workspaceID, tableID, []string{taskID})
+	rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, tableID, []string{taskID}))
+	if header != nil && header.LinkBothDirections {
+		rollupsBefore = append(rollupsBefore, a.rollupParentsOf(ctx, header.ParentTableID, append(slices.Clone(add), remove...)))
+	}
+
+	a.publishRollupParents(ctx, workspaceID, rollupsBefore...)
 	if workspaceTask != nil {
 		published := map[string]bool{}
 		for _, key := range []string{"secondLinkedItemsToAdd", "secondLinkedItemsToDelete"} {
@@ -4304,6 +4655,12 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	if isOption && !a.canManageOptions(user, workspaceID, parentID) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
+	}
+
+	// A choice is added to its field, not as a task: an option table has no
+	// task columns to write.
+	if isOption {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 	}
 
 	// create_task on a table the role hides lets it add only through apps.
@@ -4792,13 +5149,30 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
+	if appErr := a.checkRollupFormula(ctx, workspaceID, tableID, formula); appErr != nil {
+		return appErr
+	}
+
+	if appErr := a.checkExpressionFormula(ctx, tableID, formula); appErr != nil {
+		return appErr
+	}
+
 	if err := a.Store.Workspace.UpdateFieldFormula(ctx, workspaceID, tableID, fieldName, formula); err != nil {
 		tlog.Errorw("Failed to update field formula", "workspace_id", workspaceID, "table_id", tableID, "field", fieldName, "error", err)
 		return model.NewAppError("workspace.field_formula_update_failed", http.StatusInternalServerError)
 	}
 
+	a.forgetRowFormulas(tableID)
+	if err := a.ensureTypedColumns(ctx, tableID); err != nil {
+		tlog.Warnw("Failed to add a table's typed number columns; a later read tries again", "table_id", tableID, "error", err)
+	}
+
 	a.publishProjectChange(ctx, projectChange{kind: "field_formula_updated", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_name": fieldName, "formula": formula}})
+	if engine := a.tableCalculationsOf(ctx, tableID); engine != nil && (engine.has(fieldName) || engine.rollupOf(fieldName) != nil) {
+		fields := engine.readers(fieldName)
+		a.refreshStoredValues(ctx, workspaceID, tableID, append(fields, a.setFieldsReading(ctx, tableID, fields)...))
+	}
 
 	return nil
 }
@@ -4869,6 +5243,10 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 	}
 
 	err = a.Store.Workspace.CreateMemberToTask(ctx, workspaceID, tableID, taskID, userID, fieldName)
+	if errors.Is(err, model.ErrDocumentClosed) {
+		return nil, model.NewAppError("workspace.document_closed", http.StatusConflict)
+	}
+
 	if err != nil {
 		tlog.Errorw("Failed to add member to task",
 			"workspace_id", workspaceID,
@@ -5009,6 +5387,7 @@ func (a *App) DeleteWorkspaceTableSingleField(ctx context.Context, workspaceID s
 		return false, model.NewAppError("workspace.single_field_delete_failed", http.StatusInternalServerError)
 	}
 
+	a.storeOptionReadersAgain(ctx, workspaceID, linkedTableID)
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_SINGLE_FIELD", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"delete_id": fieldID, "linked_table_id": linkedTableID}})
 
@@ -5040,6 +5419,14 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 	}
 
 	if err := a.Store.Workspace.DeleteTableField(ctx, workspaceID, tableID, fieldID, parentFieldID); err != nil {
+		if errors.Is(err, model.ErrFieldNotFound) {
+			return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
+		}
+
+		if errors.Is(err, model.ErrFieldUsedByRules) {
+			return nil, model.NewAppError("workspace.field_used_by_rules", http.StatusConflict)
+		}
+
 		tlog.Errorw("Failed to delete table field",
 			"workspace_id", workspaceID,
 			"table_id", tableID,
@@ -5049,6 +5436,7 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 		return nil, model.NewAppError("workspace.table_field_delete_failed", http.StatusInternalServerError)
 	}
 
+	a.forgetRowFormulas(tableID, parentTableID)
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_FIELD", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"field_id": fieldID, "linked_data": map[string]any{"parent_field_id": parentFieldID, "table_id": parentTableID}}})
 
@@ -5256,6 +5644,39 @@ func withoutHiddenFilters(filters model.FilterPayload, hidden map[string]bool) m
 	filters.Sort = sorts
 
 	return filters
+}
+
+// withoutUnseenLinkNames leaves out the filters and sorts on a link field
+// whose linked table the user may not see, or whose names they may not read,
+// as ordering by those names would show how they compare.
+func (a *App) withoutUnseenLinkNames(ctx context.Context, user model.User, workspaceID string, headers []model.WorkspaceHeaders, filters model.FilterPayload) model.FilterPayload {
+	asked := map[string]bool{}
+	for _, f := range filters.FlatFilters {
+		asked[f.Field] = true
+	}
+
+	for _, g := range filters.Groups {
+		for _, f := range g.Filters {
+			asked[f.Field] = true
+		}
+	}
+
+	for _, s := range filters.Sort {
+		asked[s.Field] = true
+	}
+
+	unseen := map[string]bool{}
+	for _, h := range headers {
+		if !asked[h.Name] || h.ParentTableID == "" || h.SingleSelect {
+			continue
+		}
+
+		if !a.canReadTable(ctx, user, workspaceID, h.ParentTableID) || a.hiddenFieldsFor(user, workspaceID, h.ParentTableID)["name"] {
+			unseen[h.Name] = true
+		}
+	}
+
+	return withoutHiddenFilters(filters, unseen)
 }
 
 // A new row has no status yet, so only a move listed from any status can
@@ -5526,7 +5947,22 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
-	ok, err := a.Store.Workspace.DeleteTaskTx(tableName, isSingleSelect, taskIDs, cascades)
+	lines, appErr := a.linesDeletedWith(ctx, user, workspaceID, tableID, taskIDs, isSingleSelect)
+	if appErr != nil {
+		return false, appErr
+	}
+
+	for _, l := range lines {
+		for _, id := range l.TaskIDs {
+			subtasksDeleted = append(subtasksDeleted, projectChange{kind: "task_deleted", workspaceID: workspaceID, tableID: l.TableID, task: a.taskRef(l.TableID, id)})
+		}
+	}
+
+	ok, err := a.Store.Workspace.DeleteTaskTx(ctx, tableID, tableName, user.ID, isSingleSelect, taskIDs, cascades, lines...)
+	if errors.Is(err, model.ErrDocumentClosed) {
+		return false, model.NewAppError("workspace.document_closed", http.StatusConflict)
+	}
+
 	if err != nil {
 		tlog.Errorw("Failed to delete task",
 			"workspace_id", workspaceID,
@@ -5541,6 +5977,8 @@ func (a *App) DeleteWorkspaceTask(ctx context.Context, workspaceID string, table
 	for _, change := range subtasksDeleted {
 		a.publishProjectChange(ctx, change)
 	}
+
+	a.publishDocuments(ctx, workspaceID, tableID, taskIDs)
 
 	workspaceTaskName, err := a.Store.Workspace.GetTaskNameByID(workspaceID, tableID, taskID)
 	if err != nil {
@@ -5587,6 +6025,11 @@ func (a *App) DeleteTable(ctx context.Context, workspaceID string, tableID strin
 	}
 
 	table, err := a.Store.Workspace.DeleteTable(ctx, workspaceID, tableID, time.Now().Unix())
+	if used := (*model.TableUsedByRulesError)(nil); errors.As(err, &used) {
+		params := map[string]any{"table": used.Table, "field": used.Field}
+		return nil, model.NewAppErrorWithParams("workspace.table_used_by_rules", http.StatusConflict, params)
+	}
+
 	if err != nil {
 		tlog.Errorw("Failed to delete table",
 			"workspace_id", workspaceID,
@@ -6453,6 +6896,16 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 		return nil, model.NewAppError("workspace.field_formula_invalid", http.StatusBadRequest)
 	}
 
+	if fieldType == "calculations" && formula != nil {
+		if appErr := a.checkRollupFormula(ctx, workspaceID, tableID, formula); appErr != nil {
+			return nil, appErr
+		}
+
+		if appErr := a.checkExpressionFormula(ctx, tableID, formula); appErr != nil {
+			return nil, appErr
+		}
+	}
+
 	// Only a link points at another table. Given to a single select, the
 	// table would be saved as its options' parent.
 	if fieldType != "link" {
@@ -6521,6 +6974,16 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 			"linkBothDirections":     linkBothDirections,
 			"formula":                formula,
 		}})
+	a.forgetRowFormulas(tableID, linkedTableID)
+	if fieldType == "calculations" {
+		if err := a.ensureTypedColumns(ctx, tableID); err != nil {
+			tlog.Warnw("Failed to add a table's typed number columns; a later read tries again", "table_id", tableID, "error", err)
+		}
+	}
+
+	if fieldType == "calculations" && slices.Contains(a.rowFormulasOf(ctx, tableID), fieldName) {
+		a.refreshStoredValues(ctx, workspaceID, tableID, []string{fieldName})
+	}
 
 	return workspaceTableField, nil
 }
@@ -6624,7 +7087,8 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 				table.DataBase = []map[string]any{}
 				if colTypes, err := a.Store.Workspace.GetTableColumnTypes(rawName); err == nil {
 					restricted := va.RestrictedFields(table.ID)
-					table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenOnly(restricted)), restricted)
+					headers := withoutHiddenLinkedNames(a.buildTableHeaders(rt.ID, colTypes, true, true), hiddenIn)
+					table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(headers, hiddenOnly(restricted)), a.withKeptFields(ctx, table.ID, restricted))
 				} else {
 					table.Headers = []model.WorkspaceHeaders{}
 				}
@@ -6646,6 +7110,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 					return
 				}
 
+				a.withCalculatedValues(withRollupAccess(context.Background(), va, userID), rt.ID, headers, items)
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
 				a.hideUnseenLinks(context.Background(), items, headers, userID, func(tableID string) model.SQLFilter {
 					return a.rowScopeFilter(va, userID, tableID)
@@ -6661,7 +7126,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 				table.Total = totalCount
 				table.RootTotal = rootCount
 				table.DataBase = items
-				table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), restricted)
+				table.Headers = markReadOnlyHeaders(withoutHiddenHeaders(headers, hidden), a.withKeptFields(ctx, table.ID, restricted))
 			} else {
 				// An option table's rows, such as the statuses a task picks
 				// from, are assigned to no one, so assigned-only leaves them all.
@@ -7020,7 +7485,7 @@ func (a *App) resolveAccess(in interfaces.AccessInput) interfaces.WorkspaceAcces
 	}
 
 	if a.WorkspaceRoles != nil {
-		return a.WorkspaceRoles.Resolve(in)
+		return a.withLineParents(a.WorkspaceRoles.Resolve(in))
 	}
 
 	return newBasicAccess(in)
@@ -7214,7 +7679,7 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 			}
 		}
 
-		comments = append(comments, model.TaskComment{
+		comment := model.TaskComment{
 			ID:           activity.ID,
 			ItemID:       activity.ItemID,
 			UserID:       activity.UserID,
@@ -7222,10 +7687,141 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 			CreatedAt:    activity.CreatedAt,
 			ActivityType: activity.Type,
 			Content:      fmt.Sprintf("Activity: %s by %s (App: %s)", activity.Type, displayName, activity.App),
-		})
+		}
+
+		if activity.Type == model.ActivityTaskChanged {
+			comment.Changes = &model.RowChanges{}
+			_ = json.Unmarshal([]byte(activity.ParametersJSON), comment.Changes)
+		}
+
+		if activity.Type == model.ActivityDocumentAmended || activity.Type == model.ActivityDocumentAmendedInto {
+			comment.Document, _ = activity.Parameters["from"].(string)
+			if comment.Document == "" {
+				comment.Document, _ = activity.Parameters["to"].(string)
+			}
+		}
+
+		comments = append(comments, comment)
 	}
 
+	a.hideUnseenChanges(ctx, user, workspaceID, tableID, comments)
+	a.nameChangedFields(ctx, tableID, comments)
+
 	return comments, nil
+}
+
+// hideUnseenChanges leaves out of a row's history the fields the user may
+// not see, and the names of its lines unless they see every line of it.
+func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceID, tableID string, comments []model.TaskComment) {
+	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
+	seesLines := a.seesEveryLineOf(ctx, user, workspaceID, tableID)
+
+	for _, c := range comments {
+		if c.Changes == nil {
+			continue
+		}
+
+		c.Changes.Fields = slices.DeleteFunc(c.Changes.Fields, func(f model.FieldChange) bool { return hidden[f.Field] })
+
+		if !seesLines {
+			c.Changes.LinesAdded, c.Changes.LinesRemoved = nil, nil
+		}
+	}
+}
+
+// seesEveryLineOf tells whether the user, who sees a row of tableID, sees
+// every line of it and their names. A row's history keeps only the names of
+// its lines, so they cannot be told apart one by one.
+func (a *App) seesEveryLineOf(ctx context.Context, user model.User, workspaceID, tableID string) bool {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Errorw("Failed to find the lines tables of a row's history", "table_id", tableID, "error", err)
+		return false
+	}
+
+	access := a.resolveAccess(a.buildAccessInput(user, workspaceID))
+	ownScope := func(s model.RowScope) bool {
+		return s.OwnerColumn != "" || len(s.Conditions) > 0 || len(s.RecordLimits) > 0
+	}
+
+	for _, r := range rules {
+		if r.LinesOfTableID != tableID {
+			continue
+		}
+
+		if !a.canReadTable(ctx, user, workspaceID, r.TableID) || slices.ContainsFunc(access.RowScopes(r.TableID), ownScope) {
+			return false
+		}
+
+		if hiddenOnly(access.RestrictedFields(r.TableID))["name"] {
+			return false
+		}
+	}
+
+	return true
+}
+
+// nameChangedFields gives each changed field of a row's history its name,
+// and a select field's options theirs, as the table has them now.
+func (a *App) nameChangedFields(ctx context.Context, tableID string, comments []model.TaskComment) {
+	var changes []*model.FieldChange
+	for _, c := range comments {
+		if c.Changes == nil {
+			continue
+		}
+
+		for i := range c.Changes.Fields {
+			changes = append(changes, &c.Changes.Fields[i])
+		}
+	}
+
+	if len(changes) == 0 {
+		return
+	}
+
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to load the fields of a row's history", "table_id", tableID, "error", err)
+		return
+	}
+
+	options := map[string][]string{}
+	for _, change := range changes {
+		field := meta.Fields[change.Field]
+		change.Name = cmp.Or(field.DisplayName, change.Field)
+		if field.FieldType != "status" && field.FieldType != "single select" {
+			continue
+		}
+
+		for _, v := range []any{change.Old, change.New} {
+			if id, ok := v.(string); ok && id != "" {
+				options[meta.Links[change.Field]] = append(options[meta.Links[change.Field]], id)
+			}
+		}
+	}
+
+	names := map[string]string{}
+	for linkedID, ids := range options {
+		found, err := a.Store.Workspace.GetSingleSelectOptions(ctx, linkedID, ids)
+		if err != nil {
+			tlog.Errorw("Failed to name the options of a row's history", "table_id", tableID, "error", err)
+			continue
+		}
+
+		for id, option := range found {
+			names[id] = option.Name
+		}
+	}
+
+	for _, change := range changes {
+		if old, ok := change.Old.(string); ok && names[old] != "" {
+			change.Old = names[old]
+		}
+
+		if v, ok := change.New.(string); ok && names[v] != "" {
+			change.New = names[v]
+		}
+	}
 }
 
 func (a *App) AddTaskComment(ctx context.Context, workspaceID string, tableID string, taskID string, comment string, user model.User, mentionedUsers []string) (*model.TaskComment, *model.AppError) {

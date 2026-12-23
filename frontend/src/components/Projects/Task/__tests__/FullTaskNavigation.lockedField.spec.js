@@ -120,6 +120,20 @@ describe("FullTaskNavigation locked fields", () => {
         w.unmount();
     });
 
+    it("shows one lock on a kept date of a row an app locked", async () => {
+        const w = await mountTask(
+            ["update_task"],
+            [
+                header("name"),
+                { ...header("due_date"), header_usage: "default_date", read_only: true },
+            ],
+            { id: "r1", name: "A", due_date: "2026-12-15", locked_fields: ["due_date"] },
+        );
+
+        expect(w.findAll("svg.text-red-400")).toHaveLength(1);
+        w.unmount();
+    });
+
     it("opens the date picker of a locked date once an edit of it is confirmed", async () => {
         vi.useFakeTimers();
         const w = await mountTask(

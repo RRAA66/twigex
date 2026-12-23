@@ -17,6 +17,7 @@ vi.mock("@/services/workspaceService", () => ({
         setFieldSingleLink: vi.fn(),
         updateFieldFormula: vi.fn(),
         updateDisplayName: vi.fn(),
+        createNewField: vi.fn(),
     },
 }));
 
@@ -178,6 +179,29 @@ describe("FieldEditorPopover", () => {
         w.unmount();
     });
 
+    it("stays open when an option of a select inside it is clicked", async () => {
+        const w = await mountPopover();
+
+        await edit(w, { ...qty, header_usage: "calculations", formula: { name: "SUM", args: [] } });
+
+        const listbox = document.createElement("ul");
+        const option = document.createElement("li");
+
+        listbox.setAttribute("role", "listbox");
+        listbox.appendChild(option);
+        document.body.appendChild(listbox);
+        option.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        await flushPromises();
+
+        expect(bodyButton("Save")).toBeTruthy();
+
+        document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        await flushPromises();
+
+        expect(bodyButton("Save")).toBeFalsy();
+        w.unmount();
+    });
+
     it("refuses to save an advanced formula that does not parse", async () => {
         const w = await mountPopover();
         const showError = vi.spyOn(useAlertStore(), "showError");
@@ -221,6 +245,20 @@ describe("FieldEditorPopover", () => {
         await edit(w, qty);
 
         expect(document.body.querySelector("div.z-\\[60\\]").style.maxWidth).toBe("250px");
+        w.unmount();
+    });
+
+    it("does not create a field without a name", async () => {
+        const w = await mountPopover();
+        const showError = vi.spyOn(useAlertStore(), "showError");
+
+        await w.vm.toggle({ currentTarget: document.body });
+        await flushPromises();
+        bodyButton("Create").click();
+        await flushPromises();
+
+        expect(workspaceService.createNewField).not.toHaveBeenCalled();
+        expect(showError).toHaveBeenCalledWith("Type a name for the field.");
         w.unmount();
     });
 });

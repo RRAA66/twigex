@@ -312,6 +312,7 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 		return model.NewAppError(failedID, http.StatusInternalServerError)
 	}
 
+	kept := a.withKeptFields(ctx, tableID, nil)
 	seen := make(map[string]bool, len(fields))
 	for i, f := range fields {
 		if f.ColumnPosition == "" {
@@ -324,6 +325,10 @@ func (a *App) validateForm(ctx context.Context, tableID string, form model.Works
 
 		if model.IsServerKeptColumn(f.HeaderName) || !slices.Contains(columns, f.HeaderName) {
 			return invalid
+		}
+
+		if f.Visible && kept[f.HeaderName] != "" {
+			return model.NewAppError("workspace.form_field_kept_by_rules", http.StatusBadRequest)
 		}
 
 		fields[i].HeaderID = formHeaderID(meta, tableID, f.HeaderName)

@@ -1,0 +1,32 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package model
+
+import "fmt"
+
+// AppRowWrite is one row an app submission adds. Its rows are written in
+// order, so a row may link to one written before it.
+type AppRowWrite struct {
+	ID          string
+	WorkspaceID string
+	TableID     string
+	TableName   string
+	CreatedAt   int64
+	Values      map[string]any
+	Links       map[string][]string
+	LockFields  []string
+	Attachments []WorkspaceAttachment
+}
+
+// AppAutoNumber numbers a column from one counter per table and column, so
+// every app that numbers the column shares it.
+type AppAutoNumber struct {
+	Field   string
+	Prefix  string
+	Padding int
+}
+
+func (n AppAutoNumber) Format(v int64) string {
+	return fmt.Sprintf("%s%0*d", n.Prefix, n.Padding, v)
+}

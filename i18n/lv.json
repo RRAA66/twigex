@@ -1748,6 +1748,22 @@
     "translation": "Neizdevās atjaunināt attēlojamo vārdu. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.filter_operator_invalid",
+    "translation": "Lauku \"{{.Field}}\" nevar filtrēt ar \"{{.Operator}}\"."
+  },
+  {
+    "id": "workspace.filter_value_invalid",
+    "translation": "Vērtība darbībai \"{{.Operator}}\" laukam \"{{.Field}}\" nav derīgs skaitlis vai datums."
+  },
+  {
+    "id": "workspace.task_link_value_invalid",
+    "translation": "Saites lauks pieņem saistāmā ieraksta id, nevis citu tekstu."
+  },
+  {
+    "id": "workspace.task_url_invalid",
+    "translation": "Tīmekļa vietnes lauks pieņem tīmekļa adresi, piemēram, https://example.com."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Skats vai lauks netika atrasts."
   },
@@ -1938,6 +1954,22 @@
   {
     "id": "workspace.field_formula_invalid",
     "translation": "Formula ir nepilnīga vai nederīga."
+  },
+  {
+    "id": "workspace.field_formula_ends_too_early",
+    "translation": "Formula beidzas par agru: kaut kas trūkst"
+  },
+  {
+    "id": "workspace.field_formula_unknown_function",
+    "translation": "Nezināma funkcija \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.field_formula_unknown_field",
+    "translation": "Nav lauka ar nosaukumu \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.rollup_sources_failed",
+    "translation": "Neizdevās ielādēt, ko var izmantot saistīto rindu kolonna."
   },
   {
     "id": "workspace.task_page_retrieval_failed",
@@ -2408,8 +2440,24 @@
     "translation": "Šis lauks ir bloķēts, un to nevar rediģēt tieši."
   },
   {
+    "id": "workspace.lines_not_all_visible",
+    "translation": "Šai rindai ir rindas, kuras jūs neredzat, tāpēc to nevar dzēst."
+  },
+  {
     "id": "workspace.row_locked",
     "translation": "Šajā rindā ir bloķēti lauki, tāpēc to nevar dzēst."
+  },
+  {
+    "id": "workspace.line_parent_fixed",
+    "translation": "Šī rinda pieder savam vecākierakstam, un to nevar pārvietot uz citu vai atstāt bez tā. Dzēsiet to un pievienojiet citam."
+  },
+  {
+    "id": "workspace.field_kept_by_rules",
+    "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs, vērtība no saistītā ieraksta vai datums no formulas), to nevar ievadīt."
+  },
+  {
+    "id": "workspace.form_field_kept_by_rules",
+    "translation": "Šo lauku aizpilda tabulas noteikumi (kopsumma, dokumenta numurs, vērtība no saistītā ieraksta vai datums no formulas), tāpēc to nevar likt formā. Noņemiet to no formas."
   },
   {
     "id": "workspace.name_field_required",
@@ -2418,6 +2466,94 @@
   {
     "id": "workspace.name_column_required",
     "translation": "Kolonna Nosaukums ir obligāta, un to nedrīkst paslēpt vai noņemt."
+  },
+  {
+    "id": "workspace.field_used_by_rules",
+    "translation": "Šo lauku izmanto tabulas noteikumi (rindas, kopsummas, dokumenta numurs, ielasītās vērtības vai datuma formula). Vispirms noņemiet to tabulas izvēlnē \"Rindas un noteikumi\"."
+  },
+  {
+    "id": "workspace.row_changed",
+    "translation": "Kāds pa to laiku mainīja šo rindu. Ielādējiet to no jauna un mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.document_closed",
+    "translation": "Šis dokuments ir iesniegts vai atcelts, tāpēc to un tā rindas nevar mainīt."
+  },
+  {
+    "id": "workspace.document_not_cancelled",
+    "translation": "Labot var tikai atceltu dokumentu."
+  },
+  {
+    "id": "workspace.document_state_move",
+    "translation": "Šo dokumentu nevar pārvietot uz šo stāvokli: iesniegt var tikai melnrakstu, un atcelt tikai iesniegtu dokumentu."
+  },
+  {
+    "id": "workspace.not_a_document",
+    "translation": "Iesniegt vai atcelt var tikai tādas tabulas rindu, kurai ir rindas."
+  },
+  {
+    "id": "workspace.table_rules_failed",
+    "translation": "Neizdevās saglabāt tabulas noteikumus. Lūdzu, mēģiniet vēlreiz."
+  },
+  {
+    "id": "workspace.table_rules_invalid",
+    "translation": "Šie noteikumi neatbilst tabulas laukiem."
+  },
+  {
+    "id": "workspace.table_rules_not_lines",
+    "translation": "Noteikumus var iestatīt tikai tabulai, kurā ir rindas, vai tabulai, kuras rindas glabā cita tabula."
+  },
+  {
+    "id": "workspace.table_rules_two_on_field",
+    "translation": "Lauku \"{{.field}}\" aizpilda divi noteikumi. Atstājiet vienu noteikumu katram laukam."
+  },
+  {
+    "id": "workspace.table_rules_number_field",
+    "translation": "Numurēšana \"{{.field}}\": numurējiet teksta lauku, kas nav aprēķins."
+  },
+  {
+    "id": "workspace.table_rules_fetch_link",
+    "translation": "Ielasītā vērtība \"{{.field}}\": ielasiet caur saiti, kas izvēlas vienu ierakstu, nevis nolaižamo sarakstu vai saiti uz vairākiem ierakstiem."
+  },
+  {
+    "id": "workspace.table_rules_fetch_col",
+    "translation": "Ielasītā vērtība \"{{.field}}\": ņemiet vērtību no saistītās tabulas teksta, skaitļa, datuma, izvēles rūtiņas vai URL lauka, nevis no saites, nolaižamā saraksta, faila vai aprēķina."
+  },
+  {
+    "id": "workspace.table_rules_fetch_field",
+    "translation": "Ielasītā vērtība \"{{.field}}\": aizpildiet teksta lauku vai tāda paša veida skaitļa, datuma, izvēles rūtiņas vai URL lauku kā ņemtā vērtība."
+  },
+  {
+    "id": "workspace.table_rules_date_reads_itself",
+    "translation": "Datums \"{{.field}}\": tā formula nevar lasīt datumu, ko tā iestata, ne arī datumu, kura formula lasa to."
+  },
+  {
+    "id": "workspace.table_rules_total_field",
+    "translation": "Kopsumma \"{{.field}}\": aizpildiet skaitļa lauku, kas nav aprēķins, no rindu skaitļa vai aprēķina lauka."
+  },
+  {
+    "id": "workspace.table_rules_name_field",
+    "translation": "Nosaukums no \"{{.field}}\": ņemiet nosaukumu no teksta, skaitļa, datuma vai nolaižamā saraksta lauka vai no saites, kas izvēlas vienu ierakstu."
+  },
+  {
+    "id": "workspace.lines_cycle",
+    "translation": "Šīs rindas caur citām tabulām atkal nonāktu līdz šai tabulai. Izvēlieties citu vecāktabulu."
+  },
+  {
+    "id": "workspace.lines_too_deep",
+    "translation": "Rindas var būt ieliktas ne dziļāk par 4 tabulām."
+  },
+  {
+    "id": "workspace.table_used_by_rules",
+    "translation": "Tabula \"{{.table}}\" izmanto šo tabulu savos noteikumos (lauks \"{{.field}}\"). Vispirms mainiet tos sadaļā \"Rindas un noteikumi\"."
+  },
+  {
+    "id": "workspace.link_used_by_rules",
+    "translation": "Caur šo saiti tiek ņemta ielasītā vērtība vai šīs tabulas nosaukums, tāpēc tai jāizvēlas viens ieraksts. Vispirms mainiet noteikumus sadaļā \"Rindas un noteikumi\"."
+  },
+  {
+    "id": "workspace.lines_convert_choose",
+    "translation": "Lietotnēm ir atšķirīgi noteikumi. Pirms pārveidošanas izvēlieties, kurš no tiem ir spēkā."
   },
   {
     "id": "workspace.field_update_failed",

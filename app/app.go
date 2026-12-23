@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twigex/twigex/app/jobs"
@@ -44,10 +46,23 @@ type App struct {
 	LiveKit            *liveKitRooms
 	directCalls        directCallRegistry
 	QueryEngine        QueryEngine
-	agentReplies       agentReplyRegistry
-	testAgentProvider  agents.Provider
-	testAgentTools     []agentTool
-	agentContextSizes  agentContextSizes
+	// rowFormulas holds each table's row formulas by table id.
+	rowFormulas           sync.Map
+	rowFormulasGeneration atomic.Int64
+	// rollupSources holds, by a rollup's table and source field, the tables
+	// whose rows its source reads through rollups, as of a rowFormulas
+	// generation.
+	rollupSources sync.Map
+	// clockModes holds, by table id, how its calculations that read the
+	// clock are kept, as read lately.
+	clockModes sync.Map
+	// typedTries holds when each table's typed columns were last added.
+	typedTries        sync.Map
+	footers           footerCache
+	agentReplies      agentReplyRegistry
+	testAgentProvider agents.Provider
+	testAgentTools    []agentTool
+	agentContextSizes agentContextSizes
 
 	testAgentContextTokens int
 }
@@ -97,6 +112,8 @@ func NewApp() *App {
 		ConfigStore: *c,
 		Store:       *st,
 	}
+
+	a.Store.Workspace.SetDocumentRules(documentRules{a})
 
 	engine := newEngineAdapter(a.Store.Collimato, a.decryptConnectionPassword, engineConnector)
 	engine.twigexData = appTwigexData{app: a}
@@ -150,6 +167,7 @@ func (a *App) InitJobs() error {
 		jobs.NewMoveFilesJob(a.Store.File, a),
 		jobs.NewCleanupJob(a.Store.Jobs, a.pendingFileSweeper()),
 		jobs.NewDeleteChannelJob(a),
+		storeReadersJob{a},
 	}
 
 	if a.LDAPAuth != nil {
@@ -158,6 +176,13 @@ func (a *App) InitJobs() error {
 
 	if a.graphEnabled() {
 		handlers = append(handlers, jobs.NewGraphRebuildJob(a, a.Store.Jobs))
+	}
+
+	if err := a.Store.Jobs.RequeueRunning(model.JobTypeStoreReaders); err != nil {
+		tlog.Errorw("Failed to queue again the stores of readers a stopped server left running", "error", err)
+	}
+	if err := a.Store.Jobs.RequeueRunning(model.JobTypeTaskExport); err != nil {
+		tlog.Errorw("Failed to queue again the task exports a stopped server left running", "error", err)
 	}
 
 	jobs.NewRegistry(a.Store.Jobs, handlers...).Start(a.ctx)

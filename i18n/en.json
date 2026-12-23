@@ -1808,6 +1808,22 @@
     "translation": "Failed to update display name. Please try again."
   },
   {
+    "id": "workspace.filter_operator_invalid",
+    "translation": "The field \"{{.Field}}\" cannot be filtered with \"{{.Operator}}\"."
+  },
+  {
+    "id": "workspace.filter_value_invalid",
+    "translation": "The value for \"{{.Operator}}\" on \"{{.Field}}\" is not a valid number or date."
+  },
+  {
+    "id": "workspace.task_link_value_invalid",
+    "translation": "A link field takes the id of the record to link, not other text."
+  },
+  {
+    "id": "workspace.task_url_invalid",
+    "translation": "A website field takes a web address, such as https://example.com."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "View or field not found."
   },
@@ -1998,6 +2014,22 @@
   {
     "id": "workspace.field_formula_invalid",
     "translation": "The formula is incomplete or not valid."
+  },
+  {
+    "id": "workspace.field_formula_ends_too_early",
+    "translation": "Formula ends too early: something is missing"
+  },
+  {
+    "id": "workspace.field_formula_unknown_function",
+    "translation": "Unknown function \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.field_formula_unknown_field",
+    "translation": "No field named \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.rollup_sources_failed",
+    "translation": "Failed to load what a linked-rows column can use."
   },
   {
     "id": "workspace.task_page_retrieval_failed",
@@ -2468,8 +2500,24 @@
     "translation": "This field is locked and can't be edited directly."
   },
   {
+    "id": "workspace.lines_not_all_visible",
+    "translation": "This row has lines you can't see, so you can't delete it."
+  },
+  {
     "id": "workspace.row_locked",
     "translation": "This row has locked fields and can't be deleted."
+  },
+  {
+    "id": "workspace.line_parent_fixed",
+    "translation": "This line belongs to its parent and can't be moved to another one or left without one. Delete it and add it to the other one instead."
+  },
+  {
+    "id": "workspace.field_kept_by_rules",
+    "translation": "This field is kept by the table's rules (a total, the document number, a value copied from a linked record or a date set by a formula) and can't be typed."
+  },
+  {
+    "id": "workspace.form_field_kept_by_rules",
+    "translation": "The table's rules fill this field (a total, the document number, a value copied from a linked record or a date set by a formula), so it can't be put on a form. Take it off the form."
   },
   {
     "id": "workspace.name_field_required",
@@ -2478,6 +2526,94 @@
   {
     "id": "workspace.name_column_required",
     "translation": "The Name column is required and can't be hidden or removed."
+  },
+  {
+    "id": "workspace.field_used_by_rules",
+    "translation": "This field is used by the table's rules (lines, totals, document number, fetched values or a date formula). Remove it from \"Lines and rules\" in the table menu first."
+  },
+  {
+    "id": "workspace.row_changed",
+    "translation": "Someone changed this row in the meantime. Reload it and try again."
+  },
+  {
+    "id": "workspace.document_closed",
+    "translation": "This document is submitted or cancelled, so it and its lines can't be changed."
+  },
+  {
+    "id": "workspace.document_not_cancelled",
+    "translation": "Only a cancelled document can be amended."
+  },
+  {
+    "id": "workspace.document_state_move",
+    "translation": "This document can't move to that state: only a draft can be submitted, and only a submitted document cancelled."
+  },
+  {
+    "id": "workspace.not_a_document",
+    "translation": "Only a row of a table that has lines can be submitted or cancelled."
+  },
+  {
+    "id": "workspace.table_rules_failed",
+    "translation": "Failed to save the table's rules. Please try again."
+  },
+  {
+    "id": "workspace.table_rules_invalid",
+    "translation": "These rules don't fit the table's fields."
+  },
+  {
+    "id": "workspace.table_rules_not_lines",
+    "translation": "Rules can be set only on a table that holds lines, or whose lines another table holds."
+  },
+  {
+    "id": "workspace.table_rules_two_on_field",
+    "translation": "Field \"{{.field}}\" is filled by two rules. Keep one rule per field."
+  },
+  {
+    "id": "workspace.table_rules_number_field",
+    "translation": "Numbering \"{{.field}}\": number a text field that is not a calculation."
+  },
+  {
+    "id": "workspace.table_rules_fetch_link",
+    "translation": "Fetched value \"{{.field}}\": fetch through a link that picks one record, not a dropdown or a link to many records."
+  },
+  {
+    "id": "workspace.table_rules_fetch_col",
+    "translation": "Fetched value \"{{.field}}\": take the value from a text, number, date, checkbox or URL field of the linked table, not from a link, dropdown, file or calculation."
+  },
+  {
+    "id": "workspace.table_rules_fetch_field",
+    "translation": "Fetched value \"{{.field}}\": fill a text field, or a number, date, checkbox or URL field of the same type as the value taken."
+  },
+  {
+    "id": "workspace.table_rules_date_reads_itself",
+    "translation": "Date \"{{.field}}\": its formula can't read the date it sets, nor a date whose formula reads it."
+  },
+  {
+    "id": "workspace.table_rules_total_field",
+    "translation": "Total \"{{.field}}\": fill a number field that is not a calculation, from a number or calculation field of the lines."
+  },
+  {
+    "id": "workspace.table_rules_name_field",
+    "translation": "Name from \"{{.field}}\": take the name from a text, number, date or dropdown field, or from a link that picks one record."
+  },
+  {
+    "id": "workspace.lines_cycle",
+    "translation": "These lines would come round to this table again through other tables. Choose another parent."
+  },
+  {
+    "id": "workspace.lines_too_deep",
+    "translation": "Lines can nest at most 4 tables deep."
+  },
+  {
+    "id": "workspace.table_used_by_rules",
+    "translation": "Table \"{{.table}}\" uses this table in its rules (field \"{{.field}}\"). Change them in \"Lines and rules\" first."
+  },
+  {
+    "id": "workspace.link_used_by_rules",
+    "translation": "A fetched value or the name of this table is taken through this link, which must pick one record. Change the rules in \"Lines and rules\" first."
+  },
+  {
+    "id": "workspace.lines_convert_choose",
+    "translation": "Apps disagree on a rule. Choose which one wins before converting."
   },
   {
     "id": "workspace.field_update_failed",

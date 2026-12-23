@@ -105,6 +105,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.getViewShares).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/view/{view_id}/shares", a.setViewShares).Methods("POST")
 	a.initWorkspaceForms()
+	a.initWorkspaceApps()
 	a.BaseRoutes.Workspaces.Use(a.RequireSession)
 	a.BaseRoutes.Workspaces.Use(a.RequireCSRF)
 	a.BaseRoutes.Workspaces.Use(a.RequireTableInWorkspace)
@@ -2555,9 +2556,23 @@ func (a *API) getFilteredTableData(w http.ResponseWriter, r *http.Request) {
 		Filters   model.FilterPayload `json:"filters"`
 		SkipCount bool                `json:"skip_count"`
 		CountOnly bool                `json:"count_only"`
+		// FooterOnly asks for the totals of the grid's columns over every row
+		// the filter shows.
+		FooterOnly bool `json:"footer_only"`
 	}{}
 
 	if !decodeBody(w, r, &s) {
+		return
+	}
+
+	if s.FooterOnly {
+		totals, appErr := a.app.GetFilteredTableFooter(r.Context(), params["id"], params["tid"], params["view_id"], s.Filters, *user)
+		if appErr != nil {
+			respondAppError(w, r, appErr)
+			return
+		}
+
+		respondJSON(w, http.StatusOK, map[string]any{"totals": totals})
 		return
 	}
 
@@ -2658,4 +2673,191 @@ func (a *API) initRoleRules() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireWorkspaceRoles(a.getRoleFieldPermissions)).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireWorkspaceRoles(a.updateRoleFieldPermissions)).Methods("PUT")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireWorkspaceRoles(a.updateRoleRowRules)).Methods("PUT")
+}
+
+func (a *API) initWorkspaceApps() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.getTableRules)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rollup-sources", a.requireWorkspaceRoles(a.getRollupSources)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules", a.requireWorkspaceRoles(a.saveTableRules)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/rules/set-field-preview", a.requireWorkspaceRoles(a.previewSetField)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/unmark", a.requireWorkspaceRoles(a.unmarkLines)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/lines/count", a.requireWorkspaceRoles(a.countLinesDeletedWith)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document", a.requireWorkspaceRoles(a.getDocumentState)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document/amend", a.requireWorkspaceRoles(a.amendDocument)).Methods("POST")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/task/{taskid}/document/{move}", a.requireWorkspaceRoles(a.moveDocument)).Methods("POST")
+}
+
+func (a *API) getDocumentState(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	state, appErr := a.app.GetDocumentState(r.Context(), params["id"], params["tid"], params["taskid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, state)
+}
+
+var documentMoves = map[string]string{"submit": model.DocumentSubmitted, "cancel": model.DocumentCancelled}
+
+func (a *API) moveDocument(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	state, appErr := a.app.MoveDocument(r.Context(), params["id"], params["tid"], params["taskid"], documentMoves[params["move"]], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, state)
+}
+
+func (a *API) amendDocument(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	amended, appErr := a.app.AmendDocument(r.Context(), params["id"], params["tid"], params["taskid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, amended)
+}
+
+func (a *API) getTableRules(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	view, appErr := a.app.GetTableRulesView(r.Context(), params["id"], params["tid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, view)
+}
+
+func (a *API) getRollupSources(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	sources, appErr := a.app.GetRollupSources(r.Context(), params["id"], params["tid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, sources)
+}
+
+func (a *API) saveTableRules(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var rules model.TableRules
+	if !decodeBody(w, r, &rules) {
+		return
+	}
+
+	params := mux.Vars(r)
+	view, appErr := a.app.SaveTableRules(r.Context(), params["id"], params["tid"], rules, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, view)
+}
+
+func (a *API) previewSetField(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var rule model.TableSetField
+	if !decodeBody(w, r, &rule) {
+		return
+	}
+
+	params := mux.Vars(r)
+	previews, appErr := a.app.PreviewSetField(r.Context(), params["id"], params["tid"], rule, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, previews)
+}
+func (a *API) countLinesDeletedWith(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	params := mux.Vars(r)
+	count, appErr := a.app.CountLinesDeletedWith(r.Context(), params["id"], params["tid"], req.IDs, *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, map[string]int{"count": count})
+}
+
+func (a *API) unmarkLines(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+	view, appErr := a.app.UnmarkLines(r.Context(), params["id"], params["tid"], *user)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, view)
 }

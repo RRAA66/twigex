@@ -27,10 +27,20 @@ SPDX-License-Identifier: AGPL-3.0-only
             >
                 {{ t("projects.grid_view.formula_mode_advanced") }}
             </button>
-            class="flex-auto whitespace-nowrap rounded px-2 py-1 font-medium"
+            <button
+                type="button"
+                class="flex-auto whitespace-nowrap rounded px-2 py-1 font-medium"
+                :aria-pressed="mode === 'rollup'"
+                :class="mode === 'rollup' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'"
+                @click="mode = 'rollup'"
+            >
+                {{ t("projects.grid_view.formula_mode_rollup") }}
+            </button>
         </div>
 
-        <div v-if="mode === 'advanced'" class="mt-3 relative">
+        <RollupFieldEditor v-if="mode === 'rollup'" :editor="editor" :table-id="tableId" />
+
+        <div v-else-if="mode === 'advanced'" class="mt-3 relative">
             <label :for="`${id}-expression`" class="block text-sm font-medium text-gray-900">{{
                 t("projects.grid_view.formula_expression_label")
             }}</label>
@@ -467,11 +477,13 @@ import { useFunctionAutocomplete } from "@/composables/projects/useFunctionAutoc
 import { EXPRESSION_FUNCTIONS } from "@/constants/expressionFunctions";
 import { useSettingsStore } from "@/store/settings";
 import BaseSelect from "@/components/BaseSelect.vue";
+import RollupFieldEditor from "@/components/Projects/Grid/RollupFieldEditor.vue";
 
 // editor is what useFormulaEditor returns. It stays with the field editor so
 // its state is set and reset there; this only draws it.
 const props = defineProps({
     editor: { type: Object, required: true },
+    tableId: { type: String, default: "" },
 });
 
 const {

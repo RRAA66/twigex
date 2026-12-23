@@ -587,7 +587,7 @@ type WorkspaceStore interface {
 	CreateTask(ctx context.Context, workspaceID, tableID, name, userID, parentTaskID, taskID string, timestamp int64, fields map[string]any) (*map[string]interface{}, error)
 	SyncTaskKanban(ctx context.Context, workspaceID, tableID, taskID string, selects map[string]string, task map[string]interface{}) error
 	CreateTx(workspaceID, userID, name, description, prefix string, adminRole, userRole model.ProjectWorkspaceRole, member model.WorkspaceMember) error
-	UpdateTaskTx(workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool) (*map[string]interface{}, error)
+	UpdateTaskTx(ctx context.Context, workspaceID, tableID, taskID, field, value string, typedValue interface{}, hasUpdatedAt, isKanbanField, syncColors bool, guard model.RowWriteGuard, by string) (*map[string]interface{}, error)
 	GenerateUniquePrefix() (string, error)
 	GetAll(ctx context.Context) ([]model.Workspace, error)
 	GetAllForUser(userID string) ([]model.Workspace, error)
@@ -609,9 +609,21 @@ type WorkspaceStore interface {
 	GetTableRowsFiltered(ctx context.Context, tableName string, filter model.SQLFilter) ([]map[string]interface{}, error)
 	GetRootTasksPagedWithSubtasks(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit, offset int, count bool) ([]map[string]interface{}, int, int, error)
 	CountBranches(ctx context.Context, tableName string, access, filter model.SQLFilter) (int, error)
+	GetBranchRoots(ctx context.Context, tableName string, access, filter model.SQLFilter, sortSQL string, limit int) ([]map[string]interface{}, error)
+	StreamBranchRows(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string, odd model.OddRows, fn func(map[string]interface{}) error) error
+	TotalBranchColumns(ctx context.Context, tableName string, access, filter model.SQLFilter, columns []string) ([]model.ColumnTotals, error)
+	KeptColumnTotals(ctx context.Context, tableName string, statuses *model.StatusFilter, columns []string, extremes []bool) ([]model.ColumnTotals, bool, error)
+	BuildTableTotals(ctx context.Context, tableID string) (bool, error)
+	FoldTableTotals(ctx context.Context, tableID string) error
+	TotalsWork(ctx context.Context, minRows, builtBefore int64) (build, fold []string, err error)
+	CountTableRows(ctx context.Context) (map[string]int64, error)
+	MarkEveryTableTotalsStale(ctx context.Context) error
+	TableClock(ctx context.Context, tableID string) (mode string, refreshedAt int64, err error)
+	SetTableClock(ctx context.Context, tableID, mode string, refreshedAt int64) (busy bool, err error)
 	GetTableRowByID(tableName, itemID string) (map[string]interface{}, error)
 	GetBranchPosition(ctx context.Context, tableName, taskID string, access, filter model.SQLFilter, sortSQL string) (int, error)
 	GetSubtaskIDs(ctx context.Context, tableName, taskID string, skipStatusIDs []string, access model.SQLFilter) ([]string, error)
+	GetSubtasksOf(ctx context.Context, tableName string, taskIDs []string) ([]string, error)
 	GetTaskParentID(tableName, taskID string) (string, error)
 	BuildFilterSQLInline(filters model.FilterPayload, headers []model.WorkspaceHeaders, loc *time.Location, tableNames map[string]string) model.SQLFilter
 	GetTableNamesByIDs(ids []string) (map[string]string, error)
@@ -674,7 +686,7 @@ type WorkspaceStore interface {
 	GetSingleSelectCascadeInfo(tableID string) (parentTableName, fieldName string, err error)
 	GetJunctionTablesForLinkedTable(tableID string) ([]string, error)
 	GetJunctionTablesForMainTable(tableID string) ([]string, error)
-	DeleteTaskTx(tableName string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade) (bool, error)
+	DeleteTaskTx(ctx context.Context, tableID, tableName, by string, isSingleSelect bool, taskIDs []string, cascades []model.DeleteCascade, also ...model.RowsDelete) (bool, error)
 	DeleteTableView(ctx context.Context, workspaceID string, tableID string, viewID string) (bool, error)
 	DeleteTableField(ctx context.Context, workspaceID string, tableID string, fieldID string, parentFieldID string) error
 	GetFieldParentInfo(fieldID string) (parentFieldID string, parentTableID string, err error)
@@ -684,6 +696,12 @@ type WorkspaceStore interface {
 	GetTableRowsPage(ctx context.Context, tableName string, filter model.SQLFilter, firstIDs []string, limit int) ([]map[string]interface{}, error)
 	TaskOrParentMatches(ctx context.Context, tableName, taskID string, filter model.SQLFilter) (bool, error)
 	GetTableHeaderMeta(ctx context.Context, tableID string) (*model.TableHeaderMeta, error)
+	AmendDocument(ctx context.Context, workspaceID, tableID, rowID, userID string, files model.AttachmentCopier) (*model.DocumentRef, error)
+	GetRollupValues(ctx context.Context, q model.RollupQuery) ([]model.RollupValues, error)
+	GetRollupRows(ctx context.Context, q model.RollupQuery) (map[string][]string, error)
+	GetRollupSQL(ctx context.Context, tableID string, spec model.RollupSpec, sourceScope string) (model.RollupSQL, error)
+	GetRollupSources(ctx context.Context, tableID string) ([]model.RollupSource, error)
+	GetRollupParents(ctx context.Context, sourceTableID string, rowIDs []string) (map[string][]string, error)
 	GetSingleSelectOptions(ctx context.Context, linkedID string, ids []string) (map[string]*model.TaskOrderField, error)
 	StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error
 	GetTaskPageKeys(ctx context.Context, sources []model.TaskSource, sort []model.SortParam, limit, offset int) ([]model.TaskKey, error)
@@ -782,6 +800,38 @@ type WorkspaceStore interface {
 	CreateFormTask(ctx context.Context, workspaceID, tableID string, task model.FormTask, submission model.WorkspaceFormSubmission) (map[string]any, error)
 	GetFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter, limit, offset int) ([]model.WorkspaceFormSubmission, error)
 	CountFormSubmissions(ctx context.Context, formID string, filter model.FormSubmissionsFilter) (int, error)
+	GetTableRules(ctx context.Context, tableIDs []string) ([]model.WorkspaceTableRules, error)
+	SaveTableRules(ctx context.Context, rules model.WorkspaceTableRules) error
+	// UnmarkLines saves a table's rules without its lines mark, and drops
+	// the totals its parent kept over it.
+	UnmarkLines(ctx context.Context, rules model.WorkspaceTableRules) error
+	GetLinesOf(ctx context.Context, parentTableID string, parentIDs []string) ([]model.RowsDelete, error)
+	ReadLinesSnapshot(ctx context.Context, q model.LinesQuery) (*model.LinesSnapshot, error)
+	ApplyLinesConversion(ctx context.Context, c model.LinesConversionWrite) error
+	// LinesOrderSQL orders the grid of a table of lines that has no sort
+	// chosen; "" for any other table.
+	LinesOrderSQL(ctx context.Context, tableID string) (string, error)
+	// CountLines counts a table's live rows and those with no parent.
+	CountLines(ctx context.Context, tableID string) (model.LinesNow, error)
+	// BackfillLinePositionDates gives places without their parent's date one.
+	BackfillLinePositionDates(ctx context.Context) error
+	EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error
+	TypedColumns(ctx context.Context, tableName string) (map[string]bool, error)
+	EnsureTypedColumns(ctx context.Context, tableName string, fields []string) error
+	SetDocumentRules(rules model.DocumentRules)
+	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
+	// RefreshStoredValues works out fields of up to limit live rows after
+	// the row id after again and stores what changed; last is "" when no
+	// row is left.
+	RefreshStoredValues(ctx context.Context, tableID string, fields []string, after string, limit int) (last string, err error)
+	// RefreshReaders stores again the row formulas of a batch of rows whose
+	// lookups or rollups read what a save wrote, as its queued job asks.
+	RefreshReaders(ctx context.Context, tableID string, ids []string, depth int) error
+	// GetCalculatedTableIDs lists the live tables that have a calculated
+	// field.
+	GetCalculatedTableIDs(ctx context.Context) ([]string, error)
+	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
+	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
 }
 
 type UploadSessionStore interface {
@@ -802,6 +852,7 @@ type UploadSessionStore interface {
 type JobsStore interface {
 	Create(job model.Job) (*model.Job, error)
 	ClaimNextPending() (*model.Job, error)
+	RequeueRunning(jobType string) error
 	UpdateStatus(id string, status string, result string) error
 	IsCancelled(jobID string) (bool, error)
 	UpdateProgress(id string, progress int) error

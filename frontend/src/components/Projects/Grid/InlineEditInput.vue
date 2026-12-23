@@ -11,9 +11,9 @@ SPDX-License-Identifier: AGPL-3.0-only
         :class="inputClass"
         :style="inputStyle"
         :step="step"
-        @blur="handleBlur"
+        @blur="save"
         @input="updateItemValue"
-        @keyup.enter="handleEnter"
+        @keyup.enter="save"
         @keyup.esc="handleEscape"
         autofocus
     />
@@ -54,9 +54,13 @@ const props = defineProps({
         type: String,
         default: "any",
     },
+    onSave: {
+        type: Function,
+        default: null,
+    },
 });
 
-const emit = defineEmits(["save", "cancel"]);
+const emit = defineEmits(["cancel"]);
 
 const inputRef = ref(null);
 const isActive = ref(true);
@@ -94,14 +98,15 @@ const updateItemValue = (event) => {
 
 // Cleared here, not only in onUnmounted: removing the input fires blur
 // synchronously before onUnmounted, which would emit a second, stale save.
-const handleBlur = (event) => {
+const save = async (event) => {
     if (!isActive.value) return;
-    emit("save", props.colIndex, props.item, event);
-};
+    isActive.value = false;
 
-const handleEnter = (event) => {
-    if (!isActive.value) return;
-    emit("save", props.colIndex, props.item, event);
+    const saved = await props.onSave?.(props.colIndex, props.item, event);
+
+    if (saved === false && inputRef.value?.isConnected) {
+        isActive.value = true;
+    }
 };
 
 const handleEscape = () => {

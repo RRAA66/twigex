@@ -544,7 +544,20 @@ describe("calculations on a form", () => {
         expect(calculatedAnswer(total, { qty: 3, price: 2.5 }, fields)).toBe("7.50");
         expect(calculatedAnswer(total, { qty: 3, price: 2.5 })).toBe("7.5");
     });
-    it("works out an advanced formula that names the form's fields by id", () => {});
+
+    it("works out an advanced formula that names the form's fields by id", () => {
+        const fields = [
+            { header_name: "qty", label: "Quantity" },
+            { header_name: "price", label: "Price" },
+        ];
+        const advanced = {
+            header_name: "total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: "3", price: "2" }, fields)).toBe("6.00");
+    });
 
     it("works an advanced formula out after a field is renamed or shares a label", () => {
         const fields = [

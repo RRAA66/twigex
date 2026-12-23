@@ -51,6 +51,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                 @wheel.stop
                 @touchmove.stop
             >
+                <DocumentStateBar
+                    v-model:closed="documentClosed"
+                    :workspace-id="route.params.id"
+                    :table-id="setTableID || route.params.tid"
+                    :task-id="getSelectedItem?.id || ''"
+                    :can-edit="canEditTable"
+                />
                 <div v-if="nameIndex !== -1" class="flex items-center gap-1 px-5 pb-2 pt-4">
                     <div
                         class="min-w-0 flex-1"
@@ -254,10 +261,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 <button
                                     type="button"
-                                    class="-mx-1 inline-flex min-w-0 items-center gap-x-1.5 rounded px-1 py-0.5 hover:bg-gray-100"
+                                    class="-mx-1 inline-flex min-w-0 items-center gap-x-1.5 rounded px-1 py-0.5 hover:bg-gray-100 disabled:cursor-default disabled:hover:bg-transparent"
+                                    :disabled="header.read_only"
                                     @click="toggleDatePickerPopover($event, getSelectedItem, index)"
                                 >
+                                    <LockClosedIcon
+                                        v-if="header.read_only && !isLocked(header.name)"
+                                        class="h-3 w-3 flex-none text-red-400"
+                                        data-read-only-date
+                                        aria-hidden="true"
+                                    />
                                     <CalendarIcon
+                                        v-else-if="!header.read_only"
                                         class="h-4 w-4 flex-none text-gray-400"
                                         aria-hidden="true"
                                     />
@@ -835,6 +850,7 @@ import {
 } from "@heroicons/vue/24/outline";
 import { LockClosedIcon } from "@heroicons/vue/24/outline";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
+import DocumentStateBar from "@/components/Projects/Task/DocumentStateBar.vue";
 import InlineWarningPopover from "@/components/InlineWarningPopover.vue";
 import { useLockedFieldGuard } from "@/composables/projects/useLockedFieldGuard";
 const masterLinkDialog = ref(false);
@@ -844,9 +860,11 @@ const selectedItems = ref([]);
 const route = useRoute();
 const workspaceStore = useWorkspaceStore();
 const rolesStore = useWorkspaceRolesStore();
-const canEditRow = computed(() =>
+const canEditTable = computed(() =>
     rolesStore.canRowAction(setTableID.value || route.params.tid, "update_task"),
 );
+const documentClosed = ref(false);
+const canEditRow = computed(() => canEditTable.value && !documentClosed.value);
 const isLocked = (name) => !!getSelectedItem.value?.locked_fields?.includes(name);
 
 // The locked field a confirmed "Edit anyway" opened, until its next save.
@@ -1181,7 +1199,10 @@ const {
     item: activeDatePickerPopoverItem,
     colIndex: activeDatePickerColIndex,
     toggle: toggleDatePickerPopover,
-} = useDatePickerPopover({ canOpen: () => canEditRow.value });
+} = useDatePickerPopover({
+    canOpen: (_, index) => canEditAt(index),
+    isReadOnly: (_, index) => !!setFullViewHeaders.value?.[index]?.read_only,
+});
 
 const activeDateValue = computed(() => {
     const header = setFullViewHeaders.value?.[activeDatePickerColIndex.value];

@@ -4,7 +4,9 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"strconv"
 	"testing"
@@ -236,4 +238,131 @@ func TestFormCalculationWorksTheNewSimpleFunctionsOut(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", tc.formula.Name, got, tc.want)
 		}
 	}
+}
+
+func TestACalculatedFieldIsSortedAsTextWhenItJoinsFields(t *testing.T) {
+	headers := []model.WorkspaceHeaders{
+		{Name: "total", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Name: "SUM"}},
+		{Name: "label", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Name: "JOIN"}},
+	}
+	calculated := calculatedSet(headers)
+
+	if !calculated("total") || calculated("label") {
+		t.Errorf("total %v, label %v; want true, false", calculated("total"), calculated("label"))
+	}
+}
+
+// A save stores what the grid shows, so the same vectors are worked out from
+// a row as the database holds it, where Name and ID are its own columns.
+func TestAStoredCalculationWorksTheVectorsOutAsTheGridDoes(t *testing.T) {
+	inRiga(t)
+
+	raw, err := os.ReadFile("testdata/simple_calc_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []struct {
+		Name    string            `json:"name"`
+		Formula model.FormulaSpec `json:"formula"`
+		Row     map[string]any    `json:"row"`
+		Want    string            `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			fields := map[string]model.WorkspaceFieldData{"out": {FieldType: "calculations", Formula: &v.Formula}}
+			for name := range v.Row {
+				if model.SystemFieldData("t1", name) == nil {
+					fields[name] = model.WorkspaceFieldData{FieldType: "text"}
+				}
+			}
+
+			a := &App{}
+			a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{Fields: fields}}
+
+			row := maps.Clone(v.Row)
+			row["out"] = nil
+			got := documentRules{a}.Calculate(context.Background(), "t1", []map[string]any{row})
+
+			if got[0]["out"] != v.Want {
+				t.Errorf("stored %q, want %q", got[0]["out"], v.Want)
+			}
+		})
+	}
+}
+
+// The grid reads a row's built-in columns as the API sends them; a save
+// reads them as the database holds them, a day as a DATE and a moment as Unix
+// seconds, and must store what the grid shows. The vectors are shared with
+// frontend/src/utils/projects/__tests__/builtInColumnVectors.spec.js.
+func TestAStoredCalculationReadsTheBuiltInColumnsAsTheGridDoes(t *testing.T) {
+	inRiga(t)
+
+	raw, err := os.ReadFile("testdata/built_in_column_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var vectors []struct {
+		Name    string            `json:"name"`
+		Formula model.FormulaSpec `json:"formula"`
+		Row     map[string]any    `json:"row"`
+		Want    string            `json:"want"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &App{}
+	for _, v := range vectors {
+		t.Run(v.Name, func(t *testing.T) {
+			a.Store.Workspace = &fakeDocumentStore{meta: &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+				"out": {FieldType: "calculations", Formula: &v.Formula},
+			}}}
+
+			row := map[string]any{"out": nil}
+			for name, value := range v.Row {
+				row[name] = storedBuiltIn(t, name, value)
+			}
+
+			got := documentRules{a}.Calculate(context.Background(), "t1", []map[string]any{row})
+			if got[0]["out"] != v.Want {
+				t.Errorf("stored %q, want %q", got[0]["out"], v.Want)
+			}
+		})
+	}
+}
+
+// storedBuiltIn is a built-in column's value, as the API sends it, as the
+// database driver reads it.
+func storedBuiltIn(t *testing.T, name string, value any) any {
+	t.Helper()
+
+	text, ok := value.(string)
+	if !ok {
+		return value
+	}
+
+	switch name {
+	case "start_date", "due_date":
+		day, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return day
+	case "created_at", "updated_at":
+		seconds, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return seconds
+	}
+
+	return text
 }

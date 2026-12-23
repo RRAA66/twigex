@@ -31,7 +31,7 @@ func formCalculation(formula *model.FormulaSpec, row map[string]any, loc *time.L
 		return ""
 	}
 
-	result, ok := appFormulaValue(appFormula{Name: formula.Name, Args: formula.Args}, row, loc, now, true)
+	result, ok := appFormulaValue(appFormula{Type: formula.Type, Source: formula.Source, Name: formula.Name, Args: formula.Args}, row, loc, now, true)
 	if !ok || result == nil || result == "" {
 		return ""
 	}

@@ -1,0 +1,472 @@
+// Copyright (c) 2022 Twigex, SIA.
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/tlog"
+)
+
+// documentRules is the one engine a document's save works its calculated
+// fields and totals out with, the App Builder's, so a row saved from the
+// Grid stores what an app submission of it would. The browser only
+// previews.
+type documentRules struct {
+	a *App
+}
+
+func (r documentRules) Total(op string, values []any) string {
+	nums := make([]float64, len(values))
+	for i, v := range values {
+		if v != nil {
+			nums[i] = toFloatValue(fmt.Sprint(v))
+		}
+	}
+
+	total := math.Round(reduceAggregateValues(op, nums)*100) / 100
+
+	return strconv.FormatFloat(total, 'f', -1, 64)
+}
+
+// Calculate works each row's calculated fields out from the row as saved,
+// read as an app's calculation reads its answers: a number as its column
+// stores it and a select field by its option's name. A calculation may read
+// another, so they are worked out twice. Lookups, and the rollups a
+// calculation reads, are read as someone who sees every row and field reads
+// them; lookups are given too. Reads hide them, and what reads them, from
+// members the field they read is hidden from.
+func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map[string]any) []map[string]string {
+	out := make([]map[string]string, len(rows))
+	for i := range out {
+		out[i] = map[string]string{}
+	}
+
+	engine := r.a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
+		return out
+	}
+
+	lookups := engine.lookups()
+	read := slices.DeleteFunc(slices.Clone(engine.rollups), func(t tableRollup) bool {
+		return !t.isLookup() && !engine.read[t.name]
+	})
+	if len(read) > 0 {
+		filled := make([]map[string]any, len(rows))
+		for i, row := range rows {
+			filled[i] = maps.Clone(row)
+		}
+
+		r.a.fillRollups(withEveryRollupRow(ctx), tableID, read, filled)
+		rows = filled
+	}
+
+	for i, row := range rows {
+		out[i] = engine.work(row)
+		for _, l := range lookups {
+			if v, ok := row[l.name].(string); ok {
+				out[i][l.name] = v
+			}
+		}
+	}
+
+	return out
+}
+
+func (r documentRules) RowFormulas(ctx context.Context, tableID string) []string {
+	return r.a.rowFormulasOf(ctx, tableID)
+}
+
+// SetFields works each row's set-field rules out with the engine its
+// calculations use, from the row with its calculations worked out.
+func (r documentRules) SetFields(ctx context.Context, tableID string, rules []model.TableSetField, rows []map[string]any) []map[string]any {
+	out := make([]map[string]any, len(rows))
+	engine := r.a.setFieldsEngine(ctx, tableID, rules)
+	for i, row := range rows {
+		var results map[string]any
+		if engine != nil {
+			_, results = engine.run(row, engine.input(row))
+		}
+
+		out[i] = map[string]any{}
+		for _, rule := range rules {
+			out[i][rule.Field] = ruleDay(results[rule.Field])
+		}
+	}
+
+	return out
+}
+
+// setFieldsEngine reads a table's set-field rules as calculations named by
+// the field each sets.
+func (a *App) setFieldsEngine(ctx context.Context, tableID string, rules []model.TableSetField) *tableCalculations {
+	meta, err := a.Store.Workspace.GetTableHeaderMeta(ctx, tableID)
+	if err != nil {
+		tlog.Errorw("Failed to read a table's fields to work out its set-field rules", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	c := &tableCalculations{meta: meta, read: map[string]bool{}}
+	for _, rule := range rules {
+		spec, ok := parseAppFormula(rule.Formula)
+		if !ok || spec.Type != "expression" {
+			continue
+		}
+
+		calc := tableCalculation{name: rule.Field, spec: spec}
+		calc.ast, _ = parseAppExpression(spec.Source)
+		c.calcs = append(c.calcs, calc)
+
+		for _, name := range append(slices.Collect(maps.Keys(meta.Fields)), model.SetFieldTargets...) {
+			if referencesField(spec, name) {
+				c.read[name] = true
+			}
+		}
+	}
+
+	options := a.appOptionNames(ctx)
+	var optionsMu sync.Mutex
+	c.options = func(linkedID, id string) (string, bool) {
+		optionsMu.Lock()
+		defer optionsMu.Unlock()
+
+		return options(linkedID, id)
+	}
+
+	return c
+}
+
+// ruleDay is the day a set-field rule stores: a date, or text that starts
+// as a date field's value does, as YYYY-MM-DD; nil for a blank and for
+// anything else, which is never stored as a wrong date.
+func ruleDay(v any) any {
+	t, ok := exprAsDate(v)
+	if !ok {
+		return nil
+	}
+
+	if year := t.In(time.Local).Year(); year < 1000 || year > 9999 {
+		return nil
+	}
+
+	return exprDateText(t)[:len(time.DateOnly)]
+}
+
+// calculationValue is a saved value as an app's answer gives it: text, a
+// number as its column keeps it, a day as YYYY-MM-DD.
+func calculationValue(v any, fieldType string) any {
+	switch val := v.(type) {
+	case nil:
+		return nil
+	case time.Time:
+		return val.Format("2006-01-02")
+	case []byte:
+		v = string(val)
+	}
+
+	text := fmt.Sprint(v)
+	if fieldType == "number" || fieldType == "decimal" {
+		if stored, ok := storedNumber(text, fieldType); ok {
+			return stored
+		}
+	}
+
+	return text
+}
+
+// publishDocuments sends again the rows a save worked out besides the one
+// written: a line's parent, whose totals follow its lines.
+func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string, rowIDs []string) {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules to send its documents", "table_id", tableID, "error", err)
+		return
+	}
+
+	i := slices.IndexFunc(rules, func(r model.WorkspaceTableRules) bool { return r.TableID == tableID && r.LinesOfTableID != "" })
+	if i < 0 {
+		return
+	}
+
+	if err != nil {
+		tlog.Warnw("Failed to find the parents of saved lines", "table_id", tableID, "error", err)
+		return
+	}
+
+}
+
+// withKeptFields adds to restricted, read-only, the fields a document
+// table's rules keep or fetch, so the grid offers no edit its save would
+// refuse.
+func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map[string]string) map[string]string {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules for its headers", "table_id", tableID, "error", err)
+		return restricted
+	}
+
+	i := slices.IndexFunc(rules, func(r model.WorkspaceTableRules) bool { return r.TableID == tableID })
+	if i < 0 {
+		return restricted
+	}
+
+	var kept []string
+	for _, f := range rules[i].Rules.SetFields {
+		kept = append(kept, f.Field)
+	}
+
+	if n := rules[i].Rules.AutoNumber; n != nil && n.Field != "" {
+		kept = append(kept, n.Field)
+	}
+
+	for _, f := range rules[i].Rules.FetchFrom {
+		kept = append(kept, f.Field)
+	}
+
+	for _, t := range rules[i].Rules.Totals {
+		if slices.ContainsFunc(rules, func(r model.WorkspaceTableRules) bool {
+			return r.TableID == t.LinesTableID && r.LinesOfTableID == tableID
+		}) {
+			kept = append(kept, t.TargetField)
+		}
+	}
+
+	if len(kept) == 0 {
+		return restricted
+	}
+
+	merged := maps.Clone(restricted)
+	if merged == nil {
+		merged = map[string]string{}
+	}
+
+	for _, field := range kept {
+		if merged[field] != model.FieldAccessHidden {
+			merged[field] = model.FieldAccessReadOnly
+		}
+	}
+
+	return merged
+}
+
+const (
+	refreshBatch = 500
+	// refreshBudget is how long a request stores values again itself; a
+	// larger table goes on after it has answered.
+	refreshBudget = time.Second
+)
+
+// refreshStoredValues stores again what the server works out for fields in
+// every live row of a table, in batches, and tells the table's viewers once
+// done so they read the rows again.
+func (a *App) refreshStoredValues(ctx context.Context, workspaceID, tableID string, fields []string) {
+	if len(fields) == 0 {
+		return
+	}
+
+	started := time.Now()
+	after := ""
+	for time.Since(started) < refreshBudget {
+		var err error
+		if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, refreshBatch); err != nil {
+			tlog.Errorw("Failed to store a table's values again", "table_id", tableID, "fields", fields, "error", err)
+			return
+		}
+
+		if after == "" {
+			a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, fields)
+			return
+		}
+	}
+
+	go a.refreshRestOfTable(context.WithoutCancel(ctx), workspaceID, tableID, fields, after)
+}
+
+func (a *App) refreshRestOfTable(ctx context.Context, workspaceID, tableID string, fields []string, after string) {
+	for after != "" {
+		batchCtx, cancel := a.dbCtx(ctx)
+		next, err := a.Store.Workspace.RefreshStoredValues(batchCtx, tableID, fields, after, refreshBatch)
+		cancel()
+		if err != nil {
+			tlog.Errorw("Failed to store a table's values again", "table_id", tableID, "fields", fields, "after", after, "error", err)
+			return
+		}
+
+		after = next
+	}
+
+	a.publishStoredValuesRefreshed(ctx, workspaceID, tableID, fields)
+}
+
+// StoreRowFormulasOnce stores, once after the update that has every save
+// store them, the row formulas of the rows of every table, which a table
+// without rules never stored before, once more since lookups are among
+// them, again since they read the row's built-in columns, again since the
+// calculations over rollups are among them, and again since changing a
+// lookup's or rollup's formula left what reads it as it was, and again since
+// a blank date gives a blank, not #VALUE!. It runs beside the server; a run cut short runs again at the next start.
+// Then it stores again the lookups, and what reads them, once since a row
+// linked to several rows looks up each of their values.
+func (a *App) StoreRowFormulasOnce() {
+	a.runMigration("app_row_formulas_stored_with_blank_dates", func() error {
+		return a.storeRowFormulas(context.Background())
+	})
+
+	a.runMigration("lookups_of_every_linked_row", func() error {
+		return a.storeLookups(context.Background())
+	})
+}
+
+// storeLookups stores again the lookups of every table and the row formulas
+// that read them.
+func (a *App) storeLookups(ctx context.Context) error {
+	tables, err := a.Store.Workspace.GetCalculatedTableIDs(ctx)
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+	for _, tableID := range tables {
+		engine := a.tableCalculationsOf(ctx, tableID)
+		if engine == nil {
+			continue
+		}
+
+		stored := a.rowFormulasOf(ctx, tableID)
+		var fields []string
+		for _, lookup := range engine.lookups() {
+			for _, name := range engine.readers(lookup.name) {
+				if slices.Contains(stored, name) && !slices.Contains(fields, name) {
+					fields = append(fields, name)
+				}
+			}
+		}
+
+		for after := ""; len(fields) > 0; {
+			if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, refreshBatch); err != nil {
+				failed = append(failed, fmt.Errorf("table %s: %w", tableID, err))
+				break
+			}
+
+			if after == "" {
+				a.footers.tableWritten(tableID)
+				break
+			}
+		}
+	}
+
+	return errors.Join(failed...)
+}
+
+func (a *App) storeRowFormulas(ctx context.Context) error {
+	started := time.Now()
+	tables, err := a.Store.Workspace.GetCalculatedTableIDs(ctx)
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+	stored, columns, batches := 0, 0, 0
+	for _, tableID := range tables {
+		fields := a.rowFormulasOf(ctx, tableID)
+		if len(fields) == 0 {
+			continue
+		}
+
+		after := ""
+		for {
+			if after, err = a.Store.Workspace.RefreshStoredValues(ctx, tableID, fields, after, refreshBatch); err != nil {
+				failed = append(failed, fmt.Errorf("table %s: %w", tableID, err))
+
+				break
+			}
+
+			batches++
+			if after == "" {
+				break
+			}
+		}
+
+		a.footers.tableWritten(tableID)
+
+		if err == nil {
+			stored++
+			columns += len(fields)
+		}
+	}
+
+	tlog.Infow("Stored the row formulas of the tables' rows", "tables", stored, "columns", columns, "batches", batches,
+		"failed", len(failed), "took", time.Since(started).Round(time.Millisecond).String())
+
+	return errors.Join(failed...)
+}
+
+func (a *App) publishStoredValuesRefreshed(ctx context.Context, workspaceID, tableID string, fields []string) {
+	a.publishStoredValuesRefreshedTo(ctx, workspaceID, tableID, fields, nil)
+}
+
+// publishStoredValuesRefreshedTo is publishStoredValuesRefreshed for only
+// onlyUsers, or everyone when it is nil.
+func (a *App) publishStoredValuesRefreshedTo(ctx context.Context, workspaceID, tableID string, fields []string, onlyUsers map[string]bool) {
+	a.footers.tableWritten(tableID)
+
+	a.publishProjectChange(ctx, projectChange{kind: "stored_values_refreshed", workspaceID: workspaceID, tableID: tableID,
+		data: map[string]any{"fields": fields}, onlyUsers: onlyUsers})
+}
+
+// readers lists name and the calculations that read it, directly or
+// through other calculations.
+func (c *tableCalculations) readers(name string) []string {
+	names := []string{name}
+	for grew := true; grew; {
+		grew = false
+		for _, f := range c.calcs {
+			if slices.Contains(names, f.name) {
+				continue
+			}
+
+			if slices.ContainsFunc(names, func(n string) bool { return referencesField(f.spec, n) }) {
+				names = append(names, f.name)
+				grew = true
+			}
+		}
+	}
+
+	return names
+}
+
+// setFieldsReading lists the fields a table's set-field rules set from any
+// of names.
+func (a *App) setFieldsReading(ctx context.Context, tableID string, names []string) []string {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules to store its dates again", "table_id", tableID, "error", err)
+		return nil
+	}
+
+	var set []string
+	for _, r := range rules {
+		if r.TableID != tableID {
+			continue
+		}
+
+		for _, f := range r.Rules.SetFields {
+			spec, ok := parseAppFormula(f.Formula)
+			if ok && slices.ContainsFunc(names, func(n string) bool { return referencesField(spec, n) }) {
+				set = append(set, f.Field)
+			}
+		}
+	}
+
+	return set
+}

@@ -25,6 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :can-edit-fields="canEditFields"
                 :can-manage-fields="canManageFields"
                 :read-only-fields="readOnlyFields"
+                :view-id="selectedView?.id ?? null"
                 @reorder="onHeaderDrop"
                 @resize-start="startResize"
                 @open-menu="(event, header) => toggleItemMenuPopover(event, header, 'field')"
@@ -69,7 +70,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                       }
                                     : { width: '0px', display: 'none' }
                             "
-                            @contextmenu.prevent="toggleItemMenuPopover($event, item, 'item')"
+                            @contextmenu.prevent="openCellMenu($event, item, colIndex)"
                         >
                             <div
                                 v-if="header.visible"
@@ -103,6 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 <div
                                     v-if="getHeaderType(colIndex).header_type === 'TINYINT'"
                                     class="text-left alignLeft flex items-center"
+                                    data-cell-editor
                                 >
                                     <input
                                         type="checkbox"
@@ -121,6 +123,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         )
                                     "
                                     class="w-full h-full"
+                                    data-cell-editor
                                 >
                                     <StatusTypeMenu
                                         :value="item[header.name] || ''"
@@ -695,6 +698,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     v-else-if="
                                         ['color'].includes(getHeaderType(colIndex).header_name)
                                     "
+                                    data-cell-editor
                                 >
                                     <input
                                         type="color"
@@ -715,6 +719,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         getHeaderType(colIndex).linked_id == ''
                                     "
                                     style="width: 100%"
+                                    data-cell-editor
                                 >
                                     <button
                                         type="button"
@@ -722,7 +727,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         :title="t('projects.grid_view.pick_a_date')"
                                         @click.stop="openDatePicker($event, item, colIndex, header)"
                                     >
+                                        <LockClosedIcon
+                                            v-if="showsDateLock(item, header)"
+                                            class="h-3 w-3 flex-none text-red-400"
+                                            data-read-only-date
+                                            aria-hidden="true"
+                                        />
                                         <CalendarIcon
+                                            v-else-if="!isReadOnlyHeader(header)"
                                             class="h-4 w-4 flex-none text-gray-400"
                                             aria-hidden="true"
                                         />
@@ -777,6 +789,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     <div
                                         v-else-if="getHeaderType(colIndex).header_usage === 'date'"
                                         class="w-full min-w-0"
+                                        data-cell-editor
                                     >
                                         <button
                                             type="button"
@@ -786,7 +799,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                 openDatePicker($event, item, colIndex, header)
                                             "
                                         >
+                                            <LockClosedIcon
+                                                v-if="showsDateLock(item, header)"
+                                                class="h-3 w-3 flex-none text-red-400"
+                                                data-read-only-date
+                                                aria-hidden="true"
+                                            />
                                             <CalendarIcon
+                                                v-else-if="!isReadOnlyHeader(header)"
                                                 class="h-4 w-4 flex-none text-gray-400"
                                                 aria-hidden="true"
                                             />
@@ -989,12 +1009,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         class="text-xs text-gray-600 truncate"
                                         style="padding-left: 6px"
                                     >
-                                        {{
-                                            formatCellValue(
-                                                columnTotal(getHeaderType(colIndex), tableData),
-                                                withShownDecimals(getHeaderType(colIndex)),
-                                            )
-                                        }}
+                                        {{ footerTotal(getHeaderType(colIndex)) }}
                                     </span>
                                 </template>
                             </div>
@@ -1085,6 +1100,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :visible="itemPopoverVisible && parentComp === 'item'"
             :anchor="itemPopoverAnchor"
             :task="activePopoverItem"
+            :edit="cellMenuEdit"
             @close="
                 itemPopoverVisible = false;
                 activePopoverItem = null;
@@ -1095,6 +1111,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :visible="itemPopoverVisible && parentComp === 'field'"
             :anchor="itemPopoverAnchor"
             :field="activePopoverItem"
+            :view-id="selectedView?.id ?? null"
             @close="
                 itemPopoverVisible = false;
                 activePopoverItem = null;
@@ -1143,6 +1160,7 @@ import {
     toRaw,
     reactive,
     watch,
+    shallowRef,
     watchEffect,
 } from "vue";
 import {
@@ -1180,6 +1198,7 @@ import FilesCell from "@/components/Projects/Grid/FilesCell.vue";
 import { useTaskFiles } from "@/composables/projects/useTaskFiles";
 import {
     amountColumns,
+    lookupsOfDecimals,
     calculateRowValueForRow,
     formatCellValue,
     isComputedCalculations,
@@ -1211,6 +1230,7 @@ import { useColumnResize } from "@/composables/projects/useColumnResize";
 import { useProgressiveRender } from "@/composables/useProgressiveRender";
 import { useLatestRequest } from "@/composables/useLatestRequest";
 import { flattenTaskTree } from "@/utils/projects/tree";
+import { linesDeletedNote, withLinesNote } from "@/utils/projects/linesDeletedNote";
 import { PRESET_LABELS } from "@/composables/projects/useTaskReportFilters";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import { getStatusDisplayName, getStatusStyle } from "@/utils/projects/cells";
@@ -1229,7 +1249,7 @@ const showConfirm = ref(false);
 const deleteTitle = ref("");
 const deleteMessage = ref("");
 const deleteID = ref(null);
-const openDeleteConfirm = (itemId) => {
+const openDeleteConfirm = async (itemId) => {
     deleteID.value = itemId;
     deleteTitle.value = t.value("projects.grid_view.delete_confirmantion");
     const hasSubtasks = tableData.value.some(
@@ -1238,9 +1258,15 @@ const openDeleteConfirm = (itemId) => {
             String(row.id) !== String(itemId),
     );
 
-    deleteMessage.value = hasSubtasks
+    const message = hasSubtasks
         ? t.value("projects.popover_menu.delete_message_item_with_subtasks")
         : t.value("projects.grid_view.delete_confirmation_description");
+    const tableId = props.isDialog ? dialogTableID.value : route.params.tid;
+
+    deleteMessage.value = withLinesNote(
+        message,
+        await linesDeletedNote(route.params.id, tableId, [itemId]),
+    );
     showConfirm.value = true;
 };
 
@@ -1434,6 +1460,8 @@ const props = defineProps({
     dialogViewId: String, // view id for fetchPage in dialog mode
     dialogTableId: String, // table id for fetchPage in dialog mode (matches loadData's props.tableId)
     dialogSelectedIds: { type: Array, default: () => [] },
+    // Name text the dialog's rows are searched by on the server.
+    dialogSearch: { type: String, default: "" },
 });
 
 const loaded = computed({
@@ -1461,6 +1489,7 @@ const {
     toggle: toggleDatePickerPopover,
 } = useDatePickerPopover({
     canOpen: (_item, colIndex) => canEditCell(tableHeaders.value[colIndex]),
+    isReadOnly: (_item, colIndex) => isReadOnlyHeader(tableHeaders.value[colIndex]),
     onOpen: (item) => bumpRowEdit(item.id),
 });
 
@@ -1557,6 +1586,9 @@ const canEditRow = computed(() => {
 const readOnlyFields = ref(new Set());
 const isReadOnlyHeader = (header) => !!header?.read_only || readOnlyFields.value.has(header?.name);
 const canEditCell = (header) => canEditRow.value && !isReadOnlyHeader(header);
+// A locked row's field shows its lock before the value, so a kept date shows no second one.
+const showsDateLock = (item, header) =>
+    isReadOnlyHeader(header) && !item?.locked_fields?.includes(header?.name);
 const canCreateRow = computed(() => {
     if (props.isSingleSelect) return canManageOptions.value;
 
@@ -2116,6 +2148,54 @@ const renameTask = (colIndex, item, event) => {
 
 onBeforeUnmount(() => clearTimeout(nameClickTimer));
 
+// The menu of a cell edits that cell as a click on it would; the name cell
+// is renamed in place.
+const menuCell = shallowRef(null);
+
+const openCellMenu = (event, item, colIndex) => {
+    menuCell.value = { colIndex, element: event.currentTarget };
+    toggleItemMenuPopover(event, item, "item");
+};
+
+// A checkbox, status, colour or date opens from a control of its own.
+const ownCellControl = (cell) => cell?.querySelector("[data-cell-editor] :is(input, button)");
+
+const cellMenuEdit = computed(() => {
+    const item = activePopoverItem.value;
+
+    if (!item || !menuCell.value || parentComp.value !== "item") return null;
+
+    const { colIndex, element } = menuCell.value;
+    const name = tableHeaders.value[colIndex]?.name === "name";
+    const control = ownCellControl(element);
+
+    if (!control && !cellEditorOpener(colIndex, item, { name })) {
+        return { disabled: true, title: t.value("projects.grid_view.no_cell_editor") };
+    }
+
+    return { action: () => editCellFromMenu(colIndex, item, element, control) };
+});
+
+const editCellFromMenu = (colIndex, item, element, control) => {
+    const header = tableHeaders.value[colIndex];
+    const at = { currentTarget: element };
+
+    if (!control) {
+        startCellEdit(colIndex, item, { name: header?.name === "name" }, at);
+
+        return;
+    }
+
+    // A disabled control hears no click, so the reason is given here.
+    if (control.disabled) {
+        explainReadOnly(header, at);
+
+        return;
+    }
+
+    control.click();
+};
+
 // A click on a field the user may only read says so where it was made.
 const explainReadOnly = (header, event) => {
     if (isReadOnlyHeader(header) && event?.currentTarget instanceof Element) {
@@ -2456,6 +2536,18 @@ const saveValue = async (colIndex, item, event, opts = {}) => {
             useAlertStore().showError(message);
         }
 
+        // A field the role may not change, or a document that is closed,
+        // refuses any value, so leaving its editor open would show the refused
+        // value as if it were saved. Any other failure keeps what was typed,
+        // to try again.
+        if (
+            ["workspace.field_not_editable", "workspace.document_closed"].includes(
+                error?.response?.data?.id,
+            )
+        ) {
+            resetEditState();
+        }
+
         return false;
     }
 };
@@ -2667,8 +2759,61 @@ const countLoad = useLatestRequest();
 
 let countedRequest = null;
 
+// The footer totals a column over every row the filter shows, which the server
+// works out; a column it leaves out, and the dialog, total the loaded page.
+const footerLoad = useLatestRequest();
+const serverTotals = ref(null);
+let settledTotalsKey = "";
+
+async function loadFooter(request, { keepShown = false } = {}) {
+    const req = footerLoad.start();
+
+    if (!keepShown) serverTotals.value = null;
+
+    try {
+        const { data } = await workspaceService.getFilteredTableData(
+            { ...request, footer_only: true },
+            req.signal,
+        );
+
+        if (!req.isCurrent()) return;
+        serverTotals.value = data?.totals || {};
+    } catch {
+        if (req.isCurrent()) serverTotals.value = {};
+    }
+}
+
+// Sorting or moving to a row's page orders the same rows, so their totals stay.
+// The request is kept as text, as the sort it holds changes in place.
+let footerRequest = "";
+let footerRows = "";
+const rowsOf = (request) =>
+    JSON.stringify({ ...request, filters: { ...request.filters, page: 0, sort: [] } });
+
+let footerTimer = null;
+
+// The changes of one edit, from this tab and the others, come in a burst: the
+// footer is asked for once after it.
+function scheduleFooter() {
+    clearTimeout(footerTimer);
+    footerTimer = setTimeout(
+        () => loadFooter(countedRequest, { keepShown: true }),
+        RECOUNT_DELAY_MS,
+    );
+}
+
 async function loadCount(request, { keepShown = false } = {}) {
     const req = countLoad.start();
+
+    const sent = JSON.stringify(request);
+    const reordered = footerRequest !== sent && footerRows === rowsOf(request);
+
+    footerRequest = sent;
+    footerRows = rowsOf(request);
+    if (keepShown || !(reordered && serverTotals.value)) {
+        clearTimeout(footerTimer);
+        loadFooter(request, { keepShown });
+    }
 
     countedRequest = request;
     if (!keepShown) {
@@ -2703,7 +2848,9 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
     isLoading.value = true;
     try {
         const groups = props.isDialog ? [] : toRaw(defaultGroupFilter.value) || [];
-        const flatFilters = props.isDialog ? [] : toRaw(defaultFlatFilter.value) || [];
+        const flatFilters = props.isDialog
+            ? dialogSearchFilters()
+            : toRaw(defaultFlatFilter.value) || [];
         const workspaceId = props.isDialog
             ? props.dialogWorkspaceId || route.params.id
             : route.params.id;
@@ -2760,18 +2907,22 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
             : workspaces.value.find((t) => t.id === route.params.tid)?.headers || [];
 
         if (effectiveHeaders.length > 0 && base.length > 0) {
-            tableData.value = base.map((item) => normalizeTaskRow(item, effectiveHeaders));
+            const rows = base.map((item) => normalizeTaskRow(item, effectiveHeaders));
+
             if (props.isDialog) {
                 const selected = new Set(props.dialogSelectedIds);
 
-                tableData.value.forEach((row) => (row.itemSelected = selected.has(String(row.id))));
+                rows.forEach((row) => (row.itemSelected = selected.has(String(row.id))));
             }
 
+            tableData.value = rows;
+
             ensurePageUsers(tableData.value, effectiveHeaders);
-        } else if (!props.isDialog) {
+        } else if (!props.isDialog || props.dialogSearch.trim()) {
             tableData.value = [];
         }
 
+        settledTotalsKey = pageTotalsKey.value;
         startRender();
         if (awaitingFilterLoad.value) {
             awaitingFilterLoad.value = false;
@@ -2788,6 +2939,21 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
         if (req.isCurrent()) isLoading.value = false;
     }
 };
+
+function dialogSearchFilters() {
+    const text = props.dialogSearch.trim();
+
+    return text
+        ? [{ field: "name", operator: "contains", value: text, operatorBetween: "AND" }]
+        : [];
+}
+
+watch(
+    () => props.dialogSearch,
+    () => {
+        if (props.isDialog) fetchPage(1);
+    },
+);
 
 // Loads the users a page names, so its user cells show names and photos.
 function ensurePageUsers(rows, headers) {
@@ -3012,11 +3178,42 @@ const checkIfTaskShouldBeVisible = (taskId) =>
     matchesShownFilter(route.params.id, route.params.tid, taskId);
 
 const amountColumnKeys = computed(() => amountColumns(tableHeaders.value));
+const decimalLookupKeys = computed(() =>
+    lookupsOfDecimals(tableHeaders.value, workspaceTables.value),
+);
 
 const withShownDecimals = (header) =>
-    header?.header_usage === "decimal" || amountColumnKeys.value.has(headerKey(header))
+    header?.header_usage === "decimal" ||
+    amountColumnKeys.value.has(headerKey(header)) ||
+    decimalLookupKeys.value.has(headerKey(header))
         ? { ...header, decimals: 2 }
         : header;
+
+const pageTotalsKey = computed(() =>
+    props.isDialog
+        ? ""
+        : JSON.stringify(
+              tableHeaders.value
+                  .filter((h) => h.header_usage === "calculations")
+                  .map((h) =>
+                      columnTotal(withShownDecimals(h), tableData.value, tableHeaders.value),
+                  ),
+          ),
+);
+
+const footerTotal = (header) => {
+    const shown = withShownDecimals(header);
+    const served = serverTotals.value;
+
+    if (served && headerKey(header) in served)
+        return formatCellValue(served[headerKey(header)], shown);
+
+    // Until the server answers, a table longer than the page shows no total
+    // rather than the page's.
+    if (!props.isDialog && !served && (totalRows.value ?? 0) > itemsPerPage) return "…";
+
+    return formatCellValue(columnTotal(shown, tableData.value, tableHeaders.value), shown);
+};
 
 const getCellDisplayValue = (header, row) => {
     const usage = (header?.header_usage || "").toLowerCase();
@@ -3097,6 +3294,10 @@ function addFieldColumn(newFieldData) {
         ...item,
         [newFieldData.name]: column.empty(),
     }));
+
+    // Linked rows are worked out by the server, so the page and its footer are
+    // read again instead of waiting for a reload to fill the column.
+    if (newFieldData.formula?.type === "rollup") fetchPage(currentPage.value);
 }
 
 function patchHeader(name, patch) {
@@ -3111,6 +3312,8 @@ function patchHeader(name, patch) {
     if (patch.single_link !== undefined) {
         fetchPage(currentPage.value, { reuseCount: true });
     }
+
+    if (patch.formula?.type === "rollup") fetchPage(currentPage.value);
 }
 
 function handleEditField(field) {
@@ -3403,6 +3606,15 @@ watch(
 const RECOUNT_DELAY_MS = 300;
 let recountTimer = null;
 
+// A cell edited on the page changes its totals, so they are asked for again.
+watch(pageTotalsKey, (key) => {
+    if (props.isDialog || !countedRequest || key === settledTotalsKey) return;
+    settledTotalsKey = key;
+    scheduleFooter();
+});
+
+onBeforeUnmount(() => clearTimeout(footerTimer));
+
 watch(
     () => workspaceStore.getGridCountToken,
     () => {
@@ -3464,8 +3676,9 @@ watch(
 
         if (!rows.length) return;
         expandAllParentsForDialog(rows);
-        // Sync count: prefer backend total prop, fall back to row count
-        totalRows.value = props.totalCount || rows.length;
+        // Sync count: prefer backend total prop, fall back to row count. A
+        // search is counted by the server.
+        if (!props.dialogSearch.trim()) totalRows.value = props.totalCount || rows.length;
         // On first mount in dialog mode, watch(tableData) doesn't fire (no change from
         // initial value), so renderedCount stays at RENDER_BATCH. Force it to cover all rows.
         renderedCount.value = Math.max(renderedCount.value, visibleData.value.length);

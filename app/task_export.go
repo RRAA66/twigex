@@ -94,10 +94,7 @@ func (a *App) PrepareTaskExport(ctx context.Context, workspaceIDs []string, user
 	export := a.newTaskExport(user, timezone, clock)
 	// One order runs on every table in the report, so only the columns every
 	// task table has can be sorted on.
-	export.orderSQL = buildSortSQL(filters.Sort, func(name string) bool { return taskReportSortable[name] })
-	if export.orderSQL == buildSortSQL(nil, nil) {
-		export.orderSQL = "ORDER BY main.due_date IS NULL, main.due_date, main.created_at, main.id"
-	}
+	export.orderSQL = buildSortSQL(filters.Sort, func(name string) bool { return taskReportSortable[name] }, nil, nil, nil)
 
 	seen := map[string]bool{}
 	for _, c := range taskReportColumns {
@@ -148,7 +145,7 @@ func (a *App) PrepareTaskExport(ctx context.Context, workspaceIDs []string, user
 
 		for _, h := range list {
 			et.headers[h.Name] = h
-			if seen[h.Name] || taskExportSkipped[h.Name] || h.HeaderUsage == "calculations" {
+			if seen[h.Name] || taskExportSkipped[h.Name] {
 				continue
 			}
 
@@ -280,6 +277,7 @@ type exportLookups struct {
 }
 
 func (e *TaskExport) writeChunk(ctx context.Context, out *csv.Writer, t taskExportTable, rows []map[string]interface{}) error {
+	e.a.withCalculatedValues(withEveryRollupRow(ctx), t.table.ID, t.list, rows)
 	e.a.hydrateLinkedAndSingleSelect(ctx, rows, t.list)
 	lookups, err := e.lookups(ctx, t, rows)
 	if err != nil {

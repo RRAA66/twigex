@@ -5,10 +5,13 @@ package model
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -286,6 +289,10 @@ type TaskComment struct {
 	Content      string `json:"content"`
 	CreatedAt    int64  `json:"created_at"`
 	ActivityType string `json:"activity_type"`
+	// Changes is set for a change to a document's row.
+	Changes *RowChanges `json:"changes,omitempty"`
+	// Document names the document an amendment was made from or into.
+	Document string `json:"document,omitempty"`
 }
 
 type WorkspaceFolder struct {
@@ -326,6 +333,16 @@ type WorkspaceHeaders struct {
 	StatusType         string          `json:"status_type,omitempty"`
 	// ReadOnly marks a field the user's role lets them see but not change.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// Rollup is how a rollup field is worked out in SQL for the user asking,
+	// so it can be sorted and filtered by; it never leaves the server. An
+	// empty one, on a rollup or a calculation over one, is neither.
+	Rollup *RollupSQL `json:"-"`
+	// Typed marks a calculated field whose number the table also holds in a
+	// typed column, which a number filter compares; it never leaves the
+	// server.
+	Typed bool `json:"-"`
+	// RollupResult is what a rollup gives: "number", "date" or "text".
+	RollupResult string `json:"rollup_result,omitempty"`
 }
 
 type WorkspaceView struct {
@@ -439,6 +456,12 @@ func (m *TableHeaderMeta) DescribeFormField(tableID string, f *WorkspaceFormFiel
 	return true
 }
 
+// SystemFieldNames are the built-in columns every task table has, in name
+// order.
+func SystemFieldNames() []string {
+	return slices.Sorted(maps.Keys(systemFields))
+}
+
 func SystemFieldData(tableID, fieldName string) *WorkspaceFieldData {
 	meta, ok := systemFields[fieldName]
 	if !ok {
@@ -471,6 +494,7 @@ type Filter struct {
 	OperatorBetween string   `json:"operatorBetween"`
 	Date            string   `json:"date,omitempty"`   //for Exact/Before/After
 	Date2           string   `json:"date2,omitempty"`  //for Between
+	Value2          string   `json:"value2,omitempty"` //upper end of a between on a number or day
 	Values          []string `json:"values,omitempty"` //for Select/MultipleSelect
 }
 
@@ -480,7 +504,8 @@ func (f *Filter) UnmarshalJSON(data []byte) error {
 	type plain Filter
 	var raw struct {
 		plain
-		Value json.RawMessage `json:"value"`
+		Value  json.RawMessage `json:"value"`
+		Value2 json.RawMessage `json:"value2"`
 	}
 
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -488,6 +513,17 @@ func (f *Filter) UnmarshalJSON(data []byte) error {
 	}
 
 	*f = Filter(raw.plain)
+
+	second := bytes.TrimSpace(raw.Value2)
+	switch {
+	case len(second) == 0 || bytes.Equal(second, []byte("null")):
+	case second[0] == '"':
+		if err := json.Unmarshal(second, &f.Value2); err != nil {
+			return err
+		}
+	default:
+		f.Value2 = string(second)
+	}
 
 	value := bytes.TrimSpace(raw.Value)
 	switch {
@@ -561,6 +597,9 @@ func (f FormulaSpec) IsValid() bool {
 	case "expression":
 		source := strings.TrimSpace(f.Source)
 		return source != "" && utf8.RuneCountInString(source) <= FormulaSourceMaxLength
+	case FormulaRollup:
+		_, ok := f.Rollup()
+		return ok
 	default:
 		return false
 	}
@@ -590,6 +629,13 @@ type WorkspaceAttachment struct {
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
 	DeletedAt   int64  `json:"deleted_at"`
+}
+
+// AttachmentCopier copies the file behind an attachment to the place of
+// another, and removes such a copy when what it was made for is not kept.
+type AttachmentCopier interface {
+	CopyAttachmentFile(ctx context.Context, from, to WorkspaceAttachment) error
+	RemoveAttachmentFile(ctx context.Context, attachment WorkspaceAttachment)
 }
 
 type SavedFilterInfo struct {
@@ -834,8 +880,84 @@ type FormSubmissionsPage struct {
 	PublicToken string                    `json:"public_token"`
 }
 
+type WorkspaceApp struct {
+	ID             string                `json:"id"`
+	WorkspaceID    string                `json:"workspace_id"`
+	Name           string                `json:"name"`
+	Description    string                `json:"description"`
+	CoverImage     string                `json:"cover_image"`
+	CoverPosition  int                   `json:"cover_position"`
+	Logo           string                `json:"logo"`
+	AccentColor    string                `json:"accent_color"`
+	PublicToken    string                `json:"public_token"`
+	Active         bool                  `json:"active"`
+	SuccessMessage *string               `json:"success_message"`
+	CreatedBy      string                `json:"created_by"`
+	CreatedAt      int64                 `json:"created_at"`
+	UpdatedAt      int64                 `json:"updated_at"`
+	Sections       []WorkspaceAppSection `json:"sections,omitempty"`
+	Members        []WorkspaceMember     `json:"members,omitempty"`
+	LinkTables     []FormLinkTable       `json:"link_tables,omitempty"`
+	// AccessIncomplete marks an app the viewer cannot submit because a part
+	// they may use depends on a part their roles keep from them.
+	AccessIncomplete bool `json:"access_incomplete,omitempty"`
+	// TableRules are the rules of the app's tables and of the tables marked
+	// as their lines.
+	TableRules []WorkspaceTableRules `json:"-"`
+}
+type TableFieldInfo struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+	FieldType   string `json:"field_type"`
+}
+type AggregationRule struct {
+	TargetField     string `json:"target_field"`
+	SourceSectionID string `json:"source_section_id"`
+	SourceField     string `json:"source_field"`
+	Op              string `json:"op"`
+}
+
+// WorkspaceAppSection is a part of an app on one table. Its NameFill*,
+// AggregationRules and AutoNumber* fields, and its fields' FetchFrom*, show
+// the rules of its table, which the app page previews; they are not stored.
+type WorkspaceAppSection struct {
+	ID                string                     `json:"id"`
+	AppID             string                     `json:"app_id"`
+	WorkspaceID       string                     `json:"workspace_id"`
+	TableID           string                     `json:"table_id"`
+	TableDisplayName  string                     `json:"table_display_name,omitempty"`
+	Name              string                     `json:"name"`
+	NameFillSectionID string                     `json:"name_fill_section_id,omitempty"`
+	NameFillField     string                     `json:"name_fill_field,omitempty"`
+	AggregationRules  []AggregationRule          `json:"aggregation_rules,omitempty"`
+	AutoNumberEnabled bool                       `json:"auto_number_enabled,omitempty"`
+	AutoNumberField   string                     `json:"auto_number_field,omitempty"`
+	AutoNumberPrefix  string                     `json:"auto_number_prefix,omitempty"`
+	AutoNumberPadding int                        `json:"auto_number_padding,omitempty"`
+	DisplayMode       string                     `json:"display_mode,omitempty"`
+	SectionType       string                     `json:"section_type"`
+	SortOrder         int                        `json:"sort_order"`
+	AllowCreate       bool                       `json:"allow_create"`
+	AllowEdit         bool                       `json:"allow_edit"`
+	Columns           int                        `json:"columns"`
+	CreatedAt         int64                      `json:"created_at"`
+	HasSubmissions    bool                       `json:"has_submissions"`
+	Fields            []WorkspaceAppSectionField `json:"fields,omitempty"`
+	// NewRowStatuses are the statuses the viewer may give a row the section
+	// adds; nil when their role does not limit status moves.
+	NewRowStatuses *[]string `json:"new_row_statuses,omitempty"`
+	// LinesOfTableID and LinesLinkField are set when the section's table
+	// holds the lines of that table, through that link field.
+	LinesOfTableID string `json:"lines_of_table_id,omitempty"`
+	LinesLinkField string `json:"lines_link_field,omitempty"`
+}
 type WorkspaceAppSectionField struct {
-	HeaderName string `json:"header_name"`
+	HeaderName string      `json:"header_name"`
+	FieldType  string      `json:"field_type"`
+	Formula    interface{} `json:"formula,omitempty"`
+	// SetFormula is the formula the table's rules set the field from, which
+	// the app previews; it is not stored.
+	SetFormula *FormulaSpec `json:"set_formula,omitempty"`
 }
 type AppVisibilityRule struct {
 	TriggerField string                `json:"trigger_field,omitempty"`
@@ -848,4 +970,13 @@ type VisibilityCondition struct {
 	TriggerField string `json:"trigger_field"`
 	Operator     string `json:"operator"`
 	Value        string `json:"value,omitempty"`
+}
+type WorkspaceAppSession struct {
+	ID            string          `json:"id"`
+	AppID         string          `json:"app_id"`
+	SubmittedBy   string          `json:"submitted_by"`
+	SubmittedAt   int64           `json:"submitted_at"`
+	SubmitterInfo json.RawMessage `json:"submitter_info,omitempty"`
+	// Title is the Name of the session's main record, when the reader sees it.
+	Title string `json:"title,omitempty"`
 }

@@ -123,6 +123,15 @@ var dateFunctions = map[string]bool{
 	"DATEADD": true, "WORKDAY": true, "NETWORKDAYS": true,
 }
 
+// dateFormulaValue works a date function out in the server's timezone, as an
+// Advanced calculation is. It is a number or a date, or "" where an argument
+// is not a date.
+func dateFormulaValue(spec appFormula, answers map[string]interface{}) interface{} {
+	args, _ := formulaArgs(spec, answers)
+
+	return dateCalc{loc: time.Local, now: time.Now()}.value(strings.ToUpper(spec.Name), args)
+}
+
 func appExpression(source string, fields []model.WorkspaceAppSectionField, answers map[string]interface{}) (string, bool) {
 	result, ok := appExpressionValue(source, fields, answers)
 	if !ok {

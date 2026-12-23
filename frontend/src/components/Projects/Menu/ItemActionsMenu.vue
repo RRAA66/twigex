@@ -58,6 +58,7 @@ import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/vue";
 import {
     EllipsisHorizontalIcon,
     FolderArrowDownIcon,
+    ListBulletIcon,
     PencilSquareIcon,
     TrashIcon,
 } from "@heroicons/vue/20/solid";
@@ -68,9 +69,10 @@ const props = defineProps({
     item: { type: Object, required: true },
     canEdit: { type: Boolean, default: false },
     canDelete: { type: Boolean, default: false },
+    canSetRules: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["move", "edit", "delete"]);
+const emit = defineEmits(["move", "edit", "rules", "delete"]);
 
 const button = ref(null);
 const { floating, floatingStyles } = useAnchoredPopup({ placement: "bottom-end", anchor: button });
@@ -85,6 +87,9 @@ const actions = computed(() => [
               },
               { key: "edit", label: t.value("common.button.edit"), icon: PencilSquareIcon },
           ]
+        : []),
+    ...(props.canSetRules
+        ? [{ key: "rules", label: t.value("projects.table_rules.menu"), icon: ListBulletIcon }]
         : []),
     ...(props.canDelete
         ? [{ key: "delete", label: t.value("common.button.delete"), icon: TrashIcon }]

@@ -1,0 +1,56 @@
+[
+    {
+        "name": "a date plus payment days",
+        "source": "IF([invoice_date] = \"\", \"\", [invoice_date] + [payment_days])",
+        "fields": { "invoice_date": "2026-10-01", "payment_days": "14" },
+        "want": "2026-10-15"
+    },
+    {
+        "name": "no date gives no day",
+        "source": "IF([invoice_date] = \"\", \"\", [invoice_date] + [payment_days])",
+        "fields": { "invoice_date": null, "payment_days": "14" },
+        "want": ""
+    },
+    {
+        "name": "days over the spring clock change",
+        "source": "[invoice_date] + [payment_days]",
+        "fields": { "invoice_date": "2026-03-20", "payment_days": "10" },
+        "want": "2026-03-30"
+    },
+    {
+        "name": "a date field as it is",
+        "source": "[invoice_date]",
+        "fields": { "invoice_date": "2026-02-28" },
+        "want": "2026-02-28"
+    },
+    {
+        "name": "half a day is still that day",
+        "source": "[invoice_date] + 0.5",
+        "fields": { "invoice_date": "2026-02-28" },
+        "want": "2026-02-28"
+    },
+    {
+        "name": "a date function",
+        "source": "DATE(2026, 12, 31)",
+        "fields": {},
+        "want": "2026-12-31"
+    },
+    {
+        "name": "a number is no day",
+        "source": "[payment_days]",
+        "fields": { "payment_days": "14" },
+        "want": ""
+    },
+    {
+        "name": "text is no day",
+        "source": "\"soon\"",
+        "fields": {},
+        "want": ""
+    },
+    {
+        "name": "an error is no day",
+        "source": "[invoice_date] + \"x\"",
+        "fields": { "invoice_date": "2026-02-28" },
+        "want": ""
+    }
+]

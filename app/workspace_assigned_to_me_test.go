@@ -172,6 +172,10 @@ func (f *fakeAssignedTwoTablesStore) CountTasksAcrossTables(ctx context.Context,
 
 func (f *fakeAssignedTwoTablesStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
 
+func (f *fakeAssignedTwoTablesStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return nil, nil
+}
+
 // assignedAccess hides t-hr, shows of t-a only the tasks the user created,
 // and hides t-a's status.
 type assignedAccess struct{ openAccess }

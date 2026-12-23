@@ -1748,6 +1748,22 @@
     "translation": "Nie udało się zaktualizować nazwy wyświetlanej. Spróbuj ponownie."
   },
   {
+    "id": "workspace.filter_operator_invalid",
+    "translation": "Pola \"{{.Field}}\" nie można filtrować operatorem \"{{.Operator}}\"."
+  },
+  {
+    "id": "workspace.filter_value_invalid",
+    "translation": "Wartość dla \"{{.Operator}}\" w polu \"{{.Field}}\" nie jest prawidłową liczbą ani datą."
+  },
+  {
+    "id": "workspace.task_link_value_invalid",
+    "translation": "Pole powiązania przyjmuje identyfikator powiązywanego rekordu, a nie inny tekst."
+  },
+  {
+    "id": "workspace.task_url_invalid",
+    "translation": "Pole strony internetowej przyjmuje adres internetowy, np. https://example.com."
+  },
+  {
     "id": "workspace.view_or_field_not_found",
     "translation": "Nie znaleziono widoku ani pola."
   },
@@ -1938,6 +1954,22 @@
   {
     "id": "workspace.field_formula_invalid",
     "translation": "Formuła jest niekompletna lub nieprawidłowa."
+  },
+  {
+    "id": "workspace.field_formula_ends_too_early",
+    "translation": "Formuła kończy się za wcześnie: czegoś brakuje"
+  },
+  {
+    "id": "workspace.field_formula_unknown_function",
+    "translation": "Nieznana funkcja \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.field_formula_unknown_field",
+    "translation": "Brak pola o nazwie \"{{.Name}}\""
+  },
+  {
+    "id": "workspace.rollup_sources_failed",
+    "translation": "Nie udało się wczytać danych, z których może korzystać kolumna powiązanych wierszy."
   },
   {
     "id": "workspace.task_page_retrieval_failed",
@@ -2408,8 +2440,24 @@
     "translation": "To pole jest zablokowane i nie można go edytować bezpośrednio."
   },
   {
+    "id": "workspace.lines_not_all_visible",
+    "translation": "Ten wiersz ma wiersze, których nie widzisz, więc nie możesz go usunąć."
+  },
+  {
     "id": "workspace.row_locked",
     "translation": "Ten wiersz ma zablokowane pola, więc nie można go usunąć."
+  },
+  {
+    "id": "workspace.line_parent_fixed",
+    "translation": "Ta pozycja należy do swojego dokumentu i nie można jej przenieść do innego ani zostawić bez niego. Usuń ją i dodaj do drugiego."
+  },
+  {
+    "id": "workspace.field_kept_by_rules",
+    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu, wartość z powiązanego rekordu lub data z formuły), nie można go wpisać."
+  },
+  {
+    "id": "workspace.form_field_kept_by_rules",
+    "translation": "To pole wypełniają reguły tabeli (suma, numer dokumentu, wartość z powiązanego rekordu lub data z formuły), więc nie można go dodać do formularza. Usuń je z formularza."
   },
   {
     "id": "workspace.name_field_required",
@@ -2418,6 +2466,94 @@
   {
     "id": "workspace.name_column_required",
     "translation": "Kolumna Nazwa jest wymagana i nie można jej ukryć ani usunąć."
+  },
+  {
+    "id": "workspace.field_used_by_rules",
+    "translation": "To pole jest używane przez reguły tabeli (pozycje, sumy, numer dokumentu, pobierane wartości lub formuła daty). Najpierw usuń je w \"Wiersze i reguły\" w menu tabeli."
+  },
+  {
+    "id": "workspace.row_changed",
+    "translation": "Ktoś w międzyczasie zmienił ten wiersz. Wczytaj go ponownie i spróbuj jeszcze raz."
+  },
+  {
+    "id": "workspace.document_closed",
+    "translation": "Ten dokument jest zatwierdzony lub anulowany, więc nie można zmienić ani jego, ani jego pozycji."
+  },
+  {
+    "id": "workspace.document_not_cancelled",
+    "translation": "Poprawić można tylko anulowany dokument."
+  },
+  {
+    "id": "workspace.document_state_move",
+    "translation": "Tego dokumentu nie można przenieść do tego stanu: zatwierdzić można tylko szkic, a anulować tylko zatwierdzony dokument."
+  },
+  {
+    "id": "workspace.not_a_document",
+    "translation": "Zatwierdzić lub anulować można tylko wiersz tabeli, która ma pozycje."
+  },
+  {
+    "id": "workspace.table_rules_failed",
+    "translation": "Nie udało się zapisać reguł tabeli. Spróbuj ponownie."
+  },
+  {
+    "id": "workspace.table_rules_invalid",
+    "translation": "Te reguły nie pasują do pól tabeli."
+  },
+  {
+    "id": "workspace.table_rules_not_lines",
+    "translation": "Reguły można ustawić tylko dla tabeli z pozycjami lub tabeli, której pozycje przechowuje inna tabela."
+  },
+  {
+    "id": "workspace.table_rules_two_on_field",
+    "translation": "Pole \"{{.field}}\" jest wypełniane przez dwie reguły. Zostaw jedną regułę na pole."
+  },
+  {
+    "id": "workspace.table_rules_number_field",
+    "translation": "Numeracja \"{{.field}}\": numeruj pole tekstowe, które nie jest obliczeniem."
+  },
+  {
+    "id": "workspace.table_rules_fetch_link",
+    "translation": "Pobierana wartość \"{{.field}}\": pobieraj przez powiązanie wybierające jeden rekord, a nie listę rozwijaną ani powiązanie z wieloma rekordami."
+  },
+  {
+    "id": "workspace.table_rules_fetch_col",
+    "translation": "Pobierana wartość \"{{.field}}\": weź wartość z pola tekstowego, liczbowego, daty, pola wyboru lub URL połączonej tabeli, a nie z powiązania, listy rozwijanej, pliku ani obliczenia."
+  },
+  {
+    "id": "workspace.table_rules_fetch_field",
+    "translation": "Pobierana wartość \"{{.field}}\": wypełnij pole tekstowe albo pole liczbowe, daty, wyboru lub URL tego samego typu co pobierana wartość."
+  },
+  {
+    "id": "workspace.table_rules_date_reads_itself",
+    "translation": "Data \"{{.field}}\": jej formuła nie może czytać daty, którą ustawia, ani daty, której formuła czyta ją."
+  },
+  {
+    "id": "workspace.table_rules_total_field",
+    "translation": "Suma \"{{.field}}\": wypełnij pole liczbowe, które nie jest obliczeniem, z pola liczbowego lub obliczenia pozycji."
+  },
+  {
+    "id": "workspace.table_rules_name_field",
+    "translation": "Nazwa z \"{{.field}}\": weź nazwę z pola tekstowego, liczbowego, daty lub listy rozwijanej albo z powiązania wybierającego jeden rekord."
+  },
+  {
+    "id": "workspace.lines_cycle",
+    "translation": "Te pozycje wróciłyby do tej tabeli przez inne tabele. Wybierz inną tabelę nadrzędną."
+  },
+  {
+    "id": "workspace.lines_too_deep",
+    "translation": "Pozycje mogą być zagnieżdżone najwyżej 4 tabele w głąb."
+  },
+  {
+    "id": "workspace.table_used_by_rules",
+    "translation": "Tabela \"{{.table}}\" używa tej tabeli w swoich regułach (pole \"{{.field}}\"). Najpierw zmień je w \"Wiersze i reguły\"."
+  },
+  {
+    "id": "workspace.link_used_by_rules",
+    "translation": "Przez to powiązanie pobierana jest wartość lub nazwa tej tabeli, więc musi ono wybierać jeden rekord. Najpierw zmień reguły w \"Wiersze i reguły\"."
+  },
+  {
+    "id": "workspace.lines_convert_choose",
+    "translation": "Aplikacje różnią się w regule. Przed konwersją wybierz, która obowiązuje."
   },
   {
     "id": "workspace.field_update_failed",

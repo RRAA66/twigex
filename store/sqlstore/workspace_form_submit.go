@@ -74,14 +74,24 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 		return nil, err
 	}
 
-	if err := insertFormTaskTx(ctx, tx, tableName, task); err != nil {
+	if err := w.insertFormTaskTx(ctx, tx, tableName, task); err != nil {
+		return nil, err
+	}
+
+	doc := w.newDocSave()
+	doc.fetch = true
+	if err := doc.add(ctx, tx, tableID, task.ID, slices.Collect(maps.Keys(task.Values))...); err != nil {
 		return nil, err
 	}
 
 	for _, field := range slices.Sorted(maps.Keys(task.Links)) {
-		if _, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, task.ID, field, task.Links[field], nil); err != nil {
+		if _, err := w.changeTaskLinksTx(ctx, tx, workspaceID, tableID, task.ID, field, task.Links[field], nil, doc); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := doc.finishTx(ctx, tx); err != nil {
+		return nil, err
 	}
 
 	row, err := w.SelectTaskByIDTx(tx, tableName, task.ID)
@@ -112,6 +122,12 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 		return nil, err
 	}
 
+	if task.LocksRow {
+		if err := lockRowFields(ctx, tx, workspaceID, tableID, task.ID, task.LockedFields); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -119,7 +135,7 @@ func (w *workspaceRepository) CreateFormTask(ctx context.Context, workspaceID, t
 	return *row, nil
 }
 
-func insertFormTaskTx(ctx context.Context, tx *sql.Tx, tableName string, task model.FormTask) error {
+func (w *workspaceRepository) insertFormTaskTx(ctx context.Context, tx *sql.Tx, tableName string, task model.FormTask) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {
 		return err
@@ -138,7 +154,11 @@ func insertFormTaskTx(ctx context.Context, tx *sql.Tx, tableName string, task mo
 		args = append(args, task.Values[column])
 	}
 
-	_, err = tx.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(columns, ", ")+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+	err = w.totalsAroundTx(ctx, tx, tableName, []string{task.ID}, nil, func() error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(columns, ", ")+") VALUES ("+sqlPlaceholders(len(args))+")", args...)
+
+		return err
+	})
 
 	var mysqlErr *mysql.MySQLError
 	if errors.As(err, &mysqlErr) && slices.Contains(rejectedValueErrors, mysqlErr.Number) {

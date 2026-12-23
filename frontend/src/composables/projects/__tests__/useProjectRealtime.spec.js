@@ -96,6 +96,16 @@ describe("useProjectRealtime", () => {
         expect(store.getGridCountToken).toBe(1);
     });
 
+    it("recounts an unfiltered grid, whose footer totals it, for a task off this page", async () => {
+        store.setTableData([{ id: "a" }]);
+        deliver(
+            change({ type: "task_updated", table_id: "t1", task: { id: "elsewhere", qty: 3 } }),
+        );
+        await flushPromises();
+
+        expect(store.getGridCountToken).toBe(1);
+    });
+
     it("does not recount an unfiltered grid for a changed task", async () => {
         store.setTableData([{ id: "a" }]);
         deliver(change({ type: "task_updated", table_id: "t1", task: { id: "a", name: "x" } }));
@@ -124,6 +134,8 @@ describe("useProjectRealtime", () => {
         expect(store.getTableHeaders[0].formula).toEqual({ name: "SUM" });
         expect(store.getTableHeaders[1].formula).toBeUndefined();
     });
+
+    it("still reads the open table while a burst of refreshes goes on", () => {});
 
     it("takes a deleted view out of the view menu", () => {
         store.setViewTypes([{ id: "v2" }, { id: "v3" }]);

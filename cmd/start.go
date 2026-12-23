@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/signal"
@@ -61,6 +62,11 @@ func startServer(cmd *cobra.Command, args []string) {
 	a.CheckAgentProviders()
 
 	a.DoAppMigrations()
+
+	go a.BackfillLinePositionDates()
+	go a.StoreRowFormulasOnce()
+	go a.KeepTableTotals(context.Background())
+	go a.KeepTableSizes(context.Background())
 
 	a.RecordVersion()
 

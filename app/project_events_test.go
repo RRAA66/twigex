@@ -381,6 +381,11 @@ func TestDeletingAFieldPublishesItsIDNotAnyRows(t *testing.T) {
 
 type fakeFormulaStore struct{ perUserRoleStore }
 
+// The stored calculations read the header meta on a formula change.
+func (fakeFormulaStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{}, nil
+}
+
 func (fakeFormulaStore) UpdateFieldFormula(context.Context, string, string, string, *model.FormulaSpec) error {
 	return nil
 }

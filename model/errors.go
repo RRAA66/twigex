@@ -24,6 +24,13 @@ func NewAppError(id string, status int) *AppError {
 	}
 }
 
+func NewAppErrorWithParams(id string, status int, params map[string]any) *AppError {
+	e := NewAppError(id, status)
+	e.Values = params
+
+	return e
+}
+
 func NewAppErrorRaw(id string, status int) *AppError {
 	return &AppError{
 		ID:      id,

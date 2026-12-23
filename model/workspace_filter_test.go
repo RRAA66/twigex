@@ -44,3 +44,23 @@ func TestFilterReadsAListValueAsValues(t *testing.T) {
 		t.Errorf("grouped filter values = %v, want [s1]", got)
 	}
 }
+
+func TestFilterReadsTheSecondValueOfBetweenAsTextOrNumber(t *testing.T) {
+	for _, tc := range []struct{ name, json, want string }{
+		{"text", `{"field":"a","operator":"between","value":"1","value2":"9.5"}`, "9.5"},
+		{"number", `{"field":"a","operator":"between","value":1,"value2":9.5}`, "9.5"},
+		{"null", `{"field":"a","operator":"between","value":1,"value2":null}`, ""},
+		{"missing", `{"field":"a","operator":"between","value":1}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var f Filter
+			if err := json.Unmarshal([]byte(tc.json), &f); err != nil {
+				t.Fatal(err)
+			}
+
+			if f.Value2 != tc.want {
+				t.Errorf("Value2 = %q, want %q", f.Value2, tc.want)
+			}
+		})
+	}
+}

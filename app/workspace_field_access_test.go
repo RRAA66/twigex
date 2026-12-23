@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
@@ -98,8 +99,55 @@ func TestKanbanGroupedByAHiddenFieldIsRefused(t *testing.T) {
 	}
 }
 
+type filterProbeStore struct {
+	*fakeAssignedOnlyStore
+	filtered []string
+	sortSQL  string
+}
+
+func (f *filterProbeStore) BuildFilterSQLInline(filters model.FilterPayload, _ []model.WorkspaceHeaders, _ *time.Location, _ map[string]string) model.SQLFilter {
+	for _, c := range filters.FlatFilters {
+		f.filtered = append(f.filtered, c.Field)
+	}
+	return model.SQLFilter{SQL: "1 = 1"}
+}
+
+func (f *filterProbeStore) TaskOrParentMatches(context.Context, string, string, model.SQLFilter) (bool, error) {
+	return true, nil
+}
+
+func (f *filterProbeStore) GetBranchPosition(_ context.Context, _, _ string, _, _ model.SQLFilter, sortSQL string) (int, error) {
+	f.sortSQL = sortSQL
+	return 1, nil
+}
+
 // Whether a task is shown, or where it falls, under a filter or sort on a
 // field the user may not see would tell them the field's value.
+func TestTaskLookupsIgnoreHiddenFields(t *testing.T) {
+	anna := model.User{ID: "anna", Role: model.SystemUserRoleId}
+	a, ws := assignedOnlyApp(nil)
+	probe := &filterProbeStore{fakeAssignedOnlyStore: ws}
+	a.Store.Workspace = probe
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+	filters := model.FilterPayload{
+		Timezone:    "UTC",
+		FlatFilters: []model.Filter{{Field: "cost", Operator: "is", Value: "5"}},
+		Sort:        []model.SortParam{{Field: "cost"}},
+	}
+
+	if _, appErr := a.TaskShownByFilter(context.Background(), "ws-a", "t-mine", "own", filters, anna); appErr != nil {
+		t.Fatalf("TaskShownByFilter: %v", appErr)
+	}
+	if _, appErr := a.GetTaskPageNumber(context.Background(), "ws-a", "t-mine", "own", 50, filters, anna); appErr != nil {
+		t.Fatalf("GetTaskPageNumber: %v", appErr)
+	}
+	if len(probe.filtered) != 0 {
+		t.Errorf("filtered on %v, want the hidden field left out", probe.filtered)
+	}
+	if strings.Contains(probe.sortSQL, "cost") {
+		t.Errorf("sorted by %q, want the hidden field left out", probe.sortSQL)
+	}
+}
 
 type statusMoveRoles struct {
 	openAccess
@@ -186,6 +234,10 @@ func (h *hiddenRowStore) savedRow() *map[string]interface{} {
 	return &map[string]interface{}{"id": "task-1", "name": "Task", "cost": "900"}
 }
 
+func (h *hiddenRowStore) UpdateTaskTx(_ context.Context, _, _, _, _, _ string, _ interface{}, _, _, _ bool, _ model.RowWriteGuard, _ string) (*map[string]interface{}, error) {
+	return h.savedRow(), nil
+}
+
 func (h *hiddenRowStore) CreateTask(_ context.Context, _, _, _, _, _, _ string, _ int64, _ map[string]any) (*map[string]interface{}, error) {
 	return h.savedRow(), nil
 }
@@ -197,6 +249,31 @@ func (h *hiddenRowStore) SyncTaskKanban(context.Context, string, string, string,
 func (h *hiddenRowStore) GetMainViewByTableID(string, string) (string, error) { return "view-1", nil }
 
 func (h *hiddenRowStore) GetMembers(string) ([]model.WorkspaceMember, error) { return nil, nil }
+
+func TestTaskWritesLeaveHiddenValuesOutOfTheAnswer(t *testing.T) {
+	a, ws := taskWriteApp()
+	a.Store.Workspace = &hiddenRowStore{fakeTaskWriteStore: ws}
+	a.Store.Activity = &fakeFormActivityStore{}
+	a.Store.User = &fakeFormUserStore{}
+	a.WorkspaceRoles = fieldAccessRoles{restricted: map[string]string{"cost": "hidden"}}
+	ctx := context.Background()
+
+	updated, appErr := a.UpdateWorkspaceTask(ctx, "ws", "t-a", "task-1", "name", "Renamed", workspaceAdmin, "", false)
+	if appErr != nil {
+		t.Fatalf("UpdateWorkspaceTask: %v", appErr)
+	}
+	if _, leaked := (*updated)["cost"]; leaked || (*updated)["name"] != "Task" {
+		t.Errorf("update answered %v, want the row without the hidden cost", *updated)
+	}
+
+	created, appErr := a.CreateWorkspaceTask(ctx, "ws", "t-a", "New task", "", "", model.NewTaskFields{}, workspaceAdmin, "")
+	if appErr != nil {
+		t.Fatalf("CreateWorkspaceTask: %v", appErr)
+	}
+	if _, leaked := (*created)["cost"]; leaked || (*created)["name"] != "Task" {
+		t.Errorf("create answered %v, want the row without the hidden cost", *created)
+	}
+}
 
 func TestHeadersMarkTheFieldsTheRoleMayOnlyRead(t *testing.T) {
 	headers := []model.WorkspaceHeaders{{Name: "name"}, {Name: "priority"}, {Name: "cost"}}
@@ -218,6 +295,10 @@ func TestHeadersMarkTheFieldsTheRoleMayOnlyRead(t *testing.T) {
 type navTablesStore struct {
 	store.WorkspaceStore
 	columns []*sql.ColumnType
+}
+
+func (n navTablesStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return nil, nil
 }
 
 func (n navTablesStore) GetTableList(context.Context, string, string) ([]model.WorkspaceTable, error) {

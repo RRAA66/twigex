@@ -7,6 +7,8 @@ import {
     evaluateExpression,
     isFormulaError,
     mapFieldRefs,
+    expressionReturnsText,
+    isTextFunction,
     readNumber,
     validateExpression,
 } from "./expressionParser";
@@ -181,6 +183,10 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     const spec = header?.formula;
 
     if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
+
+    // A rollup is worked out by the server from the linked rows and comes in
+    // the row, under the column's own name.
+    if (spec.type === "rollup") return row?.[headerKey(header)] ?? "";
 
     if (spec.type === "expression") {
         if (!spec.source) return "";
@@ -491,8 +497,46 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     }
 };
 
+const fieldsRead = (spec) => {
+    if (spec.type !== "expression") {
+        return (spec.args || [])
+            .filter((a) => a?.type === "field")
+            .map((a) => String(stripQuotes(a.value ?? "")).trim());
+    }
+
+    const names = [];
+
+    mapFieldRefs(String(spec.source || ""), (ref) => {
+        names.push(ref.trim());
+
+        return ref;
+    });
+
+    return names;
+};
+
+// A calculation that reads a field the user's role hides is worked out by the
+// server, which has that field, so its row brings the result to show.
+const readsUnseenField = (header, spec, allHeaders) => {
+    if (!headerKey(header) || !allHeaders?.length) return false;
+
+    const seen = new Set(allHeaders.map(headerKey));
+
+    return fieldsRead(spec).some((name) => name !== "" && !seen.has(name));
+};
+
+const servedResult = (header, row) => {
+    const v = row?.[headerKey(header)];
+
+    if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+
+    return v ?? "";
+};
+
 const rowResult = (header, spec, row, allHeaders) =>
-    evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+    readsUnseenField(header, spec, allHeaders)
+        ? servedResult(header, row)
+        : evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
 
 export const calculateRowValueForRow = (header, row, allHeaders = []) => {
     if (!row) return "";
@@ -500,7 +544,7 @@ export const calculateRowValueForRow = (header, row, allHeaders = []) => {
 
     const spec = normalizeFormulaSpec(header?.formula);
 
-    if (!spec || (!spec.name && spec.type !== "expression")) return "";
+    if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
 
     return rowResult(header, spec, row, allHeaders);
 };
@@ -547,7 +591,54 @@ export const amountColumns = (headers) => {
     return new Set(headers.filter(readsDecimal).map(headerKey));
 };
 
+// lookupsOfDecimals names the lookups of a decimal field in another table.
+// They show that field's two decimals.
+export const lookupsOfDecimals = (headers, tables) => {
+    const isLookupOfDecimal = (header) => {
+        const spec = normalizeFormulaSpec(header?.formula);
+
+        if (spec?.type !== "rollup") return false;
+
+        const arg = (type) => (spec.args || []).find((a) => a?.type === type)?.value;
+
+        if (String(arg("op") || "").toUpperCase() !== "LOOKUP") return false;
+
+        const source = (tables || [])
+            .find((table) => table.id === arg("table"))
+            ?.headers?.find((h) => headerKey(h) === stripQuotes(arg("source") || ""));
+
+        return isDecimalField(source);
+    };
+
+    return new Set(headers.filter(isLookupOfDecimal).map(headerKey));
+};
+
+const NUMERIC_ROLLUP_OPS = ["SUM", "AVERAGE", "MIN", "MAX"];
+
+const isNumericRollup = (header) => {
+    const spec = normalizeFormulaSpec(header?.formula);
+
+    if (spec?.type !== "rollup") return false;
+
+    const op = (spec.args || []).find((a) => a?.type === "op");
+
+    return NUMERIC_ROLLUP_OPS.includes(String(op?.value || "").toUpperCase());
+};
+
 export const formatCellValue = (v, header) => {
+    // The server sends a rollup as text and its footer total as a number; a
+    // numeric one shows two decimals.
+    const isNumeric =
+        typeof v === "number"
+            ? Number.isFinite(v)
+            : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v));
+
+    if (isNumeric && isNumericRollup(header)) {
+        const places = shownDecimals(header);
+
+        return roundDecimals(Number(v), places).toFixed(places);
+    }
+
     if (v instanceof Date && !Number.isNaN(v.getTime())) {
         const dd = String(v.getDate()).padStart(2, "0");
         const mm = String(v.getMonth() + 1).padStart(2, "0");
@@ -614,8 +705,8 @@ const combineTotals = (name, nums) => {
 };
 
 // A row's result as its cell shows it, so the total adds up what is shown.
-const shownResult = (header, spec, row) => {
-    const v = evaluateFormulaForRow({ ...header, formula: spec }, row);
+const shownResult = (header, spec, row, allHeaders) => {
+    const v = rowResult(header, spec, row, allHeaders);
 
     return typeof v === "number" && Number.isFinite(v)
         ? roundDecimals(v, shownDecimals(header))
@@ -632,6 +723,10 @@ export const columnTotal = (header, rows, allHeaders = []) => {
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
 
     const spec = normalizeFormulaSpec(header?.formula);
+
+    if (!spec || (!spec.name && spec.type !== "expression" && spec.type !== "rollup")) return "";
+
+    if (spec.type === "rollup") return "";
 
     if (spec.type === "expression") {
         const values = rows.map((row) => rowResult(header, spec, row, allHeaders));
@@ -655,6 +750,20 @@ export const columnTotal = (header, rows, allHeaders = []) => {
         ].some((v) => v instanceof Date);
 
         if (holdsDates) return "";
+
+        if (expressionReturnsText(spec.source)) return "";
+
+        // A text that is not wholly a number is no number, so the column is
+        // text; an error code is left out of the sum as before.
+        const isText = values.some(
+            (v) =>
+                typeof v === "string" &&
+                v.trim() !== "" &&
+                !v.startsWith("#") &&
+                !Number.isFinite(readNumber(v)),
+        );
+
+        if (isText) return "";
 
         const nums = values
             .map((v) => (typeof v === "number" ? roundDecimals(v, 2) : readNumber(v)))
@@ -686,7 +795,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
 
     // The ratios of rows do not add up to a ratio of the whole, and a text
     // has no sum.
-    if (name === "DIVIDE" || name === "JOIN") return "";
+    if (name === "DIVIDE" || isTextFunction(name)) return "";
 
     const nums = rows
         .map((row) => shownResult(header, spec, row, allHeaders))

@@ -121,6 +121,12 @@ const workspaceService = {
         );
     },
 
+    countLinesOf(data) {
+        return axios.post(`/workspaces/${data.workspace_id}/table/${data.table_id}/lines/count`, {
+            ids: data.ids,
+        });
+    },
+
     deleteWorkspaceItem(data) {
         return axios.post(
             `/workspaces/${data.workspace_id}/table/${data.table_id}/task/${data.item_id}/delete`,

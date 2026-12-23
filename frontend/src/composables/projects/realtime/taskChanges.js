@@ -241,6 +241,11 @@ export function taskChanges(ctx) {
         applyShownTask(tableId, task, created);
     }
 
+    // rollup through a link it picked, or a value the table's rules fetch
+    // through it, is only worked out for the event. Only calculations and
+    // read-only fields are taken from it, as nobody here types into them. The
+    // panel may show a record of a linked table, and a calculation over a
+    // calculation there is only right once the server has worked it out.
     const shownFilter = useShownFilter();
     const matchesShownFilter = (tableId, taskId) =>
         shownFilter.matchesShownFilter(route.params.id, tableId, taskId);
@@ -271,8 +276,10 @@ export function taskChanges(ctx) {
         const merged = i === -1 ? task : { ...tableData.value[i], ...task };
 
         // Under a filter, a change can move a task in or out of the total even
-        // when it is not on the page shown.
-        if (created || workspaceStore.getFilterActive) workspaceStore.bumpGridCountToken();
+        // when it is not on the page shown, and a task off the page changes
+        // the footer's totals unseen.
+        if (created || i === -1 || workspaceStore.getFilterActive)
+            workspaceStore.bumpGridCountToken();
 
         if (!matches) {
             if (i !== -1) tableData.value = tableData.value.filter((_, j) => j !== i);

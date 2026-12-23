@@ -45,6 +45,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 <template v-if="editableHeader.index === index">
                                     <input
+                                        ref="headerInput"
                                         v-model="editableHeader.value"
                                         @blur="saveHeaderValue(index)"
                                         @keyup.enter="saveHeaderValue(index)"
@@ -133,7 +134,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { reactive } from "vue";
+import { nextTick, reactive, ref } from "vue";
 import { useRoute } from "vue-router";
 import draggable from "vuedraggable";
 import { t } from "@/i18n/index.js";
@@ -157,6 +158,7 @@ const props = defineProps({
     // The fields the user's role may see but not change, marked so they know
     // before they click.
     readOnlyFields: { type: Set, default: () => new Set() },
+    viewId: { type: String, default: null },
 });
 
 const emit = defineEmits(["reorder", "resize-start", "open-menu", "add-field", "update-header"]);
@@ -183,6 +185,7 @@ const editableHeader = reactive({
     index: null,
     value: "",
 });
+const headerInput = ref(null);
 
 const handleHeaderDoubleClick = (index, header) => {
     if (header.display_name == "" || header.display_name == undefined) {
@@ -193,9 +196,15 @@ const handleHeaderDoubleClick = (index, header) => {
 
     editableHeader.index = index;
     editableHeader.header_name = header.name;
+
+    nextTick(() => headerInput.value?.focus());
 };
 
 const saveHeaderValue = (index) => {
+    if (editableHeader.index !== index) {
+        return;
+    }
+
     const valueToSave = editableHeader.value;
     const headerName = headers.value[index].name;
     const previous = headers.value[index].display_name;
@@ -208,7 +217,7 @@ const saveHeaderValue = (index) => {
         .updateDisplayName({
             workspace_id: route.params.id,
             table_id: tableID,
-            view_id: route.params.fid,
+            view_id: props.viewId || route.params.fid,
             header_name: editableHeader.header_name,
             display_name: valueToSave,
             // The Name is always shown; the server refuses a request that hides it.

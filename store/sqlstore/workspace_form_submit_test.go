@@ -263,3 +263,30 @@ func TestGetFormSubmissionsLeavesOutRowsTheAccessHides(t *testing.T) {
 		t.Errorf("count = %d, %v; want 1", count, err)
 	}
 }
+
+func TestCreateFormTaskLocksTheRowInTheSameTransaction(t *testing.T) {
+	w := setupFormSubmit(t)
+	cleanTables(t, "workspace_row_locks")
+
+	task, submission := formTask(nil)
+	task.LocksRow = true
+	task.LockedFields = []string{"name", "price"}
+	if _, err := w.CreateFormTask(context.Background(), "ws", "t-a", task, submission); err != nil {
+		t.Fatalf("CreateFormTask: %v", err)
+	}
+
+	if n := countRows(t, testDB, `SELECT COUNT(*) FROM workspace_row_locks WHERE row_id = 'new-1' AND table_id = 't-a'`); n != 2 {
+		t.Errorf("found %d locks, want 2", n)
+	}
+
+	cleanTables(t, "workspace_row_locks")
+
+	task.ID = "new-2"
+	if _, err := w.CreateFormTask(context.Background(), "ws", "t-a", task, submission); err == nil {
+		t.Fatal("CreateFormTask with a taken submission id: want an error")
+	}
+
+	if n := countRows(t, testDB, `SELECT COUNT(*) FROM workspace_row_locks WHERE row_id = 'new-2'`); n != 0 {
+		t.Errorf("found %d locks after the save failed, want none", n)
+	}
+}

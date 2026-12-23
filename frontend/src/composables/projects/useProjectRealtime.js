@@ -232,6 +232,8 @@ export function useProjectRealtime() {
             case "field_formula_updated":
                 if (!own) applyFieldFormula(change.table_id, change.field_name, change.formula);
                 break;
+            case "stored_values_refreshed":
+                break;
             case "task_unassigned":
                 if (route.params.tid === change.table_id) {
                     tableData.value = tableData.value.filter(

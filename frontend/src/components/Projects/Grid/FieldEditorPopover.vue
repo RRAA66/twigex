@@ -114,6 +114,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         v-if="showsFormulaEditor"
                         class="mt-3 space-y-3"
                         :editor="formulaEditor"
+                        :table-id="tableId"
                     />
 
                     <div v-if="selectedType === 'link'" class="mt-3">
@@ -433,6 +434,10 @@ const handleClickOutside = (event) => {
     // before confirmSingleLinkTruncate runs.
     if (showSingleLinkConfirm.value) return;
 
+    // A select inside the popover lists its options in a portal outside it;
+    // picking one with the mouse is not a click outside.
+    if (event.target instanceof Element && event.target.closest('[role="listbox"]')) return;
+
     const popoverContentElement =
         popoverContent.value instanceof Element
             ? popoverContent.value
@@ -554,7 +559,11 @@ function createNewField() {
     // field has one.
     const linkedTableID = selected.value.value === "link" ? selectedTable.value?.id || null : null;
     const formulaSpec = isCalculations ? getFormulaPayload() : null;
-    const problem = isCalculations ? formulaProblem(formulaSpec) : "";
+    let problem = isCalculations ? formulaProblem(formulaSpec) : "";
+
+    if (!(newField.value || "").trim()) {
+        problem = t.value("projects.grid_view.field_name_required");
+    }
 
     if (problem) {
         useAlertStore().showError(problem);
@@ -755,7 +764,10 @@ async function handleEditField(field, anchor) {
 
     const spec = usage === "calculations" ? normalizeFormulaSpec(field.formula) : null;
 
-    if (spec?.type === "expression") {
+    if (spec?.type === "rollup") {
+        formulaMode.value = "rollup";
+        formulaEditor.loadRollup(spec);
+    } else if (spec?.type === "expression") {
         formulaMode.value = "advanced";
         formulaEditor.loadExpression(spec.source);
     } else {
@@ -798,7 +810,7 @@ async function saveDisplayNameIfChanged() {
         const response = await workspaceService.updateDisplayName({
             workspace_id: route.params.id,
             table_id: route.params.tid,
-            view_id: route.params.fid,
+            view_id: props.viewId || route.params.fid,
             header_name: editingField.value.name,
             display_name: updated,
             visible: editingField.value.name === "name" || editingField.value.visible,

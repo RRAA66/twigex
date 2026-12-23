@@ -1,0 +1,268 @@
+[
+    {
+        "name": "DATEDIF counts the days from the start date to the due date",
+        "formula": {
+            "name": "DATEDIF",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "start_date"
+                },
+                {
+                    "type": "field",
+                    "value": "due_date"
+                },
+                {
+                    "type": "const",
+                    "value": "D"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "23"
+    },
+    {
+        "name": "DATEDIF counts the days from the moment a row was created to its due date",
+        "formula": {
+            "name": "DATEDIF",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "created_at"
+                },
+                {
+                    "type": "field",
+                    "value": "due_date"
+                },
+                {
+                    "type": "const",
+                    "value": "D"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "13"
+    },
+    {
+        "name": "DATEADD gives a day after the due date",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "due_date"
+                },
+                {
+                    "type": "const",
+                    "value": "10"
+                },
+                {
+                    "type": "const",
+                    "value": "days"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "2027-01-03"
+    },
+    {
+        "name": "DATEADD gives a day after the row was last updated",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "updated_at"
+                },
+                {
+                    "type": "const",
+                    "value": "1"
+                },
+                {
+                    "type": "const",
+                    "value": "days"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "2026-12-11 17:19"
+    },
+    {
+        "name": "IS_AFTER tells the due date is after the start date",
+        "formula": {
+            "type": "expression",
+            "source": "IS_AFTER([due_date], [start_date])"
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "TRUE"
+    },
+    {
+        "name": "IS_AFTER tells the row was created after the due date",
+        "formula": {
+            "type": "expression",
+            "source": "IS_AFTER([created_at], [due_date])"
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "FALSE"
+    },
+    {
+        "name": "An Advanced formula reads the due date as a day",
+        "formula": {
+            "type": "expression",
+            "source": "[due_date] - [start_date]"
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "23"
+    },
+    {
+        "name": "JOIN reads the status, assignee, creator and description as stored",
+        "formula": {
+            "name": "JOIN",
+            "args": [
+                {
+                    "type": "const",
+                    "value": " / "
+                },
+                {
+                    "type": "field",
+                    "value": "status"
+                },
+                {
+                    "type": "field",
+                    "value": "assignee"
+                },
+                {
+                    "type": "field",
+                    "value": "created_by"
+                },
+                {
+                    "type": "field",
+                    "value": "description"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": "2026-12-24T00:00:00Z",
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": "Open / u1 / u2 / Rush"
+    },
+    {
+        "name": "A blank due date gives nothing",
+        "formula": {
+            "name": "DATEADD",
+            "args": [
+                {
+                    "type": "field",
+                    "value": "due_date"
+                },
+                {
+                    "type": "const",
+                    "value": "1"
+                },
+                {
+                    "type": "const",
+                    "value": "days"
+                }
+            ]
+        },
+        "row": {
+            "id": "r7",
+            "name": "ORD-1",
+            "start_date": "2026-12-01T00:00:00Z",
+            "due_date": null,
+            "created_at": "1796915373",
+            "updated_at": "1796915968",
+            "status": "Open",
+            "assignee": "u1",
+            "created_by": "u2",
+            "description": "Rush"
+        },
+        "want": ""
+    }
+]

@@ -11,6 +11,8 @@ const (
 	JobTypeCleanupJobs   = "cleanup_jobs"
 	JobTypeDeleteChannel = "delete_channel"
 	JobTypeGraphRebuild  = "graph_rebuild"
+	JobTypeStoreReaders  = "store_readers"
+	JobTypeTaskExport    = "task_export"
 
 	JobStatusPending   = "pending"
 	JobStatusRunning   = "running"
@@ -145,4 +147,11 @@ func (r *Job) GetDeleteChannelPayload() (*DeleteChannelPayload, error) {
 	}
 
 	return &payload, nil
+}
+
+// StoreReadersPayload is the rows, by table, whose lookups and rollups read
+// what a save wrote, more than the save stores again itself.
+type StoreReadersPayload struct {
+	Readers map[string][]string `json:"readers"`
+	Depth   int                 `json:"depth"`
 }
