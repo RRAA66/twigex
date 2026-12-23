@@ -363,7 +363,7 @@ func scanEvent(scan func(...any) error) (*model.AutomationEvent, error) {
 // ClaimEvent takes the oldest pending event for by; servers that claim at
 // the same time each get another one.
 func (r *automationRepository) ClaimEvent(ctx context.Context, by string) (*model.AutomationEvent, error) {
-	tx, err := r.Db.BeginTx(ctx, nil)
+	tx, err := r.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +478,7 @@ func scanRun(scan func(...any) error) (*model.AutomationRun, error) {
 // ClaimRun takes a queued run that is due, but not one whose automation is
 // running on the same row already, and counts the attempt.
 func (r *automationRepository) ClaimRun(ctx context.Context, now int64) (*model.AutomationRun, error) {
-	tx, err := r.Db.BeginTx(ctx, nil)
+	tx, err := r.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, err
 	}
@@ -588,7 +588,7 @@ func (r *automationRepository) ListRuns(ctx context.Context, automationID, statu
 // the last one, and lets it be dispatched. A row whose watched values end
 // as they began is left out.
 func (r *automationRepository) ReleaseBatch(ctx context.Context, batchID string) error {
-	tx, err := r.Db.BeginTx(ctx, nil)
+	tx, err := r.Db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err
 	}

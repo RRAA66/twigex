@@ -3545,6 +3545,7 @@
     "projects.automations.did_taken_over": "Przejęto od {from}",
     "projects.automations.did_run_retried": "Ponowiono nieudane uruchomienie",
     "projects.automations.did_test_sent": "Wysłano test do #{channel}",
+    "projects.automations.save_takes_over": "Zapisanie uczyni Cię właścicielem: wiadomości będą publikowane jako Ty.",
     "projects.create_role.manage_automations.label": "Zarządzaj automatyzacjami",
     "projects.create_role.manage_automations.description": "Użytkownik może tworzyć, edytować, włączać, przejmować i usuwać automatyzacje. Automatyzacje publikują jako ich właściciel."
 }

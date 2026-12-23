@@ -123,7 +123,7 @@ func autoLinks(ctx context.Context, q querier, tableID string, fields []string) 
 			JOIN workspace_tables t ON t.id = r.linked_table_id
 			WHERE r.table_id = ? AND r.table_name = ? AND (r.deleted_at IS NULL OR r.deleted_at = 0)
 			ORDER BY r.created_at DESC LIMIT 1`, tableID, f).Scan(&link.junction, &link.linkID, &single)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && single {
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && single) {
 			continue
 		}
 
@@ -298,7 +298,9 @@ func (c *autoCapture) note(ctx context.Context, q querier, tableID, rowID string
 		return nil
 	}
 
-	if len(fields) == 0 && len(t.watched) > 0 || slices.ContainsFunc(fields, func(f string) bool { return slices.Contains(t.watched, f) }) {
+	unknown := len(fields) == 0 && len(t.watched) > 0
+	watched := slices.ContainsFunc(fields, func(f string) bool { return slices.Contains(t.watched, f) })
+	if unknown || watched {
 		mark(c.written, tableID, rowID)
 	}
 

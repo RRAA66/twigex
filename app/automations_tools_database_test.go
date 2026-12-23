@@ -299,7 +299,7 @@ func TestTenFailedRunsInARowTurnTheAutomationOffAndTellItsOwnerAndManagers(t *te
 	}
 }
 
-func TestARunToAnArchivedChannelTurnsTheAutomationOff(t *testing.T) {
+func TestAnArchivedChannelTurnsTheAutomationOffOnceTheHealthCheckSeesItTwice(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()
 	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
@@ -317,6 +317,12 @@ func TestARunToAnArchivedChannelTurnsTheAutomationOff(t *testing.T) {
 	}
 
 	s.a.executeAutomationRun(ctx, run)
+	if got := s.reload(auto); got.State != model.AutomationStateOn {
+		t.Fatalf("state %s after the run, want on until the health check finds the fault twice", got.State)
+	}
+
+	s.a.checkAutomations(ctx)
+	s.a.checkAutomations(ctx)
 	if got := s.reload(auto); got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonChannelGone {
 		t.Errorf("state %s (%s), want paused as the channel is gone", got.State, got.PausedReason)
 	}
@@ -437,5 +443,95 @@ func TestSavingBlocksUnknownFieldsAndWarnsOfTheSameAutomationTwice(t *testing.T)
 		return w.Code == model.AutomationWarnDuplicate && w.Name == first.Name
 	}) {
 		t.Errorf("warnings %+v, want one naming the automation it repeats", saved.Warnings)
+	}
+}
+
+func TestRowCreatedWithNoConditionsOnABusyTableIsWarnedOf(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	if w := s.a.automationWarnings(ctx, auto); len(w) != 0 {
+		t.Fatalf("warnings %+v on a quiet table, want none", w)
+	}
+
+	tableName, err := s.a.Store.Workspace.GetTableName(s.lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range model.AutomationBusyRows {
+		if _, err := s.db.Exec("INSERT INTO `"+tableName+"` (id, name, created_at) VALUES (?, ?, ?)", model.NewID(), fmt.Sprint("Busy ", i), time.Now().Unix()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := s.a.automationWarnings(ctx, auto)
+	if len(w) != 1 || w[0].Code != model.AutomationWarnBusyTable || w[0].Count < model.AutomationBusyRows {
+		t.Errorf("warnings %+v, want the busy table", w)
+	}
+}
+
+func TestATesterSeesNoMessageForARowOrFieldHiddenFromThem(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}} at {{f:"+s.price+"}}")
+
+	got, appErr := s.a.TestAutomation(context.Background(), s.ws, model.AutomationTest{Automation: *auto, RowID: s.lineIDs[0]}, s.clerk)
+	if appErr == nil || appErr.ID != "automation.test_row_hidden" || got != nil {
+		t.Errorf("the clerk testing with the price hidden from them: %+v %v, want automation.test_row_hidden", got, appErr)
+	}
+}
+
+func TestSavingAnothersAutomationMakesTheEditorItsOwner(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+
+	edited := *auto
+	edited.Name = "Edited by the clerk"
+	saved, appErr := s.a.SaveAutomation(context.Background(), s.ws, edited, s.clerk)
+	if appErr != nil || saved.OwnerID != s.clerk.ID {
+		t.Fatalf("saved %+v %v, want the clerk as owner, so the message posts as its author", saved, appErr)
+	}
+
+	if !slices.Contains(s.changes(auto), model.AutomationDidTakeOver) {
+		t.Errorf("changes %v, want the change of owner logged", s.changes(auto))
+	}
+}
+
+func TestRunHistoryHidesWhatTheViewerMayNotSee(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	if err := s.a.Store.Automations.AddRun(ctx, model.AutomationRun{
+		ID: model.NewID(), AutomationID: auto.ID, WorkspaceID: s.ws, AutomationVersion: 1, EventID: "e", RowID: s.lineIDs[2],
+		RowIDs: []string{s.lineIDs[2]}, RowsCount: 1, Status: model.AutomationRunDone, CreatedAt: time.Now().Unix(),
+		Steps: []model.AutomationStep{{Type: model.AutomationActionChatPost, Status: model.AutomationRunDone, Output: "New Line 2.1", ChannelID: s.channel}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	boss, appErr := s.a.ListAutomationRuns(ctx, s.ws, auto.ID, "", 0, 10, s.boss)
+	if appErr != nil || boss.Items[0].Steps[0].Output == "" || boss.Items[0].RowName == "" {
+		t.Errorf("the boss's history %+v %v, want the message and row", boss, appErr)
+	}
+
+	clerk, appErr := s.a.ListAutomationRuns(ctx, s.ws, auto.ID, "", 0, 10, s.clerk)
+	if appErr != nil || clerk.Items[0].Steps[0].Output != "" || clerk.Items[0].RowName != "" {
+		t.Errorf("the clerk's history %+v %v, want the message and row name of a row hidden from them left out", clerk, appErr)
+	}
+}
+
+func TestACalculatedFieldCannotStartAnAutomation(t *testing.T) {
+	s := newAutomationScene(t)
+	raw, _ := json.Marshal(map[string]any{"field": s.amount, "to": []string{"10"}})
+	post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: "{{f:name}}"})
+	_, appErr := s.a.SaveAutomation(context.Background(), s.ws, model.Automation{
+		Name: "Amount", ScopeType: model.AutomationScopeTable, ScopeID: s.lines, TriggerType: model.AutomationTriggerFieldChanged, TriggerConfig: raw,
+		Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
+	}, s.boss)
+	if appErr == nil || appErr.ID != "automation.computed_trigger" {
+		t.Errorf("a calculated trigger field: %v, want automation.computed_trigger", appErr)
 	}
 }

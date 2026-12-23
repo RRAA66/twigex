@@ -2858,5 +2858,13 @@
   {
     "id": "automation.retry_not_failed",
     "translation": "Šī izpilde vairs nav neizdevusies; tā, iespējams, jau ir rindā."
+  },
+  {
+    "id": "automation.test_row_hidden",
+    "translation": "Jūs neredzat šo rindu vai lauku, ko rāda ziņa, tāpēc ar to nevar testēt."
+  },
+  {
+    "id": "automation.computed_trigger",
+    "translation": "Aprēķināts lauks nevar palaist automatizāciju: tā izmaiņas tiek aprēķinātas, nevis kāda saglabātas. Izvēlieties lauku, ko cilvēki labo."
   }
 ]

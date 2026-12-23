@@ -64,6 +64,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 
         <div v-if="draft.id" class="flex items-center gap-3 text-sm text-gray-600">
             <span>{{ t("projects.automations.owner_label", { name: draft.owner_name }) }}</span>
+            <span v-if="draft.owner_id !== userStore.user?.id" class="text-amber-700">
+                {{ t("projects.automations.save_takes_over") }}
+            </span>
             <BaseButton
                 v-if="draft.owner_id !== userStore.user?.id"
                 type="button"
@@ -494,7 +497,9 @@ const triggerOptions = computed(() => [
 ]);
 
 const fieldOptions = computed(() =>
-    headers.value.map((h) => ({ value: h.name, label: fieldLabel(h) })),
+    headers.value
+        .filter((h) => !h.formula && h.header_usage !== "calculations")
+        .map((h) => ({ value: h.name, label: fieldLabel(h) })),
 );
 
 const triggerHeader = computed(() =>

@@ -3545,6 +3545,7 @@
     "projects.automations.did_taken_over": "{from} иесінен қабылдап алды",
     "projects.automations.did_run_retried": "Сәтсіз орындауды қайталады",
     "projects.automations.did_test_sent": "#{channel} арнасына тест жіберді",
+    "projects.automations.save_takes_over": "Сақтасаңыз, иесі боласыз: хабарлар сіздің атыңыздан жарияланады.",
     "projects.create_role.manage_automations.label": "Автоматтандыруларды басқару",
     "projects.create_role.manage_automations.description": "Пайдаланушыға автоматтандыруларды жасауға, өңдеуге, қосуға, қабылдап алуға және жоюға рұқсат етіледі. Автоматтандырулар иесінің атынан жариялайды."
 }

@@ -3545,6 +3545,7 @@
     "projects.automations.did_taken_over": "Pārņēma no {from}",
     "projects.automations.did_run_retried": "Atkārtoja neizdevušos izpildi",
     "projects.automations.did_test_sent": "Nosūtīja testu uz #{channel}",
+    "projects.automations.save_takes_over": "Saglabājot jūs kļūsiet par īpašnieku: ziņas tiks publicētas jūsu vārdā.",
     "projects.create_role.manage_automations.label": "Pārvaldīt automatizācijas",
     "projects.create_role.manage_automations.description": "Lietotājam ir atļauts izveidot, labot, ieslēgt, pārņemt un dzēst automatizācijas. Automatizācijas publicē sava īpašnieka vārdā."
 }

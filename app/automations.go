@@ -74,7 +74,8 @@ func (a *App) loadAutomation(ctx context.Context, workspaceID, id string) (*mode
 }
 
 // SaveAutomation creates a draft, or saves the definition of one that
-// exists; its owner and state stay as they are.
+// exists, whose state stays as it is. Messages post as the owner, so who
+// saves another's automation becomes its owner, as Take over does.
 func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.Automation, user model.User) (*model.Automation, *model.AppError) {
 	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
 		return nil, appErr
@@ -85,19 +86,17 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 	in.UpdatedBy = user.ID
 	in.UpdatedAt = now
 
-	owner := user
+	var old *model.Automation
 	if in.ID != "" {
-		old, appErr := a.loadAutomation(ctx, workspaceID, in.ID)
+		found, appErr := a.loadAutomationWarned(ctx, workspaceID, in.ID)
 		if appErr != nil {
 			return nil, appErr
 		}
 
-		if found, err := a.Store.User.Get(old.OwnerID); err == nil && found != nil {
-			owner = *found
-		}
+		old = found
 	}
 
-	if appErr := a.validateAutomation(ctx, &in, owner); appErr != nil {
+	if appErr := a.validateAutomation(ctx, &in, user); appErr != nil {
 		return nil, appErr
 	}
 
@@ -121,6 +120,15 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 	}
 
 	a.recordAutomation(ctx, &in, action, user.ID, nil)
+	if old != nil && old.OwnerID != user.ID {
+		if err := a.Store.Automations.SetOwner(ctx, in.ID, user.ID, user.ID); err != nil {
+			tlog.Errorw("Failed to make the editor an automation's owner", "automation_id", in.ID, "error", err)
+			return nil, model.NewAppError("automation.save_failed", http.StatusInternalServerError)
+		}
+
+		a.recordAutomation(ctx, &in, model.AutomationDidTakeOver, user.ID, map[string]string{"from": old.OwnerName})
+	}
+
 	return a.loadAutomationWarned(ctx, workspaceID, in.ID)
 }
 
@@ -280,7 +288,52 @@ func (a *App) ListAutomationRuns(ctx context.Context, workspaceID, id, status st
 	}
 
 	a.nameRunRows(found.ScopeID, list.Items)
+	a.hideRunsFrom(ctx, found, user, list.Items)
 	return list, nil
+}
+
+// hideRunsFrom leaves out of runs what the viewer may not see: the posted
+// message and row name of a run about rows or fields hidden from them, and
+// the name of a channel they are not in.
+func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer model.User, runs []model.AutomationRun) {
+	tableName, err := a.Store.Workspace.GetTableName(auto.ScopeID)
+	if err != nil {
+		return
+	}
+
+	fields := []string{"name"}
+	for _, action := range auto.Actions {
+		var cfg model.AutomationChatPost
+		_ = json.Unmarshal(action.Config, &cfg)
+		fields = append(fields, templateFields(cfg.Template)...)
+	}
+
+	member := map[string]bool{}
+	for i := range runs {
+		run := &runs[i]
+		if len(run.RowIDs) > 0 && len(a.automationBlocked(ctx, auto.WorkspaceID, auto.ScopeID, tableName, run.RowIDs, fields, []model.User{viewer})) > 0 {
+			run.RowName = ""
+			run.RowIDs = nil
+			for j := range run.Steps {
+				run.Steps[j].Output = ""
+			}
+		}
+
+		for _, step := range run.Steps {
+			if step.ChannelID == "" {
+				continue
+			}
+
+			if _, seen := member[step.ChannelID]; !seen {
+				in, err := a.Store.Channels.IsMember(step.ChannelID, viewer.ID)
+				member[step.ChannelID] = err == nil && in
+			}
+
+			if !member[step.ChannelID] {
+				run.ChannelName = ""
+			}
+		}
+	}
 }
 
 func (a *App) nameRunRows(tableID string, runs []model.AutomationRun) {
@@ -400,8 +453,17 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 		in.TriggerConfig = json.RawMessage("{}")
 	case model.AutomationTriggerFieldChanged:
 		var cfg model.AutomationFieldChange
-		if json.Unmarshal(in.TriggerConfig, &cfg) != nil || len(cfg.To) == 0 || !slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == cfg.Field }) {
+		if json.Unmarshal(in.TriggerConfig, &cfg) != nil || len(cfg.To) == 0 {
 			return model.NewAppError("automation.invalid_trigger", http.StatusBadRequest)
+		}
+
+		at := slices.IndexFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == cfg.Field })
+		if at < 0 {
+			return model.NewAppError("automation.invalid_trigger", http.StatusBadRequest)
+		}
+
+		if computedField(headers[at]) {
+			return model.NewAppError("automation.computed_trigger", http.StatusBadRequest)
 		}
 	default:
 		return model.NewAppError("automation.invalid_trigger", http.StatusBadRequest)
@@ -528,9 +590,18 @@ func conditionFilters(conditions model.FilterPayload) []any {
 	return filters
 }
 
-// automationChannel checks that the owner may post to the channel.
+// computedField answers whether a field's value is worked out rather than
+// entered; its changes are stored again without an event, so "changes
+// to" on it would never fire.
+func computedField(h model.WorkspaceHeaders) bool {
+	return h.Formula != nil || h.HeaderUsage == "calculations"
+}
+
+// automationChannel checks that the owner may post to the channel, which
+// must not be a direct message.
 func (a *App) automationChannel(channelID string, owner model.User) *model.AppError {
-	if _, appErr := a.writableChannel(channelID); appErr != nil {
+	channel, appErr := a.writableChannel(channelID)
+	if appErr != nil || channel.Type == model.ChannelTypeDirect {
 		return model.NewAppError("automation.invalid_channel", http.StatusBadRequest)
 	}
 
@@ -570,6 +641,15 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 		return nil, model.NewAppError("automation.test_unsaved", http.StatusBadRequest)
 	}
 
+	if in.Send {
+		saved, appErr := a.loadAutomation(ctx, workspaceID, def.ID)
+		if appErr != nil {
+			return nil, appErr
+		}
+
+		def = *saved
+	}
+
 	if appErr := a.validateAutomation(ctx, &def, user); appErr != nil {
 		return nil, appErr
 	}
@@ -598,6 +678,10 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 	if err != nil {
 		result.Error = err.Error()
 		return result, nil
+	}
+
+	if slices.ContainsFunc(post.blocked, func(u model.User) bool { return u.ID == user.ID }) {
+		return nil, model.NewAppError("automation.test_row_hidden", http.StatusForbidden)
 	}
 
 	result.Message = post.message

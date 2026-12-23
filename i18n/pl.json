@@ -2858,5 +2858,13 @@
   {
     "id": "automation.retry_not_failed",
     "translation": "To uruchomienie nie jest już nieudane; może już czekać w kolejce."
+  },
+  {
+    "id": "automation.test_row_hidden",
+    "translation": "Nie widzisz tego wiersza lub pola z wiadomości, więc nie można go użyć do testu."
+  },
+  {
+    "id": "automation.computed_trigger",
+    "translation": "Pole obliczane nie może uruchomić automatyzacji: jego zmiany są wyliczane, nie zapisywane przez kogoś. Wybierz pole edytowane przez ludzi."
   }
 ]

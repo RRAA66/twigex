@@ -216,15 +216,15 @@ func (a *App) automationFault(ctx context.Context, auto *model.Automation) strin
 	return ""
 }
 
-// automationStopReason gives the reason a run's stop turns its automation
-// off for, or empty when it does not.
-func automationStopReason(err error) string {
+// alertDetail is what an alert says of a run's error: the reason the run
+// stopped, which is ours to word, and nothing of a passing error's text.
+func alertDetail(err error) string {
 	var stop errAutomationStop
 	if errors.As(err, &stop) {
-		return stop.off
+		return stop.reason
 	}
 
-	return ""
+	return "see the run history"
 }
 
 func (a *App) ListAutomationActivity(ctx context.Context, workspaceID, id string, offset, limit int, user model.User) (*model.AutomationActivityList, *model.AppError) {

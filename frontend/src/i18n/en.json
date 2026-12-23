@@ -3545,6 +3545,7 @@
     "projects.automations.did_taken_over": "Took over from {from}",
     "projects.automations.did_run_retried": "Retried a failed run",
     "projects.automations.did_test_sent": "Sent a test to #{channel}",
+    "projects.automations.save_takes_over": "Saving makes you the owner: messages will then post as you.",
     "projects.create_role.manage_automations.label": "Manage automations",
     "projects.create_role.manage_automations.description": "User is allowed to create, edit, turn on, take over and delete automations. Automations post as their owner."
 }

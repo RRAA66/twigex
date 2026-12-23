@@ -40,9 +40,9 @@ type errAutomationSkip struct{ reason string }
 func (e errAutomationSkip) Error() string { return e.reason }
 
 // errAutomationStop ends a run as failed without a retry, as no later
-// attempt could go through; with off set, its automation is turned off
-// for that reason too.
-type errAutomationStop struct{ reason, off string }
+// attempt could go through. Turning its automation off is left to the
+// health check, which must find the fault twice.
+type errAutomationStop struct{ reason string }
 
 func (e errAutomationStop) Error() string { return e.reason }
 
@@ -110,7 +110,9 @@ func (a *App) startAutomations(ctx context.Context) {
 				return
 			case <-ticker.C:
 				requeue()
-				a.checkAutomations(ctx)
+				if ok, err := ratelimit.New(a.Store.Auth, "automation_health", 1, 50*time.Second).Allow("all"); err == nil && ok {
+					a.checkAutomations(ctx)
+				}
 			}
 		}
 	}()
@@ -157,13 +159,17 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 		return err
 	}
 
-	tableName, err := a.Store.Workspace.GetTableName(event.TableID)
-	if !alive || err != nil {
+	if !alive {
 		for i := range automations {
 			a.turnOffAutomation(ctx, &automations[i], model.AutomationReasonTableGone)
 		}
 
 		return a.Store.Automations.FinishEvent(ctx, event.ID, nil)
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(event.TableID)
+	if err != nil {
+		return err
 	}
 
 	chain, err := a.automationChain(ctx, event)
@@ -198,7 +204,11 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 		}
 
 		if ids, err = a.automationConditions(ctx, auto, *owner, tableName, ids); err != nil {
-			return err
+			tlog.Warnw("Failed to check an automation's conditions", "automation_id", auto.ID, "event_id", event.ID, "error", err)
+			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, event.RowIDs, len(event.RowIDs)
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunFailed, "conditions could not be checked", now
+			runs = append(runs, run)
+			continue
 		}
 
 		if len(ids) > model.AutomationBatchAbove {
@@ -361,11 +371,6 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 		return
 	}
 
-	if reason := automationStopReason(err); reason != "" {
-		a.turnOffAutomation(ctx, auto, reason)
-		return
-	}
-
 	failures, countErr := a.Store.Automations.CountFailure(ctx, auto.ID, run.Status == model.AutomationRunFailed)
 	if countErr != nil {
 		tlog.Errorw("Failed to count an automation's failures", "automation_id", auto.ID, "error", countErr)
@@ -378,7 +383,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	}
 
 	if run.Status == model.AutomationRunFailed {
-		a.alertAutomation(ctx, auto, model.AutomationAlertFailed, run.Error)
+		a.alertAutomation(ctx, auto, model.AutomationAlertFailed, alertDetail(err))
 	}
 }
 
@@ -395,7 +400,7 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 	}
 
 	if owner == nil || owner.DeactivatedAt != 0 || a.canManageAutomations(*owner, auto.WorkspaceID) != nil {
-		return errAutomationStop{"the owner may no longer manage automations", model.AutomationReasonOwnerLostAccess}
+		return errAutomationStop{"the owner may no longer manage automations"}
 	}
 
 	for len(run.Steps) < len(auto.Actions) {
@@ -409,7 +414,7 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 
 		var cfg model.AutomationChatPost
 		if action.Type != model.AutomationActionChatPost || json.Unmarshal(action.Config, &cfg) != nil {
-			return errAutomationStop{reason: "unknown action"}
+			return errAutomationStop{"unknown action"}
 		}
 
 		post, err := a.automationChatPost(ctx, auto, *owner, cfg, run.RowIDs)
@@ -442,15 +447,19 @@ type automationPost struct {
 // prepareAutomationPost renders the message for the rows and finds the
 // channel members who may not see a row or a field the message shows.
 func (a *App) prepareAutomationPost(ctx context.Context, auto *model.Automation, owner model.User, cfg model.AutomationChatPost, rowIDs []string) (*automationPost, error) {
-	channel, appErr := a.writableChannel(cfg.ChannelID)
-	if appErr != nil {
-		return nil, errAutomationStop{"the channel is gone or archived", model.AutomationReasonChannelGone}
+	channel, err := a.Store.Channels.Get(cfg.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+
+	if channel == nil || channel.DeletedAt != 0 {
+		return nil, errAutomationStop{"the channel is gone or archived"}
 	}
 
 	if member, err := a.Store.Channels.IsMember(channel.ID, owner.ID); err != nil {
 		return nil, err
 	} else if !member {
-		return nil, errAutomationStop{"the owner is not a member of the channel", model.AutomationReasonNotMember}
+		return nil, errAutomationStop{"the owner is not a member of the channel"}
 	}
 
 	members, err := a.Store.Channels.GetMembers(channel.ID)
@@ -484,7 +493,12 @@ func (a *App) prepareAutomationPost(ctx context.Context, auto *model.Automation,
 		post.message = r.message(cfg.Template)
 	}
 
-	post.blocked = a.automationBlocked(ctx, auto.WorkspaceID, auto.ScopeID, r.tableName, r.ids(), templateFields(cfg.Template), users)
+	fields := templateFields(cfg.Template)
+	if len(rowIDs) > model.AutomationBatchAbove {
+		fields = append(fields, "name")
+	}
+
+	post.blocked = a.automationBlocked(ctx, auto.WorkspaceID, auto.ScopeID, r.tableName, r.ids(), fields, users)
 	return post, nil
 }
 
@@ -504,7 +518,7 @@ func (a *App) automationChatPost(ctx context.Context, auto *model.Automation, ow
 	created, appErr := a.CreateAutomationPost(ctx, owner, post.channel, post.message)
 	if appErr != nil {
 		if appErr.Status < http.StatusInternalServerError {
-			return nil, errAutomationStop{reason: appErr.ID}
+			return nil, errAutomationStop{appErr.ID}
 		}
 
 		return nil, errors.New(appErr.ID)

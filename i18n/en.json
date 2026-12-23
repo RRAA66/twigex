@@ -2918,5 +2918,13 @@
   {
     "id": "automation.retry_not_failed",
     "translation": "This run is no longer failed; it may be queued already."
+  },
+  {
+    "id": "automation.test_row_hidden",
+    "translation": "You cannot see this row or a field the message shows, so it cannot be tested with it."
+  },
+  {
+    "id": "automation.computed_trigger",
+    "translation": "A calculated field cannot start an automation: its changes are worked out, not saved by someone. Pick a field people edit."
   }
 ]
