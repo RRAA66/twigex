@@ -640,7 +640,6 @@ type WorkspaceFormRequest struct {
 // shows such a field.
 type PublicForm struct {
 	WorkspaceFormWithFields
-	Members    []FormMember    `json:"members"`
 	LinkTables []FormLinkTable `json:"link_tables"`
 	CanSubmit  bool            `json:"can_submit"`
 }
@@ -659,8 +658,9 @@ type FormLinkTable struct {
 }
 
 type FormLinkedItem struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color,omitempty"`
 }
 
 type LinkedItemsResponse struct {

@@ -1,9 +1,10 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { extractErrorMessage } from "@/utils/errors";
 import { fieldLabel } from "@/utils/projects/rows";
 
-const DEFAULT_ACCENT_COLOR = "#4f46e5";
+export const DEFAULT_ACCENT_COLOR = "#4f46e5";
 
 const DEFAULT_FIELD_NAMES = {
     name: "projects.grid_view.name",
@@ -88,4 +89,122 @@ export function mergeFormFields(headers, savedFields) {
     }
 
     return merged;
+}
+
+// Mirrors how SubmitForm reads a value: a link with a single-select target
+// takes one option, any other link a list of rows.
+export function formFieldType(field) {
+    const type = (field.field_type || "").toLowerCase();
+
+    if (field.header_name === "color") return "color";
+    if (type === "master link") return "master-link";
+    if (field.linked_id) return field.single_select ? "single-select" : "link";
+    if (type === "bool" || type === "checkbox") return "checkbox";
+    if (type === "date" || type === "default_date") return "date";
+    if (type === "assignee" || type === "default_assignee") return "assignee";
+    if (["url", "number", "decimal", "file"].includes(type)) return type;
+
+    return "text";
+}
+
+// The table whose rows a link field's picker lists, as the server checks it.
+export function linkedTableId(field) {
+    if (field.single_select) return field.linked_id || "";
+
+    return field.parent_table_id || field.linked_id || "";
+}
+
+// File fields come with uploads, which the form cannot send yet.
+export function fillableFormFields(fields) {
+    return (fields || []).filter((f) => f.visible && formFieldType(f) !== "file");
+}
+
+function isEmptyFormValue(value) {
+    return (
+        value == null ||
+        (typeof value === "string" && value.trim() === "") ||
+        value === false ||
+        (Array.isArray(value) && value.length === 0)
+    );
+}
+
+export function formFieldLabel(field, translate) {
+    return (
+        field.label ||
+        headerLabel({ name: field.header_name, display_name: field.display_name }, translate)
+    );
+}
+
+// Whether text is a whole number, or the start of one, as it is typed: digits
+// after an optional leading minus.
+export function isWholeNumberText(text) {
+    return /^-?\d*$/.test(text);
+}
+
+// A number field is a DECIMAL(10,0) column and a decimal field a DECIMAL(20,2).
+const NUMBER_LIMITS = { number: 1e10, decimal: 1e18 };
+
+// A row's name is a VARCHAR(255), which counts letters; any other text is a
+// TEXT, which counts bytes and so has no letter limit.
+const NAME_MAX_LENGTH = 255;
+const TEXT_MAX_BYTES = 65535;
+
+export function formFieldMaxLength(field) {
+    return field.header_name === "name" ? NAME_MAX_LENGTH : undefined;
+}
+
+function fitsTextColumn(field, text) {
+    if (field.header_name === "name") return [...text].length <= NAME_MAX_LENGTH;
+
+    return new TextEncoder().encode(text).length <= TEXT_MAX_BYTES;
+}
+
+// Answers the server would refuse, with the message saying what each takes.
+export function invalidAnswerFields(fields, values) {
+    const invalid = {};
+
+    for (const f of fields) {
+        const value = values[f.header_name];
+        const type = formFieldType(f);
+
+        if (isEmptyFormValue(value)) continue;
+
+        if (type === "number" && !/^\s*-?\d+\s*$/.test(String(value))) {
+            invalid[f.header_name] = "projects.form_view.error.whole_number";
+        } else if (type === "decimal" && !Number.isFinite(Number(value))) {
+            invalid[f.header_name] = "projects.form_view.error.number";
+        } else if (NUMBER_LIMITS[type] && Math.abs(Number(value)) >= NUMBER_LIMITS[type]) {
+            invalid[f.header_name] = "projects.form_view.error.too_large";
+        } else if (typeof value === "string" && !fitsTextColumn(f, value)) {
+            invalid[f.header_name] = "projects.form_view.error.too_long";
+        }
+    }
+
+    return invalid;
+}
+
+// A request that got no answer failed on the way, so axios's own "Network
+// Error" is the only message it has.
+export function formRequestError(error, translate) {
+    if (!error?.response) return translate("projects.form_view.error.network");
+
+    return extractErrorMessage(error);
+}
+
+export function missingRequiredFields(fields, values) {
+    return fields
+        .filter((f) => f.required && isEmptyFormValue(values[f.header_name]))
+        .map((f) => f.header_name);
+}
+
+// Pickers hold the chosen rows as {id, name}; the server takes their ids.
+function submitValue(value) {
+    if (Array.isArray(value)) return value.map((item) => item.id).join(",");
+    if (value && typeof value === "object") return value.id;
+
+    return value ?? "";
+}
+
+export function formSubmitFields(fields, values) {
+    return fields.map((f) => ({ name: f.header_name, value: submitValue(values[f.header_name]) }));
 }

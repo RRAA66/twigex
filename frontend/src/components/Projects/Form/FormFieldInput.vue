@@ -1,0 +1,254 @@
+<!--
+Copyright (c) 2022 Twigex, SIA.
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+<template>
+    <div :class="halfWidth ? 'col-span-2 sm:col-span-1' : 'col-span-2'">
+        <label
+            v-if="!labelledBySelect"
+            :id="labelId"
+            :for="id"
+            class="mb-1 block text-xs font-medium text-gray-600"
+        >
+            {{ label }}
+            <span v-if="field.required" class="text-red-500">*</span>
+        </label>
+        <p
+            v-if="field.description && !labelledBySelect"
+            :id="descriptionId"
+            class="mb-1 text-xs text-gray-400"
+        >
+            {{ field.description }}
+        </p>
+
+        <div v-if="type === 'checkbox'" class="flex items-center gap-x-2">
+            <input
+                :id="id"
+                type="checkbox"
+                :checked="Boolean(modelValue)"
+                v-bind="aria"
+                class="h-4 w-4 rounded text-indigo-600 focus:ring-indigo-600"
+                :class="error ? 'border-red-600' : 'border-gray-300'"
+                @change="update($event.target.checked)"
+            />
+            <label :for="id" class="text-sm text-gray-900">
+                {{ field.placeholder || t("projects.form_view.placeholder.yes") }}
+            </label>
+        </div>
+        <DatePickerField
+            v-else-if="type === 'date'"
+            :id="id"
+            :model-value="modelValue || ''"
+            :placeholder="field.placeholder || t('projects.form_view.placeholder.pick_date')"
+            :error="Boolean(error)"
+            @update:model-value="update"
+        />
+        <div v-else-if="type === 'color'" class="flex items-center gap-x-2">
+            <input
+                :id="id"
+                type="color"
+                :value="modelValue || '#000000'"
+                v-bind="aria"
+                class="h-9 w-16 cursor-pointer rounded-md border bg-white p-1"
+                :class="[
+                    error ? 'border-red-600' : 'border-gray-300',
+                    { 'opacity-30': !modelValue },
+                ]"
+                @input="update($event.target.value)"
+            />
+            <span class="text-sm" :class="modelValue ? 'text-gray-900' : 'text-gray-400'">
+                {{
+                    modelValue || field.placeholder || t("projects.form_view.placeholder.no_color")
+                }}
+            </span>
+            <button
+                v-if="modelValue"
+                type="button"
+                class="text-sm font-medium text-indigo-600 hover:text-indigo-500"
+                @click="update('')"
+            >
+                {{ t("common.button.clear") }}
+            </button>
+        </div>
+        <FormLinkedPicker
+            v-else-if="type === 'single-select' || type === 'link'"
+            :id="id"
+            :model-value="modelValue"
+            :token="token"
+            :table-id="linkedTableId(field)"
+            :multiple="type === 'link'"
+            :placeholder="
+                field.placeholder ||
+                t(
+                    type === 'link'
+                        ? 'projects.form_view.placeholder.select_options'
+                        : 'projects.form_view.placeholder.select_option',
+                )
+            "
+            :error="Boolean(error)"
+            :aria-labelledby="labelId"
+            v-bind="aria"
+            @update:model-value="update"
+        />
+        <FormPersonPicker
+            v-else-if="type === 'assignee'"
+            :id="id"
+            :model-value="modelValue || ''"
+            :workspace-id="workspaceId"
+            :placeholder="field.placeholder || t('projects.form_view.placeholder.select_person')"
+            :error="Boolean(error)"
+            :aria-labelledby="labelId"
+            v-bind="aria"
+            @update:model-value="update"
+        />
+        <BaseSelect
+            v-else-if="type === 'master-link'"
+            :model-value="modelValue || ''"
+            :options="tableOptions"
+            :label="label"
+            label-class="mb-1 block text-xs font-medium text-gray-600"
+            :error="Boolean(error)"
+            :placeholder="field.placeholder || t('projects.form_view.placeholder.select_table')"
+            @update:model-value="update"
+        >
+            <template #label>
+                {{ label }}
+                <span v-if="field.required" class="text-red-500">*</span>
+            </template>
+        </BaseSelect>
+        <input
+            v-else
+            :id="id"
+            :value="modelValue ?? ''"
+            :type="inputType"
+            :inputmode="type === 'number' ? 'numeric' : undefined"
+            :step="type === 'decimal' ? '0.01' : undefined"
+            :maxlength="formFieldMaxLength(field)"
+            v-bind="aria"
+            class="block w-full rounded-md border-0 px-3 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+            :class="shownError ? 'ring-red-600' : 'ring-gray-300'"
+            :placeholder="field.placeholder || t(placeholderKey)"
+            @input="onInput"
+        />
+        <p
+            v-if="field.description && labelledBySelect"
+            :id="descriptionId"
+            class="mt-1 text-xs text-gray-400"
+        >
+            {{ field.description }}
+        </p>
+
+        <p v-if="shownError" :id="errorId" class="mt-1 text-xs text-red-600">{{ shownError }}</p>
+    </div>
+</template>
+
+<script setup>
+import { computed, ref, useId } from "vue";
+import { t } from "@/i18n/index.js";
+import {
+    formFieldLabel,
+    formFieldMaxLength,
+    formFieldType,
+    isWholeNumberText,
+    linkedTableId,
+} from "@/utils/projects/forms";
+import BaseSelect from "@/components/BaseSelect.vue";
+import DatePickerField from "@/components/DatePicker/DatePickerField.vue";
+import FormLinkedPicker from "@/components/Projects/Form/FormLinkedPicker.vue";
+import FormPersonPicker from "@/components/Projects/Form/FormPersonPicker.vue";
+
+const PLACEHOLDER_KEYS = {
+    number: "projects.form_view.placeholder.number",
+    decimal: "projects.form_view.placeholder.decimal",
+    url: "projects.form_view.placeholder.url",
+};
+
+const props = defineProps({
+    field: { type: Object, required: true },
+    modelValue: { type: [String, Number, Boolean, Object, Array], default: null },
+    token: { type: String, required: true },
+    workspaceId: { type: String, default: "" },
+    linkTables: { type: Array, default: () => [] },
+    error: { type: String, default: "" },
+});
+
+const emit = defineEmits(["update:modelValue"]);
+
+const id = useId();
+const descriptionId = `${id}-description`;
+const errorId = `${id}-error`;
+const labelId = `${id}-label`;
+
+const type = computed(() => formFieldType(props.field));
+
+const label = computed(() => formFieldLabel(props.field, t.value));
+
+// Set while the last key or paste into a whole number field was refused.
+const refusedDecimal = ref(false);
+
+const shownError = computed(() =>
+    refusedDecimal.value ? t.value("projects.form_view.error.whole_number_only") : props.error,
+);
+
+// BaseSelect labels its own button.
+const labelledBySelect = computed(() => type.value === "master-link");
+
+const aria = computed(() => {
+    const describedBy = [];
+
+    if (props.field.description) describedBy.push(descriptionId);
+    if (shownError.value) describedBy.push(errorId);
+
+    return {
+        "aria-describedby": describedBy.join(" ") || undefined,
+        "aria-invalid": shownError.value ? "true" : undefined,
+        "aria-required": props.field.required ? "true" : undefined,
+    };
+});
+
+const halfWidth = computed(() => ["left", "right"].includes(props.field.column_position));
+
+// A whole number is typed as text, so what is typed can be seen and kept to digits.
+const inputType = computed(() => ({ decimal: "number", url: "url" })[type.value] || "text");
+
+const placeholderKey = computed(
+    () => PLACEHOLDER_KEYS[type.value] || "projects.form_view.placeholder.your_answer",
+);
+
+// The empty first option lets an answer be taken back.
+const tableOptions = computed(() => [
+    { value: "", label: t.value("projects.form_view.placeholder.select_table") },
+    ...props.linkTables.map((table) => ({
+        value: table.id,
+        label: table.display_name || table.name,
+    })),
+]);
+
+function update(value) {
+    emit("update:modelValue", value);
+}
+
+function onInput(event) {
+    if (type.value !== "number") {
+        update(event.target.value);
+
+        return;
+    }
+
+    const typed = event.target.value;
+
+    refusedDecimal.value = !isWholeNumberText(typed);
+    if (!refusedDecimal.value) {
+        update(typed);
+
+        return;
+    }
+
+    // The whole key or paste is undone, as dropping part of it would turn 1.5 into 15.
+    const before = String(props.modelValue ?? "");
+    const caret = Math.max(0, event.target.selectionStart - (typed.length - before.length));
+
+    event.target.value = before;
+    event.target.setSelectionRange?.(caret, caret);
+}
+</script>

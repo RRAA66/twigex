@@ -857,6 +857,15 @@ const routes = [
         },
     },
     {
+        path: "/forms/public/:token",
+        name: "public-form",
+        component: () => import("@/views/Public/PublicFormView.vue"),
+        meta: {
+            requireAuth: true,
+        },
+        beforeEnter: requireForms,
+    },
+    {
         path: "/login",
         name: "login",
         component: LoginView,
