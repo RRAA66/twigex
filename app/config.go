@@ -17,6 +17,7 @@ func (a *App) GetClientConfig(user *model.User) map[string]any {
 		config["BuildHash"] = model.BuildHash
 		config["Edition"] = model.Edition
 		config["FeatureFlags"] = a.ConfigStore.Config.FeatureFlags.ByName()
+		config["EnterpriseModule"] = a.WorkspaceRoles != nil
 		config["AgentAccess"] = a.GetAgentAccess(*user)
 	}
 

@@ -3892,7 +3892,7 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	taskID := model.NewID()
-	workspaceTask, err := a.Store.Workspace.CreateTask(workspaceID, tableID, name, user.ID, parentTaskID, taskID, time.Now().Unix(), values)
+	workspaceTask, err := a.Store.Workspace.CreateTask(ctx, workspaceID, tableID, name, user.ID, parentTaskID, taskID, time.Now().Unix(), values)
 	if err != nil {
 		tlog.Errorw("Failed to create task",
 			"workspace_id", workspaceID,
@@ -4273,6 +4273,10 @@ func (a *App) UpdateCalculationsField(ctx context.Context, workspaceID, tableID,
 		return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
+	if !formula.IsValid() {
+		return model.NewAppError("workspace.field_formula_invalid", http.StatusBadRequest)
+	}
+
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
@@ -4343,8 +4347,8 @@ func (a *App) AddMemberToTask(ctx context.Context, workspaceID string, tableID s
 	if fieldName == "assignee" {
 		previousAssignee, _ = a.Store.Workspace.GetTaskAssigneeID(tableName, taskID)
 	}
-
-	if err := a.Store.Workspace.CreateMemberToTask(workspaceID, tableID, taskID, userID, fieldName); err != nil {
+	err = a.Store.Workspace.CreateMemberToTask(ctx, workspaceID, tableID, taskID, userID, fieldName)
+	if err != nil {
 		tlog.Errorw("Failed to add member to task",
 			"workspace_id", workspaceID,
 			"table_id", tableID,
@@ -4514,7 +4518,7 @@ func (a *App) DeleteWorkspaceTableField(ctx context.Context, workspaceID string,
 		}
 	}
 
-	if err := a.Store.Workspace.DeleteTableField(workspaceID, tableID, fieldID, parentFieldID); err != nil {
+	if err := a.Store.Workspace.DeleteTableField(ctx, workspaceID, tableID, fieldID, parentFieldID); err != nil {
 		tlog.Errorw("Failed to delete table field",
 			"workspace_id", workspaceID,
 			"table_id", tableID,
@@ -4747,7 +4751,7 @@ func (a *App) DeleteTable(ctx context.Context, workspaceID string, tableID strin
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	table, err := a.Store.Workspace.DeleteTable(workspaceID, tableID, time.Now().Unix())
+	table, err := a.Store.Workspace.DeleteTable(ctx, workspaceID, tableID, time.Now().Unix())
 	if err != nil {
 		tlog.Errorw("Failed to delete table",
 			"workspace_id", workspaceID,
@@ -5191,6 +5195,10 @@ func (a *App) CreateWorkspaceTableField(ctx context.Context, workspaceID string,
 
 	if fieldType == "link" && linkedTableID == "" {
 		return nil, model.NewAppError("workspace.link_table_id_empty", http.StatusBadRequest)
+	}
+
+	if fieldType == "calculations" && formula != nil && !formula.IsValid() {
+		return nil, model.NewAppError("workspace.field_formula_invalid", http.StatusBadRequest)
 	}
 
 	// Only a link points at another table. Given to a single select, the

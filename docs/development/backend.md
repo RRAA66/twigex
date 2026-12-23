@@ -733,6 +733,9 @@ TWIGEX_FEATURE_<NAME>=true
 Signed-in users get the flags in the client config, and the frontend checks
 them with `settingsStore.isFeatureEnabled("<Name>")`.
 
+### Flags
+
+
 ### Adding a flag
 
 1. Add a `*bool` field to `model.FeatureFlags`.

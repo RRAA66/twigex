@@ -162,7 +162,7 @@ func TestGeneratedNamesTakeAnyNameAsText(t *testing.T) {
 		t.Fatalf("workspace_tables is gone or empty: %v", err)
 	}
 
-	if _, err := w.DeleteTable("w1", tableID, 100); err != nil {
+	if _, err := w.DeleteTable(context.Background(), "w1", tableID, 100); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -181,7 +181,7 @@ func TestDeleteTableTakesTheLinkColumnsOfOtherTablesWithIt(t *testing.T) {
 	pair, mirror := createLinkTestField(t, w, twoWay, "with_target", "link", target, true)
 	kept, _ := createLinkTestField(t, w, unrelated, "amount", "number", "", false)
 
-	result, err := w.DeleteTable("w1", target, 100)
+	result, err := w.DeleteTable(context.Background(), "w1", target, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestDeleteTableLeavesALinkFieldThatReusedTheNameOfAnOldOne(t *testing.T) {
 	mustExec(t, "ALTER TABLE "+tableNameOf(t, source)+" DROP COLUMN link_field")
 	reused, _ := createLinkTestField(t, w, source, "link_field", "link", other, false)
 
-	if _, err := w.DeleteTable("w1", target, 100); err != nil {
+	if _, err := w.DeleteTable(context.Background(), "w1", target, 100); err != nil {
 		t.Fatal(err)
 	}
 
@@ -232,7 +232,7 @@ func TestDeleteTableLeavesALinkFieldThatReusedTheNameOfAnOldOne(t *testing.T) {
 		t.Error("a link to another table went with the table an old field of the same name pointed at")
 	}
 
-	if _, err := w.DeleteTable("w1", other, 100); err != nil {
+	if _, err := w.DeleteTable(context.Background(), "w1", other, 100); err != nil {
 		t.Fatal(err)
 	}
 

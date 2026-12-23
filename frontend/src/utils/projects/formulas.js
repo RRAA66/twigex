@@ -7,6 +7,7 @@ import {
     evaluateExpression,
     isFormulaError,
     mapFieldRefs,
+    readNumber,
     validateExpression,
 } from "./expressionParser";
 import { coerceDate, datedif } from "./dateCoercion";
@@ -490,15 +491,18 @@ export const evaluateFormulaForRow = (header, row, allHeaders = []) => {
     }
 };
 
-export const calculateRowValueForRow = (header, row) => {
+const rowResult = (header, spec, row, allHeaders) =>
+    evaluateFormulaForRow({ ...header, formula: spec }, row, allHeaders);
+
+export const calculateRowValueForRow = (header, row, allHeaders = []) => {
     if (!row) return "";
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
 
     const spec = normalizeFormulaSpec(header?.formula);
 
-    if (!spec || !spec.name) return "";
+    if (!spec || (!spec.name && spec.type !== "expression")) return "";
 
-    return evaluateFormulaForRow({ ...header, formula: spec }, row);
+    return rowResult(header, spec, row, allHeaders);
 };
 
 // The decimals a number shows in: as many as its field names, or up to two.
@@ -574,6 +578,12 @@ export const formatCellValue = (v, header) => {
 
         if (header?.decimals != null && header.decimals !== "") return rounded.toFixed(places);
 
+        // An Advanced calculation shows two, as its totals and the app's
+        // export do; a Simple one up to two.
+        if (header?.formula && normalizeFormulaSpec(header.formula)?.type === "expression") {
+            return rounded.toFixed(2);
+        }
+
         return String(rounded);
     }
 
@@ -612,15 +622,46 @@ const shownResult = (header, spec, row) => {
         : toNumber(v);
 };
 
+const isDateHeader = (h) =>
+    (h?.header_type || "").toUpperCase() === "DATE" || h?.header_usage === "date";
+
 // The value a calculations column shows under its rows.
-export const columnTotal = (header, rows) => {
+export const columnTotal = (header, rows, allHeaders = []) => {
     if (!Array.isArray(rows)) return "";
 
     if ((header?.header_usage || "").toLowerCase() !== "calculations") return "";
 
     const spec = normalizeFormulaSpec(header?.formula);
 
-    if (!spec || !spec.name) return "";
+    if (spec.type === "expression") {
+        const values = rows.map((row) => rowResult(header, spec, row, allHeaders));
+
+        // Whether the result is a date is decided with every date field filled in,
+        // so a column whose rows all have an empty date is still known to hold
+        // dates, which are not added up. A date difference stays a number.
+        const dateKeys = (allHeaders || []).filter(isDateHeader).map(headerKey);
+        const filled = (row) => {
+            const copy = { ...row };
+
+            for (const k of dateKeys) if (!copy[k]) copy[k] = "2000-01-01";
+
+            return copy;
+        };
+        const holdsDates = [
+            ...values,
+            ...rows.map((row) =>
+                evaluateFormulaForRow({ ...header, formula: spec }, filled(row), allHeaders),
+            ),
+        ].some((v) => v instanceof Date);
+
+        if (holdsDates) return "";
+
+        const nums = values
+            .map((v) => (typeof v === "number" ? roundDecimals(v, 2) : readNumber(v)))
+            .filter(Number.isFinite);
+
+        return nums.length ? nums.reduce((a, b) => a + b, 0) : "";
+    }
 
     const name = String(spec.name).toUpperCase();
     const AGGREGATORS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "PRODUCT"]);
@@ -629,7 +670,9 @@ export const columnTotal = (header, rows) => {
     const isVariadicAggregator = AGGREGATORS.has(name) && hasFieldArgs;
 
     if (isVariadicAggregator) {
-        const nums = rows.map((row) => shownResult(header, spec, row)).filter(Number.isFinite);
+        const nums = rows
+            .map((row) => shownResult(header, spec, row, allHeaders))
+            .filter(Number.isFinite);
 
         return combineTotals(name, nums);
     }
@@ -641,7 +684,12 @@ export const columnTotal = (header, rows) => {
         return combineTotals(name, nums);
     }
 
-    const nums = rows.map((row) => shownResult(header, spec, row)).filter(Number.isFinite);
+    // The ratios of rows do not add up to a ratio of the whole.
+    if (name === "DIVIDE") return "";
+
+    const nums = rows
+        .map((row) => shownResult(header, spec, row, allHeaders))
+        .filter(Number.isFinite);
 
     if (!nums.length) return "";
 

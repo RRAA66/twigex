@@ -2786,7 +2786,10 @@ const getCellDisplayValue = (header, row) => {
     const usage = (header?.header_usage || "").toLowerCase();
 
     if (usage === "calculations") {
-        return formatCellValue(calculateRowValueForRow(header, row), withShownDecimals(header));
+        return formatCellValue(
+            calculateRowValueForRow(header, row, tableHeaders.value),
+            withShownDecimals(header),
+        );
     }
 
     const key = headerKey(header);

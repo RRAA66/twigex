@@ -4,6 +4,7 @@
 package sqlstore
 
 import (
+	"context"
 	"testing"
 )
 
@@ -22,7 +23,7 @@ func TestCreateTaskWritesItsFieldsWithIt(t *testing.T) {
 	mustExec(t, `INSERT INTO workspace_tables (id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
 		VALUES ('t1', 'w1', ?, '', false, false, '', false, '', '', 0)`, table)
 
-	task, err := w.CreateTask("w1", "t1", "Launch", "u1", "", "task-1", 1000, map[string]any{
+	task, err := w.CreateTask(context.Background(), "w1", "t1", "Launch", "u1", "", "task-1", 1000, map[string]any{
 		"status":      "todo",
 		"assignee":    "u2",
 		"start_date":  "2026-10-27",
@@ -62,7 +63,7 @@ func TestCreateTaskWritesItsFieldsWithIt(t *testing.T) {
 		}
 	}
 
-	if _, err := w.CreateTask("w1", "t1", "Plain", "u1", "", "task-2", 1000, nil); err != nil {
+	if _, err := w.CreateTask(context.Background(), "w1", "t1", "Plain", "u1", "", "task-2", 1000, nil); err != nil {
 		t.Fatalf("a task without fields: %v", err)
 	}
 }

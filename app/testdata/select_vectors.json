@@ -1,0 +1,29 @@
+[
+    {
+        "name": "joins a select field's option by its name",
+        "source": "[notes] & \" / \" & [category]",
+        "fields": {
+            "notes": "n1",
+            "category": "opt-urgent"
+        },
+        "options": {
+            "category": {
+                "opt-urgent": "Urgent ĀČ"
+            }
+        },
+        "want": "n1 / Urgent ĀČ"
+    },
+    {
+        "name": "compares a select field's option by its name",
+        "source": "IF([category] = \"Urgent\", 1, 0)",
+        "fields": {
+            "category": "opt-u"
+        },
+        "options": {
+            "category": {
+                "opt-u": "Urgent"
+            }
+        },
+        "want": "1"
+    }
+]

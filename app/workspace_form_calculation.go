@@ -23,6 +23,10 @@ import (
 // formCalculation works formula out from a row read by calculationRow, in the
 // user's timezone at now, and shows the result as the page does.
 func formCalculation(formula *model.FormulaSpec, row map[string]any, loc *time.Location, now time.Time) string {
+	if formula != nil && formula.Type == "expression" {
+		return formExpression(formula.Source, row)
+	}
+
 	if formula == nil || formula.Name == "" {
 		return ""
 	}

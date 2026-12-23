@@ -207,7 +207,7 @@ func TestDeleteTableFieldClearsFormRulesItTriggers(t *testing.T) {
 		t.Fatalf("CreateForm: %v", err)
 	}
 
-	if err := w.DeleteTableField("w1", "t1", "f-client", ""); err != nil {
+	if err := w.DeleteTableField(context.Background(), "w1", "t1", "f-client", ""); err != nil {
 		t.Fatalf("DeleteTableField: %v", err)
 	}
 

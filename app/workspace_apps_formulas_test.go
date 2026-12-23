@@ -6,9 +6,69 @@ package app
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"testing"
 	"time"
+
+	"github.com/twigex/twigex/model"
 )
+
+func formula(name string, args ...map[string]interface{}) map[string]interface{} {
+	list := make([]interface{}, len(args))
+	for i, a := range args {
+		list[i] = a
+	}
+
+	return map[string]interface{}{"name": name, "args": list}
+}
+
+func fieldArg(name string) map[string]interface{} {
+	return map[string]interface{}{"type": "field", "value": name}
+}
+
+func constArg(value string) map[string]interface{} {
+	return map[string]interface{}{"type": "const", "value": value}
+}
+
+func TestAppCalculation(t *testing.T) {
+	answers := map[string]interface{}{"qty": "2", "price": "10,5", "note": "  a  b ", "empty": ""}
+
+	cases := []struct {
+		name    string
+		formula interface{}
+		want    string
+		ok      bool
+	}{
+		{"sum of fields", formula("SUM", fieldArg("qty"), fieldArg("price")), "12.5", true},
+		{"product of fields", formula("PRODUCT", fieldArg("qty"), fieldArg("price")), "21", true},
+		{"min of no numbers", formula("MIN", fieldArg("empty")), "", true},
+		{"sum of no numbers", formula("SUM", fieldArg("empty")), "0", true},
+		{"aggregate over no fields is typed in the grid", formula("SUM"), "", false},
+		{"round half up", formula("ROUND", constArg("2.345"), constArg("2")), "2.35", true},
+		{"round a negative half away from zero", formula("ROUND", constArg("-2.5")), "-3", true},
+		{"round a half by its written digits", formula("ROUND", constArg("1.005"), constArg("2")), "1.01", true},
+		{"round up away from zero", formula("ROUNDUP", constArg("-1.11"), constArg("1")), "-1.2", true},
+		{"round up without float noise", formula("ROUNDUP", constArg("0.07"), constArg("2")), "0.07", true},
+		{"round down toward zero", formula("ROUNDDOWN", constArg("-1.19"), constArg("1")), "-1.1", true},
+		{"tax total", formula("TAX_TOTAL", constArg("2"), constArg("100"), constArg("20")), "240", true},
+		{"tax total of 3.50 at 21% is 4.24", formula("TAX_TOTAL", constArg("1"), constArg("3.50"), constArg("21")), "4.24", true},
+		{"tax amount of 3.50 at 21% is 0.74", formula("TAX_AMOUNT", constArg("1"), constArg("3.50"), constArg("21")), "0.74", true},
+		{"if", formula("IF", fieldArg("empty"), constArg("yes"), constArg("no")), "no", true},
+		{"concatenate", formula("CONCATENATE", fieldArg("qty"), constArg("'x'")), "2x", true},
+		{"trim", formula("TRIM", fieldArg("note")), "a b", true},
+		{"left of a missing count", formula("LEFT", constArg("abc")), "a", true},
+		{"expression naming no field of the section", map[string]interface{}{"type": "expression", "source": "[qty] * 2"}, "", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := appCalculation(tc.formula, nil, answers)
+			if got != tc.want || ok != tc.ok {
+				t.Errorf("got %q, %v; want %q, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
 
 func inRiga(t *testing.T) {
 	riga, err := time.LoadLocation("Europe/Riga")
@@ -19,6 +79,114 @@ func inRiga(t *testing.T) {
 	was := time.Local
 	time.Local = riga
 	t.Cleanup(func() { time.Local = was })
+}
+
+func TestAppCalculationWorksDateFunctionsOut(t *testing.T) {
+	inRiga(t)
+
+	answers := map[string]interface{}{"start": "2026-03-28", "end": "2026-03-30", "stamp": "2026-10-25T01:30"}
+	days := constArg(`"D"`)
+
+	cases := []struct {
+		name    string
+		formula interface{}
+		want    string
+	}{
+		{"days over the spring clock change", formula("DATEDIF", fieldArg("start"), fieldArg("end"), days), "2"},
+		{"days over the autumn clock change", formula("DATEDIF", constArg("2026-10-24"), constArg("2026-10-26"), days), "2"},
+		{"a day and a half over the autumn change is one day", formula("DATEDIF", fieldArg("stamp"), constArg("2026-10-26T01:30"), days), "1"},
+		{"days backwards", formula("DATEDIF", constArg("2026-04-01"), constArg("2026-03-01"), days), "-31"},
+		{"months", formula("DATEDIF", constArg("2026-01-31"), constArg("2026-03-30"), constArg(`"M"`)), "1"},
+		{"years", formula("DATEDIF", constArg("2020-06-02"), constArg("2026-06-01"), constArg(`"Y"`)), "5"},
+		{"year", formula("YEAR", fieldArg("start")), "2026"},
+		{"month", formula("MONTH", fieldArg("start")), "3"},
+		{"day", formula("DAY", fieldArg("end")), "30"},
+		{"weekday from Sunday", formula("WEEKDAY", constArg("2026-03-29")), "1"},
+		{"weekday from Monday", formula("WEEKDAY", constArg("2026-03-29"), constArg("2")), "7"},
+		{"date", formula("DATE", constArg("2026"), constArg("3"), constArg("29")), "2026-03-29"},
+		{"no date", formula("YEAR", constArg("nonsense")), ""},
+		{"no value", formula("DATEDIF", fieldArg("missing"), fieldArg("end"), days), ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := appCalculation(tc.formula, nil, answers)
+			if got != tc.want || !ok {
+				t.Errorf("got %q, %v; want %q, true", got, ok, tc.want)
+			}
+		})
+	}
+
+	today, _ := appCalculation(formula("TODAY"), nil, answers)
+	if want := time.Now().In(time.Local).Format(time.DateOnly); today != want {
+		t.Errorf("TODAY = %q, want %q", today, want)
+	}
+
+	if now, _ := appCalculation(formula("NOW"), nil, answers); len(now) != len("2006-01-02 15:04") && len(now) != len(time.DateOnly) {
+		t.Errorf("NOW = %q, want a day or a day and time", now)
+	}
+}
+
+// A number is worked out as it is stored, so the saved calculation matches
+func TestFormCalculationWorksOutAnAdvancedFormula(t *testing.T) {
+	row := calculationRow(map[string]any{"qty": float64(3), "price": "2.50", "client": []model.LinkedItem{{ID: "c1", Name: "Nord"}}, "day": "2026-11-30", "days": float64(30)})
+	cases := []struct{ source, want string }{
+		{"[qty] * [price]", "7.5"},
+		{"[price] / [qty]", "0.83"},
+		{`"1.239" & ""`, "1.239"},
+		{`[client] & " order"`, "Nord order"},
+		{"[missing] * 2", ""},
+		{"[day] + [days]", "30.12.2026"},
+	}
+	for _, tc := range cases {
+		spec := &model.FormulaSpec{Type: "expression", Source: tc.source}
+		if got := formCalculation(spec, row, time.UTC, time.Now()); got != tc.want {
+			t.Errorf("%s = %q, want %q", tc.source, got, tc.want)
+		}
+	}
+}
+
+// The same inputs and outputs are checked by SUBTRACT_DIVIDE_VECTORS in
+// frontend/src/utils/projects/__tests__/formulas.spec.js and by
+// TestSimpleSubtractDivide, so the page and both server paths agree.
+func TestAppCalculationSubtractsAndDivides(t *testing.T) {
+	cases := []struct {
+		fn     string
+		values []interface{}
+		want   string
+	}{
+		{"SUBTRACT", []interface{}{10.0, 3.0, 2.0}, "5"},
+		{"SUBTRACT", []interface{}{10.0}, "10"},
+		{"SUBTRACT", []interface{}{"10", "2.5"}, "7.5"},
+		{"SUBTRACT", []interface{}{10.0, "", 4.0}, "6"},
+		{"SUBTRACT", []interface{}{"", 10.0, 4.0}, "6"},
+		{"SUBTRACT", []interface{}{"", ""}, ""},
+		{"SUBTRACT", []interface{}{}, ""},
+		{"DIVIDE", []interface{}{20.0, 4.0, 5.0}, "1"},
+		{"DIVIDE", []interface{}{10.0, 4.0}, "2.5"},
+		{"DIVIDE", []interface{}{10.0}, "10"},
+		{"DIVIDE", []interface{}{10.0, 0.0}, ""},
+		{"DIVIDE", []interface{}{10.0, 2.0, 0.0}, ""},
+		{"DIVIDE", []interface{}{0.0, 5.0}, "0"},
+		{"DIVIDE", []interface{}{10.0, ""}, ""},
+		{"DIVIDE", []interface{}{"", 5.0}, ""},
+		{"DIVIDE", []interface{}{}, ""},
+	}
+
+	for _, tc := range cases {
+		answers := map[string]interface{}{}
+		args := make([]map[string]interface{}, len(tc.values))
+		for i, v := range tc.values {
+			name := "f" + strconv.Itoa(i)
+			answers[name] = v
+			args[i] = fieldArg(name)
+		}
+
+		got, ok := appCalculation(formula(tc.fn, args...), nil, answers)
+		if got != tc.want || !ok {
+			t.Errorf("%s of %v: got %q, %v; want %q, true", tc.fn, tc.values, got, ok, tc.want)
+		}
+	}
 }
 
 // The vectors are shared with frontend/src/utils/projects/__tests__/simpleCalcVectors.spec.js.

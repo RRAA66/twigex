@@ -102,7 +102,7 @@ describe("GridView column totals", () => {
 
         expect(cells("r1").slice(4)).toEqual(["3.50", "4.50"]);
         expect(cells("r2").slice(4)).toEqual(["135.00", "48.00"]);
-        expect(footerCells(w)[5]).toBe("52.50");
+        expect(footerCells(w).slice(4)).toEqual(["138.50", "52.50"]);
         w.unmount();
     });
 

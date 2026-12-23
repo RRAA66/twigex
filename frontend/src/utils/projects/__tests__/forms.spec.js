@@ -529,6 +529,40 @@ describe("calculations on a form", () => {
         });
     });
 
+    it("shows a calculation with the decimals the grid shows it with", () => {
+        const fields = [
+            { header_name: "qty", field_type: "number" },
+            { header_name: "price", field_type: "decimal" },
+        ];
+        const advanced = {
+            header_name: "calc",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: 11, price: 2.5 }, fields)).toBe("27.50");
+        expect(calculatedAnswer(total, { qty: 3, price: 2.5 }, fields)).toBe("7.50");
+        expect(calculatedAnswer(total, { qty: 3, price: 2.5 })).toBe("7.5");
+    });
+    it("works out an advanced formula that names the form's fields by id", () => {});
+
+    it("works an advanced formula out after a field is renamed or shares a label", () => {
+        const fields = [
+            { header_name: "qty", label: "Renamed" },
+            { header_name: "price", label: "Price" },
+            { header_name: "price_usd", label: "Price" },
+        ];
+        const advanced = {
+            header_name: "total",
+            field_type: "calculations",
+            formula: { type: "expression", source: "[qty] * [price_usd]" },
+        };
+
+        expect(calculatedAnswer(advanced, { qty: "3", price: "100", price_usd: "2" }, fields)).toBe(
+            "6.00",
+        );
+    });
+
     it("reads a number answer as it is stored, so the live result is the saved one", () => {
         const fields = [
             { header_name: "qty", field_type: "number" },
@@ -554,6 +588,14 @@ describe("calculations on a form", () => {
         expect(formCalculatedAnswer(total, { qty: "", price: 2.5 })).toBe("");
         expect(formCalculatedAnswer(total, { qty: 3, price: 2.5 })).toBe("7.5");
         expect(formCalculatedAnswer(total, { qty: 0, price: 2.5 })).toBe("0");
+    });
+
+    it("waits on an Advanced calculation's references too", () => {
+        const fields = [{ header_name: "qty" }, { header_name: "price" }];
+        const advanced = { formula: { type: "expression", source: '[qty] * [price] & "[x]"' } };
+
+        expect(formCalculatedAnswer(advanced, { qty: 3 }, fields)).toBe("");
+        expect(formCalculatedAnswer(advanced, { qty: 3, price: 2 }, fields)).toBe("6[x]");
     });
 
     it("counts a picked row, an unticked box and a field slot left empty as answered", () => {

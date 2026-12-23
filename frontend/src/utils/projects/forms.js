@@ -8,6 +8,7 @@ import {
     formatCellValue,
     stripQuotes,
 } from "@/utils/projects/formulas";
+import { mapFieldRefs } from "@/utils/projects/expressionParser";
 import { fieldLabel } from "@/utils/projects/rows";
 
 export const DEFAULT_ACCENT_COLOR = "#4f46e5";
@@ -316,11 +317,31 @@ export function calculatedAnswer(field, values, fields = []) {
     return formatCellValue(result, shown).trim();
 }
 
+// The fields a calculation reads: a Simple formula's field arguments, or
+// the [references] of an Advanced one.
+function formulaFieldNames(formula) {
+    if (formula?.type === "expression") {
+        const names = [];
+
+        mapFieldRefs(String(formula.source || ""), (ref) => {
+            names.push(ref.trim());
+
+            return ref;
+        });
+
+        return names;
+    }
+
+    return (formula?.args || []).map((a) =>
+        a?.type === "field" ? String(stripQuotes(a.value ?? "")).trim() : "",
+    );
+}
+
 // A calculation on the form waits until every field it reads is answered,
-// rather than leaving an empty one out as the grid does.
+// rather than leaving an empty one out as the grid does. fields are the
+// form's, for an Advanced formula's [references].
 export function formCalculatedAnswer(field, answers, fields = []) {
-    const waits = (field.formula?.args || []).some((a) => {
-        const name = a?.type === "field" ? String(stripQuotes(a.value ?? "")).trim() : "";
+    const waits = formulaFieldNames(field.formula).some((name) => {
         const value = answers?.[name];
 
         return (
