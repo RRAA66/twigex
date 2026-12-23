@@ -5,6 +5,7 @@ import { computed, ref, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { t } from "@/i18n/index.js";
 import formService from "@/services/formService";
+import { useFormImages } from "@/composables/projects/useFormImages";
 import { useAlertStore } from "@/store/alerts";
 import { useSettingsStore } from "@/store/settings";
 import { useWorkspaceStore } from "@/store/workspaces";
@@ -30,6 +31,7 @@ export function useFormBuilder() {
     const status = ref("loading");
     const saving = ref(false);
     const conditionsChecked = ref(false);
+    const images = useFormImages(formData);
 
     // Flagged only once a save was tried, so a condition being set up is not
     // marked as wrong.
@@ -41,7 +43,11 @@ export function useFormBuilder() {
 
     let loadRequest = 0;
 
-    const isDirty = computed(() => status.value === "ready" && currentState() !== savedState.value);
+    const isDirty = computed(
+        () =>
+            status.value === "ready" &&
+            (currentState() !== savedState.value || images.hasPending.value),
+    );
 
     function currentState() {
         return JSON.stringify([formData.value, formFields.value]);
@@ -77,6 +83,7 @@ export function useFormBuilder() {
         formData.value = emptyFormData(id, tid);
         formFields.value = [];
         conditionsChecked.value = false;
+        images.discard();
         changedElsewhere.value = false;
 
         if (!settingsStore.getLicenseFeature("forms")) {
@@ -151,6 +158,24 @@ export function useFormBuilder() {
         );
     }
 
+    // The form is already saved when this runs, so a failure says only the
+    // images were not.
+    async function saveImages() {
+        try {
+            await images.save(formData.value, (stored) => updateSettings(stored));
+
+            return true;
+        } catch (error) {
+            alertStore.showError(
+                t.value("projects.form_view.error.images_not_saved", {
+                    reason: extractErrorMessage(error),
+                }),
+            );
+
+            return false;
+        }
+    }
+
     async function updateForm() {
         if (!checkConditions()) return;
 
@@ -167,12 +192,18 @@ export function useFormBuilder() {
             );
 
             renameViewTab(data.id, data.name);
-            if (request === loadRequest) {
-                formData.value = normalizeFormData(data, route.params.id, route.params.tid);
-                markSaved();
+            if (request !== loadRequest) {
+                alertStore.showSuccess(t.value("projects.form_view.success.saved"));
+
+                return;
             }
 
-            alertStore.showSuccess(t.value("projects.form_view.success.saved"));
+            formData.value = normalizeFormData(data, route.params.id, route.params.tid);
+
+            const imagesSaved = await saveImages();
+
+            if (request === loadRequest) markSaved();
+            if (imagesSaved) alertStore.showSuccess(t.value("projects.form_view.success.saved"));
         } catch (error) {
             if (error?.response?.status === 409 && request === loadRequest) {
                 changedElsewhere.value = true;
@@ -200,11 +231,19 @@ export function useFormBuilder() {
                 payloadFields(),
             );
 
-            alertStore.showSuccess(t.value("projects.form_view.success.saved"));
-            if (request !== loadRequest) return true;
+            if (request !== loadRequest) {
+                alertStore.showSuccess(t.value("projects.form_view.success.saved"));
+
+                return true;
+            }
 
             formData.value = normalizeFormData(data, route.params.id, route.params.tid);
-            markSaved();
+
+            const imagesSaved = await saveImages();
+
+            if (request === loadRequest) markSaved();
+            if (imagesSaved) alertStore.showSuccess(t.value("projects.form_view.success.saved"));
+
             await router.replace({
                 name: "form-view",
                 params: { id: route.params.id, tid: route.params.tid, fid: data.id },
@@ -249,5 +288,8 @@ export function useFormBuilder() {
         reorderFields,
         updateForm,
         createForm,
+        imageSrc: images.src,
+        pickImage: images.pick,
+        removeImage: images.remove,
     };
 }

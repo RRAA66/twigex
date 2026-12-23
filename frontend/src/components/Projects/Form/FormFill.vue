@@ -20,8 +20,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <div v-else-if="submitted" class="flex flex-col items-center gap-y-2 py-20 text-center">
         <CheckCircleIcon class="h-12 w-12 text-green-500" aria-hidden="true" />
-        <p v-if="form.success_message" class="max-w-md whitespace-pre-line text-base text-gray-900">
-            {{ form.success_message }}
+        <p
+            v-if="shown.success_message"
+            class="max-w-md whitespace-pre-line text-base text-gray-900"
+        >
+            {{ shown.success_message }}
         </p>
         <template v-else>
             <h2 class="text-xl font-bold text-gray-900">
@@ -44,15 +47,11 @@ SPDX-License-Identifier: AGPL-3.0-only
         v-else
         ref="formEl"
         class="w-full overflow-hidden rounded-lg border-t-4 bg-white shadow-sm ring-1 ring-gray-200"
-        :style="{ borderTopColor: form.accent_color || DEFAULT_ACCENT_COLOR }"
+        :style="{ borderTopColor: shown.accent_color || DEFAULT_ACCENT_COLOR }"
         novalidate
         @submit.prevent="send"
     >
-        <FormCoverImage
-            v-if="form.cover_image"
-            :src="formImageUrl(form.workspace_id, form.cover_image)"
-            :position="form.cover_position"
-        />
+        <FormCoverImage v-if="coverSrc" :src="coverSrc" :position="shown.cover_position" />
         <div class="space-y-2 px-6 pt-8 sm:px-10">
             <p
                 v-if="closed"
@@ -76,16 +75,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                 {{ t("projects.form_view.public.read_only") }}
             </p>
             <img
-                v-if="form.logo"
-                :src="formImageUrl(form.workspace_id, form.logo)"
+                v-if="logoSrc"
+                :src="logoSrc"
                 :alt="t('projects.form_view.image_alt.logo')"
                 class="h-12 w-auto max-w-48 object-contain"
             />
             <h1 class="text-2xl font-bold text-gray-900">
-                {{ form.title || form.name || t("projects.form_view.untitled_form") }}
+                {{ shown.title || shown.name || t("projects.form_view.untitled_form") }}
             </h1>
-            <p v-if="form.description" class="whitespace-pre-line text-sm text-gray-500">
-                {{ form.description }}
+            <p v-if="shown.description" class="whitespace-pre-line text-sm text-gray-500">
+                {{ shown.description }}
             </p>
         </div>
 
@@ -130,7 +129,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 type="submit"
                 class="mt-6 w-full"
                 color="text-white hover:opacity-90"
-                :style="{ backgroundColor: form.accent_color || DEFAULT_ACCENT_COLOR }"
+                :style="{ backgroundColor: shown.accent_color || DEFAULT_ACCENT_COLOR }"
                 :is-loading="submitting"
                 :is-disabled="closed"
             >
@@ -167,6 +166,8 @@ const props = defineProps({
     // stays where it is.
     followRedirect: { type: Boolean, default: false },
     preview: { type: Boolean, default: false },
+    // The builder's unsaved look, with its images as cover_src and logo_src.
+    draft: { type: Object, default: null },
 });
 
 const {
@@ -191,6 +192,18 @@ const {
 const honeypotId = useId();
 const formEl = ref(null);
 const submitErrorEl = ref(null);
+
+const shown = computed(() => ({ ...form.value, ...props.draft }));
+
+const coverSrc = computed(() =>
+    props.draft
+        ? props.draft.cover_src
+        : formImageUrl(form.value.workspace_id, form.value.cover_image),
+);
+
+const logoSrc = computed(() =>
+    props.draft ? props.draft.logo_src : formImageUrl(form.value.workspace_id, form.value.logo),
+);
 
 const statusIcon = computed(
     () =>
