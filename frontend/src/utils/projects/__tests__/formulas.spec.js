@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    amountColumns,
     calculateRowValueForRow,
     formatCellValue,
     columnTotal,
@@ -135,6 +136,38 @@ describe("columnTotal", () => {
     it("is empty for a column that is not a calculation, or without rows", () => {
         expect(columnTotal({ name: "a", header_usage: "number" }, rows)).toBe("");
         expect(columnTotal(calc({ name: "SUM", args: [] }), null)).toBe("");
+    });
+
+    it("is empty for a decimal column, whatever its values", () => {
+        const price = { name: "price", header_usage: "decimal" };
+
+        expect(columnTotal(price, [{ price: "3.50" }, { price: "0.10" }])).toBe("");
+        expect(columnTotal(price, [{ price: "" }, {}])).toBe("");
+    });
+});
+
+describe("amountColumns", () => {
+    const headers = [
+        { name: "qty", header_usage: "number" },
+        { name: "price", header_usage: "decimal" },
+        calc({ name: "PRODUCT", args: fields("qty", "price") }, { name: "net" }),
+        calc({ name: "SUM", args: fields("qty") }, { name: "count" }),
+        calc({ name: "ABS", args: fields("price") }, { name: "size" }),
+        calc(
+            { name: "ROUND", args: [...fields("price"), { type: "value", value: "0" }] },
+            {
+                name: "whole",
+            },
+        ),
+        calc({ name: "MAX", args: [] }, { name: "typed" }),
+    ];
+
+    it("names the amount calculations that read a decimal field", () => {
+        expect([...amountColumns(headers)]).toEqual(["net", "size"]);
+    });
+
+    it("names none without a decimal field", () => {
+        expect(amountColumns(headers.filter((h) => h.name !== "price")).size).toBe(0);
     });
 });
 
