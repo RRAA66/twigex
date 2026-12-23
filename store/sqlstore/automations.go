@@ -528,11 +528,11 @@ func (r *automationRepository) SaveRun(ctx context.Context, run *model.Automatio
 
 // RetryRun queues a failed run of an automation now, for one attempt
 // more, and answers whether it did; a run another click queued already is
-// not queued twice.
-func (r *automationRepository) RetryRun(ctx context.Context, automationID, runID string, attempt int) (bool, error) {
-	res, err := r.Db.ExecContext(ctx, `UPDATE workspace_automation_runs SET status = ?, attempt = ?, next_at = ?, finished_at = 0
+// not queued twice. Its finish time stays, as it marks the run a retry.
+func (r *automationRepository) RetryRun(ctx context.Context, automationID, runID string) (bool, error) {
+	res, err := r.Db.ExecContext(ctx, `UPDATE workspace_automation_runs SET status = ?, next_at = ?
 		WHERE id = ? AND automation_id = ? AND status = ?`,
-		model.AutomationRunQueued, attempt, time.Now().Unix(), runID, automationID, model.AutomationRunFailed)
+		model.AutomationRunQueued, time.Now().Unix(), runID, automationID, model.AutomationRunFailed)
 	if err != nil {
 		return false, err
 	}

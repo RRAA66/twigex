@@ -350,6 +350,9 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 		err = a.runAutomationActions(ctx, auto, run)
 	}
 
+	// Only a run that failed and was retried by hand has finished before;
+	// it gets the one attempt it was retried for.
+	retried := run.FinishedAt != 0
 	now := time.Now().Unix()
 	var stop errAutomationStop
 	var skip errAutomationSkip
@@ -359,7 +362,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	case errors.As(err, &skip):
 		run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, skip.reason, now
 		tlog.Infow("Skipped an automation run", "automation_id", run.AutomationID, "run_id", run.ID, "reason", skip.reason)
-	case !errors.As(err, &stop) && run.Attempt <= len(automationBackoff):
+	case !errors.As(err, &stop) && !retried && run.Attempt <= len(automationBackoff):
 		run.Status, run.Error = model.AutomationRunQueued, err.Error()
 		run.NextAt = time.Now().Add(automationBackoff[run.Attempt-1]).Unix()
 	default:

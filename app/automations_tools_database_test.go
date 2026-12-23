@@ -396,8 +396,8 @@ func TestRetryNowQueuesAFailedRunOnceAndOnlyWhileTheAutomationIsOn(t *testing.T)
 		t.Fatalf("retry: %v", appErr)
 	}
 
-	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunQueued || got.Attempt != len(automationBackoff) {
-		t.Errorf("run %s, attempt %d; want queued for one attempt more", got.Status, got.Attempt)
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunQueued || got.Attempt != len(automationBackoff)+1 {
+		t.Errorf("run %s, attempt %d; want queued with its %d attempts kept", got.Status, got.Attempt, len(automationBackoff)+1)
 	}
 
 	if appErr := s.a.RetryAutomationRun(ctx, s.ws, auto.ID, run.ID, s.boss); appErr == nil || appErr.ID != "automation.retry_not_failed" {
@@ -410,6 +410,45 @@ func TestRetryNowQueuesAFailedRunOnceAndOnlyWhileTheAutomationIsOn(t *testing.T)
 
 	if appErr := s.a.RetryAutomationRun(ctx, s.ws, auto.ID, run.ID, s.boss); appErr == nil || appErr.ID != "automation.retry_not_on" {
 		t.Errorf("retry while paused: %v, want automation.retry_not_on", appErr)
+	}
+}
+
+// A run retried by hand counts the attempt with the others and, failing
+// again, fails at once instead of starting its retries over.
+func TestARetriedRunCountsItsAttemptAndIsNotRetriedAgainByItself(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.a.Store.Channels.UpdateArchived(ctx, s.channel, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, time.Now().Unix())
+	if err != nil || run == nil {
+		t.Fatalf("claim: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+	if err := s.a.Store.Channels.UpdateArchived(ctx, s.channel, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if appErr := s.a.RetryAutomationRun(ctx, s.ws, auto.ID, run.ID, s.boss); appErr != nil {
+		t.Fatalf("retry: %v", appErr)
+	}
+
+	s.a.Store.Channels = failingChannels{s.a.Store.Channels}
+	if run, err = s.a.Store.Automations.ClaimRun(ctx, time.Now().Unix()); err != nil || run == nil {
+		t.Fatalf("claim the retry: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunFailed || got.Attempt != 2 || got.Error != "connection lost" {
+		t.Errorf("retried run %s on attempt %d (%s), want failed on the second with no retry of its own", got.Status, got.Attempt, got.Error)
 	}
 }
 

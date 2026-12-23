@@ -922,7 +922,7 @@ type AutomationStore interface {
 	ListOn(ctx context.Context) ([]model.Automation, error)
 	AddActivity(ctx context.Context, workspaceID, automationID, action, by string, details map[string]string) error
 	ListActivity(ctx context.Context, workspaceID, automationID string, offset, limit int) (*model.AutomationActivityList, error)
-	RetryRun(ctx context.Context, automationID, runID string, attempt int) (bool, error)
+	RetryRun(ctx context.Context, automationID, runID string) (bool, error)
 	Cleanup(ctx context.Context, now int64, keep, keepFailed int) error
 }
 

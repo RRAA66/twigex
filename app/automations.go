@@ -256,7 +256,7 @@ func (a *App) RetryAutomationRun(ctx context.Context, workspaceID, id, runID str
 		return model.NewAppError("automation.retry_not_on", http.StatusBadRequest)
 	}
 
-	queued, err := a.Store.Automations.RetryRun(ctx, id, runID, len(automationBackoff))
+	queued, err := a.Store.Automations.RetryRun(ctx, id, runID)
 	if err != nil {
 		tlog.Errorw("Failed to retry an automation run", "run_id", runID, "error", err)
 		return model.NewAppError("automation.save_failed", http.StatusInternalServerError)
