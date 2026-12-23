@@ -687,7 +687,7 @@ func (r *automationRender) summary(locale string) string {
 
 var chatSpecial = strings.NewReplacer(
 	`\`, `\\`, "*", `\*`, "_", `\_`, "`", "\\`", "~", `\~`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`,
-	"#", `\#`, "<", `\<`, ">", `\>`, "|", `\|`, "!", `\!`, "@", "@​", "\n", " ", "\r", " ",
+	"#", `\#`, "<", `\<`, ">", `\>`, "|", `\|`, "!", `\!`, "@", "@\u200b", "\n", " ", "\r", " ",
 )
 
 func escapeChat(s string) string {
