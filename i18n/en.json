@@ -2436,6 +2436,10 @@
     "translation": "An uploaded file was not found. Upload it again."
   },
   {
+    "id": "workspace.form_image_type_not_allowed",
+    "translation": "Use a JPEG, PNG, GIF or WebP image."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "A table's Name field can't be deleted or hidden. You can rename it."
   },

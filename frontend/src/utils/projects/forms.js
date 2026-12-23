@@ -118,6 +118,10 @@ export function fillableFormFields(fields) {
     return (fields || []).filter((f) => f.visible);
 }
 
+export function formImageUrl(workspaceId, fileId) {
+    return fileId ? `/api/workspaces/${workspaceId}/file/${fileId}` : "";
+}
+
 function isEmptyFormValue(value) {
     return (
         value == null ||

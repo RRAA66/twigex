@@ -2376,6 +2376,10 @@
     "translation": "Augšupielādētais fails netika atrasts. Augšupielādējiet to vēlreiz."
   },
   {
+    "id": "workspace.form_image_type_not_allowed",
+    "translation": "Izmantojiet JPEG, PNG, GIF vai WebP attēlu."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "Tabulas lauku \"Nosaukums\" nevar dzēst vai paslēpt. To var pārdēvēt."
   },

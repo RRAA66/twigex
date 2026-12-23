@@ -26,7 +26,10 @@ func formRoutes(t *testing.T, formsOn bool) []string {
 	a.initWorkspaces()
 	a.initPublicForms()
 
-	return append(routesUnder(t, a.BaseRoutes.Workspaces), routesUnder(t, a.BaseRoutes.PublicSharedFiles)...)
+	routes := append(routesUnder(t, a.BaseRoutes.Workspaces), routesUnder(t, a.BaseRoutes.PublicSharedFiles)...)
+	slices.Sort(routes)
+
+	return routes
 }
 
 func routesUnder(t *testing.T, router *mux.Router) []string {
@@ -46,8 +49,6 @@ func routesUnder(t *testing.T, router *mux.Router) []string {
 		t.Fatalf("walk: %v", err)
 	}
 
-	slices.Sort(routes)
-
 	return routes
 }
 
@@ -62,6 +63,8 @@ func TestFormRoutesAreRegisteredWithFormsOn(t *testing.T) {
 		"DELETE /{id}/table/{tid}/forms/{fid}",
 		"GET /{id}/table/{tid}/forms/{fid}",
 		"GET /{id}/table/{tid}/forms/{fid}/submissions",
+		"POST /{id}/table/{tid}/forms/{fid}/images/{kind}",
+		"DELETE /{id}/table/{tid}/forms/{fid}/images/{kind}",
 		"POST /{id}/table/{tid}/forms",
 		"PUT /{id}/table/{tid}/forms/{fid}",
 		"GET /forms/{token}",
@@ -69,6 +72,8 @@ func TestFormRoutesAreRegisteredWithFormsOn(t *testing.T) {
 		"POST /forms/{token}/files",
 		"POST /forms/{token}/submit",
 	}
+
+	slices.Sort(want)
 
 	if routes := formRoutes(t, true); !slices.Equal(routes, want) {
 		t.Fatalf("want %v, got %v", want, routes)

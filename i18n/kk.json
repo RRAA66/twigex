@@ -2376,6 +2376,10 @@
     "translation": "Жүктелген файл табылмады. Оны қайта жүктеңіз."
   },
   {
+    "id": "workspace.form_image_type_not_allowed",
+    "translation": "JPEG, PNG, GIF немесе WebP суретін пайдаланыңыз."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "Кестенің «Атау» өрісін жою немесе жасыру мүмкін емес. Оның атын өзгертуге болады."
   },
