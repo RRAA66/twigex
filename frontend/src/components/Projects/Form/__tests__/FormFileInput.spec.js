@@ -41,6 +41,18 @@ describe("FormFileInput", () => {
         expect(w.emitted("update:modelValue")).toEqual([[[earlier, uploaded]]]);
     });
 
+    it("keeps the files on the screen without a link to upload through", async () => {
+        const w = mount(FormFileInput, { props: { id: "docs", modelValue: null } });
+
+        await pickFiles(w.find("input[type='file']"), [new File(["pdf"], "a.pdf")]);
+        await flushPromises();
+
+        expect(formService.uploadPublicFormFiles).not.toHaveBeenCalled();
+        expect(w.emitted("update:modelValue")).toEqual([
+            [[expect.objectContaining({ name: "a.pdf", size: 3 })]],
+        ]);
+    });
+
     it("does not send the form it sits in when files are added", async () => {
         const onSubmit = vi.fn((event) => event.preventDefault());
         const w = mount(
