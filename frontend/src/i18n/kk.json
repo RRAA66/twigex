@@ -3478,7 +3478,7 @@
     "projects.automations.token_automation": "Автоматтандыру атауы",
     "projects.automations.token_table": "Кесте атауы",
     "projects.automations.test": "Үлгі жолмен тексеру",
-    "projects.automations.test_help": "Сынақ: хабарламаны және оны кім көре алмайтынын көрсетеді. Ештеңе жарияланбайды.",
+    "projects.automations.test_help": "Сынақ хабарды және оны кім көре алмайтынын көрсетеді. «Тестті шын жіберу» оны бір рет тест ретінде жариялайды.",
     "projects.automations.row_search": "Жолдарды іздеу",
     "projects.automations.run_test": "Тексеруді іске қосу",
     "projects.automations.conditions_met": "Жол шарттарға сай келеді.",
@@ -3504,5 +3504,11 @@
     "projects.automations.status_skipped": "Өткізілді",
     "projects.automations.status_failed": "Сәтсіз",
     "projects.automations.status_queued": "Кезекте",
-    "projects.automations.status_running": "Орындалуда"
+    "projects.automations.status_running": "Орындалуда",
+    "projects.automations.send_test": "Тестті шын жіберу",
+    "projects.automations.send_test_confirm": "Бұл хабарды #{channel} арнасына бір рет тест ретінде жариялау керек пе?",
+    "projects.automations.test_sent": "Тест хабары #{channel} арнасына жарияланды.",
+    "projects.automations.test_not_sent": "Жарияланбады: арнадағы біреу бұл жолды көре алмайды.",
+    "projects.automations.open_channel": "#{channel} ашу",
+    "projects.automations.status_test": "Тест"
 }

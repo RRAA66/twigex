@@ -32,6 +32,7 @@ const (
 	AutomationRunDone    = "done"
 	AutomationRunFailed  = "failed"
 	AutomationRunSkipped = "skipped"
+	AutomationRunTest    = "test"
 
 	// AutomationBatchRowID is the row of a run that covers many rows with
 	// one summary.
@@ -112,11 +113,13 @@ type AutomationEvent struct {
 }
 
 type AutomationStep struct {
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	Output string `json:"output,omitempty"`
-	Error  string `json:"error,omitempty"`
-	DoneAt int64  `json:"done_at,omitempty"`
+	Type      string `json:"type"`
+	Status    string `json:"status"`
+	Output    string `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
+	DoneAt    int64  `json:"done_at,omitempty"`
+	PostID    string `json:"post_id,omitempty"`
+	ChannelID string `json:"channel_id,omitempty"`
 }
 
 type AutomationRun struct {
@@ -138,7 +141,8 @@ type AutomationRun struct {
 	StartedAt         int64            `json:"started_at"`
 	FinishedAt        int64            `json:"finished_at"`
 
-	RowName string `json:"row_name,omitempty"`
+	RowName     string `json:"row_name,omitempty"`
+	ChannelName string `json:"channel_name,omitempty"`
 }
 
 type AutomationRunList struct {
@@ -146,10 +150,12 @@ type AutomationRunList struct {
 	Total int             `json:"total"`
 }
 
-// AutomationTest is a dry run of an automation, saved or not, on one row.
+// AutomationTest is a dry run of an automation, saved or not, on one row;
+// with Send, a saved one's message is posted once, marked as a test.
 type AutomationTest struct {
 	Automation Automation `json:"automation"`
 	RowID      string     `json:"row_id"`
+	Send       bool       `json:"send"`
 }
 
 type AutomationTestResult struct {
@@ -158,6 +164,9 @@ type AutomationTestResult struct {
 	MembersChecked int      `json:"members_checked"`
 	Blocked        []string `json:"blocked"`
 	Error          string   `json:"error,omitempty"`
+	Sent           bool     `json:"sent"`
+	ChannelID      string   `json:"channel_id,omitempty"`
+	ChannelName    string   `json:"channel_name,omitempty"`
 }
 
 // AutomationOrigin marks the saves an automation's run makes, so their

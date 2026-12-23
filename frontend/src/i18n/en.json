@@ -3478,7 +3478,7 @@
     "projects.automations.token_automation": "Automation name",
     "projects.automations.token_table": "Table name",
     "projects.automations.test": "Test with a sample row",
-    "projects.automations.test_help": "A dry run: shows the message and who could not see it. Nothing is posted.",
+    "projects.automations.test_help": "A dry run shows the message and who could not see it. Send test for real posts it once, marked as a test.",
     "projects.automations.row_search": "Search rows",
     "projects.automations.run_test": "Run test",
     "projects.automations.conditions_met": "The row meets the conditions.",
@@ -3504,5 +3504,11 @@
     "projects.automations.status_skipped": "Skipped",
     "projects.automations.status_failed": "Failed",
     "projects.automations.status_queued": "Queued",
-    "projects.automations.status_running": "Running"
+    "projects.automations.status_running": "Running",
+    "projects.automations.send_test": "Send test for real",
+    "projects.automations.send_test_confirm": "Post this message once to #{channel}, marked as a test?",
+    "projects.automations.test_sent": "Test message posted to #{channel}.",
+    "projects.automations.test_not_sent": "Not posted: someone in the channel cannot see this row.",
+    "projects.automations.open_channel": "Open #{channel}",
+    "projects.automations.status_test": "Test"
 }

@@ -36,10 +36,11 @@ const automationService = {
         return axios.get(`/workspaces/${workspaceId}/automations/channels`, { params: { q } });
     },
 
-    test(workspaceId, automation, rowId) {
+    test(workspaceId, automation, rowId, send = false) {
         return axios.post(`/workspaces/${workspaceId}/automations/test`, {
             automation,
             row_id: rowId,
+            send,
         });
     },
 };

@@ -128,13 +128,13 @@ func (r *automationRepository) List(ctx context.Context, workspaceID, tableID st
 		COALESCE(t.display_name, t.name, ''), COALESCE(TRIM(CONCAT(u.name, ' ', u.lastname)), ''),
 		COALESCE((SELECT x.status FROM workspace_automation_runs x WHERE x.automation_id = a.id ORDER BY x.created_at DESC LIMIT 1), ''),
 		COALESCE((SELECT MAX(x.created_at) FROM workspace_automation_runs x WHERE x.automation_id = a.id), 0),
-		(SELECT COUNT(*) FROM workspace_automation_runs x WHERE x.automation_id = a.id AND x.created_at >= ?),
+		(SELECT COUNT(*) FROM workspace_automation_runs x WHERE x.automation_id = a.id AND x.created_at >= ? AND x.status <> ?),
 		(SELECT COUNT(*) FROM workspace_automation_runs x WHERE x.automation_id = a.id AND x.created_at >= ? AND x.status = ?)
 		FROM workspace_automations a
 		LEFT JOIN workspace_tables t ON a.scope_type = 'table' AND t.id = a.scope_id
 		LEFT JOIN users u ON u.id = a.owner_id
 		WHERE `+where+` ORDER BY a.created_at DESC, a.id LIMIT ? OFFSET ?`,
-		append([]any{day, day, model.AutomationRunFailed}, append(args, limit, offset)...)...)
+		append([]any{day, model.AutomationRunTest, day, model.AutomationRunFailed}, append(args, limit, offset)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -278,23 +278,7 @@ func (r *automationRepository) FinishEvent(ctx context.Context, id string, runs 
 	defer tx.Rollback()
 
 	for _, run := range runs {
-		ids, err := json.Marshal(run.RowIDs)
-		if err != nil {
-			return err
-		}
-
-		steps, err := json.Marshal(run.Steps)
-		if err != nil {
-			return err
-		}
-
-		_, err = tx.ExecContext(ctx, `INSERT IGNORE INTO workspace_automation_runs
-			(id, automation_id, workspace_id, automation_version, event_id, row_id, row_ids, rows_count, status,
-			attempt, next_at, steps, error, depth, created_at, finished_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
-			run.ID, run.AutomationID, run.WorkspaceID, run.AutomationVersion, run.EventID, run.RowID, ids, run.RowsCount,
-			run.Status, run.NextAt, steps, run.Error, run.Depth, run.CreatedAt, run.FinishedAt)
-		if err != nil {
+		if err := insertRun(ctx, tx, run); err != nil {
 			return err
 		}
 	}
@@ -304,6 +288,32 @@ func (r *automationRepository) FinishEvent(ctx context.Context, id string, runs 
 	}
 
 	return tx.Commit()
+}
+
+func insertRun(ctx context.Context, q execer, run model.AutomationRun) error {
+	ids, err := json.Marshal(run.RowIDs)
+	if err != nil {
+		return err
+	}
+
+	steps, err := json.Marshal(run.Steps)
+	if err != nil {
+		return err
+	}
+
+	_, err = q.ExecContext(ctx, `INSERT IGNORE INTO workspace_automation_runs
+		(id, automation_id, workspace_id, automation_version, event_id, row_id, row_ids, rows_count, status,
+		attempt, next_at, steps, error, depth, created_at, finished_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+		run.ID, run.AutomationID, run.WorkspaceID, run.AutomationVersion, run.EventID, run.RowID, ids, run.RowsCount,
+		run.Status, run.NextAt, steps, run.Error, run.Depth, run.CreatedAt, run.FinishedAt)
+
+	return err
+}
+
+// AddRun records a run made outside an event, as a test.
+func (r *automationRepository) AddRun(ctx context.Context, run model.AutomationRun) error {
+	return insertRun(ctx, r.Db, run)
 }
 
 func (r *automationRepository) GetEvent(ctx context.Context, id string) (*model.AutomationEvent, error) {

@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/twigex/twigex/internal/i18n"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
@@ -197,7 +199,22 @@ func (a *App) nameRunRows(tableID string, runs []model.AutomationRun) {
 		return
 	}
 
+	channels := map[string]string{}
 	for i, run := range runs {
+		for _, step := range run.Steps {
+			if step.ChannelID == "" {
+				continue
+			}
+
+			if _, seen := channels[step.ChannelID]; !seen {
+				if ch, err := a.Store.Channels.Get(step.ChannelID); err == nil && ch != nil {
+					channels[step.ChannelID] = cmp.Or(ch.DisplayName, ch.Name)
+				}
+			}
+
+			runs[i].ChannelName = channels[step.ChannelID]
+		}
+
 		if run.RowID == "" || run.RowID == model.AutomationBatchRowID {
 			continue
 		}
@@ -349,6 +366,10 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 
 	def := in.Automation
 	def.WorkspaceID = workspaceID
+	if in.Send && def.ID == "" {
+		return nil, model.NewAppError("automation.test_unsaved", http.StatusBadRequest)
+	}
+
 	if appErr := a.validateAutomation(ctx, &def, user); appErr != nil {
 		return nil, appErr
 	}
@@ -384,6 +405,59 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 	for _, u := range post.blocked {
 		result.Blocked = append(result.Blocked, strings.TrimSpace(u.Name+" "+u.LastName))
 	}
+
+	if !in.Send || len(result.Blocked) > 0 {
+		return result, nil
+	}
+
+	return a.sendAutomationTest(ctx, &def, user, post, in.RowID, result)
+}
+
+// sendAutomationTest posts a saved automation's message once, as the user
+// testing it, so no one posts in the owner's name, and marked as a test.
+// It counts toward the rate limits and is kept in the history as a test.
+func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, user model.User, post *automationPost, rowID string,
+	result *model.AutomationTestResult) (*model.AutomationTestResult, *model.AppError) {
+	saved, appErr := a.loadAutomation(ctx, def.WorkspaceID, def.ID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	perAutomation, perWorkspace := a.automationLimits()
+	ok, err := perAutomation.Allow(saved.ID)
+	if err == nil && ok {
+		ok, err = perWorkspace.Allow(saved.WorkspaceID)
+	}
+
+	if err == nil && !ok {
+		return nil, model.NewAppError("automation.rate_limited", http.StatusTooManyRequests)
+	}
+
+	message := i18n.T(a.emailLocale(user.ID), "automation.test_prefix") + " " + post.message
+	created, appErr := a.CreateAutomationPost(ctx, user, post.channel, message)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	now := time.Now().Unix()
+	run := model.AutomationRun{
+		ID: model.NewID(), AutomationID: saved.ID, WorkspaceID: saved.WorkspaceID, AutomationVersion: saved.Version,
+		EventID: "t:" + model.NewID(), RowID: rowID, RowIDs: []string{rowID}, RowsCount: 1, Status: model.AutomationRunTest,
+		Steps: []model.AutomationStep{{
+			Type: model.AutomationActionChatPost, Status: model.AutomationRunDone, Output: created.Message, DoneAt: now,
+			PostID: created.ID, ChannelID: created.ChannelID,
+		}},
+		CreatedAt: now, FinishedAt: now,
+	}
+
+	if err := a.Store.Automations.AddRun(ctx, run); err != nil {
+		tlog.Errorw("Failed to record an automation test", "automation_id", saved.ID, "error", err)
+	}
+
+	result.Sent = true
+	result.Message = created.Message
+	result.ChannelID = post.channel.ID
+	result.ChannelName = cmp.Or(post.channel.DisplayName, post.channel.Name)
 
 	return result, nil
 }

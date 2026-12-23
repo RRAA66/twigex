@@ -2826,5 +2826,17 @@
   {
     "id": "automation.summary",
     "translation": "{{.Count}} rindas atbilst “{{.Automation}}” tabulā {{.Table}}: {{.Names}} un vēl {{.More}}. {{.Link}}"
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Tests]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Pirms testa sūtīšanas saglabājiet automatizāciju."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Šī automatizācija pašlaik sūta pārāk daudz ziņu. Mēģiniet vēlreiz pēc minūtes."
   }
 ]

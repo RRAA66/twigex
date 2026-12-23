@@ -2826,5 +2826,17 @@
   {
     "id": "automation.summary",
     "translation": "{{.Table}} кестесінде {{.Count}} жол “{{.Automation}}” шартына сәйкес келді: {{.Names}} және тағы {{.More}}. {{.Link}}"
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Тест]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Тест жібермес бұрын автоматтандыруды сақтаңыз."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Бұл автоматтандыру қазір тым көп хабар жіберуде. Бір минуттан кейін қайталаңыз."
   }
 ]

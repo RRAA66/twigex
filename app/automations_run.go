@@ -374,7 +374,7 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 			return errAutomationStop{"unknown action"}
 		}
 
-		output, err := a.automationChatPost(ctx, auto, *owner, cfg, run.RowIDs)
+		post, err := a.automationChatPost(ctx, auto, *owner, cfg, run.RowIDs)
 		if err != nil {
 			run.Steps[i].Status, run.Steps[i].Error = model.AutomationRunFailed, err.Error()
 			if errors.As(err, new(errAutomationSkip)) {
@@ -384,7 +384,10 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 			return err
 		}
 
-		run.Steps[i] = model.AutomationStep{Type: action.Type, Status: model.AutomationRunDone, Output: output, DoneAt: time.Now().Unix()}
+		run.Steps[i] = model.AutomationStep{
+			Type: action.Type, Status: model.AutomationRunDone, Output: post.Message, DoneAt: time.Now().Unix(),
+			PostID: post.ID, ChannelID: post.ChannelID,
+		}
 		a.saveAutomationRun(ctx, run)
 	}
 
@@ -447,28 +450,29 @@ func (a *App) prepareAutomationPost(ctx context.Context, auto *model.Automation,
 	return post, nil
 }
 
-func (a *App) automationChatPost(ctx context.Context, auto *model.Automation, owner model.User, cfg model.AutomationChatPost, rowIDs []string) (string, error) {
+func (a *App) automationChatPost(ctx context.Context, auto *model.Automation, owner model.User, cfg model.AutomationChatPost, rowIDs []string) (*model.Post, error) {
 	post, err := a.prepareAutomationPost(ctx, auto, owner, cfg, rowIDs)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	switch n := len(post.blocked); {
 	case n == 1:
-		return "", errAutomationSkip{"1 channel member cannot see this row"}
+		return nil, errAutomationSkip{"1 channel member cannot see this row"}
 	case n > 1:
-		return "", errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
+		return nil, errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
 	}
 
-	if _, appErr := a.CreateAutomationPost(ctx, owner, post.channel, post.message); appErr != nil {
+	created, appErr := a.CreateAutomationPost(ctx, owner, post.channel, post.message)
+	if appErr != nil {
 		if appErr.Status < http.StatusInternalServerError {
-			return "", errAutomationStop{appErr.ID}
+			return nil, errAutomationStop{appErr.ID}
 		}
 
-		return "", errors.New(appErr.ID)
+		return nil, errors.New(appErr.ID)
 	}
 
-	return post.message, nil
+	return created, nil
 }
 
 // automationBlocked gives the users who may not see one of the rows, or

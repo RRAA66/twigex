@@ -2886,5 +2886,17 @@
   {
     "id": "automation.summary",
     "translation": "{{.Count}} rows matched “{{.Automation}}” in {{.Table}}: {{.Names}} and {{.More}} more. {{.Link}}"
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Test]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Save the automation before sending a test."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Too many messages from this automation right now. Try again in a minute."
   }
 ]

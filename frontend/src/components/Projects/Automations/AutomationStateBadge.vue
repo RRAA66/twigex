@@ -29,5 +29,6 @@ const colors = {
     failed: "bg-red-100 text-red-700",
     queued: "bg-blue-100 text-blue-700",
     running: "bg-blue-100 text-blue-700",
+    test: "bg-purple-100 text-purple-700",
 };
 </script>

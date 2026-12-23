@@ -3478,7 +3478,7 @@
     "projects.automations.token_automation": "Nazwa automatyzacji",
     "projects.automations.token_table": "Nazwa tabeli",
     "projects.automations.test": "Testuj na przykładowym wierszu",
-    "projects.automations.test_help": "Próba: pokazuje wiadomość i kto nie mógłby jej zobaczyć. Nic nie jest publikowane.",
+    "projects.automations.test_help": "Próba pokazuje wiadomość i kto nie mógłby jej zobaczyć. „Wyślij test naprawdę” publikuje ją raz, oznaczoną jako test.",
     "projects.automations.row_search": "Szukaj wierszy",
     "projects.automations.run_test": "Uruchom test",
     "projects.automations.conditions_met": "Wiersz spełnia warunki.",
@@ -3504,5 +3504,11 @@
     "projects.automations.status_skipped": "Pominięto",
     "projects.automations.status_failed": "Nieudane",
     "projects.automations.status_queued": "W kolejce",
-    "projects.automations.status_running": "W toku"
+    "projects.automations.status_running": "W toku",
+    "projects.automations.send_test": "Wyślij test naprawdę",
+    "projects.automations.send_test_confirm": "Opublikować tę wiadomość raz w #{channel}, oznaczoną jako test?",
+    "projects.automations.test_sent": "Wiadomość testowa opublikowana w #{channel}.",
+    "projects.automations.test_not_sent": "Nie opublikowano: ktoś na kanale nie widzi tego wiersza.",
+    "projects.automations.open_channel": "Otwórz #{channel}",
+    "projects.automations.status_test": "Test"
 }

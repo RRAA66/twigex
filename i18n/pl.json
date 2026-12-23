@@ -2826,5 +2826,17 @@
   {
     "id": "automation.summary",
     "translation": "{{.Count}} wierszy w {{.Table}} spełnia „{{.Automation}}”: {{.Names}} i {{.More}} więcej. {{.Link}}"
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Test]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Zapisz automatyzację przed wysłaniem testu."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Ta automatyzacja wysyła teraz zbyt wiele wiadomości. Spróbuj ponownie za minutę."
   }
 ]

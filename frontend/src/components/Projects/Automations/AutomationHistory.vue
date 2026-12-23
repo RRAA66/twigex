@@ -58,14 +58,20 @@ SPDX-License-Identifier: AGPL-3.0-only
         <template #details="{ item }">
             <div class="max-w-md">
                 <p v-if="item.error" class="truncate" :title="item.error">{{ item.error }}</p>
-                <p
-                    v-for="(step, i) in item.steps || []"
-                    :key="i"
-                    class="truncate"
-                    :title="step.output"
-                >
-                    {{ step.output }}
-                </p>
+                <template v-for="(step, i) in item.steps || []" :key="i">
+                    <p class="truncate" :title="step.output">{{ step.output }}</p>
+                    <RouterLink
+                        v-if="step.post_id"
+                        :to="{ name: 'chat', params: { chatId: step.channel_id } }"
+                        class="text-xs font-medium text-indigo-600 hover:text-indigo-500"
+                    >
+                        {{
+                            t("projects.automations.open_channel", {
+                                channel: item.channel_name || step.channel_id,
+                            })
+                        }}
+                    </RouterLink>
+                </template>
             </div>
         </template>
     </DataTable>
@@ -89,7 +95,7 @@ const props = defineProps({
     automation: { type: Object, required: true },
 });
 
-const statuses = ["done", "skipped", "failed", "queued"];
+const statuses = ["done", "skipped", "failed", "queued", "test"];
 const limit = 25;
 const { getDateAndTime } = useDateOperations();
 const status = ref("");

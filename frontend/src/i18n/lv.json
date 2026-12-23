@@ -3478,7 +3478,7 @@
     "projects.automations.token_automation": "Automatizācijas nosaukums",
     "projects.automations.token_table": "Tabulas nosaukums",
     "projects.automations.test": "Pārbaudīt ar parauga rindu",
-    "projects.automations.test_help": "Izmēģinājums: parāda ziņu un to, kas to nevarētu redzēt. Nekas netiek publicēts.",
+    "projects.automations.test_help": "Izmēģinājums parāda ziņu un to, kas to nevarētu redzēt. “Nosūtīt testu pa īstam” to vienreiz publicē, atzīmētu kā testu.",
     "projects.automations.row_search": "Meklēt rindas",
     "projects.automations.run_test": "Palaist testu",
     "projects.automations.conditions_met": "Rinda atbilst nosacījumiem.",
@@ -3504,5 +3504,11 @@
     "projects.automations.status_skipped": "Izlaista",
     "projects.automations.status_failed": "Neizdevās",
     "projects.automations.status_queued": "Rindā",
-    "projects.automations.status_running": "Izpildās"
+    "projects.automations.status_running": "Izpildās",
+    "projects.automations.send_test": "Nosūtīt testu pa īstam",
+    "projects.automations.send_test_confirm": "Vienreiz publicēt šo ziņu kanālā #{channel}, atzīmētu kā testu?",
+    "projects.automations.test_sent": "Testa ziņa publicēta kanālā #{channel}.",
+    "projects.automations.test_not_sent": "Nav publicēts: kāds kanālā nevar redzēt šo rindu.",
+    "projects.automations.open_channel": "Atvērt #{channel}",
+    "projects.automations.status_test": "Tests"
 }

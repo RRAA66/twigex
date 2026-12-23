@@ -269,7 +269,37 @@ SPDX-License-Identifier: AGPL-3.0-only
                     >
                         {{ t("projects.automations.run_test") }}
                     </BaseButton>
+                    <BaseButton
+                        type="button"
+                        variant="soft"
+                        class="w-full"
+                        :is-disabled="!testRow || !action.channel_id || saving"
+                        :is-loading="sending"
+                        @click="sendTest"
+                    >
+                        {{ t("projects.automations.send_test") }}
+                    </BaseButton>
                     <div v-if="testResult" class="space-y-3 text-sm">
+                        <p v-if="testResult.sent" class="text-green-700">
+                            {{
+                                t("projects.automations.test_sent", {
+                                    channel: testResult.channel_name,
+                                })
+                            }}
+                            <RouterLink
+                                :to="{ name: 'chat', params: { chatId: testResult.channel_id } }"
+                                class="font-medium text-indigo-600 hover:text-indigo-500"
+                            >
+                                {{
+                                    t("projects.automations.open_channel", {
+                                        channel: testResult.channel_name,
+                                    })
+                                }}
+                            </RouterLink>
+                        </p>
+                        <p v-else-if="sentTried && testResult.blocked.length" class="text-red-700">
+                            {{ t("projects.automations.test_not_sent") }}
+                        </p>
                         <p
                             :class="
                                 testResult.conditions_met ? 'text-green-700' : 'text-yellow-800'
@@ -391,6 +421,8 @@ const rowResults = ref([]);
 const testRow = ref(null);
 const testResult = ref(null);
 const testing = ref(false);
+const sending = ref(false);
+const sentTried = ref(false);
 
 const kept = {
     headers: workspaceStore.getTableHeaders,
@@ -598,8 +630,35 @@ async function toggleState() {
     }
 }
 
+async function sendTest() {
+    const channel = channelQuery.value || action.value.channel_id;
+
+    if (!window.confirm(t.value("projects.automations.send_test_confirm", { channel }))) return;
+    if (!(await save())) return;
+
+    sending.value = true;
+    sentTried.value = true;
+    testResult.value = null;
+
+    try {
+        const res = await automationService.test(
+            props.workspaceId,
+            payload(),
+            testRow.value.id,
+            true,
+        );
+
+        testResult.value = res.data;
+    } catch (error) {
+        useAlertStore().showError(extractErrorMessage(error));
+    } finally {
+        sending.value = false;
+    }
+}
+
 async function runTest() {
     testing.value = true;
+    sentTried.value = false;
     testResult.value = null;
 
     try {
