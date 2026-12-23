@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -299,9 +300,37 @@ func TestTenFailedRunsInARowTurnTheAutomationOffAndTellItsOwnerAndManagers(t *te
 	}
 }
 
+// sharedAuth keeps counters as the redis every server shares does.
+type sharedAuth struct {
+	countingAuth
+	mu     sync.Mutex
+	counts map[string]int64
+}
+
+func (m *sharedAuth) Incr(key string, _ time.Duration) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.counts == nil {
+		m.counts = map[string]int64{}
+	}
+
+	m.counts[key]++
+	return m.counts[key], nil
+}
+
+func (m *sharedAuth) Delete(key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.counts, key)
+	return nil
+}
+
 func TestAnArchivedChannelTurnsTheAutomationOffOnceTheHealthCheckSeesItTwice(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()
+	s.a.Store.Auth = &sharedAuth{}
 	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
 	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
 		t.Fatal(err)
@@ -331,6 +360,7 @@ func TestAnArchivedChannelTurnsTheAutomationOffOnceTheHealthCheckSeesItTwice(t *
 func TestTheHealthCheckTurnsOffAnAutomationWhoseOwnerLostThePermission(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()
+	s.a.Store.Auth = &sharedAuth{}
 	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
 
 	s.a.checkAutomations(ctx)
@@ -350,6 +380,50 @@ func TestTheHealthCheckTurnsOffAnAutomationWhoseOwnerLostThePermission(t *testin
 	s.a.checkAutomations(ctx)
 	if got := s.reload(auto); got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonOwnerLostAccess {
 		t.Errorf("state %s (%s), want paused as the owner lost access", got.State, got.PausedReason)
+	}
+}
+
+// Each minute's health check may run on another server, so the faults it
+// found are counted where every server sees them, and a check that finds
+// nothing wrong starts the count over.
+func TestTheHealthCheckCountsFaultsWhereEveryServerSeesThem(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auth := &sharedAuth{}
+	s.a.Store.Auth = auth
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	key := "automation_fault:" + auto.ID
+
+	if err := s.a.Store.Channels.UpdateArchived(ctx, s.channel, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.checkAutomations(ctx)
+	if auth.counts[key] != 1 {
+		t.Fatalf("shared count %d after one check found the fault, want 1", auth.counts[key])
+	}
+
+	if err := s.a.Store.Channels.UpdateArchived(ctx, s.channel, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.checkAutomations(ctx)
+	if _, ok := auth.counts[key]; ok {
+		t.Fatalf("shared count %d after a check found nothing wrong, want none", auth.counts[key])
+	}
+
+	if err := s.a.Store.Channels.UpdateArchived(ctx, s.channel, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	auth.counts[key] = 1
+	s.a.checkAutomations(ctx)
+	if got := s.reload(auto); got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonChannelGone {
+		t.Errorf("state %s (%s) after another server's check and this one found it, want paused as the channel is gone", got.State, got.PausedReason)
+	}
+
+	if _, ok := auth.counts[key]; ok {
+		t.Errorf("shared count %d after turning it off, want none", auth.counts[key])
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/twigex/twigex/internal/ratelimit"
@@ -16,12 +15,9 @@ import (
 	"github.com/twigex/twigex/tlog"
 )
 
-// automationFaults counts, per automation, the health checks in a row that
-// found it broken. One check alone may have met a passing database error.
-var automationFaults = struct {
-	sync.Mutex
-	seen map[string]int
-}{seen: map[string]int{}}
+// automationFaultFor is how long a fault one health check found waits for
+// the next check, which runs each minute on any one server, to find it too.
+const automationFaultFor = 150 * time.Second
 
 // recordAutomation keeps an entry of the automation's Changes log; by is
 // empty for what the system did.
@@ -158,20 +154,20 @@ func (a *App) checkAutomations(ctx context.Context) {
 		auto := &list[i]
 		reason := a.automationFault(ctx, auto)
 
-		automationFaults.Lock()
+		key := "automation_fault:" + auto.ID
 		if reason == "" {
-			delete(automationFaults.seen, auto.ID)
-		} else {
-			automationFaults.seen[auto.ID]++
+			_ = a.Store.Auth.Delete(key)
+			continue
 		}
 
-		seen := automationFaults.seen[auto.ID]
-		if seen >= 2 {
-			delete(automationFaults.seen, auto.ID)
+		seen, err := a.Store.Auth.Incr(key, automationFaultFor)
+		if err != nil {
+			tlog.Errorw("Failed to count an automation's fault", "automation_id", auto.ID, "error", err)
+			continue
 		}
-		automationFaults.Unlock()
 
 		if seen >= 2 {
+			_ = a.Store.Auth.Delete(key)
 			a.turnOffAutomation(ctx, auto, reason)
 		}
 	}
