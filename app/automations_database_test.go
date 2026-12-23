@@ -276,7 +276,7 @@ func TestARunForARowAMemberCannotSeeIsSkippedAndPostsNothing(t *testing.T) {
 
 	s.a.executeAutomationRun(ctx, run)
 	got := s.runs(auto.ID)[0]
-	if got.Status != model.AutomationRunSkipped || got.Error != "1 channel members cannot see this row" {
+	if got.Status != model.AutomationRunSkipped || got.Error != "1 channel member cannot see this row" {
 		t.Errorf("run %s (%s), want skipped by the leak check", got.Status, got.Error)
 	}
 

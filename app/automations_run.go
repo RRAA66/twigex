@@ -452,7 +452,10 @@ func (a *App) automationChatPost(ctx context.Context, auto *model.Automation, ow
 		return "", err
 	}
 
-	if n := len(post.blocked); n > 0 {
+	switch n := len(post.blocked); {
+	case n == 1:
+		return "", errAutomationSkip{"1 channel member cannot see this row"}
+	case n > 1:
 		return "", errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
 	}
 
