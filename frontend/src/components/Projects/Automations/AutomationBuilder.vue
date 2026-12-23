@@ -427,6 +427,7 @@ import FilterBuilder from "@/components/Projects/Filters/FilterBuilder.vue";
 import MessageContent from "@/components/Chat/Messages/MessageContent.vue";
 import FormLinkedPicker from "@/components/Projects/Form/FormLinkedPicker.vue";
 import { formRowsLoader } from "@/composables/projects/formRowsLoader";
+import { linkedTableId as linkedTableOf } from "@/utils/projects/forms";
 import automationService from "@/services/automationService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
@@ -521,9 +522,13 @@ const valueOptions = computed(() =>
     triggerHeader.value?.header_usage === "status" ? statusOptions.value : [],
 );
 
-const linkedTableId = computed(() =>
-    triggerHeader.value?.header_usage === "status" ? "" : triggerHeader.value?.linked_id || "",
-);
+const linkedTableId = computed(() => {
+    const header = triggerHeader.value;
+
+    if (!header?.linked_id || header.header_usage === "status") return "";
+
+    return linkedTableOf(header);
+});
 
 const loadLinkedRows = computed(() => formRowsLoader(props.workspaceId, linkedTableId.value));
 

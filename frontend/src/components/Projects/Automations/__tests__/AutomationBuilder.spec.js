@@ -30,7 +30,7 @@ const tables = [
         name: "Tickets",
         headers: [
             { name: "name", title: "Name" },
-            { name: "f_customer", title: "Customer", linked_id: "t2" },
+            { name: "f_customer", title: "Customer", linked_id: "j1", parent_table_id: "t2" },
         ],
     },
 ];
