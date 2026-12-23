@@ -619,17 +619,24 @@ func (r *automationRepository) ReleaseBatch(ctx context.Context, batchID string)
 	}
 
 	merged := map[string]*model.AutomationEvent{}
+	rowsOf := map[string]map[string]bool{}
 	var order []*model.AutomationEvent
 	var gone []string
 	for _, e := range events {
-		into := merged[e.TableID+"/"+e.Kind]
+		key := e.TableID + "/" + e.Kind
+		into := merged[key]
 		if into == nil {
-			merged[e.TableID+"/"+e.Kind] = e
+			merged[key] = e
+			rowsOf[key] = map[string]bool{}
+			for _, id := range e.RowIDs {
+				rowsOf[key][id] = true
+			}
+
 			order = append(order, e)
 			continue
 		}
 
-		mergeEvent(into, e)
+		mergeEvent(into, e, rowsOf[key])
 		gone = append(gone, e.ID)
 	}
 
@@ -670,9 +677,10 @@ func (r *automationRepository) ReleaseBatch(ctx context.Context, batchID string)
 	return tx.Commit()
 }
 
-func mergeEvent(into, e *model.AutomationEvent) {
+func mergeEvent(into, e *model.AutomationEvent, rows map[string]bool) {
 	for _, id := range e.RowIDs {
-		if !slices.Contains(into.RowIDs, id) {
+		if !rows[id] {
+			rows[id] = true
 			into.RowIDs = append(into.RowIDs, id)
 		}
 	}

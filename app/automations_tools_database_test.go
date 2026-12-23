@@ -168,6 +168,40 @@ func TestABatchOfSavesGivesOneEventWithoutTheRowsThatEndedAsTheyBegan(t *testing
 	}
 }
 
+// Removing a member clears them from every row in one user action, so
+// however many rows and fields that clears, automations hear of it once.
+func TestRemovingAMemberGivesOneEventForAllTheRowsItClears(t *testing.T) {
+	s := newAutomationScene(t)
+	s.automation(model.AutomationTriggerFieldChanged, map[string]any{"field": "assignee", "to": []string{s.boss.ID}}, "{{f:name}}")
+
+	rows := model.AutomationEventMaxRows + 5
+	values := make([]string, 0, rows)
+	args := make([]any, 0, rows*2)
+	for i := range rows {
+		values = append(values, "(?, ?, ?, 0, 0, 0)")
+		args = append(args, model.NewID(), fmt.Sprintf("Assigned %d", i), s.clerk.ID)
+	}
+
+	if _, err := s.db.Exec("INSERT INTO `"+s.tableName(s.lines)+"` (id, name, assignee, created_at, updated_at, deleted_at) VALUES "+strings.Join(values, ", "), args...); err != nil {
+		t.Fatal(err)
+	}
+
+	s.pendingEvents()
+	if _, appErr := s.a.removeProjectWorkspaceMember(s.ws, s.clerk.ID); appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	events := s.pendingEvents()
+	if len(events) != 1 || len(events[0].RowIDs) != rows {
+		var sizes []int
+		for _, e := range events {
+			sizes = append(sizes, len(e.RowIDs))
+		}
+
+		t.Errorf("removing the clerk from %d rows gave events of %v rows, want one of all", rows, sizes)
+	}
+}
+
 func (s *automationScene) grantClerk(permission string) {
 	s.t.Helper()
 

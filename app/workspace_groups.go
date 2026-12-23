@@ -99,10 +99,19 @@ func (a *App) detachProjectWorkspaceGroup(workspaceID, groupID string) *model.Ap
 	return nil
 }
 
+// clearAllPersonFields clears the user from the table as one user action,
+// so automations hear of it once however many fields and rows it clears.
+func (a *App) clearAllPersonFields(rt model.WorkspaceTable, userID string) {
+	batch := model.NewID()
+	ctx := model.WithAutomationBatch(context.Background(), batch)
+	defer a.releaseAutomationBatch(ctx, batch)
+
+	a.clearPersonFields(ctx, rt, userID)
+}
+
 // The built-in "assignee" column on main task tables isn't stored in
 // workspace_fields, so it's cleared separately from the custom person fields.
-func (a *App) clearAllPersonFields(rt model.WorkspaceTable, userID string) {
-	ctx := context.Background()
+func (a *App) clearPersonFields(ctx context.Context, rt model.WorkspaceTable, userID string) {
 	fieldNames := []string{}
 	// Built-in assignee column only exists on main task tables
 	if !rt.SingleSelect && rt.ParentTableID == "" {
@@ -119,6 +128,9 @@ func (a *App) clearAllPersonFields(rt model.WorkspaceTable, userID string) {
 // Best-effort: failures are logged as warnings, not returned.
 func (a *App) clearGroupAssigneesFromWorkspace(workspaceID, groupID string) {
 	ctx := context.Background()
+	batch := model.NewID()
+	ctx = model.WithAutomationBatch(ctx, batch)
+	defer a.releaseAutomationBatch(ctx, batch)
 
 	members, err := a.Store.Groups.GetMembers(ctx, groupID)
 	if err != nil {
@@ -151,7 +163,7 @@ func (a *App) clearGroupAssigneesFromWorkspace(workspaceID, groupID string) {
 		}
 
 		for _, rt := range tables {
-			a.clearAllPersonFields(rt, m.UserID)
+			a.clearPersonFields(ctx, rt, m.UserID)
 		}
 	}
 }
@@ -163,6 +175,10 @@ func (a *App) clearGroupMembersFromWorkspaces(groupID string, members []model.Gr
 	if err != nil || len(wsIDs) == 0 {
 		return
 	}
+
+	batch := model.NewID()
+	ctx := model.WithAutomationBatch(context.Background(), batch)
+	defer a.releaseAutomationBatch(ctx, batch)
 
 	for _, wsID := range wsIDs {
 		tables, err := a.Store.Workspace.GetAllTablesBasic(wsID)
@@ -180,7 +196,7 @@ func (a *App) clearGroupMembersFromWorkspaces(groupID string, members []model.Gr
 			}
 
 			for _, rt := range tables {
-				a.clearAllPersonFields(rt, m.UserID)
+				a.clearPersonFields(ctx, rt, m.UserID)
 			}
 		}
 	}
