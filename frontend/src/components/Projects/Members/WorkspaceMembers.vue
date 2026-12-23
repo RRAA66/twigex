@@ -386,8 +386,10 @@ const openRoleDialog = (user) => {
 
     selectedRoles.value = assignableSelection(existingRoles);
 
-    roleMessage.value = `${t.value("projects.workspace_members.change_roles_for")} ${user.name} ${t.value("projects.workspace_members.in_workspace")} "${selectedWorkspace.value.title}"?`;
-    roleTitle.value = `${t.value("projects.workspace_members.change_roles_for")} ${user.name}`;
+    const name = [user.name, user.lastname].filter(Boolean).join(" ");
+
+    roleMessage.value = `${t.value("projects.workspace_members.change_roles_for")} ${name} ${t.value("projects.workspace_members.in_workspace")} "${selectedWorkspace.value.title}"?`;
+    roleTitle.value = `${t.value("projects.workspace_members.change_roles_for")} ${name}`;
     showRoleConfirm.value = true;
 };
 
