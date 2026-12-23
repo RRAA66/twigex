@@ -4,13 +4,36 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/twigex/twigex/model"
 )
+
+// A calculation is never stored: the browser works it out from the row with
+// evaluateFormulaForRow in frontend/src/utils/projects/formulas.js. The
+// submissions export works it out with the app's engine (appFormulaValue), so
+// the file shows what the submissions page shows.
+
+// formCalculation works formula out from a row read by calculationRow, in the
+// user's timezone at now, and shows the result as the page does.
+func formCalculation(formula *model.FormulaSpec, row map[string]any, loc *time.Location, now time.Time) string {
+	if formula == nil || formula.Name == "" {
+		return ""
+	}
+
+	result, ok := appFormulaValue(appFormula{Name: formula.Name, Args: formula.Args}, row, loc, now, true)
+	if !ok || result == nil || result == "" {
+		return ""
+	}
+
+	return jsTrim(formatCalcValue(result))
+}
 
 // exportText writes an answer into a text as the page's String() does, which
 // the export has always shown: 1e+21 and 1e-7 where the grid values write
@@ -27,6 +50,32 @@ func exportText(v any) string {
 type dateCalc struct {
 	loc *time.Location
 	now time.Time
+}
+
+// calculationRow reads a row as the page gets it, through JSON, with a picked
+// row or option counted by its name.
+func calculationRow(row map[string]any) map[string]any {
+	var decoded map[string]any
+	if b, err := json.Marshal(row); err != nil || json.Unmarshal(b, &decoded) != nil {
+		return map[string]any{}
+	}
+
+	for name, value := range decoded {
+		switch v := value.(type) {
+		case []any:
+			names := make([]string, len(v))
+			for i, item := range v {
+				if m, ok := item.(map[string]any); ok && m["name"] != nil {
+					names[i] = jsString(m["name"])
+				}
+			}
+			decoded[name] = strings.Join(names, ", ")
+		case map[string]any:
+			decoded[name] = v["name"]
+		}
+	}
+
+	return decoded
 }
 
 // value works a date function out from its arguments, as formulas.js does:
@@ -229,6 +278,29 @@ func (c dateCalc) fromNumber(n float64) (time.Time, bool) {
 	}
 
 	return time.UnixMilli(int64(ms)).In(c.loc), true
+}
+
+// formatCalcValue shows a result as the page's formatCellValue does without a field.
+func formatCalcValue(v any) string {
+	switch t := v.(type) {
+	case time.Time:
+		day := t.Format("02.01.2006")
+		if t.Hour() != 0 || t.Minute() != 0 || t.Second() != 0 || t.Nanosecond()/1e6 != 0 {
+			return day + t.Format(" 15:04")
+		}
+
+		return day
+	case float64:
+		if math.IsNaN(t) || math.IsInf(t, 0) {
+			return jsString(t)
+		}
+
+		return jsString(roundDecimals(t, 2, math.Round))
+	case nil:
+		return ""
+	}
+
+	return jsString(v)
 }
 
 // roundDecimals rounds as the page's roundDecimals: n to places decimals read

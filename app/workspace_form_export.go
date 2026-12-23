@@ -140,6 +140,7 @@ func (e *FormSubmissionsExport) WriteCSV(ctx context.Context, w io.Writer, flush
 		timeLayout = e.dateLayout + " 3:04 PM"
 	}
 
+	now := time.Now()
 	record := make([]string, len(e.labels))
 	for offset := 0; ; offset += taskExportChunk {
 		submissions, err := e.a.Store.Workspace.GetFormSubmissions(ctx, e.form.ID, e.filter, taskExportChunk, offset)
@@ -169,9 +170,17 @@ func (e *FormSubmissionsExport) WriteCSV(ctx context.Context, w io.Writer, flush
 			record[1] = time.Unix(s.SubmittedAt, 0).In(e.loc).Format(timeLayout)
 
 			row := rows[s.TaskID]
+			var calcRow map[string]any
 			for i, h := range e.fields {
 				record[2+i] = ""
-				if row != nil {
+				switch {
+				case row == nil:
+				case h.HeaderUsage == "calculations":
+					if calcRow == nil {
+						calcRow = calculationRow(row)
+					}
+					record[2+i] = formCalculation(h.Formula, calcRow, e.loc, now)
+				default:
 					record[2+i] = e.cell(h, row, lookups)
 				}
 			}

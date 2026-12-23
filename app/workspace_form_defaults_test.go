@@ -135,6 +135,7 @@ func TestCreateFormRefusesADefaultItsFieldWouldRefuse(t *testing.T) {
 		{"a number that is not one", "number", "budget", "lots"},
 		{"an option the field does not have", "number", "status", "missing"},
 		{"a file", "file", "budget", "report.pdf"},
+		{"a calculation", "calculations", "budget", "12"},
 	}
 
 	for _, tc := range cases {
@@ -198,5 +199,39 @@ func TestPublicFormLeavesOutAHiddenFieldsDefault(t *testing.T) {
 
 	if form.Fields[0].DefaultValue != "" || form.Fields[1].DefaultValue != "Hello" {
 		t.Errorf("fields %+v, want only the shown field's default", form.Fields)
+	}
+}
+
+func TestSubmitFormLeavesACalculationToItsFormula(t *testing.T) {
+	total := model.WorkspaceFormField{HeaderName: "budget", FieldType: "calculations", Visible: true}
+	a, ws, _ := submitApp(formTextField("name", true), total)
+
+	_, appErr := submit(a, submitter, model.FormValue{Name: "name", Value: "Order"}, model.FormValue{Name: "budget", Value: "999"})
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v", appErr)
+	}
+
+	if got, ok := ws.created[0].Values["budget"]; ok {
+		t.Errorf("budget %v, want the calculation left to its formula", got)
+	}
+}
+
+func TestPublicFormSendsAHiddenDefaultAShownCalculationReads(t *testing.T) {
+	rate := model.WorkspaceFormField{HeaderName: "rate", FieldType: "decimal", DefaultValue: "1.21"}
+	secret := model.WorkspaceFormField{HeaderName: "secret", FieldType: "text", DefaultValue: "internal"}
+	net := model.WorkspaceFormField{HeaderName: "net", FieldType: "decimal", Visible: true}
+	total := model.WorkspaceFormField{HeaderName: "total", FieldType: "calculations", Visible: true, Formula: &model.FormulaSpec{
+		Name: "PRODUCT",
+		Args: []model.FormulaArg{{Type: "field", Value: "net"}, {Type: "field", Value: `"rate"`}},
+	}}
+	a, _, _ := submitApp(rate, secret, net, total)
+
+	form, appErr := a.GetPublicForm(context.Background(), "token-1", submitter)
+	if appErr != nil {
+		t.Fatalf("GetPublicForm: %v", appErr)
+	}
+
+	if form.Fields[0].DefaultValue != "1.21" || form.Fields[1].DefaultValue != "" {
+		t.Errorf("fields %+v, want only the default the calculation reads", form.Fields)
 	}
 }

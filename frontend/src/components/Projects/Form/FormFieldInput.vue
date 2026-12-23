@@ -34,6 +34,17 @@ SPDX-License-Identifier: AGPL-3.0-only
             </span>
             <FormSubmissionValue v-else :field="field" :value="readOnlyValue" />
         </div>
+        <div
+            v-else-if="type === 'calculated'"
+            :id="id"
+            role="textbox"
+            aria-readonly="true"
+            :aria-labelledby="labelId"
+            aria-live="polite"
+            class="flex min-h-9 items-center rounded-md bg-gray-50 px-3 py-1.5 text-sm text-gray-900 ring-1 ring-inset ring-gray-200"
+        >
+            {{ formCalculatedAnswer(field, answers) || "–" }}
+        </div>
         <div v-else-if="type === 'checkbox'" class="flex items-center gap-x-2">
             <input
                 :id="id"
@@ -169,6 +180,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, ref, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import {
+    formCalculatedAnswer,
     formFieldLabel,
     formFieldMaxLength,
     formFieldType,
@@ -196,6 +208,7 @@ const props = defineProps({
     // Lists a linked field's options in place of the form link, as the
     // builder does for a default.
     rowsLoader: { type: Function, default: null },
+    answers: { type: Object, default: () => ({}) },
     linkTables: { type: Array, default: () => [] },
     error: { type: String, default: "" },
 });

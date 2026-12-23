@@ -4,6 +4,9 @@
 import { describe, expect, it } from "vitest";
 import { t } from "@/i18n/index.js";
 import {
+    calculatedAnswer,
+    calculationAnswers,
+    formCalculatedAnswer,
     defaultAnswer,
     defaultAnswers,
     defaultFromAnswer,
@@ -90,12 +93,12 @@ describe("mergeFormFields", () => {
         { id: "h-created", name: "created_at" },
     ];
 
-    it("lists every editable field, hidden except the name", () => {
+    it("lists every field, calculations too, hidden except the name", () => {
         const fields = mergeFormFields(headers, []);
 
-        expect(fields.map((f) => f.header_name)).toEqual(["name", "status", "budget"]);
-        expect(fields.map((f) => f.visible)).toEqual([true, false, false]);
-        expect(fields[2]).toMatchObject({
+        expect(fields.map((f) => f.header_name)).toEqual(["name", "status", "total", "budget"]);
+        expect(fields.map((f) => f.visible)).toEqual([true, false, false, false]);
+        expect(fields[3]).toMatchObject({
             header_id: "h-budget",
             display_name: "Budget",
             label: "",
@@ -112,7 +115,7 @@ describe("mergeFormFields", () => {
 
         const fields = mergeFormFields(headers, saved);
 
-        expect(fields.map((f) => f.header_name)).toEqual(["budget", "name", "status"]);
+        expect(fields.map((f) => f.header_name)).toEqual(["budget", "name", "status", "total"]);
         expect(fields[0]).toMatchObject({ label: "Cost", column_position: "full" });
     });
 
@@ -128,7 +131,7 @@ describe("mergeFormFields", () => {
             },
         ];
 
-        const client = mergeFormFields(linked, [], t.value).find((f) => f.header_name === "client");
+        const client = mergeFormFields(linked, []).find((f) => f.header_name === "client");
 
         expect(client).toMatchObject({
             field_type: "link",
@@ -153,7 +156,7 @@ describe("mergeFormFields", () => {
             },
         ];
 
-        const [budget, status] = mergeFormFields(headers, saved, t.value);
+        const [budget, status] = mergeFormFields(headers, saved);
 
         expect(budget.visibility_rule).toBeNull();
         expect(status.visibility_rule).toEqual(saved[1].visibility_rule);
@@ -389,6 +392,13 @@ describe("conditionTriggers", () => {
             "reason",
         ]);
     });
+
+    it("leaves out a calculation, which is never answered", () => {
+        const name = { header_name: "name", visible: true };
+        const total = { header_name: "total", visible: true, field_type: "calculations" };
+
+        expect(conditionTriggers([name, total], name)).toEqual([]);
+    });
 });
 
 describe("conditionValueWidget", () => {
@@ -481,6 +491,98 @@ describe("form field defaults", () => {
         ],
     ])("keeps a %s default as its answer would be sent", (_, field, answer, want) => {
         expect(defaultFromAnswer(field, answer)).toEqual(want);
+    });
+});
+
+describe("calculations on a form", () => {
+    const total = {
+        header_name: "total",
+        field_type: "calculations",
+        formula: {
+            name: "PRODUCT",
+            args: [
+                { type: "field", value: "qty" },
+                { type: "field", value: "price" },
+            ],
+        },
+    };
+
+    it("works a calculation out from the answers as they are typed", () => {
+        expect(calculatedAnswer(total, { qty: "3", price: "2.5" })).toBe("7.5");
+        expect(calculatedAnswer(total, { qty: "4", price: "2.5" })).toBe("10");
+    });
+
+    it("reads a number answer as the number it stands for", () => {
+        const fields = [
+            { header_name: "qty", field_type: "number" },
+            { header_name: "price", field_type: "decimal" },
+            { header_name: "note", field_type: "text" },
+        ];
+        const answers = calculationAnswers(fields, { qty: "2", price: "1e3", note: "1e3" });
+
+        expect(answers).toEqual({ qty: 2, price: 1000, note: "1e3" });
+        expect(calculatedAnswer(total, answers)).toBe("2000");
+        expect(calculationAnswers(fields, { qty: "", price: "abc" })).toMatchObject({
+            qty: "",
+            price: "",
+        });
+    });
+
+    it("reads a number answer as it is stored, so the live result is the saved one", () => {
+        const fields = [
+            { header_name: "qty", field_type: "number" },
+            { header_name: "price", field_type: "decimal" },
+        ];
+        const answers = calculationAnswers(fields, { qty: "3", price: "2.675" });
+
+        expect(answers).toEqual({ qty: 3, price: 2.68 });
+        expect(calculatedAnswer(total, answers)).toBe("8.04");
+        expect(calculationAnswers(fields, { qty: 2, price: 1.005 })).toEqual({
+            qty: 2,
+            price: 1.01,
+        });
+        expect(calculationAnswers(fields, { qty: "-2", price: "-2.675" })).toEqual({
+            qty: -2,
+            price: -2.68,
+        });
+    });
+
+    it("waits on the form until every field a calculation reads is answered", () => {
+        expect(formCalculatedAnswer(total, { qty: 3 })).toBe("");
+        expect(formCalculatedAnswer(total, { qty: 3, price: "" })).toBe("");
+        expect(formCalculatedAnswer(total, { qty: "", price: 2.5 })).toBe("");
+        expect(formCalculatedAnswer(total, { qty: 3, price: 2.5 })).toBe("7.5");
+        expect(formCalculatedAnswer(total, { qty: 0, price: 2.5 })).toBe("0");
+    });
+
+    it("counts a picked row, an unticked box and a field slot left empty as answered", () => {
+        const field = {
+            formula: {
+                name: "CONCATENATE",
+                args: [
+                    { type: "field", value: "'owner'" },
+                    { type: "field", value: "done" },
+                    { type: "field", value: "" },
+                ],
+            },
+        };
+
+        expect(formCalculatedAnswer(field, { owner: [], done: false })).toBe("");
+        expect(
+            formCalculatedAnswer(field, { owner: [{ id: "1", name: "Ann" }], done: false }),
+        ).toBe("Annfalse");
+    });
+
+    it("sends no calculation and asks none to be filled in", () => {
+        const fields = [
+            { header_name: "qty", field_type: "number" },
+            { ...total, required: true },
+        ];
+
+        expect(formSubmitFields(fields, { qty: "3", total: "9" })).toEqual([
+            { name: "qty", value: "3" },
+        ]);
+        expect(missingRequiredFields(fields, {})).toEqual([]);
     });
 });
 

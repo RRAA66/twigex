@@ -417,6 +417,7 @@ func (m *TableHeaderMeta) DescribeFormField(tableID string, f *WorkspaceFormFiel
 
 	f.FieldType = field.FieldType
 	f.DisplayName = field.DisplayName
+	f.Formula = field.Formula
 	f.LinkedID = linkedID
 	f.SingleSelect = linked.SingleSelect
 	f.ParentTableID = linked.ParentTableID
@@ -681,12 +682,15 @@ type WorkspaceFormField struct {
 	VisibilityRule *VisibilityRule `json:"visibility_rule"`
 
 	// Read from the table's field and its link, not stored with the form.
-	FieldType     string           `json:"field_type,omitempty"`
-	LinkedID      string           `json:"linked_id,omitempty"`
-	SingleSelect  bool             `json:"single_select,omitempty"`
-	ParentTableID string           `json:"parent_table_id,omitempty"`
-	DisplayName   string           `json:"display_name,omitempty"`
-	DefaultItems  []FormLinkedItem `json:"default_items,omitempty"`
+	FieldType     string `json:"field_type,omitempty"`
+	LinkedID      string `json:"linked_id,omitempty"`
+	SingleSelect  bool   `json:"single_select,omitempty"`
+	ParentTableID string `json:"parent_table_id,omitempty"`
+	DisplayName   string `json:"display_name,omitempty"`
+	// The form works a calculation out from the other answers and never sends
+	// it.
+	Formula      *FormulaSpec     `json:"formula,omitempty"`
+	DefaultItems []FormLinkedItem `json:"default_items,omitempty"`
 }
 
 type WorkspaceFormWithFields struct {
