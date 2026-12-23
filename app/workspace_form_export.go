@@ -23,6 +23,7 @@ type FormSubmissionsExport struct {
 	fields []model.WorkspaceHeaders
 	filter model.FormSubmissionsFilter
 	user   model.User
+	hidden map[string]bool
 	labels []string
 }
 
@@ -66,7 +67,7 @@ func (a *App) PrepareFormSubmissionsExport(ctx context.Context, workspaceID, tab
 	}
 
 	filter.TableName = tableName
-	filter.Access = a.assignedOnlyFilter(user, workspaceID, tableID)
+	filter.Access = a.rowScope(user, workspaceID, tableID)
 
 	export := &FormSubmissionsExport{
 		TaskExport: a.newTaskExport(user, timezone, clock),
@@ -74,12 +75,13 @@ func (a *App) PrepareFormSubmissionsExport(ctx context.Context, workspaceID, tab
 		table:      taskExportTable{table: model.WorkspaceTable{ID: tableID, Name: tableName}, headers: byName, list: headers},
 		filter:     filter,
 		user:       user,
+		hidden:     a.hiddenFieldsFor(user, workspaceID, tableID),
 		labels:     []string{labelOr(labels, "submitted_by", "Submitted by"), labelOr(labels, "submitted_at", "Submitted at")},
 	}
 
 	for _, f := range form.Fields {
 		h, ok := byName[f.HeaderName]
-		if !f.Visible || !ok {
+		if !f.Visible || !ok || export.hidden[f.HeaderName] {
 			continue
 		}
 
@@ -225,6 +227,7 @@ func (e *FormSubmissionsExport) readRows(ctx context.Context, submissions []mode
 
 	e.a.hydrateLinkedAndSingleSelect(ctx, rows, e.table.list)
 	e.a.restrictLinkedItems(ctx, rows, e.table.list, e.user, e.form.WorkspaceID)
+	stripHiddenValues(rows, e.hidden)
 
 	lookups, err := e.lookups(ctx, e.table, rows)
 	if err != nil {

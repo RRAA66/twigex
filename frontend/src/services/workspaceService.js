@@ -593,6 +593,45 @@ const workspaceService = {
         );
     },
 
+    getTableLinkFieldsForRoleEditor(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/link-fields-for-role-editor`);
+    },
+
+    getTableFieldsForRoleEditor(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/fields-for-role-editor`);
+    },
+
+    getRoleFieldPermissions(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/field-permissions`);
+    },
+
+    updateRoleFieldPermissions(workspaceId, roleId, perms) {
+        return axios.put(
+            `/workspaces/${workspaceId}/member/role/${roleId}/field-permissions`,
+            perms,
+        );
+    },
+
+    getTableStatusesForRoleEditor(workspaceId, tableId) {
+        return axios.get(`/workspaces/${workspaceId}/table/${tableId}/statuses-for-role-editor`);
+    },
+
+    getRoleStatusMoves(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/status-moves`);
+    },
+
+    updateRoleStatusMoves(workspaceId, roleId, moves) {
+        return axios.put(`/workspaces/${workspaceId}/member/role/${roleId}/status-moves`, moves);
+    },
+
+    getRoleRowRules(workspaceId, roleId) {
+        return axios.get(`/workspaces/${workspaceId}/member/role/${roleId}/row-rules`);
+    },
+
+    updateRoleRowRules(workspaceId, roleId, rules) {
+        return axios.put(`/workspaces/${workspaceId}/member/role/${roleId}/row-rules`, rules);
+    },
+
     getItemForTableByID(data) {
         return axios.get(
             `/workspaces/${data.workspace_id}/table/${data.table_id}/item/${data.task_id}`,

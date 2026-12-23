@@ -638,6 +638,9 @@ type WorkspaceStore interface {
 	GetView(ctx context.Context, viewID string) (*model.WorkspaceView, error)
 	UpdateTaskOrderGridField(workspaceID string, tableID string, field model.WorkspaceHeaders) error
 	GetLinkedTableID(tableID, fieldName string) (string, error)
+	// GetBackLinkField gives the field of the other table that a link both
+	// ways, by its link table, keeps the same links in.
+	GetBackLinkField(ctx context.Context, workspaceID, linkTableID string) (string, error)
 	IsTableSingleSelect(tableID string) (bool, error)
 	IsOptionTableOf(ctx context.Context, tableID, optionTableID string) (bool, error)
 	GetOptionTableField(ctx context.Context, optionTableID string) (string, string, error)
@@ -659,6 +662,10 @@ type WorkspaceStore interface {
 	UpdateRelationshipSingleLink(ctx context.Context, workspaceID, tableID, fieldName string, singleLink bool) error
 	CountMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) (int, error)
 	TruncateMultiLinkedRows(ctx context.Context, workspaceID, tableID, field string) error
+	LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error
+	IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error)
+	GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error)
+	AnyRowLocked(ctx context.Context, tableID string, rowIDs []string) (bool, error)
 	UpdateFieldFormula(ctx context.Context, workspaceID, tableID, fieldName string, formula *model.FormulaSpec) error
 	CreateMemberToTask(ctx context.Context, workspaceID string, tableID string, taskID string, userID string, fieldName string) error
 	Delete(workspaceID string) (bool, error)
@@ -748,6 +755,16 @@ type WorkspaceStore interface {
 	GetTablePermissionsForRole(roleID, workspaceID string) ([]model.TablePermission, error)
 	UpdateTablePermissionsForRole(roleID, workspaceID string, perms []model.TablePermission) error
 	GetTablePermissionsForRoles(roleIDs []string, workspaceID string) ([]model.TablePermission, error)
+	GetRowRulesForRole(ctx context.Context, roleID, workspaceID string) ([]model.RowRule, error)
+	GetFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.FieldPermission, error)
+	GetStatusMovesForRole(ctx context.Context, roleID, workspaceID string) ([]model.StatusMove, error)
+	UpdateStatusMovesForRole(ctx context.Context, roleID, workspaceID string, moves []model.StatusMove) error
+	GetStatusMovesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.StatusMove, error)
+	UpdateFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.FieldPermission) error
+	GetFieldPermissionsForRoleIDs(ctx context.Context, roleIDs []string) ([]model.FieldPermission, error)
+	UpdateRowRulesForRole(ctx context.Context, roleID, workspaceID string, rules []model.RowRule) error
+	GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error)
+	RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error)
 	AddGroups(ctx context.Context, workspaceID string, groupIDs []string, roles []string, addedBy string) error
 	GetGroups(ctx context.Context, workspaceID string) ([]model.WorkspaceGroup, error)
 	RemoveGroup(ctx context.Context, workspaceID, groupID string) error

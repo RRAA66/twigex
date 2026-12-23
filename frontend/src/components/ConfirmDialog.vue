@@ -4,8 +4,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-    <TransitionRoot as="template" :show="open">
-        <Dialog as="div" class="relative z-50" @close="emit('close')">
+    <TransitionRoot as="template" :show="open" @after-leave="emit('afterLeave')">
+        <Dialog
+            as="div"
+            class="relative"
+            :class="aboveAll ? 'z-[10000]' : 'z-50'"
+            @close="emit('close')"
+        >
             <TransitionChild
                 as="template"
                 enter="ease-out duration-300"
@@ -92,7 +97,9 @@ defineProps({
     title: { type: String, default: "" },
     message: { type: String, default: "" },
     confirmLabel: { type: String, default: "" },
+    // A confirm opened from inside a popover or date picker has to cover it.
+    aboveAll: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["confirm", "close"]);
+const emit = defineEmits(["confirm", "close", "afterLeave"]);
 </script>

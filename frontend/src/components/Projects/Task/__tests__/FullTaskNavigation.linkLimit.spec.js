@@ -64,4 +64,27 @@ describe("FullTaskNavigation", () => {
 
         expect(w.findComponent(LinkedTableDialog).props("limitToOne")).toBe(true);
     });
+
+    it("opens no editor on a field the role may only read", async () => {
+        const header = (name, extra) => ({
+            name,
+            display_name: name,
+            header_usage: "text",
+            header_type: "TEXT",
+            linked_id: "",
+            ...extra,
+        });
+        const w = await mountTask([header("name"), header("notes", { read_only: true })], {
+            id: "r1",
+            name: "A",
+            notes: "kept",
+        });
+        const notes = w.findAll("button").find((b) => b.text() === "kept");
+
+        expect(notes.attributes("disabled")).toBeDefined();
+
+        await notes.trigger("click");
+
+        expect(w.find("#task-field-1").exists()).toBe(false);
+    });
 });

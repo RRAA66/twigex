@@ -219,6 +219,11 @@ type fakeKanbanOrderStore struct {
 	rest      []string
 	renamed   string
 	replaced  string
+	taken     map[string]bool
+}
+
+func (f *fakeKanbanOrderStore) ViewExistsByName(_, name string) (bool, error) {
+	return f.taken[name], nil
 }
 
 func (f *fakeKanbanOrderStore) GetView(_ context.Context, id string) (*model.WorkspaceView, error) {
@@ -251,6 +256,8 @@ func (f *fakeKanbanOrderStore) GetKanbanRestIDs(_ context.Context, _ string, fil
 	f.restAsked = filter
 	return f.rest, nil
 }
+
+func (f *fakeKanbanOrderStore) GetTaskAssigneeID(string, string) (string, error) { return "", nil }
 
 func (f *fakeKanbanOrderStore) UpdateViewName(_, _, _, name string) error {
 	f.renamed = name
@@ -372,5 +379,22 @@ func TestMoveKanbanCardRefusesABoardGroupedByAColumnTheTableLacks(t *testing.T) 
 	}
 	if ws.restAsked.SQL != "" {
 		t.Errorf("cards were read with %q for a column the table does not have", ws.restAsked.SQL)
+	}
+}
+
+func TestRenamingAViewRefusesANameAnotherViewHas(t *testing.T) {
+	a, ws := kanbanOrderApp("kanban", kanbanBoard)
+	ws.taken = map[string]bool{"Second grid": true, "Board": true}
+
+	_, appErr := a.UpdateView(context.Background(), "v1", "ws", "t1", "", "Second grid", workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusConflict || appErr.ID != "workspace.view_already_exists" {
+		t.Fatalf("want 409 workspace.view_already_exists, got %v", appErr)
+	}
+	if ws.renamed != "" {
+		t.Errorf("renamed to %q, want no change", ws.renamed)
+	}
+
+	if _, appErr := a.UpdateView(context.Background(), "v1", "ws", "t1", "", "BOARD", workspaceAdmin); appErr != nil {
+		t.Errorf("a case-only rename of its own name: %v", appErr)
 	}
 }

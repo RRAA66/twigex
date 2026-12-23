@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"sort"
 	"strings"
 	"testing"
@@ -123,5 +124,46 @@ func TestCreateIndexesReportsFailures(t *testing.T) {
 
 	if err := createIndexesTx(tx, "zz_test_bad_index", dynamicTableLayout{indexes: [][]string{{"no_such_column"}}}); err == nil {
 		t.Fatal("an index on a missing column was reported as created")
+	}
+}
+
+func TestDynamicTablesTakeTheUsersTableCollation(t *testing.T) {
+	requireDB(t)
+	cleanTables(t, "workspace_tables")
+
+	want, _ := otherCollation(t)
+
+	inTx := func(create func(*workspaceRepository, *sql.Tx, string) error) func(*workspaceRepository, string) error {
+		return func(w *workspaceRepository, name string) error {
+			tx, err := w.Db.Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+			if err := create(w, tx, name); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
+	}
+	creators := map[string]func(*workspaceRepository, string) error{
+		"zz_coll_task": createTaskTable,
+		"zz_coll_link": inTx(func(w *workspaceRepository, tx *sql.Tx, name string) error {
+			return w.createLinkTableDDLTx(tx, name)
+		}),
+		"zz_coll_select": inTx(func(w *workspaceRepository, tx *sql.Tx, name string) error {
+			return w.createSingleSelectTableTx(tx, "w1", "id-"+name, name, false, "", true)
+		}),
+	}
+	for name, create := range creators {
+		createDynamicTable(t, name, create)
+
+		var got string
+		if err := testDB.QueryRow("SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", name).Scan(&got); err != nil {
+			t.Fatalf("read collation of %s: %v", name, err)
+		}
+		if got != want {
+			t.Errorf("%s collation = %s, want the users table's %s", name, got, want)
+		}
 	}
 }

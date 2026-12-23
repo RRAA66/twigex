@@ -1968,6 +1968,10 @@
     "translation": "Failed to update table permissions. Please try again."
   },
   {
+    "id": "workspace.table_permissions_invalid",
+    "translation": "Table permissions name an entry more than once."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Failed to load kanban data. Please try again."
   },
@@ -2460,6 +2464,14 @@
     "translation": "Use a JPEG, PNG, GIF or WebP image."
   },
   {
+    "id": "workspace.field_locked",
+    "translation": "This field is locked and can't be edited directly."
+  },
+  {
+    "id": "workspace.row_locked",
+    "translation": "This row has locked fields and can't be deleted."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "A table's Name field can't be deleted or hidden. You can rename it."
   },
@@ -2470,6 +2482,54 @@
   {
     "id": "workspace.field_update_failed",
     "translation": "Failed to update field. Please try again."
+  },
+  {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Failed to retrieve row rules. Please try again."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Failed to update row rules. Please try again."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "A row rule names a table, field or record that is not valid here."
+  },
+  {
+    "id": "workspace.field_permissions_retrieval_failed",
+    "translation": "Failed to retrieve field access. Please try again."
+  },
+  {
+    "id": "workspace.field_permissions_update_failed",
+    "translation": "Failed to update field access. Please try again."
+  },
+  {
+    "id": "workspace.field_permissions_invalid",
+    "translation": "Field access names a table, field or setting that is not valid here."
+  },
+  {
+    "id": "workspace.field_not_editable",
+    "translation": "You cannot change this field."
+  },
+  {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Your role cannot move this row to that status."
+  },
+  {
+    "id": "workspace.record_not_allowed",
+    "translation": "You cannot link to that record."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Failed to retrieve status changes. Please try again."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Failed to update status changes. Please try again."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "A status change names a table or status that is not valid here."
   },
   {
     "id": "collimato.query.unknown_field",

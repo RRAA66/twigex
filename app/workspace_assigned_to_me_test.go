@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/model"
 )
 
@@ -149,5 +150,72 @@ func TestGetAssignedToMeLoadsMoreAfterTheLastTaskShown(t *testing.T) {
 
 	if _, appErr := a.GetAssignedToMe(context.Background(), "u1", "UTC", "overdue", "not a cursor", 2); appErr == nil || appErr.Status != 400 {
 		t.Errorf("error = %v, want a bad request for a cursor no page returned", appErr)
+	}
+}
+
+type fakeAssignedTwoTablesStore struct {
+	*fakeAssignedStore
+	sources []model.TaskSource
+}
+
+func (f *fakeAssignedTwoTablesStore) GetTableMetasForUser(string) ([]model.WorkspaceTable, error) {
+	return []model.WorkspaceTable{
+		{ID: "t-a", WorkspaceID: "ws-a", Name: "pre_tasks", Prefix: "pre_"},
+		{ID: "t-hr", WorkspaceID: "ws-a", Name: "pre_hr", Prefix: "pre_"},
+	}, nil
+}
+
+func (f *fakeAssignedTwoTablesStore) CountTasksAcrossTables(ctx context.Context, sources []model.TaskSource, groups []model.SQLFilter) ([]int, error) {
+	f.sources = sources
+	return f.fakeAssignedStore.CountTasksAcrossTables(ctx, sources, groups)
+}
+
+func (f *fakeAssignedTwoTablesStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
+
+// assignedAccess hides t-hr, shows of t-a only the tasks the user created,
+// and hides t-a's status.
+type assignedAccess struct{ openAccess }
+
+func (assignedAccess) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess {
+	return assignedAccess{}
+}
+
+func (assignedAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	return slices.DeleteFunc(slices.Clone(tables), func(t model.WorkspaceTable) bool { return t.ID == "t-hr" })
+}
+
+func (assignedAccess) RowScopes(tableID string) []model.RowScope {
+	return []model.RowScope{{OwnerColumn: "created_by"}}
+}
+
+func (assignedAccess) RestrictedFields(string) map[string]string {
+	return map[string]string{"status": model.FieldAccessHidden}
+}
+
+func TestGetAssignedToMeShowsOnlyWhatTheRolesShow(t *testing.T) {
+	ws := &fakeAssignedTwoTablesStore{fakeAssignedStore: &fakeAssignedStore{
+		counts: []int{1},
+		rows:   []map[string]interface{}{{"id": "task-1", "table_id": "t-a", "status": "s-secret", "due_date": "2026-09-01"}},
+	}}
+	ws.fakeAccessWorkspaceStore = fakeAccessWorkspaceStore{memberRoleName: "member"}
+	a := readAccessApp(&ws.fakeReadAccessStore)
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = assignedAccess{}
+
+	page, appErr := a.GetAssignedToMe(context.Background(), "u1", "UTC", "overdue", "", 50)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if len(ws.sources) != 1 || ws.sources[0].TableID != "t-a" {
+		t.Fatalf("read tables %+v, want t-a alone", ws.sources)
+	}
+
+	if !strings.Contains(ws.sources[0].Filter.SQL, "created_by") {
+		t.Errorf("t-a read with %q, want the role's row scope", ws.sources[0].Filter.SQL)
+	}
+
+	if task := page.Sections[0].Tasks[0]; task["status"] != nil {
+		t.Errorf("task %v, want its hidden status left out", task)
 	}
 }

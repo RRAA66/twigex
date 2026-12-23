@@ -53,6 +53,18 @@ func (fakeWorkspaceListStore) GetRolesForWorkspaces(context.Context, []string) (
 	}, nil
 }
 
+func (fakeWorkspaceListStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
+func (fakeWorkspaceListStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
+	return nil, nil
+}
+
+func (fakeWorkspaceListStore) GetStatusMovesForRoleIDs(context.Context, []string) ([]model.StatusMove, error) {
+	return nil, nil
+}
+
 func (fakeWorkspaceListStore) GetTablePermissionsForRoleIDs(context.Context, []string) ([]model.TablePermission, error) {
 	return nil, nil
 }

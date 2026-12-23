@@ -38,6 +38,7 @@ type Routes struct {
 	PublicSharedFiles *mux.Router // 'api/public'
 	License           *mux.Router // 'api/license'
 	Workspaces        *mux.Router // 'api/workspaces'
+	Apps              *mux.Router // 'api/apps'
 	Jobs              *mux.Router // 'api/jobs'
 	OIDC              *mux.Router // 'api/oidc'
 	Guest             *mux.Router // 'api/guest'

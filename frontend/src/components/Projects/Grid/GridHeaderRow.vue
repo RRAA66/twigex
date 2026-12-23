@@ -69,6 +69,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     >
                                         {{ getHeaderDisplayName(header) }}
                                     </label>
+                                    <span
+                                        v-if="readOnlyFields.has(header.name)"
+                                        data-read-only
+                                        role="img"
+                                        :aria-label="t('projects.grid_view.read_only_field')"
+                                        :title="t('projects.grid_view.read_only_field')"
+                                        class="ml-1 flex shrink-0 items-center"
+                                    >
+                                        <EyeIcon
+                                            class="h-3.5 w-3.5 text-gray-400"
+                                            aria-hidden="true"
+                                        />
+                                    </span>
                                 </template>
 
                                 <div class="flex items-center pr-1.5">
@@ -126,7 +139,7 @@ import draggable from "vuedraggable";
 import { t } from "@/i18n/index.js";
 import BaseButton from "@/components/BaseButton.vue";
 import { PlusIcon } from "@heroicons/vue/24/outline";
-import { EllipsisHorizontalIcon } from "@heroicons/vue/20/solid";
+import { EllipsisHorizontalIcon, EyeIcon } from "@heroicons/vue/20/solid";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
@@ -141,6 +154,9 @@ const props = defineProps({
     isDragDisabled: { type: Boolean, default: true },
     canEditFields: { type: Boolean, default: false },
     canManageFields: { type: Boolean, default: false },
+    // The fields the user's role may see but not change, marked so they know
+    // before they click.
+    readOnlyFields: { type: Set, default: () => new Set() },
 });
 
 const emit = defineEmits(["reorder", "resize-start", "open-menu", "add-field", "update-header"]);

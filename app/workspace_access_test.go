@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -22,7 +23,10 @@ type openAccess struct{}
 
 func (openAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable { return tables }
 func (openAccess) AssignedOnlyAll() bool                                              { return false }
-func (openAccess) AssignedOnly(_ string) bool                                         { return false }
+func (openAccess) RowScopes(_ string) []model.RowScope                                { return nil }
+func (openAccess) RecordLimits() map[string][]string                                  { return nil }
+func (openAccess) RestrictedFields(_ string) map[string]string                        { return nil }
+func (openAccess) StatusMoves(_ string) ([]model.StatusMove, bool)                    { return nil, false }
 func (openAccess) CanPerformRowAction(_, _, _ string) bool                            { return true }
 func (openAccess) TableHasPermission(_, _ string) bool                                { return true }
 
@@ -66,6 +70,15 @@ func (f *fakeAccessWorkspaceStore) GetUserByUserID(userID, _ string) (*model.Wor
 	}
 	return &model.WorkspaceMember{Role: f.memberRoleName}, nil
 }
+func (f *fakeAccessWorkspaceStore) GetRoleNamesForUsers(_ context.Context, _ string, userIDs []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, id := range userIDs {
+		if f.isMember(id) {
+			out[id] = []string{f.memberRoleName}
+		}
+	}
+	return out, nil
+}
 func (f *fakeAccessWorkspaceStore) GetGroupRolesForUser(_, _ string) ([]string, error) {
 	return nil, nil
 }
@@ -80,6 +93,18 @@ func (f *fakeAccessWorkspaceStore) GetRolesByName(names []string, _ string) ([]m
 	}
 	return out, nil
 }
+func (*fakeAccessWorkspaceStore) GetRowRulesForRoleIDs(context.Context, []string) ([]model.RowRule, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetFieldPermissionsForRoleIDs(context.Context, []string) ([]model.FieldPermission, error) {
+	return nil, nil
+}
+
+func (*fakeAccessWorkspaceStore) GetStatusMovesForRoleIDs(context.Context, []string) ([]model.StatusMove, error) {
+	return nil, nil
+}
+
 func (f *fakeAccessWorkspaceStore) GetTablePermissionsForRoles(_ []string, _ string) ([]model.TablePermission, error) {
 	return f.tablePerms, nil
 }
@@ -249,7 +274,7 @@ func TestWithoutEnterpriseAWorkspaceRoleNextToAPerTableRoleStillApplies(t *testi
 	}
 
 	access := a.resolveAccess(in)
-	if !access.AssignedOnly(tbl1) || access.AssignedOnly(tbl2) {
+	if len(access.RowScopes(tbl1)) == 0 || len(access.RowScopes(tbl2)) > 0 {
 		t.Errorf("assigned-only: want only %s restricted", tbl1)
 	}
 }
@@ -393,5 +418,69 @@ func TestTheLicenceMapOffersWorkspaceRolesOnlyWithTheEnterpriseModule(t *testing
 
 	if got := (*a.GetLicenseMap(false))["workspace_roles"]; got != true {
 		t.Errorf("licence and module: want true, got %v", got)
+	}
+}
+
+// onlyTableAccess shows a per-table role one table and nothing else.
+type onlyTableAccess struct {
+	openAccess
+	table string
+}
+
+func (o onlyTableAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	var out []model.WorkspaceTable
+	for _, t := range tables {
+		if t.ID == o.table {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+type onlyTableRoles struct{ table string }
+
+func (o onlyTableRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess {
+	return onlyTableAccess{table: o.table}
+}
+
+func TestAVisibleTableBringsItsOptionTablesAlong(t *testing.T) {
+	a := perTableOnlyApp()
+	a.WorkspaceRoles = onlyTableRoles{table: tbl1}
+	tables := []model.WorkspaceTable{
+		{ID: tbl1},
+		{ID: tbl2},
+		{ID: "status-1", SingleSelect: true, ParentTableID: tbl1},
+		{ID: "status-2", SingleSelect: true, ParentTableID: tbl2},
+	}
+
+	got := a.filterTablesByPerTableModeFromInput(a.buildAccessInput(accessUser(), wsID), tables)
+
+	var ids []string
+	for _, t := range got {
+		ids = append(ids, t.ID)
+	}
+	if !slices.Equal(ids, []string{tbl1, "status-1"}) {
+		t.Errorf("visible tables = %v, want %s and its statuses only", ids, tbl1)
+	}
+}
+
+func TestAVisibleTableBringsItsSelectFieldsOptionsAlong(t *testing.T) {
+	a := perTableOnlyApp()
+	a.WorkspaceRoles = onlyTableRoles{table: tbl1}
+	tables := []model.WorkspaceTable{
+		{ID: tbl1, Headers: []model.WorkspaceHeaders{{Name: "category", SingleSelect: true, LinkedID: "category-1"}}},
+		{ID: tbl2, Headers: []model.WorkspaceHeaders{{Name: "kind", SingleSelect: true, LinkedID: "kind-2"}}},
+		{ID: "category-1", SingleSelect: true},
+		{ID: "kind-2", SingleSelect: true},
+	}
+
+	got := a.filterTablesByPerTableModeFromInput(a.buildAccessInput(accessUser(), wsID), tables)
+
+	var ids []string
+	for _, t := range got {
+		ids = append(ids, t.ID)
+	}
+	if !slices.Equal(ids, []string{tbl1, "category-1"}) {
+		t.Errorf("visible tables = %v, want %s and its select field's options, not those of the hidden table", ids, tbl1)
 	}
 }

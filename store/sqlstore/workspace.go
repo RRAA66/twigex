@@ -2819,6 +2819,18 @@ func (w *workspaceRepository) GetTableParentID(tableID string) string {
 	return w.parentTableID(tableID)
 }
 
+func (w *workspaceRepository) GetBackLinkField(ctx context.Context, workspaceID, linkTableID string) (string, error) {
+	var field string
+	err := w.Db.QueryRowContext(ctx, `SELECT r.table_name FROM workspace_tables t
+		JOIN workspace_relationships r ON r.linked_table_id = t.second_table_id AND r.workspace_id = t.workspace_id
+			AND (r.deleted_at IS NULL OR r.deleted_at = 0)
+		WHERE t.id = ? AND t.workspace_id = ?
+		ORDER BY r.created_at DESC
+		LIMIT 1`, linkTableID, workspaceID).Scan(&field)
+
+	return field, err
+}
+
 func (w *workspaceRepository) GetLinkedTableIDByName(tableID, name string) string {
 	return w.linkTable(tableID, name)
 }
@@ -2901,7 +2913,7 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 	}
 
 	var total int
-	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s", table, where), args...).Scan(&total)
+	err = w.Db.QueryRowContext(ctx, fmt.Sprintf("SELECT COUNT(*) FROM %s AS main WHERE %s", table, where), args...).Scan(&total)
 	if err != nil {
 		// Tables without date columns (linked/status tables) return empty, not an error.
 		if strings.Contains(err.Error(), "Unknown column") {
@@ -2912,7 +2924,7 @@ func (w *workspaceRepository) GetTasksByDateRange(ctx context.Context, tableName
 	}
 
 	q := fmt.Sprintf(`
-		SELECT id, name, start_date, due_date FROM %s
+		SELECT id, name, start_date, due_date FROM %s AS main
 		WHERE %s
 		ORDER BY ABS(DATEDIFF(COALESCE(start_date, due_date), CURDATE())), id
 	`, table, where)
@@ -3024,7 +3036,7 @@ func (w *workspaceRepository) GetLinkedRecordsLite(ctx context.Context, tableNam
 		selected += ", color"
 	}
 
-	rows, err := w.Db.QueryContext(ctx, "SELECT "+selected+" FROM "+table+" WHERE "+strings.Join(where, " AND ")+
+	rows, err := w.Db.QueryContext(ctx, "SELECT "+selected+" FROM "+table+" AS main WHERE "+strings.Join(where, " AND ")+
 		" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, err
@@ -3077,7 +3089,7 @@ func (w *workspaceRepository) GetTasksByCalendarRange(ctx context.Context, table
 	}
 
 	q := fmt.Sprintf(`
-		SELECT id, name, start_date, due_date FROM %s
+		SELECT id, name, start_date, due_date FROM %s AS main
 		WHERE (deleted_at IS NULL OR deleted_at = 0)
 		AND (
 			start_date BETWEEN ? AND ?
@@ -7991,4 +8003,365 @@ func (w *workspaceRepository) UpdateTableIcon(ctx context.Context, workspaceID, 
 	_, err := w.Db.ExecContext(ctx, `UPDATE workspace_tables SET icon = ? WHERE workspace_id = ? AND id = ?`, icon, workspaceID, tableID)
 
 	return err
+}
+
+func scanRowRules(rows *sql.Rows) ([]model.RowRule, error) {
+	defer rows.Close()
+
+	rules := make([]model.RowRule, 0)
+	for rows.Next() {
+		var r model.RowRule
+		if err := rows.Scan(&r.ID, &r.RoleID, &r.WorkspaceID, &r.TableID, &r.FieldName, &r.RecordID, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		rules = append(rules, r)
+	}
+
+	return rules, rows.Err()
+}
+
+func (w *workspaceRepository) GetRowRulesForRole(ctx context.Context, roleID, workspaceID string) ([]model.RowRule, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
+		FROM workspace_role_row_rules
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanRowRules(rows)
+}
+
+func (w *workspaceRepository) UpdateRowRulesForRole(ctx context.Context, roleID, workspaceID string, rules []model.RowRule) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_role_row_rules WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, r := range rules {
+		if _, err = tx.ExecContext(ctx, `
+			INSERT INTO workspace_role_row_rules (id, role_id, workspace_id, table_id, field_name, record_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, r.ID, roleID, workspaceID, r.TableID, r.FieldName, r.RecordID, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error) {
+	if len(roleIDs) == 0 {
+		return []model.RowRule{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, record_id, created_at
+		FROM workspace_role_row_rules
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanRowRules(rows)
+}
+
+func scanFieldPermissions(rows *sql.Rows) ([]model.FieldPermission, error) {
+	defer rows.Close()
+
+	perms := make([]model.FieldPermission, 0)
+	for rows.Next() {
+		var p model.FieldPermission
+		if err := rows.Scan(&p.ID, &p.RoleID, &p.WorkspaceID, &p.TableID, &p.FieldName, &p.Access, &p.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		perms = append(perms, p)
+	}
+
+	return perms, rows.Err()
+}
+
+func (w *workspaceRepository) GetFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string) ([]model.FieldPermission, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, access, created_at
+		FROM workspace_field_permissions
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanFieldPermissions(rows)
+}
+
+func (w *workspaceRepository) UpdateFieldPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.FieldPermission) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_field_permissions WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, p := range perms {
+		if _, err = tx.ExecContext(ctx, `
+			INSERT INTO workspace_field_permissions (id, role_id, workspace_id, table_id, field_name, access, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, p.ID, roleID, workspaceID, p.TableID, p.FieldName, p.Access, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetFieldPermissionsForRoleIDs(ctx context.Context, roleIDs []string) ([]model.FieldPermission, error) {
+	if len(roleIDs) == 0 {
+		return []model.FieldPermission{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, field_name, access, created_at
+		FROM workspace_field_permissions
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanFieldPermissions(rows)
+}
+
+func scanStatusMoves(rows *sql.Rows) ([]model.StatusMove, error) {
+	defer rows.Close()
+
+	moves := make([]model.StatusMove, 0)
+	for rows.Next() {
+		var m model.StatusMove
+		if err := rows.Scan(&m.ID, &m.RoleID, &m.WorkspaceID, &m.TableID, &m.FromStatus, &m.ToStatus, &m.LocksRow, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		moves = append(moves, m)
+	}
+
+	return moves, rows.Err()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRole(ctx context.Context, roleID, workspaceID string) ([]model.StatusMove, error) {
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id = ? AND workspace_id = ?
+	`, roleID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
+}
+
+func (w *workspaceRepository) UpdateStatusMovesForRole(ctx context.Context, roleID, workspaceID string, moves []model.StatusMove) error {
+	tx, err := w.Db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	defer func() {
+		if err != nil {
+			tx.Rollback()
+		}
+	}()
+
+	if _, err = tx.ExecContext(ctx, `DELETE FROM workspace_role_status_moves WHERE role_id = ? AND workspace_id = ?`, roleID, workspaceID); err != nil {
+		return err
+	}
+
+	now := time.Now().Unix()
+	for _, m := range moves {
+		if _, err = tx.ExecContext(ctx, `
+			INSERT INTO workspace_role_status_moves (id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		`, m.ID, roleID, workspaceID, m.TableID, m.FromStatus, m.ToStatus, m.LocksRow, now); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (w *workspaceRepository) GetStatusMovesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.StatusMove, error) {
+	if len(roleIDs) == 0 {
+		return []model.StatusMove{}, nil
+	}
+
+	rows, err := w.Db.QueryContext(ctx, `
+		SELECT id, role_id, workspace_id, table_id, from_status, to_status, locks_row, created_at
+		FROM workspace_role_status_moves
+		WHERE role_id IN (`+sqlPlaceholders(len(roleIDs))+`)
+	`, toInterfaceSlice(roleIDs)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return scanStatusMoves(rows)
+}
+
+// filter is written against the table aliased as main.
+func (w *workspaceRepository) RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error) {
+	table, err := quoteIdent(tableName)
+	if err != nil {
+		return nil, err
+	}
+
+	matching := map[string]bool{}
+	for chunk := range slices.Chunk(ids, 1000) {
+		where := "main.id IN (" + sqlPlaceholders(len(chunk)) + ")"
+		args := toInterfaceSlice(chunk)
+		if filter.SQL != "" {
+			where += " AND " + filter.SQL
+			args = append(args, filter.Args...)
+		}
+
+		rows, err := w.Db.QueryContext(ctx, "SELECT main.id FROM "+table+" AS main WHERE "+where, args...)
+		if err != nil {
+			return nil, err
+		}
+
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+
+			matching[id] = true
+		}
+
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	return matching, nil
+}
+
+// Written once at App Builder submission for the fields the section owns;
+// a later edit to one needs PermissionEditLockedFields.
+func (w *workspaceRepository) LockRowFields(ctx context.Context, workspaceID, tableID, rowID string, fieldNames []string) error {
+	if len(fieldNames) == 0 {
+		return nil
+	}
+
+	placeholders := make([]string, len(fieldNames))
+	args := make([]interface{}, 0, len(fieldNames)*5)
+	now := time.Now().Unix()
+
+	for i, field := range fieldNames {
+		placeholders[i] = "(?, ?, ?, ?, ?, ?)"
+		args = append(args, model.NewID(), workspaceID, tableID, rowID, field, now)
+	}
+
+	query := "INSERT IGNORE INTO workspace_row_locks (id, workspace_id, table_id, row_id, field_name, created_at) VALUES " +
+		strings.Join(placeholders, ", ")
+	_, err := w.Db.ExecContext(ctx, query, args...)
+
+	return err
+}
+
+func (w *workspaceRepository) IsFieldLocked(ctx context.Context, tableID, rowID, field string) (bool, error) {
+	var exists int
+	err := w.Db.QueryRowContext(ctx,
+		`SELECT 1 FROM workspace_row_locks WHERE table_id = ? AND row_id = ? AND field_name = ? LIMIT 1`,
+		tableID, rowID, field,
+	).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return exists == 1, err
+}
+
+func (w *workspaceRepository) GetLockedFieldsForRows(ctx context.Context, tableID string, rowIDs []string) (map[string][]string, error) {
+	locked := make(map[string][]string)
+	if len(rowIDs) == 0 {
+		return locked, nil
+	}
+
+	args := make([]interface{}, 0, len(rowIDs)+1)
+	args = append(args, tableID)
+	for _, id := range rowIDs {
+		args = append(args, id)
+	}
+
+	query := fmt.Sprintf(
+		`SELECT row_id, field_name FROM workspace_row_locks WHERE table_id = ? AND row_id IN (%s)`,
+		sqlPlaceholders(len(rowIDs)),
+	)
+	rows, err := w.Db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var rowID, field string
+		if err := rows.Scan(&rowID, &field); err != nil {
+			return nil, err
+		}
+
+		locked[rowID] = append(locked[rowID], field)
+	}
+
+	return locked, rows.Err()
+}
+
+func (w *workspaceRepository) AnyRowLocked(ctx context.Context, tableID string, rowIDs []string) (bool, error) {
+	if len(rowIDs) == 0 {
+		return false, nil
+	}
+
+	args := make([]interface{}, 0, len(rowIDs)+1)
+	args = append(args, tableID)
+	for _, id := range rowIDs {
+		args = append(args, id)
+	}
+
+	query := fmt.Sprintf(
+		`SELECT 1 FROM workspace_row_locks WHERE table_id = ? AND row_id IN (%s) LIMIT 1`,
+		sqlPlaceholders(len(rowIDs)),
+	)
+
+	var exists int
+	err := w.Db.QueryRowContext(ctx, query, args...).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return exists == 1, err
 }

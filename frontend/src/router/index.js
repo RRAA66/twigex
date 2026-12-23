@@ -5,6 +5,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import { usePermissionsStore } from "@/store/permissions";
 import { useSettingsStore } from "@/store/settings";
 import configService from "@/services/configService";
+import settingsService from "@/services/settingsService";
 
 const sectionGuards = {
     files: "view_files",
@@ -99,6 +100,24 @@ async function requireForms() {
     }
 
     return settingsStore.isFeatureEnabled("Forms") || { name: "main" };
+}
+
+// MainLayout loads the licence only after the page under it has mounted, too
+// late for a page that decides on mount what to load.
+async function loadLicense() {
+    const settingsStore = useSettingsStore();
+
+    if (settingsStore.license) return true;
+
+    try {
+        const { data } = await settingsService.getLicense();
+
+        settingsStore.setLicense(data);
+    } catch {
+        // Without a licence the page shows what needs none.
+    }
+
+    return true;
 }
 
 const routes = [
@@ -765,6 +784,7 @@ const routes = [
                         meta: {
                             requireAuth: true,
                         },
+                        beforeEnter: loadLicense,
                         component: CreateRole,
                     },
                     {
@@ -773,6 +793,7 @@ const routes = [
                         meta: {
                             requireAuth: true,
                         },
+                        beforeEnter: loadLicense,
                         component: CreateRole,
                     },
                     {

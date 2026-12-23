@@ -1908,6 +1908,10 @@
     "translation": "Кесте рұқсаттарын жаңарту сәтсіз аяқталды. Қайталап көріңіз."
   },
   {
+    "id": "workspace.table_permissions_invalid",
+    "translation": "Кесте рұқсаттарында бір жазба бірнеше рет көрсетілген."
+  },
+  {
     "id": "workspace.kanban_data_failed",
     "translation": "Канбан деректерін жүктеу сәтсіз аяқталды. Қайталап көріңіз."
   },
@@ -2400,6 +2404,14 @@
     "translation": "JPEG, PNG, GIF немесе WebP суретін пайдаланыңыз."
   },
   {
+    "id": "workspace.field_locked",
+    "translation": "Бұл өріс құлыпталған, оны тікелей өңдеуге болмайды."
+  },
+  {
+    "id": "workspace.row_locked",
+    "translation": "Бұл жолда құлыпталған өрістер бар, сондықтан оны жою мүмкін емес."
+  },
+  {
     "id": "workspace.name_field_required",
     "translation": "Кестенің «Атау» өрісін жою немесе жасыру мүмкін емес. Оның атын өзгертуге болады."
   },
@@ -2410,6 +2422,54 @@
   {
     "id": "workspace.field_update_failed",
     "translation": "Өрісті жаңарту сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.row_rules_retrieval_failed",
+    "translation": "Жол ережелерін алу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.row_rules_update_failed",
+    "translation": "Жол ережелерін жаңарту сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.row_rules_invalid",
+    "translation": "Жол ережесінде мұнда жарамсыз кесте, өріс немесе жазба көрсетілген."
+  },
+  {
+    "id": "workspace.field_permissions_retrieval_failed",
+    "translation": "Өріс қол жеткізуін алу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.field_permissions_update_failed",
+    "translation": "Өріс қол жеткізуін жаңарту сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.field_permissions_invalid",
+    "translation": "Өріс қол жеткізуінде мұнда жарамсыз кесте, өріс немесе баптау көрсетілген."
+  },
+  {
+    "id": "workspace.field_not_editable",
+    "translation": "Бұл өрісті өзгерте алмайсыз."
+  },
+  {
+    "id": "workspace.status_move_not_allowed",
+    "translation": "Рөліңіз бұл жолды осы күйге ауыстыра алмайды."
+  },
+  {
+    "id": "workspace.record_not_allowed",
+    "translation": "Бұл жазбаға байланыстыра алмайсыз."
+  },
+  {
+    "id": "workspace.status_moves_retrieval_failed",
+    "translation": "Күй өзгерістерін алу сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.status_moves_update_failed",
+    "translation": "Күй өзгерістерін жаңарту сәтсіз аяқталды. Қайталап көріңіз."
+  },
+  {
+    "id": "workspace.status_moves_invalid",
+    "translation": "Күй өзгерісінде мұнда жарамсыз кесте немесе күй көрсетілген."
   },
   {
     "id": "collimato.query.unknown_field",

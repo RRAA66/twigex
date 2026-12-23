@@ -324,6 +324,8 @@ type WorkspaceHeaders struct {
 	TableData          *WorkspaceTable `json:"table_data,omitempty"`
 	Formula            *FormulaSpec    `json:"formula,omitempty"`
 	StatusType         string          `json:"status_type,omitempty"`
+	// ReadOnly marks a field the user's role lets them see but not change.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 type WorkspaceView struct {
@@ -791,6 +793,9 @@ type FormTask struct {
 	Links       map[string][]string
 	Selects     map[string]string
 	Attachments []WorkspaceAttachment
+	LocksRow    bool
+	// LockedFields are locked with the row when LocksRow is set.
+	LockedFields []string
 }
 
 const (

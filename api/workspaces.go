@@ -92,6 +92,7 @@ func (a *API) initWorkspaces() {
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/tables/for-role-editor", a.getWorkspaceTablesForRoleEditor).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.getRoleTablePermissions).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/table-permissions", a.updateRoleTablePermissions).Methods("PUT")
+	a.initRoleRules()
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/users/me", a.getWorkspaceCurrentUser)
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/files", a.uploadWorkspaceFile).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/file/{file_id}", a.getWorkspaceFile).Methods("GET")
@@ -509,6 +510,245 @@ func (a *API) updateRoleTablePermissions(w http.ResponseWriter, r *http.Request)
 	}
 
 	appErr = a.app.UpdateRoleTablePermissions(*user, params["id"], params["rid"], perms)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getTableLinkFieldsForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableLinkFieldsForRoleEditor(r.Context(), *user, params["id"], params["tid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
+}
+
+func (a *API) getTableFieldsForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	fields, appErr := a.app.GetTableFieldsForRoleEditor(r.Context(), *user, params["id"], params["tid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, fields)
+}
+
+func (a *API) getRoleFieldPermissions(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	perms, appErr := a.app.GetRoleFieldPermissions(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, perms)
+}
+
+func (a *API) updateRoleFieldPermissions(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		TableID   string `json:"table_id"`
+		FieldName string `json:"field_name"`
+		Access    string `json:"access"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	perms := make([]model.FieldPermission, len(items))
+	for i, item := range items {
+		perms[i] = model.FieldPermission{
+			ID:        model.NewID(),
+			TableID:   item.TableID,
+			FieldName: item.FieldName,
+			Access:    item.Access,
+		}
+	}
+
+	appErr = a.app.UpdateRoleFieldPermissions(r.Context(), *user, params["id"], params["rid"], perms)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getTableStatusesForRoleEditor(w http.ResponseWriter, r *http.Request) {
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	params := mux.Vars(r)
+
+	options, appErr := a.app.GetTableStatusesForRoleEditor(r.Context(), *user, params["id"], params["tid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, options)
+}
+
+func (a *API) getRoleStatusMoves(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	moves, appErr := a.app.GetRoleStatusMoves(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, moves)
+}
+
+func (a *API) updateRoleStatusMoves(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		TableID    string `json:"table_id"`
+		FromStatus string `json:"from_status"`
+		ToStatus   string `json:"to_status"`
+		LocksRow   bool   `json:"locks_row"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	moves := make([]model.StatusMove, len(items))
+	for i, item := range items {
+		moves[i] = model.StatusMove{
+			ID:         model.NewID(),
+			TableID:    item.TableID,
+			FromStatus: item.FromStatus,
+			ToStatus:   item.ToStatus,
+			LocksRow:   item.LocksRow,
+		}
+	}
+
+	appErr = a.app.UpdateRoleStatusMoves(r.Context(), *user, params["id"], params["rid"], moves)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (a *API) getRoleRowRules(w http.ResponseWriter, r *http.Request) {
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	rules, appErr := a.app.GetRoleRowRules(r.Context(), *user, params["id"], params["rid"])
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	respondJSON(w, http.StatusOK, rules)
+}
+
+func (a *API) updateRoleRowRules(w http.ResponseWriter, r *http.Request) {
+	if !a.app.Server.License.HasWorkspaceRoles() {
+		respondAppError(w, r, model.NewAppError("workspace.roles_license_required", http.StatusPaymentRequired))
+		return
+	}
+
+	params := mux.Vars(r)
+
+	user, appErr := a.app.GetCurrentUser(r)
+	if appErr != nil {
+		respondAppError(w, r, appErr)
+		return
+	}
+
+	var items []struct {
+		TableID   string `json:"table_id"`
+		FieldName string `json:"field_name"`
+		RecordID  string `json:"record_id"`
+	}
+
+	if !decodeBody(w, r, &items) {
+		return
+	}
+
+	rules := make([]model.RowRule, len(items))
+	for i, item := range items {
+		rules[i] = model.RowRule{
+			ID:        model.NewID(),
+			TableID:   item.TableID,
+			FieldName: item.FieldName,
+			RecordID:  item.RecordID,
+		}
+	}
+
+	appErr = a.app.UpdateRoleRowRules(r.Context(), *user, params["id"], params["rid"], rules)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2040,7 +2280,7 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		selected = s.LinkedIDs[0]
 	}
 
-	updatedTask, appErr := a.app.UpdateWorkspaceTask(r.Context(), wsID, tableID, taskID, s.Field, selected, *user, s.FieldID)
+	updatedTask, appErr := a.app.UpdateWorkspaceTask(r.Context(), wsID, tableID, taskID, s.Field, selected, *user, s.FieldID, s.Override)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2079,7 +2319,21 @@ func (a *API) updateWorkspaceTaskLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondJSON(w, http.StatusOK, getTaskValueData)
+	respondJSON(w, http.StatusOK, linkAnswer(getTaskValueData, updatedTask))
+}
+
+// linkAnswer is the picked option, with the row's locks when the save was a
+// status move that locked the row.
+func linkAnswer(option *model.TaskOrderField, task *map[string]interface{}) any {
+	locked, ok := (*task)["locked_fields"].([]string)
+	if !ok {
+		return option
+	}
+
+	return struct {
+		*model.TaskOrderField
+		LockedFields []string `json:"locked_fields"`
+	}{option, locked}
 }
 
 func (a *API) updateWorkspaceSingleSelectName(w http.ResponseWriter, r *http.Request) {
@@ -2117,8 +2371,9 @@ func (a *API) updateWorkspaceTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var s struct {
-		Field string `json:"field"`
-		Value string `json:"value"`
+		Field    string `json:"field"`
+		Value    string `json:"value"`
+		Override bool   `json:"override"`
 	}
 	if !decodeBody(w, r, &s) {
 		return
@@ -2126,7 +2381,7 @@ func (a *API) updateWorkspaceTask(w http.ResponseWriter, r *http.Request) {
 
 	params := mux.Vars(r)
 
-	updateTaskValue, appErr := a.app.UpdateWorkspaceTask(r.Context(), params["id"], params["tid"], params["taskid"], s.Field, s.Value, *user, "")
+	updateTaskValue, appErr := a.app.UpdateWorkspaceTask(r.Context(), params["id"], params["tid"], params["taskid"], s.Field, s.Value, *user, "", s.Override)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
@@ -2365,6 +2620,8 @@ func (a *API) getProjectWorkspaces(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, workspaces)
 }
 
+// One-record links ship behind the AppBuilder flag, so merging them changes
+// nothing until it is turned on.
 func (a *API) initGridSingleLink() {
 	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
 		return
@@ -2383,4 +2640,22 @@ func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
 
 		h(w, r)
 	}
+}
+
+// Role rules ship behind the AppBuilder flag too, so merging them changes
+// nothing until it is turned on.
+func (a *API) initRoleRules() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
+		return
+	}
+
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/link-fields-for-role-editor", a.requireWorkspaceRoles(a.getTableLinkFieldsForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireWorkspaceRoles(a.getRoleRowRules)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/fields-for-role-editor", a.requireWorkspaceRoles(a.getTableFieldsForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/table/{tid}/statuses-for-role-editor", a.requireWorkspaceRoles(a.getTableStatusesForRoleEditor)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.requireWorkspaceRoles(a.getRoleStatusMoves)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/status-moves", a.requireWorkspaceRoles(a.updateRoleStatusMoves)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireWorkspaceRoles(a.getRoleFieldPermissions)).Methods("GET")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/field-permissions", a.requireWorkspaceRoles(a.updateRoleFieldPermissions)).Methods("PUT")
+	a.BaseRoutes.Workspaces.HandleFunc("/{id}/member/role/{rid}/row-rules", a.requireWorkspaceRoles(a.updateRoleRowRules)).Methods("PUT")
 }
