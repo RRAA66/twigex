@@ -64,7 +64,7 @@ func (r documentRules) Calculate(ctx context.Context, tableID string, rows []map
 			filled[i] = maps.Clone(row)
 		}
 
-		r.a.fillRollups(withEveryRollupRow(ctx), tableID, engine.rollups, filled)
+		r.a.fillRollups(withFreshRollups(ctx), tableID, engine.rollups, filled)
 		rows = filled
 	}
 

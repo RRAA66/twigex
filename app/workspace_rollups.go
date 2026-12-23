@@ -33,6 +33,9 @@ type tableRollup struct {
 type rollupViewer struct {
 	userID string
 	all    bool
+	// fresh works every rollup out from the rows it reads, as a save stores
+	// what it gives.
+	fresh  bool
 	load   func() interfaces.WorkspaceAccess
 	once   sync.Once
 	access interfaces.WorkspaceAccess
@@ -61,6 +64,12 @@ func withRollupAccess(ctx context.Context, access interfaces.WorkspaceAccess, us
 // change that is told to each member before their own copy is made.
 func withEveryRollupRow(ctx context.Context) context.Context {
 	return context.WithValue(ctx, rollupViewerKey{}, &rollupViewer{all: true})
+}
+
+// withFreshRollups is withEveryRollupRow for a save, which works each
+// rollup out rather than reading what is stored.
+func withFreshRollups(ctx context.Context) context.Context {
+	return context.WithValue(ctx, rollupViewerKey{}, &rollupViewer{all: true, fresh: true})
 }
 
 func (v *rollupViewer) accessOf() interfaces.WorkspaceAccess {
@@ -383,9 +392,9 @@ func (a *App) readRollups(ctx context.Context, tableID string, rollups []tableRo
 // readsStoredRollup is whether the viewer is shown the rollup as its rows
 // store it: every row holds it, no refresh of the table's stored values is
 // running, and the viewer's row rules limit neither the rows it reads nor
-// what those read. A save, which sees every row, works it out.
+// what those read. A save works it out.
 func (a *App) readsStoredRollup(ctx context.Context, v *rollupViewer, tableID string, r tableRollup) bool {
-	if v == nil || v.all || !a.rollupsStored.Load() || a.refreshingStoredValues(tableID) {
+	if v == nil || v.fresh || !a.rollupsStored.Load() || a.refreshingStoredValues(tableID) {
 		return false
 	}
 

@@ -33,7 +33,7 @@ func checkStoredRollups(t *testing.T, a *App, db *sql.DB, step string, tableIDs 
 			live[i] = maps.Clone(row)
 		}
 
-		if err := a.readRollups(withEveryRollupRow(ctx), tableID, engine.rollups, live); err != nil {
+		if err := a.readRollups(withFreshRollups(ctx), tableID, engine.rollups, live); err != nil {
 			t.Fatalf("%s: rollups of %s: %v", step, tableID, err)
 		}
 
