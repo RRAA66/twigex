@@ -129,8 +129,9 @@ func (a *App) GetPublicLinkedItems(ctx context.Context, token, tableID, search s
 		return nil, appErr
 	}
 
+	hidden := hiddenOnly(a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID))
 	i := slices.IndexFunc(form.Fields, func(f model.WorkspaceFormField) bool {
-		return f.Visible && f.LinkedID != "" && pickedTable(f) == tableID
+		return f.Visible && !hidden[f.HeaderName] && f.LinkedID != "" && pickedTable(f) == tableID
 	})
 	if i == -1 {
 		return nil, model.NewAppError("workspace.form_linked_not_found", http.StatusNotFound)
