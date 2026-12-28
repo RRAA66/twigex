@@ -11,15 +11,17 @@ SPDX-License-Identifier: AGPL-3.0-only
     </p>
     <div v-else class="space-y-3">
         <div class="flex items-center gap-x-2">
-            <label :for="searchId" class="sr-only">{{ t("common.placeholder.search") }}</label>
-            <input
-                :id="searchId"
-                v-model="search"
-                type="search"
-                :placeholder="t('projects.app_builder.list_search')"
-                class="block w-full rounded-md border-0 px-3 py-1.5 text-sm text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600"
-                @input="onSearch"
-            />
+            <template v-if="searchable">
+                <label :for="searchId" class="sr-only">{{ t("common.placeholder.search") }}</label>
+                <input
+                    :id="searchId"
+                    v-model="search"
+                    type="search"
+                    :placeholder="t('projects.app_builder.list_search')"
+                    class="block w-full rounded-md border-0 px-3 py-1.5 text-sm text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600"
+                    @input="onSearch"
+                />
+            </template>
             <span
                 v-if="selected?.size"
                 class="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700"
@@ -126,7 +128,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, useId } from "vue";
+import { computed, onBeforeUnmount, onMounted, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import { appFieldLabel } from "@/utils/projects/appSectionSync";
 import {
@@ -151,6 +153,8 @@ const { data, search, loading, load, loadMore, onSearch, stop } = usePublicAppLi
 );
 
 const searchId = useId();
+
+const searchable = computed(() => data.value?.columns?.some((col) => col.key === "name"));
 
 function isSelected(row) {
     return props.selected?.has(row.id) ?? false;

@@ -1091,6 +1091,12 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 		}
 	}
 
+	// The search reads only name, so a list that does not show it is not
+	// searched: the totals would spell it out.
+	if !slices.Contains(fieldNames, "name") {
+		search = ""
+	}
+
 	scope := a.rowScope(*user, section.WorkspaceID, section.TableID)
 	rows, total, err := a.Store.Workspace.GetAppListSectionRows(ctx, tableName, fieldNames, page, limit, search, scope)
 	if err != nil {
