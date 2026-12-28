@@ -446,7 +446,7 @@ type AutomationChannel struct {
 
 // AutomationChannels gives the channels the user is a member of, and could
 // post to, whose name holds query.
-func (a *App) AutomationChannels(workspaceID, query string, user model.User) ([]AutomationChannel, *model.AppError) {
+func (a *App) AutomationChannels(_ context.Context, workspaceID, query string, user model.User) ([]AutomationChannel, *model.AppError) {
 	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
 		return nil, appErr
 	}

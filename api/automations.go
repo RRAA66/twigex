@@ -178,7 +178,7 @@ func (a *API) automationChannels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	channels, appErr := a.app.AutomationChannels(mux.Vars(r)["id"], r.URL.Query().Get("q"), *user)
+	channels, appErr := a.app.AutomationChannels(r.Context(), mux.Vars(r)["id"], r.URL.Query().Get("q"), *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return
