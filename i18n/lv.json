@@ -2420,6 +2420,10 @@
     "translation": "Šis fails ir pārāk liels."
   },
   {
+    "id": "workspace.app_pending_full",
+    "translation": "Ar šo lietotni gaida nosūtīšanu pārāk daudz failu. Iesniedziet lietotni vai mēģiniet vēlreiz rīt."
+  },
+  {
     "id": "workspace.form_pending_full",
     "translation": "Ar šo veidlapu gaida nosūtīšanu pārāk daudz failu. Nosūtiet veidlapu vai mēģiniet vēlreiz rīt."
   },

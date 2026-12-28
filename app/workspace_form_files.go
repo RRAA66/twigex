@@ -132,19 +132,41 @@ func (a *App) UploadFormFiles(ctx context.Context, form *model.WorkspaceFormWith
 }
 
 func (a *App) checkPendingFormRoom(ctx context.Context, storageID string, form *model.WorkspaceFormWithFields, userID string, files []*multipart.FileHeader) *model.AppError {
-	backend, dir, err := a.projectFile(storageID, pendingFormDir(form.ID))
-	if err != nil {
-		tlog.Errorw("Failed to find a form's pending files", "form_id", form.ID, "error", err)
-		return model.NewAppError("workspace.file_upload_failed", http.StatusInternalServerError)
-	}
+	fits, err := a.pendingRoom(ctx, storageID, pendingFormDir(form.ID), userID, files, func(id string) (string, int64, error) {
+		pending, err := a.readPendingFormFile(ctx, storageID, form, id)
+		if err != nil {
+			return "", 0, err
+		}
 
-	waiting, err := backend.ListFiles(ctx, dir)
+		return pending.UserID, pending.Size, nil
+	})
 	if err != nil {
 		tlog.Errorw("Failed to list a form's pending files", "form_id", form.ID, "error", err)
 		return model.NewAppError("workspace.file_upload_failed", http.StatusInternalServerError)
 	}
 
-	var formBytes, userBytes int64
+	if !fits {
+		return model.NewAppError("workspace.form_pending_full", http.StatusRequestEntityTooLarge)
+	}
+
+	return nil
+}
+
+// pendingRoom is whether files fit beside those already waiting in dir, for
+// the uploader and for all of them; read gives who sent a waiting file and
+// its size.
+func (a *App) pendingRoom(ctx context.Context, storageID, dir, userID string, files []*multipart.FileHeader, read func(id string) (string, int64, error)) (bool, error) {
+	backend, dirPath, err := a.projectFile(storageID, dir)
+	if err != nil {
+		return false, err
+	}
+
+	waiting, err := backend.ListFiles(ctx, dirPath)
+	if err != nil {
+		return false, err
+	}
+
+	var allBytes, userBytes int64
 	var count int
 	for _, f := range waiting {
 		name := path.Base(f.Path)
@@ -153,14 +175,14 @@ func (a *App) checkPendingFormRoom(ctx context.Context, storageID string, form *
 		}
 
 		count++
-		pending, err := a.readPendingFormFile(ctx, storageID, form, strings.TrimSuffix(name, ".json"))
+		uploader, size, err := read(strings.TrimSuffix(name, ".json"))
 		if err != nil {
 			continue
 		}
 
-		formBytes += pending.Size
-		if pending.UserID == userID {
-			userBytes += pending.Size
+		allBytes += size
+		if uploader == userID {
+			userBytes += size
 		}
 	}
 
@@ -169,11 +191,7 @@ func (a *App) checkPendingFormRoom(ctx context.Context, storageID string, form *
 		adding += fh.Size
 	}
 
-	if count+len(files) > maxPendingFormFiles || formBytes+adding > maxPendingFormBytesPerForm || userBytes+adding > maxPendingFormBytesPerUser {
-		return model.NewAppError("workspace.form_pending_full", http.StatusRequestEntityTooLarge)
-	}
-
-	return nil
+	return count+len(files) <= maxPendingFormFiles && allBytes+adding <= maxPendingFormBytesPerForm && userBytes+adding <= maxPendingFormBytesPerUser, nil
 }
 
 func checkFormFile(fh *multipart.FileHeader) *model.AppError {

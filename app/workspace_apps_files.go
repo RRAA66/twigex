@@ -47,11 +47,35 @@ func (a *App) CheckAppUpload(ctx context.Context, token string, user *model.User
 		return nil, appErr
 	}
 
+	if !a.appTakesFiles(ctx, *user, app) {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
 	if appErr := a.checkSubmitRateLimit(a.appUploadLimiter(), user.ID, token, "Failed to check app upload rate limit"); appErr != nil {
 		return nil, appErr
 	}
 
 	return app, nil
+}
+
+// appTakesFiles is whether a section the user adds rows in shows them a file
+// field they may fill in.
+func (a *App) appTakesFiles(ctx context.Context, user model.User, app *model.WorkspaceApp) bool {
+	sections, _ := a.sectionsForUser(ctx, &user, app, app.Sections)
+	for _, s := range sections {
+		if s.SectionType == "list" || !s.AllowCreate {
+			continue
+		}
+
+		takesFile := slices.ContainsFunc(s.Fields, func(f model.WorkspaceAppSectionField) bool {
+			return f.FieldType == "file" && f.Visible && !f.ReadOnly
+		})
+		if takesFile {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (a *App) UploadAppFiles(ctx context.Context, app *model.WorkspaceApp, files []*multipart.FileHeader, user model.User) ([]model.ProjectFileMetadata, *model.AppError) {
@@ -71,6 +95,10 @@ func (a *App) UploadAppFiles(ctx context.Context, app *model.WorkspaceApp, files
 		return nil, model.NewAppError("workspace.file_upload_failed", http.StatusInternalServerError)
 	}
 
+	if appErr := a.checkPendingAppRoom(ctx, storageID, app.ID, user.ID, files); appErr != nil {
+		return nil, appErr
+	}
+
 	uploaded := make([]model.ProjectFileMetadata, 0, len(files))
 	for _, fh := range files {
 		file, err := a.savePendingAppFile(ctx, storageID, app.ID, user.ID, fh)
@@ -87,6 +115,29 @@ func (a *App) UploadAppFiles(ctx context.Context, app *model.WorkspaceApp, files
 	}
 
 	return uploaded, nil
+}
+
+// checkPendingAppRoom holds an app's files waiting to be submitted to the
+// caps a form's are held to.
+func (a *App) checkPendingAppRoom(ctx context.Context, storageID, appID, userID string, files []*multipart.FileHeader) *model.AppError {
+	fits, err := a.pendingRoom(ctx, storageID, pendingAppDir(appID), userID, files, func(id string) (string, int64, error) {
+		pending, err := a.readPendingAppFile(ctx, storageID, appID, id)
+		if err != nil {
+			return "", 0, err
+		}
+
+		return pending.UserID, pending.Size, nil
+	})
+	if err != nil {
+		tlog.Errorw("Failed to list an app's pending files", "app_id", appID, "error", err)
+		return model.NewAppError("workspace.file_upload_failed", http.StatusInternalServerError)
+	}
+
+	if !fits {
+		return model.NewAppError("workspace.app_pending_full", http.StatusRequestEntityTooLarge)
+	}
+
+	return nil
 }
 
 func (a *App) savePendingAppFile(ctx context.Context, storageID, appID, userID string, fh *multipart.FileHeader) (model.ProjectFileMetadata, error) {
