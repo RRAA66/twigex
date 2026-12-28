@@ -705,7 +705,9 @@ const v$ = useVuelidate(rules, { name });
 
 const permissionGroups = computed(() =>
     rolePermissionGroups(t.value, tableRestrictEnabled.value).filter(
-        (g) => g.key !== "apps" || appBuilderEnabled.value,
+        (g) =>
+            (g.key !== "apps" || appBuilderEnabled.value) &&
+            (g.key !== "automations" || settingsStore.isAutomationsAvailable),
     ),
 );
 
