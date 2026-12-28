@@ -58,7 +58,7 @@ func TestARowsTextCannotMentionOrLinkInAnAutomationMessage(t *testing.T) {
 		link:  "https://example.com/projects/ws/grid/t/view/v",
 	}
 
-	got := r.message("@here New {{f:name}} / {{ f:empty }} / {{f:gone}} {{link}}")
+	got := r.message("@here New {{f:name}} / {{ f:empty }} / {{f:gone}} {{link}}", 0)
 	if mentions := extractMentions(got); len(mentions) != 1 || mentions[0].Handle != "here" {
 		t.Errorf("mentions in %q: %+v, want only the template's @here", got, mentions)
 	}

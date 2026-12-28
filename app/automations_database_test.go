@@ -88,6 +88,21 @@ func (s *automationScene) automation(trigger string, cfg any, template string) *
 	return saved
 }
 
+// prepare renders the message an automation posting the template to the
+// scene's channel would send for the rows, with who could not read it.
+func (s *automationScene) prepare(auto *model.Automation, owner model.User, template string, rowIDs []string) automationDelivery {
+	s.t.Helper()
+
+	cfg, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: template})
+	action := model.AutomationAction{Type: model.AutomationActionChatPost, Config: cfg}
+	deliveries, err := s.a.prepareAutomationAction(context.Background(), auto, owner, action, rowIDs)
+	if err != nil {
+		s.t.Fatalf("prepare the message: %v", err)
+	}
+
+	return deliveries[0]
+}
+
 func (s *automationScene) event(rowIDs []string, depth int, origin string) *model.AutomationEvent {
 	s.t.Helper()
 
@@ -174,13 +189,7 @@ func TestABulkEventQueuesOneSummaryRun(t *testing.T) {
 		t.Fatalf("runs %+v, want one summary run of 25 rows", runs)
 	}
 
-	var cfg model.AutomationChatPost
-	_ = json.Unmarshal(auto.Actions[0].Config, &cfg)
-	post, err := s.a.prepareAutomationPost(ctx, auto, s.boss, cfg, runs[0].RowIDs)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	post := s.prepare(auto, s.boss, actionTemplate(auto.Actions[0].Config), runs[0].RowIDs)
 	if !strings.HasPrefix(post.message, "25 rows matched") || !strings.Contains(post.message, "Bulk 00, Bulk 01, Bulk 02") || !strings.Contains(post.message, "22 more") {
 		t.Errorf("summary %q, want 25 rows with the first three names in order and 22 more", post.message)
 	}
@@ -229,7 +238,6 @@ func TestTheLoopGuardSkipsDeepEventsAndAnAutomationsOwnChain(t *testing.T) {
 
 func TestTheLeakCheckBlocksMembersWhoCannotSeeTheRowOrAField(t *testing.T) {
 	s := newAutomationScene(t)
-	ctx := context.Background()
 	outsider := createRealUser(t, s.a, "outsider", model.SystemUserRoleId)
 
 	seen, unseen := s.lineIDs[0], s.lineIDs[2]
@@ -249,11 +257,7 @@ func TestTheLeakCheckBlocksMembersWhoCannotSeeTheRowOrAField(t *testing.T) {
 	for _, c := range cases {
 		s.join(c.join...)
 		auto := &model.Automation{Name: "x", WorkspaceID: s.ws, ScopeType: model.AutomationScopeTable, ScopeID: s.lines}
-		post, err := s.a.prepareAutomationPost(ctx, auto, s.boss, model.AutomationChatPost{ChannelID: s.channel, Template: c.template}, []string{c.row})
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-
+		post := s.prepare(auto, s.boss, c.template, []string{c.row})
 		if len(post.blocked) != c.blocked {
 			t.Errorf("%s: %d blocked, want %d", c.name, len(post.blocked), c.blocked)
 		}

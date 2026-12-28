@@ -325,9 +325,7 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 
 	fields := []string{"name"}
 	for _, action := range auto.Actions {
-		var cfg model.AutomationChatPost
-		_ = json.Unmarshal(action.Config, &cfg)
-		fields = append(fields, templateFields(cfg.Template)...)
+		fields = append(fields, templateFields(actionTemplate(action.Config))...)
 	}
 
 	member := map[string]bool{}
@@ -496,23 +494,7 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 	}
 
 	for _, action := range in.Actions {
-		if action.Type != model.AutomationActionChatPost {
-			return model.NewAppError("automation.invalid_action", http.StatusBadRequest)
-		}
-
-		var cfg model.AutomationChatPost
-		if json.Unmarshal(action.Config, &cfg) != nil || strings.TrimSpace(cfg.Template) == "" ||
-			utf8.RuneCountInString(cfg.Template) > model.MaxPostMessageRunes {
-			return model.NewAppError("automation.invalid_template", http.StatusBadRequest)
-		}
-
-		if unknown := unknownTemplateToken(cfg.Template, known); strings.HasPrefix(unknown, "f:") {
-			return model.NewAppError("automation.deleted_field", http.StatusBadRequest)
-		} else if unknown != "" {
-			return model.NewAppErrorWithParams("automation.unknown_field", http.StatusBadRequest, map[string]any{"Field": unknown})
-		}
-
-		if appErr := a.automationChannel(cfg.ChannelID, owner); appErr != nil {
+		if appErr := a.checkAction(ctx, action, owner, known); appErr != nil {
 			return appErr
 		}
 	}
@@ -588,14 +570,15 @@ func automationShape(auto *model.Automation) string {
 	var trigger any
 	_ = json.Unmarshal(auto.TriggerConfig, &trigger)
 
-	var channels []string
+	var targets []any
 	for _, action := range auto.Actions {
-		var cfg model.AutomationChatPost
-		_ = json.Unmarshal(action.Config, &cfg)
-		channels = append(channels, cfg.ChannelID)
+		var target map[string]any
+		_ = json.Unmarshal(action.Config, &target)
+		delete(target, "template")
+		targets = append(targets, []any{action.Type, target})
 	}
 
-	shape, _ := json.Marshal([]any{auto.TriggerType, trigger, conditionFilters(auto.Conditions), channels})
+	shape, _ := json.Marshal([]any{auto.TriggerType, trigger, conditionFilters(auto.Conditions), targets})
 	return string(shape)
 }
 
@@ -693,21 +676,19 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 	}
 
 	result := &model.AutomationTestResult{ConditionsMet: len(met) > 0, Blocked: []string{}}
-	var cfg model.AutomationChatPost
-	_ = json.Unmarshal(def.Actions[0].Config, &cfg)
-
-	post, err := a.prepareAutomationPost(ctx, &def, user, cfg, []string{in.RowID})
+	deliveries, err := a.prepareAutomationAction(ctx, &def, user, def.Actions[0], []string{in.RowID})
 	if err != nil {
 		result.Error = err.Error()
 		return result, nil
 	}
 
+	post := deliveries[0]
 	if slices.ContainsFunc(post.blocked, func(u model.User) bool { return u.ID == user.ID }) {
 		return nil, model.NewAppError("automation.test_row_hidden", http.StatusForbidden)
 	}
 
 	result.Message = post.message
-	result.MembersChecked = len(post.members)
+	result.MembersChecked = len(post.readers)
 	for _, u := range post.blocked {
 		result.Blocked = append(result.Blocked, strings.TrimSpace(u.Name+" "+u.LastName))
 	}
@@ -722,7 +703,7 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 // sendAutomationTest posts a saved automation's message once, as the user
 // testing it, so no one posts in the owner's name, and marked as a test.
 // It counts toward the rate limits and is kept in the history as a test.
-func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, user model.User, post *automationPost, rowID string,
+func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, user model.User, post automationDelivery, rowID string,
 	result *model.AutomationTestResult) (*model.AutomationTestResult, *model.AppError) {
 	saved, appErr := a.loadAutomation(ctx, def.WorkspaceID, def.ID)
 	if appErr != nil {
@@ -750,7 +731,7 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 		ID: model.NewID(), AutomationID: saved.ID, WorkspaceID: saved.WorkspaceID, AutomationVersion: saved.Version,
 		EventID: "t:" + model.NewID(), RowID: rowID, RowIDs: []string{rowID}, RowsCount: 1, Status: model.AutomationRunTest,
 		Steps: []model.AutomationStep{{
-			Type: model.AutomationActionChatPost, Status: model.AutomationRunDone, Output: created.Message, DoneAt: now,
+			Type: def.Actions[0].Type, Status: model.AutomationRunDone, Output: created.Message, DoneAt: now,
 			PostID: created.ID, ChannelID: created.ChannelID,
 		}},
 		CreatedAt: now, FinishedAt: now,

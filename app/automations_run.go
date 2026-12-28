@@ -415,13 +415,7 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 			continue
 		}
 
-		var cfg model.AutomationChatPost
-		if action.Type != model.AutomationActionChatPost || json.Unmarshal(action.Config, &cfg) != nil {
-			return errAutomationStop{"unknown action"}
-		}
-
-		post, err := a.automationChatPost(ctx, auto, *owner, cfg, run.RowIDs)
-		if err != nil {
+		if err := a.takeAutomationAction(ctx, auto, *owner, action, run, &run.Steps[i]); err != nil {
 			run.Steps[i].Status, run.Steps[i].Error = model.AutomationRunFailed, err.Error()
 			if errors.As(err, new(errAutomationSkip)) {
 				run.Steps[i].Status = model.AutomationRunSkipped
@@ -430,95 +424,47 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 			return err
 		}
 
-		run.Steps[i] = model.AutomationStep{
-			Type: action.Type, Status: model.AutomationRunDone, Output: post.Message, DoneAt: time.Now().Unix(),
-			PostID: post.ID, ChannelID: post.ChannelID,
-		}
 		a.saveAutomationRun(ctx, run)
 	}
 
 	return nil
 }
 
-type automationPost struct {
-	channel *model.Channel
-	message string
-	members []model.User
-	blocked []model.User
-}
-
-// prepareAutomationPost renders the message for the rows and finds the
-// channel members who may not see a row or a field the message shows.
-func (a *App) prepareAutomationPost(ctx context.Context, auto *model.Automation, owner model.User, cfg model.AutomationChatPost, rowIDs []string) (*automationPost, error) {
-	channel, err := a.Store.Channels.Get(cfg.ChannelID)
+// takeAutomationAction sends an action's messages. A message is not sent
+// when one of its readers may not see what it shows; when none is sent,
+// the action is skipped.
+func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, owner model.User, action model.AutomationAction,
+	run *model.AutomationRun, step *model.AutomationStep) error {
+	deliveries, err := a.prepareAutomationAction(ctx, auto, owner, action, run.RowIDs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	if channel == nil || channel.DeletedAt != 0 {
-		return nil, errAutomationStop{"the channel is gone or archived"}
-	}
-
-	if member, err := a.Store.Channels.IsMember(channel.ID, owner.ID); err != nil {
-		return nil, err
-	} else if !member {
-		return nil, errAutomationStop{"the owner is not a member of the channel"}
-	}
-
-	members, err := a.Store.Channels.GetMembers(channel.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	ids := make([]string, 0, len(members))
-	for _, m := range members {
-		ids = append(ids, m.UserID)
-	}
-
-	users, err := a.Store.User.GetByIDs(ids)
-	if err != nil {
-		return nil, err
-	}
-
-	r, err := a.newAutomationRender(ctx, auto, owner, rowIDs)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(r.rows) == 0 {
-		return nil, errAutomationSkip{"the row is gone"}
-	}
-
-	post := &automationPost{channel: channel, members: users}
-	if len(rowIDs) > model.AutomationBatchAbove {
-		post.message = r.summary(a.emailLocale(owner.ID))
-	} else {
-		post.message = r.message(cfg.Template)
-	}
-
-	fields := templateFields(cfg.Template)
-	if len(rowIDs) > model.AutomationBatchAbove {
-		fields = append(fields, "name")
-	}
-
-	post.blocked = a.automationBlocked(ctx, auto.WorkspaceID, auto.ScopeID, r.tableName, r.ids(), fields, users)
-	return post, nil
-}
-
-func (a *App) automationChatPost(ctx context.Context, auto *model.Automation, owner model.User, cfg model.AutomationChatPost, rowIDs []string) (*model.Post, error) {
-	post, err := a.prepareAutomationPost(ctx, auto, owner, cfg, rowIDs)
-	if err != nil {
-		return nil, err
-	}
-
-	switch n := len(post.blocked); {
+	d := deliveries[0]
+	switch n := len(d.blocked); {
 	case n == 1:
-		return nil, errAutomationSkip{"1 channel member cannot see this row"}
+		return errAutomationSkip{"1 channel member cannot see this row"}
 	case n > 1:
-		return nil, errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
+		return errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
 	}
 
-	created, appErr := a.CreateAutomationPost(ctx, owner, post.channel, post.message)
+	created, err := a.sendAutomationMessage(ctx, owner, d.channel, d.message)
+	if err != nil {
+		return err
+	}
+
+	*step = model.AutomationStep{
+		Type: action.Type, Status: model.AutomationRunDone, Output: created.Message, DoneAt: time.Now().Unix(),
+		PostID: created.ID, ChannelID: created.ChannelID,
+	}
+
+	return nil
+}
+
+// sendAutomationMessage posts a run's message; a refusal no later attempt
+// could get past stops the run.
+func (a *App) sendAutomationMessage(ctx context.Context, owner model.User, channel *model.Channel, message string) (*model.Post, error) {
+	created, appErr := a.CreateAutomationPost(ctx, owner, channel, message)
 	if appErr != nil {
 		if appErr.Status < http.StatusInternalServerError {
 			return nil, errAutomationStop{appErr.ID}
@@ -731,10 +677,19 @@ func (a *App) newAutomationRender(ctx context.Context, auto *model.Automation, o
 	return r, nil
 }
 
-func (r *automationRender) ids() []string {
-	ids := make([]string, 0, len(r.rows))
-	for _, row := range r.rows {
-		ids = append(ids, cellText(row["id"]))
+func (r *automationRender) all() []int {
+	rows := make([]int, len(r.rows))
+	for i := range rows {
+		rows[i] = i
+	}
+
+	return rows
+}
+
+func (r *automationRender) idsOf(rows []int) []string {
+	ids := make([]string, 0, len(rows))
+	for _, i := range rows {
+		ids = append(ids, cellText(r.rows[i]["id"]))
 	}
 
 	return ids
@@ -748,20 +703,20 @@ func (r *automationRender) rowLink(i int) string {
 	return r.link + "?task=" + url.QueryEscape(cellText(r.rows[i]["id"]))
 }
 
-// message fills the template for the first row. A value is escaped, so a
-// row's text can neither mention anyone nor add a link or formatting.
-func (r *automationRender) message(template string) string {
+// message fills the template for row i. A value is escaped, so a row's
+// text can neither mention anyone nor add a link or formatting.
+func (r *automationRender) message(template string, i int) string {
 	return automationTokenRe.ReplaceAllStringFunc(template, func(token string) string {
 		key := strings.TrimSpace(token[2 : len(token)-2])
 		switch {
 		case key == "link":
-			return r.rowLink(0)
+			return r.rowLink(i)
 		case key == "automation":
 			return escapeChat(r.auto.Name)
 		case key == "table":
 			return escapeChat(r.title)
 		case strings.HasPrefix(key, "f:"):
-			if v := r.texts[0][strings.TrimPrefix(key, "f:")]; strings.TrimSpace(v) != "" {
+			if v := r.texts[i][strings.TrimPrefix(key, "f:")]; strings.TrimSpace(v) != "" {
 				return escapeChat(v)
 			}
 		}
@@ -772,18 +727,18 @@ func (r *automationRender) message(template string) string {
 
 // summary is the one message for many rows: how many, the first names and
 // a link to the table.
-func (r *automationRender) summary(locale string) string {
+func (r *automationRender) summary(locale string, rows []int) string {
 	names := make([]string, 0, 3)
-	for _, texts := range r.texts[:min(3, len(r.texts))] {
-		names = append(names, escapeChat(texts["name"]))
+	for _, i := range rows[:min(3, len(rows))] {
+		names = append(names, escapeChat(r.texts[i]["name"]))
 	}
 
 	return i18n.Tf(locale, "automation.summary", map[string]any{
-		"Count":      len(r.rows),
+		"Count":      len(rows),
 		"Automation": escapeChat(r.auto.Name),
 		"Table":      escapeChat(r.title),
 		"Names":      strings.Join(names, ", "),
-		"More":       strconv.Itoa(max(len(r.rows)-len(names), 0)),
+		"More":       strconv.Itoa(max(len(rows)-len(names), 0)),
 		"Link":       r.link,
 	})
 }

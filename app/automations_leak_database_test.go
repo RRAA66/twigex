@@ -75,7 +75,6 @@ func TestTheLeakCheckOfABigChannelReadsInBulk(t *testing.T) {
 	}
 
 	s := newAutomationScene(t)
-	ctx := context.Background()
 	s.a.WorkspaceRoles = ownRowsRoles{s.a.WorkspaceRoles.(*limitedRoles)}
 
 	row := s.lineIDs[0]
@@ -90,19 +89,13 @@ func TestTheLeakCheckOfABigChannelReadsInBulk(t *testing.T) {
 	s.a.Store.Workspace = counting
 
 	auto := &model.Automation{Name: "x", WorkspaceID: s.ws, ScopeType: model.AutomationScopeTable, ScopeID: s.lines}
-	cfg := model.AutomationChatPost{ChannelID: s.channel, Template: "{{f:name}}"}
-
 	var took []time.Duration
-	var post *automationPost
+	var post automationDelivery
 	for range perfRuns {
 		counting.reads.Store(0)
 		started := time.Now()
 
-		var err error
-		if post, err = s.a.prepareAutomationPost(ctx, auto, s.boss, cfg, []string{row}); err != nil {
-			t.Fatal(err)
-		}
-
+		post = s.prepare(auto, s.boss, "{{f:name}}", []string{row})
 		took = append(took, time.Since(started))
 		if n := counting.reads.Load(); n > 5 {
 			t.Errorf("the leak check of %d members read %d times, want a few", members+2, n)
