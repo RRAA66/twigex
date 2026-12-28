@@ -57,6 +57,7 @@ import { computed, ref } from "vue";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/vue";
 import {
     EllipsisHorizontalIcon,
+    BoltIcon,
     FolderArrowDownIcon,
     ListBulletIcon,
     PencilSquareIcon,
@@ -70,9 +71,10 @@ const props = defineProps({
     canEdit: { type: Boolean, default: false },
     canDelete: { type: Boolean, default: false },
     canSetRules: { type: Boolean, default: false },
+    canAutomate: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["move", "edit", "rules", "delete"]);
+const emit = defineEmits(["move", "edit", "rules", "automations", "delete"]);
 
 const button = ref(null);
 const { floating, floatingStyles } = useAnchoredPopup({ placement: "bottom-end", anchor: button });
@@ -90,6 +92,9 @@ const actions = computed(() => [
         : []),
     ...(props.canSetRules
         ? [{ key: "rules", label: t.value("projects.table_rules.menu"), icon: ListBulletIcon }]
+        : []),
+    ...(props.canAutomate
+        ? [{ key: "automations", label: t.value("projects.automations.menu"), icon: BoltIcon }]
         : []),
     ...(props.canDelete
         ? [{ key: "delete", label: t.value("common.button.delete"), icon: TrashIcon }]

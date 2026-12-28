@@ -34,4 +34,21 @@ describe("ItemActionsMenu", () => {
         expect(allowed.emitted("rules")).toEqual([[{ id: "t1" }]]);
         allowed.unmount();
     });
+
+    it("opens a table's automations only for those who may manage them", async () => {
+        const without = await openMenu({});
+
+        expect(document.body.textContent).not.toContain("Automations");
+        without.unmount();
+
+        const allowed = await openMenu({ canAutomate: true });
+        const automations = [...document.body.querySelectorAll("button")].find(
+            (b) => b.textContent.trim() === "Automations",
+        );
+
+        automations.click();
+
+        expect(allowed.emitted("automations")).toEqual([[{ id: "t1" }]]);
+        allowed.unmount();
+    });
 });

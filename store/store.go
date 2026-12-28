@@ -44,6 +44,7 @@ type Store struct {
 	Groups         GroupStore
 	Graph          GraphStore
 	Agents         AgentStore
+	Automations    AutomationStore
 }
 
 const (
@@ -195,6 +196,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 
 		graph := sqlstore.NewGraphRepository(db)
 		agents := sqlstore.NewAgentRepository(db)
+		automations := sqlstore.NewAutomationRepository(db)
 
 		return &Store{
 			DB:             db,
@@ -222,6 +224,7 @@ func NewNewStore(c *model.ServerConfig) (*Store, error) {
 			Groups:         groups,
 			Graph:          graph,
 			Agents:         agents,
+			Automations:    automations,
 		}, nil
 	}
 
@@ -787,6 +790,7 @@ type WorkspaceStore interface {
 	UpdateRowRulesForRole(ctx context.Context, roleID, workspaceID string, rules []model.RowRule) error
 	GetRowRulesForRoleIDs(ctx context.Context, roleIDs []string) ([]model.RowRule, error)
 	RowsMatching(ctx context.Context, tableName string, ids []string, filter model.SQLFilter) (map[string]bool, error)
+	RowsMatchingEach(ctx context.Context, tableName string, ids []string, filters []model.SQLFilter) ([]map[string]bool, error)
 	UpdateAppPermissionsForRole(ctx context.Context, roleID, workspaceID string, perms []model.AppPermission) error
 	GetAppPermissionsForRoles(ctx context.Context, roleIDs []string, workspaceID string) ([]model.AppPermission, error)
 	AddGroups(ctx context.Context, workspaceID string, groupIDs []string, roles []string, addedBy string) error
@@ -890,6 +894,37 @@ type UploadSessionStore interface {
 	UpdateStatus(id string, status model.UploadSessionStatus, now int64) error
 
 	Delete(id string) error
+}
+
+type AutomationStore interface {
+	Create(ctx context.Context, a *model.Automation) error
+	Update(ctx context.Context, a *model.Automation) error
+	Get(ctx context.Context, workspaceID, id string) (*model.Automation, error)
+	List(ctx context.Context, workspaceID, tableID string, hiddenTables []string, offset, limit int) (*model.AutomationList, error)
+	SetState(ctx context.Context, id, state, reason, by string) error
+	Delete(ctx context.Context, id, by string) error
+	CountFailure(ctx context.Context, id string, failed bool) (int, error)
+	ActiveForTable(ctx context.Context, tableID string) ([]model.Automation, error)
+	ClaimEvent(ctx context.Context, by string) (*model.AutomationEvent, error)
+	FinishEvent(ctx context.Context, id string, runs []model.AutomationRun) error
+	GetEvent(ctx context.Context, id string) (*model.AutomationEvent, error)
+	ClaimRun(ctx context.Context, now int64) (*model.AutomationRun, error)
+	SaveRun(ctx context.Context, run *model.AutomationRun, lease int64) (bool, error)
+	AddRun(ctx context.Context, run model.AutomationRun) error
+	GetRun(ctx context.Context, id string) (*model.AutomationRun, error)
+	ListRuns(ctx context.Context, automationID, status string, offset, limit int) (*model.AutomationRunList, error)
+	CountQueued(ctx context.Context, automationID string, limit int) (int, error)
+	Requeue(ctx context.Context, before int64) error
+	ReleaseBatch(ctx context.Context, batchID string) error
+	PauseIfOn(ctx context.Context, id, reason string) (bool, error)
+	SetOwner(ctx context.Context, id, ownerID, by string) error
+	TableAlive(ctx context.Context, workspaceID, tableID string) (bool, error)
+	RowsCreatedSince(ctx context.Context, tableID string, since int64) (int, error)
+	ListOn(ctx context.Context) ([]model.Automation, error)
+	AddActivity(ctx context.Context, workspaceID, automationID, action, by string, details map[string]string) error
+	ListActivity(ctx context.Context, workspaceID, automationID string, offset, limit int) (*model.AutomationActivityList, error)
+	RetryRun(ctx context.Context, automationID, runID string) (bool, error)
+	Cleanup(ctx context.Context, now int64, keep, keepFailed int) error
 }
 
 type JobsStore interface {

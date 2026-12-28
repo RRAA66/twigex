@@ -287,6 +287,7 @@ export function handleEvent(msg) {
         case "task_assigned":
         case "task_status_changed":
         case "task_comment":
+        case "automation_alert":
             handleProjectNotifications(msg);
             break;
 

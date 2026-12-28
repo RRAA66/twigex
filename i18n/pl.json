@@ -2758,5 +2758,149 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} zawiera błędy i nie można go używać, dopóki nie zostaną poprawione: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "Nie możesz zarządzać automatyzacjami w tej przestrzeni. Poproś administratora o uprawnienie „Zarządzaj automatyzacjami”."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "Nie znaleziono automatyzacji."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "Nie udało się wczytać automatyzacji."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "Nie udało się zapisać automatyzacji."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "Ten stan jest niedozwolony."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "Właściciel automatyzacji już nie istnieje."
+  },
+  {
+    "id": "automation.owner_cannot_run",
+    "translation": "Właściciel automatyzacji jest dezaktywowany lub nie może już zarządzać automatyzacjami. Przejmij ją, aby ją włączyć."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Nadaj automatyzacji nazwę o długości do 255 znaków."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Na razie automatyzacje działają tylko na tabeli."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Wybierz tabelę w tym obszarze roboczym."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Wybierz wyzwalacz, a dla zmiany pola — pole i co najmniej jedną wartość."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Dodaj akcję wiadomości na czacie."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Napisz wiadomość do opublikowania."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Wybierz kanał, w którym można publikować."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "Właściciel automatyzacji musi być członkiem kanału."
+  },
+  {
+    "id": "automation.no_receivers",
+    "translation": "Wybierz, kto otrzyma wiadomość bezpośrednią: pole osoby, osoby lub oba."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Wybierz pole osoby z tej tabeli."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "Jedna z wybranych osób nie jest już aktywna. Usuń ją i zapisz ponownie."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Wybierz najwyżej 50 osób."
+  },
+  {
+    "id": "automation.field_hidden",
+    "translation": "Pole używane przez wyzwalacz, warunek lub wiadomość jest ukryte przed właścicielem automatyzacji."
+  },
+  {
+    "id": "automation.table_hidden",
+    "translation": "Tabela automatyzacji jest ukryta przed jej właścicielem."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Wybierz wiersz tabeli do testu."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "Nie udało się uruchomić testu."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Count}} wierszy w {{.Table}} spełnia „{{.Automation}}”: {{.Names}} i {{.More}} więcej. {{.Link}}"
+  },
+  {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} wierszy spełnia „{{.Automation}}”. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Do kanału publicznego może dołączyć każdy i przeczytać jego historię, więc wiadomość do niego może zawierać tylko Twój tekst, link do wiersza i nazwę automatyzacji. Usuń pola lub wybierz kanał prywatny."
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Test]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Zapisz automatyzację przed wysłaniem testu."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Ta automatyzacja wysyła teraz zbyt wiele wiadomości. Spróbuj ponownie za minutę."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "Wiadomość używa „{{.Field}}”, które nie jest polem tej tabeli. Wybierz pola przez „Wstaw pole”."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "Wiadomość lub warunek używa usuniętego pola. Usuń je i zapisz ponownie."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "Ta automatyzacja już należy do Ciebie."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Włącz automatyzację przed ponowieniem uruchomienia."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "To uruchomienie nie jest już nieudane; może już czekać w kolejce."
+  },
+  {
+    "id": "automation.test_row_hidden",
+    "translation": "Nie widzisz tego wiersza lub pola z wiadomości, więc nie można go użyć do testu."
+  },
+  {
+    "id": "automation.computed_trigger",
+    "translation": "Pole obliczane nie może uruchomić automatyzacji: jego zmiany są wyliczane, nie zapisywane przez kogoś. Wybierz pole edytowane przez ludzi."
   }
 ]

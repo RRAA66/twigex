@@ -47,6 +47,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                         class="inline-flex items-center rounded-md bg-indigo-100 px-2 py-1 text-xs font-medium text-indigo-700"
                         >{{ t("channels.message.forwarded") }}</span
                     >
+                    <span
+                        v-if="message.type == 'automation'"
+                        class="inline-flex items-center rounded-md bg-purple-100 px-2 py-1 text-xs font-medium text-purple-700"
+                        >{{ t("channels.message.automation") }}</span
+                    >
                 </div>
 
                 <ReplyMessage

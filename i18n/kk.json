@@ -2758,5 +2758,149 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} ішінде қателер бар және олар түзетілмейінше пайдалану мүмкін емес: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "Бұл жұмыс кеңістігінде автоматтандыруларды басқара алмайсыз. Жұмыс кеңістігі әкімшісінен «Автоматтандыруларды басқару» рұқсатын сұраңыз."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "Автоматтандыру табылмады."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "Автоматтандыруларды жүктеу мүмкін болмады."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "Автоматтандыруды сақтау мүмкін болмады."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "Бұл күйге рұқсат етілмейді."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "Автоматтандыру иесі енді жоқ."
+  },
+  {
+    "id": "automation.owner_cannot_run",
+    "translation": "Автоматтандыру иесі өшірілген немесе енді автоматтандыруларды басқара алмайды. Оны қосу үшін өзіңізге алыңыз."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Автоматтандыруға 255 таңбаға дейінгі атау беріңіз."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Әзірге автоматтандыру тек кестеде жұмыс істей алады."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Осы жұмыс кеңістігіндегі кестені таңдаңыз."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Триггерді, ал өріс өзгерісі үшін өрісті және кемінде бір мәнді таңдаңыз."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Чат хабарламасы әрекетін қосыңыз."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Жариялайтын хабарламаны жазыңыз."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Жариялауға ашық арнаны таңдаңыз."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "Автоматтандыру иесі арна мүшесі болуы керек."
+  },
+  {
+    "id": "automation.no_receivers",
+    "translation": "Жеке хабарды кім алатынын таңдаңыз: адам өрісін, адамдарды немесе екеуін де."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Осы кестенің адам өрісін таңдаңыз."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "Таңдалған адамдардың бірі енді белсенді емес. Оны алып тастап, қайта сақтаңыз."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Ең көбі 50 адам таңдаңыз."
+  },
+  {
+    "id": "automation.field_hidden",
+    "translation": "Іске қосушы, шарт немесе хабар пайдаланатын өріс автоматтандыру иесінен жасырылған."
+  },
+  {
+    "id": "automation.table_hidden",
+    "translation": "Автоматтандыру кестесі оның иесінен жасырылған."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Тексеру үшін кесте жолын таңдаңыз."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "Тексеруді іске қосу мүмкін болмады."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Table}} кестесінде {{.Count}} жол “{{.Automation}}” шартына сәйкес келді: {{.Names}} және тағы {{.More}}. {{.Link}}"
+  },
+  {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} жол “{{.Automation}}” шартына сәйкес келді. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Ашық арнаға кез келген адам қосылып, оның тарихын оқи алады, сондықтан оған жіберілетін хабарда тек сіздің мәтініңіз, жолдың сілтемесі және автоматтандырудың атауы болуы мүмкін. Өрістерді алып тастаңыз немесе жабық арнаны таңдаңыз."
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Тест]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Тест жібермес бұрын автоматтандыруды сақтаңыз."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Бұл автоматтандыру қазір тым көп хабар жіберуде. Бір минуттан кейін қайталаңыз."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "Хабарда «{{.Field}}» бар, бұл осы кестенің өрісі емес. Өрістерді «Өрісті кірістіру» арқылы таңдаңыз."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "Хабар немесе шарт жойылған өрісті пайдаланады. Оны алып тастап, қайта сақтаңыз."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "Бұл автоматтандыру сізге тиесілі."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Орындауды қайталамас бұрын автоматтандыруды қосыңыз."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "Бұл орындау енді сәтсіз емес; ол кезекте болуы мүмкін."
+  },
+  {
+    "id": "automation.test_row_hidden",
+    "translation": "Сіз бұл жолды немесе хабар көрсететін өрісті көре алмайсыз, сондықтан онымен тексеру мүмкін емес."
+  },
+  {
+    "id": "automation.computed_trigger",
+    "translation": "Есептелетін өріс автоматтандыруды іске қоса алмайды: оның өзгерістері есептеледі, оларды ешкім сақтамайды. Адамдар өңдейтін өрісті таңдаңыз."
   }
 ]

@@ -122,6 +122,7 @@ const (
 	PermissionUpdateApp               = "update_app"
 	PermissionDeleteApp               = "delete_app"
 	PermissionEditLockedFields        = "edit_locked_fields"
+	PermissionManageAutomations       = "manage_automations"
 
 	// View-type permissions use the format "views_{type}".
 	PermissionViewGrid     = "views_grid"

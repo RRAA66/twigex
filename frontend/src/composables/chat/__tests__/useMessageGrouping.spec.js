@@ -54,6 +54,13 @@ describe("shouldCollapse", () => {
         expect(shouldCollapse(post(noon + MINUTE, "u2"), post(noon, "u1"), window)).toBe(false);
     });
 
+    it("never collapses an automation's message into its owner's", () => {
+        const automated = { ...post(noon + MINUTE), type: "automation" };
+
+        expect(shouldCollapse(automated, post(noon), window)).toBe(false);
+        expect(shouldCollapse(post(noon + 2 * MINUTE), automated, window)).toBe(false);
+    });
+
     it("does not collapse once the window has passed", () => {
         expect(shouldCollapse(post(noon + 6 * MINUTE), post(noon), window)).toBe(false);
     });

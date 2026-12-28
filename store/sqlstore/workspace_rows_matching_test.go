@@ -5,8 +5,10 @@ package sqlstore
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -119,5 +121,53 @@ func TestRowsMatchingOnlyAnswersForTheAskedRows(t *testing.T) {
 
 	if _, err := w.RowsMatching(context.Background(), "bad`name", []string{"t1"}, model.SQLFilter{}); err == nil {
 		t.Error("a table name that is not a name was queried")
+	}
+}
+
+func TestRowsMatchingEachGivesEveryFilterItsOwnRowsAsRowsMatchingDoes(t *testing.T) {
+	w := setupRowsMatching(t)
+	ids := []string{"t1", "t2", "t3", "t4"}
+
+	filters := []model.SQLFilter{ownerFilter("u1"), recordLimit("p1", true), rowRule(w, "project", "p2"), {SQL: "1 = 0"}, ownerFilter("nobody")}
+	for range 600 {
+		filters = append(filters, ownerFilter("u1"))
+	}
+
+	got, err := w.RowsMatchingEach(context.Background(), filterTaskTable, ids, filters)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != len(filters) {
+		t.Fatalf("%d results for %d filters", len(got), len(filters))
+	}
+
+	for i, filter := range filters {
+		want := matchingIDs(t, w, filter)
+		have := slices.Sorted(maps.Keys(got[i]))
+		if !slices.Equal(have, want) {
+			t.Errorf("filter %d %q = %v, want %v", i, filter.SQL, have, want)
+		}
+	}
+}
+
+func TestRowsMatchingEachTakesAFilterWithMoreArgsThanAStatementHolds(t *testing.T) {
+	w := setupRowsMatching(t)
+	ids := []string{"t1", "t2", "t3", "t4"}
+
+	values := make([]string, 20001)
+	args := make([]any, len(values))
+	for i := range values {
+		values[i], args[i] = "?", "u1"
+	}
+
+	big := model.SQLFilter{SQL: "`assignee` IN (" + strings.Join(values, ", ") + ")", Args: args}
+	got, err := w.RowsMatchingEach(context.Background(), filterTaskTable, ids, []model.SQLFilter{big})
+	if err != nil {
+		t.Fatalf("one filter of %d args: %v", len(args), err)
+	}
+
+	if have, want := slices.Sorted(maps.Keys(got[0])), matchingIDs(t, w, ownerFilter("u1")); !slices.Equal(have, want) {
+		t.Errorf("rows %v, want %v", have, want)
 	}
 }

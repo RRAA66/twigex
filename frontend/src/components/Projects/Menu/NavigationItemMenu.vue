@@ -121,7 +121,7 @@ const items = computed(() => {
         const userPerms = item?.user_permissions || [];
         const list = [];
 
-        if (userPerms.includes("update_workspace")) {
+        if (userPerms.includes("update_workspace") || userPerms.includes("manage_automations")) {
             list.push({
                 label: t.value("projects.workspace_settings.title"),
                 icon: Cog6ToothIcon,

@@ -8,7 +8,8 @@ import (
 )
 
 var (
-	PostTypeForward = "forward"
+	PostTypeForward    = "forward"
+	PostTypeAutomation = "automation"
 )
 
 // MaxPostMessageRunes is the largest rune count that always fits the posts.message

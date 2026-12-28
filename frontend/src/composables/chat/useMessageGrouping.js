@@ -26,6 +26,7 @@ export function isFirstMessageOfDay(message, previousMessage) {
 export function shouldCollapse(message, previousMessage, windowMs) {
     if (!previousMessage) return false;
     if (previousMessage.user_id !== message.user_id) return false;
+    if (message.type === "automation" || previousMessage.type === "automation") return false;
 
     return asMilliseconds(message.created) - asMilliseconds(previousMessage.created) < windowMs;
 }

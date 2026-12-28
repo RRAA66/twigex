@@ -2818,5 +2818,149 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} has errors and cannot be used until they are fixed: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "You may not manage automations in this workspace. Ask a workspace admin for the Manage automations permission."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "The automation could not be found."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "The automations could not be loaded."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "The automation could not be saved."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "This state is not allowed."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "The automation's owner no longer exists."
+  },
+  {
+    "id": "automation.owner_cannot_run",
+    "translation": "The automation's owner is deactivated or may no longer manage automations. Take it over to turn it on."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Give the automation a name of up to 255 characters."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Automations can only run on a table for now."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Choose a table in this workspace."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Choose a trigger, and for a field change the field and at least one value."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Add a chat message action."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Write the message to post."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Choose a channel that is open for posting."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "The automation's owner must be a member of the channel."
+  },
+  {
+    "id": "automation.no_receivers",
+    "translation": "Choose who gets the direct message: a person field, people, or both."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Choose a person field of this table."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "One of the chosen people is no longer active. Remove them and save again."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Choose at most 50 people."
+  },
+  {
+    "id": "automation.field_hidden",
+    "translation": "A field the trigger, a condition or the message uses is hidden from the automation's owner."
+  },
+  {
+    "id": "automation.table_hidden",
+    "translation": "The automation's table is hidden from its owner."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Choose a row of the table to test with."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "The test could not be run."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Count}} rows matched “{{.Automation}}” in {{.Table}}: {{.Names}} and {{.More}} more. {{.Link}}"
+  },
+  {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} rows matched “{{.Automation}}”. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Anyone can join a public channel and read its history, so a message to it may show only your text, the row's link and the automation's name. Remove the fields or pick a private channel."
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Test]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Save the automation before sending a test."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Too many messages from this automation right now. Try again in a minute."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "The message uses “{{.Field}}”, which is not a field of this table. Pick fields with Insert field."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "The message or a condition uses a field that was deleted. Remove it and save again."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "You already own this automation."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Turn the automation on before retrying a run."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "This run is no longer failed; it may be queued already."
+  },
+  {
+    "id": "automation.test_row_hidden",
+    "translation": "You cannot see this row or a field the message shows, so it cannot be tested with it."
+  },
+  {
+    "id": "automation.computed_trigger",
+    "translation": "A calculated field cannot start an automation: its changes are worked out, not saved by someone. Pick a field people edit."
   }
 ]

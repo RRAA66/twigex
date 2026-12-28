@@ -2758,5 +2758,149 @@
   {
     "id": "collimato.model.has_errors",
     "translation": "{{.Name}} ir kļūdas, un to nevar izmantot, kamēr tās nav izlabotas: {{.Detail}}"
+  },
+  {
+    "id": "automation.forbidden",
+    "translation": "Jūs nevarat pārvaldīt automatizācijas šajā darbvietā. Lūdziet darbvietas administratoram atļauju “Pārvaldīt automatizācijas”."
+  },
+  {
+    "id": "automation.not_found",
+    "translation": "Automatizācija netika atrasta."
+  },
+  {
+    "id": "automation.load_failed",
+    "translation": "Automatizācijas neizdevās ielādēt."
+  },
+  {
+    "id": "automation.save_failed",
+    "translation": "Automatizāciju neizdevās saglabāt."
+  },
+  {
+    "id": "automation.invalid_state",
+    "translation": "Šis stāvoklis nav atļauts."
+  },
+  {
+    "id": "automation.owner_gone",
+    "translation": "Automatizācijas īpašnieks vairs nepastāv."
+  },
+  {
+    "id": "automation.owner_cannot_run",
+    "translation": "Automatizācijas īpašnieks ir deaktivizēts vai vairs nedrīkst pārvaldīt automatizācijas. Pārņemiet to, lai to ieslēgtu."
+  },
+  {
+    "id": "automation.invalid_name",
+    "translation": "Norādiet automatizācijas nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "automation.invalid_scope",
+    "translation": "Automatizācijas pagaidām var darboties tikai tabulā."
+  },
+  {
+    "id": "automation.invalid_table",
+    "translation": "Izvēlieties tabulu šajā darbvietā."
+  },
+  {
+    "id": "automation.invalid_trigger",
+    "translation": "Izvēlieties trigeri, bet lauka maiņai — lauku un vismaz vienu vērtību."
+  },
+  {
+    "id": "automation.invalid_action",
+    "translation": "Pievienojiet tērzēšanas ziņas darbību."
+  },
+  {
+    "id": "automation.invalid_template",
+    "translation": "Uzrakstiet publicējamo ziņu."
+  },
+  {
+    "id": "automation.invalid_channel",
+    "translation": "Izvēlieties kanālu, kurā var publicēt."
+  },
+  {
+    "id": "automation.not_channel_member",
+    "translation": "Automatizācijas īpašniekam jābūt kanāla dalībniekam."
+  },
+  {
+    "id": "automation.no_receivers",
+    "translation": "Izvēlieties, kas saņems tiešo ziņu: personas lauku, cilvēkus vai abus."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Izvēlieties šīs tabulas personas lauku."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "Kāds no izvēlētajiem cilvēkiem vairs nav aktīvs. Noņemiet to un saglabājiet vēlreiz."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Izvēlieties ne vairāk kā 50 cilvēkus."
+  },
+  {
+    "id": "automation.field_hidden",
+    "translation": "Lauks, ko izmanto palaidējs, nosacījums vai ziņa, automatizācijas īpašniekam ir paslēpts."
+  },
+  {
+    "id": "automation.table_hidden",
+    "translation": "Automatizācijas tabula tās īpašniekam ir paslēpta."
+  },
+  {
+    "id": "automation.invalid_row",
+    "translation": "Izvēlieties tabulas rindu testam."
+  },
+  {
+    "id": "automation.test_failed",
+    "translation": "Testu neizdevās palaist."
+  },
+  {
+    "id": "automation.summary",
+    "translation": "{{.Count}} rindas atbilst “{{.Automation}}” tabulā {{.Table}}: {{.Names}} un vēl {{.More}}. {{.Link}}"
+  },
+  {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} rindas atbilst “{{.Automation}}”. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Publiskam kanālam var pievienoties ikviens un izlasīt tā vēsturi, tāpēc ziņā tam drīkst būt tikai jūsu teksts, rindas saite un automatizācijas nosaukums. Noņemiet laukus vai izvēlieties privātu kanālu."
+  },
+  {
+    "id": "automation.test_prefix",
+    "translation": "[Tests]"
+  },
+  {
+    "id": "automation.test_unsaved",
+    "translation": "Pirms testa sūtīšanas saglabājiet automatizāciju."
+  },
+  {
+    "id": "automation.rate_limited",
+    "translation": "Šī automatizācija pašlaik sūta pārāk daudz ziņu. Mēģiniet vēlreiz pēc minūtes."
+  },
+  {
+    "id": "automation.unknown_field",
+    "translation": "Ziņā ir “{{.Field}}”, kas nav šīs tabulas lauks. Izvēlieties laukus ar “Ievietot lauku”."
+  },
+  {
+    "id": "automation.deleted_field",
+    "translation": "Ziņa vai nosacījums izmanto dzēstu lauku. Noņemiet to un saglabājiet vēlreiz."
+  },
+  {
+    "id": "automation.already_owner",
+    "translation": "Šī automatizācija jau pieder jums."
+  },
+  {
+    "id": "automation.retry_not_on",
+    "translation": "Pirms izpildes atkārtošanas ieslēdziet automatizāciju."
+  },
+  {
+    "id": "automation.retry_not_failed",
+    "translation": "Šī izpilde vairs nav neizdevusies; tā, iespējams, jau ir rindā."
+  },
+  {
+    "id": "automation.test_row_hidden",
+    "translation": "Jūs neredzat šo rindu vai lauku, ko rāda ziņa, tāpēc ar to nevar testēt."
+  },
+  {
+    "id": "automation.computed_trigger",
+    "translation": "Aprēķināts lauks nevar palaist automatizāciju: tā izmaiņas tiek aprēķinātas, nevis kāda saglabātas. Izvēlieties lauku, ko cilvēki labo."
   }
 ]

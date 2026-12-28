@@ -3495,6 +3495,10 @@ func (a *App) CompleteSubtasks(ctx context.Context, workspaceID, tableID, taskID
 		return 0, failed
 	}
 
+	batch := model.NewID()
+	ctx = model.WithAutomationBatch(ctx, batch)
+	defer a.releaseAutomationBatch(ctx, batch)
+
 	completed := 0
 	for _, id := range open {
 		if _, appErr := a.UpdateWorkspaceTask(ctx, workspaceID, tableID, id, "status", status, user, "", false); appErr != nil {
@@ -6151,6 +6155,7 @@ func (a *App) DeleteTable(ctx context.Context, workspaceID string, tableID strin
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_TABLE", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"delete_id": tableID}})
 	a.publishLinkedFieldsGone(ctx, workspaceID, table)
+	a.turnOffTableAutomations(ctx, tableID)
 	return table, nil
 }
 
