@@ -169,6 +169,11 @@ type AutomationStep struct {
 	DoneAt    int64  `json:"done_at,omitempty"`
 	PostID    string `json:"post_id,omitempty"`
 	ChannelID string `json:"channel_id,omitempty"`
+
+	// TableID and Fields are what the step's message could show, kept so
+	// its history is hidden by them even after the automation changed.
+	TableID string   `json:"table_id,omitempty"`
+	Fields  []string `json:"fields,omitempty"`
 }
 
 type AutomationRun struct {

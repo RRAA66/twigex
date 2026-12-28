@@ -313,3 +313,38 @@ func TestARunHeldByTheRateLimitIsSkippedOnceItWaitedTooLong(t *testing.T) {
 		t.Errorf("%d posts, want none", n)
 	}
 }
+
+func TestRunHistoryHidesByWhatTheRunShowedAndFailsClosed(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+
+	at := time.Now().Unix()
+	add := func(tableID string, fields []string) {
+		t.Helper()
+		at++
+		if err := s.a.Store.Automations.AddRun(ctx, model.AutomationRun{
+			ID: model.NewID(), AutomationID: auto.ID, WorkspaceID: s.ws, AutomationVersion: 1, EventID: model.NewID(), RowID: s.lineIDs[0],
+			RowIDs: []string{s.lineIDs[0]}, RowsCount: 1, Status: model.AutomationRunDone, CreatedAt: at,
+			Steps: []model.AutomationStep{{
+				Type: model.AutomationActionChatPost, Status: model.AutomationRunDone, Output: "Line 1.1 at 10", ChannelID: s.channel,
+				TableID: tableID, Fields: fields,
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	add(s.lines, []string{"name", s.price})
+	clerk, appErr := s.a.ListAutomationRuns(ctx, s.ws, auto.ID, "", 0, 10, s.clerk)
+	if appErr != nil || clerk.Items[0].Steps[0].Output != "" || clerk.Items[0].Steps[0].Fields != nil {
+		t.Errorf("the clerk's history %+v %v, want the message that showed the price left out and the fields not given", clerk, appErr)
+	}
+
+	add("a-table-that-is-gone", []string{"name"})
+	boss, appErr := s.a.ListAutomationRuns(ctx, s.ws, auto.ID, "", 0, 10, s.boss)
+	if appErr != nil || boss.Items[0].Steps[0].Output != "" {
+		t.Errorf("the boss's history %+v %v, want the message of a run whose table cannot be read left out", boss, appErr)
+	}
+}

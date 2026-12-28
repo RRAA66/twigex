@@ -316,14 +316,10 @@ func (a *App) ListAutomationRuns(ctx context.Context, workspaceID, id, status st
 }
 
 // hideRunsFrom leaves out of runs what the viewer may not see: the posted
-// message and row name of a run about rows or fields hidden from them, and
-// the name of a channel they are not in.
+// message and row name of a run about rows or fields hidden from them, by
+// the table and fields the run used as well as those used now, and the name
+// of a channel they are not in. What cannot be checked is left out.
 func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer model.User, runs []model.AutomationRun) {
-	tableName, err := a.Store.Workspace.GetTableName(auto.ScopeID)
-	if err != nil {
-		return
-	}
-
 	fields := []string{"name"}
 	for _, action := range auto.Actions {
 		fields = append(fields, usedFields(auto, actionTemplate(action.Config))...)
@@ -332,7 +328,13 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 	member := map[string]bool{}
 	for i := range runs {
 		run := &runs[i]
-		if len(run.RowIDs) > 0 && len(a.automationBlocked(ctx, auto.WorkspaceID, auto.ScopeID, tableName, run.RowIDs, fields, []model.User{viewer})) > 0 {
+		tableID, used := auto.ScopeID, slices.Clone(fields)
+		for _, step := range run.Steps {
+			tableID = cmp.Or(step.TableID, tableID)
+			used = append(used, step.Fields...)
+		}
+
+		if len(run.RowIDs) > 0 && !a.runVisibleTo(ctx, auto.WorkspaceID, tableID, run.RowIDs, used, viewer) {
 			run.RowName = ""
 			run.RowIDs = nil
 			for j := range run.Steps {
@@ -340,7 +342,8 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 			}
 		}
 
-		for _, step := range run.Steps {
+		for j, step := range run.Steps {
+			run.Steps[j].TableID, run.Steps[j].Fields = "", nil
 			if step.ChannelID == "" {
 				continue
 			}
@@ -355,6 +358,15 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 			}
 		}
 	}
+}
+
+func (a *App) runVisibleTo(ctx context.Context, workspaceID, tableID string, rowIDs, fields []string, viewer model.User) bool {
+	tableName, err := a.Store.Workspace.GetTableName(tableID)
+	if err != nil {
+		return false
+	}
+
+	return len(a.automationBlocked(ctx, workspaceID, tableID, tableName, rowIDs, fields, []model.User{viewer})) == 0
 }
 
 func (a *App) nameRunRows(tableID string, runs []model.AutomationRun) {
@@ -763,7 +775,7 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 		EventID: "t:" + model.NewID(), RowID: rowID, RowIDs: []string{rowID}, RowsCount: 1, Status: model.AutomationRunTest,
 		Steps: []model.AutomationStep{{
 			Type: def.Actions[0].Type, Status: model.AutomationRunDone, Output: created.Message, DoneAt: now,
-			PostID: created.ID, ChannelID: created.ChannelID,
+			PostID: created.ID, ChannelID: created.ChannelID, TableID: saved.ScopeID, Fields: usedFields(saved, actionTemplate(saved.Actions[0].Config)),
 		}},
 		CreatedAt: now, FinishedAt: now,
 	}

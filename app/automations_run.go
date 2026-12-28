@@ -484,7 +484,7 @@ func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, 
 
 	*step = model.AutomationStep{
 		Type: action.Type, Status: model.AutomationRunDone, Output: created.Message, DoneAt: time.Now().Unix(),
-		PostID: created.ID, ChannelID: created.ChannelID,
+		PostID: created.ID, ChannelID: created.ChannelID, TableID: auto.ScopeID, Fields: usedFields(auto, actionTemplate(action.Config)),
 	}
 
 	return nil
