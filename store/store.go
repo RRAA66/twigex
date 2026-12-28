@@ -853,6 +853,7 @@ type WorkspaceStore interface {
 	GetGridTables(ctx context.Context) (tasks, links []string, err error)
 	EnsureGridIndexes(ctx context.Context, tableName string, link bool) error
 	SetDocumentRules(rules model.DocumentRules)
+	SetAutomationsOn(on bool)
 	GetLineParents(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
 	// RefreshStoredValues works out fields of up to limit live rows after
 	// the row id after again and stores what changed; last is "" when no
