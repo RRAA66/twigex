@@ -6,11 +6,13 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/model"
+	"github.com/twigex/twigex/store"
 )
 
 func pricedOver(price string) model.FilterPayload {
@@ -198,5 +200,37 @@ func TestARollupWorkedOutOverRowsAMemberCannotSeeBlocksThem(t *testing.T) {
 		if len(post.blocked) != c.blocked {
 			t.Errorf("%s: %d blocked, want %d", c.name, len(post.blocked), c.blocked)
 		}
+	}
+}
+
+// failingMembers fails to list a channel's members, as a lost connection
+// would.
+type failingMembers struct{ store.ChannelStore }
+
+func (failingMembers) GetMembers(string) ([]model.ChannelMember, error) {
+	return nil, errors.New("connection lost to 10.0.0.7")
+}
+
+func TestATesterWhoCannotSeeTheRowGetsNoAnswerAboutIt(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	s.makePublic()
+	auto := s.automationIf(model.FilterPayload{FlatFilters: []model.Filter{{Field: "name", Operator: model.FilterOpIs, Value: "Line 2.1"}}},
+		model.AutomationTriggerRowCreated, map[string]any{}, "{{link}}")
+
+	got, appErr := s.a.TestAutomation(context.Background(), s.ws, model.AutomationTest{Automation: *auto, RowID: s.lineIDs[2]}, s.clerk)
+	if appErr == nil || appErr.ID != "automation.test_row_hidden" || got != nil {
+		t.Errorf("the clerk testing a row hidden from them: %+v %v, want automation.test_row_hidden and no conditions answer", got, appErr)
+	}
+}
+
+func TestATestThatFailsGivesAnErrorIDNotTheErrorText(t *testing.T) {
+	s := newAutomationScene(t)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	s.a.Store.Channels = failingMembers{s.a.Store.Channels}
+
+	got, appErr := s.a.TestAutomation(context.Background(), s.ws, model.AutomationTest{Automation: *auto, RowID: s.lineIDs[0]}, s.boss)
+	if appErr == nil || appErr.ID != "automation.test_failed" || got != nil {
+		t.Errorf("a test whose channel members cannot be read: %+v %v, want automation.test_failed", got, appErr)
 	}
 }

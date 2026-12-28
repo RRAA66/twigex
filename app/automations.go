@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -689,6 +690,11 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 		return nil, model.NewAppError("automation.invalid_row", http.StatusBadRequest)
 	}
 
+	fields := usedFields(&def, actionTemplate(def.Actions[0].Config))
+	if len(a.automationBlocked(ctx, workspaceID, def.ScopeID, tableName, []string{in.RowID}, fields, []model.User{user})) > 0 {
+		return nil, model.NewAppError("automation.test_row_hidden", http.StatusForbidden)
+	}
+
 	met, err := a.automationConditions(ctx, &def, user, tableName, []string{in.RowID})
 	if err != nil {
 		tlog.Errorw("Failed to test an automation's conditions", "workspace_id", workspaceID, "error", err)
@@ -697,16 +703,21 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 
 	result := &model.AutomationTestResult{ConditionsMet: len(met) > 0, Blocked: []string{}}
 	deliveries, err := a.prepareAutomationAction(ctx, &def, user, def.Actions[0], []string{in.RowID})
-	if err != nil {
-		result.Error = err.Error()
+	var skip errAutomationSkip
+	var stop errAutomationStop
+	switch {
+	case errors.As(err, &skip):
+		result.Error = skip.reason
 		return result, nil
+	case errors.As(err, &stop):
+		result.Error = stop.reason
+		return result, nil
+	case err != nil:
+		tlog.Errorw("Failed to test an automation's message", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("automation.test_failed", http.StatusInternalServerError)
 	}
 
 	post := deliveries[0]
-	if slices.ContainsFunc(post.blocked, func(u model.User) bool { return u.ID == user.ID }) {
-		return nil, model.NewAppError("automation.test_row_hidden", http.StatusForbidden)
-	}
-
 	result.Message = post.message
 	result.MembersChecked = len(post.readers)
 	for _, u := range post.blocked {
