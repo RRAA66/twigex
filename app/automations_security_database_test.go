@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -346,5 +347,40 @@ func TestRunHistoryHidesByWhatTheRunShowedAndFailsClosed(t *testing.T) {
 	boss, appErr := s.a.ListAutomationRuns(ctx, s.ws, auto.ID, "", 0, 10, s.boss)
 	if appErr != nil || boss.Items[0].Steps[0].Output != "" {
 		t.Errorf("the boss's history %+v %v, want the message of a run whose table cannot be read left out", boss, appErr)
+	}
+}
+
+func TestAManagerNeitherSeesNorChangesAutomationsOfATableHiddenFromThem(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.grantClerk(model.PermissionManageAutomations)
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	s.a.WorkspaceRoles.(*limitedRoles).hideTable = s.lines
+
+	list, appErr := s.a.ListAutomations(ctx, s.ws, "", 0, 10, s.clerk)
+	if appErr != nil || list.Total != 0 || len(list.Items) != 0 {
+		t.Errorf("the clerk's list %+v %v, want no automation of the hidden table", list, appErr)
+	}
+
+	if _, appErr := s.a.GetAutomation(ctx, s.ws, auto.ID, s.clerk); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("get: %v, want 404", appErr)
+	}
+
+	if appErr := s.a.DeleteAutomation(ctx, s.ws, auto.ID, s.clerk); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("delete: %v, want 404", appErr)
+	}
+
+	if _, appErr := s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStatePaused, s.clerk); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("pause: %v, want 404", appErr)
+	}
+
+	fresh := *auto
+	fresh.ID = ""
+	if _, appErr := s.a.SaveAutomation(ctx, s.ws, fresh, s.clerk); appErr == nil || appErr.ID != "automation.table_hidden" {
+		t.Errorf("a new automation on the hidden table: %v, want automation.table_hidden", appErr)
+	}
+
+	if list, appErr := s.a.ListAutomations(ctx, s.ws, "", 0, 10, s.boss); appErr != nil || list.Total != 1 {
+		t.Errorf("the boss's list %+v %v, want the automation", list, appErr)
 	}
 }

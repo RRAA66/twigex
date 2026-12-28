@@ -42,8 +42,14 @@ func (a *App) ListAutomations(ctx context.Context, workspaceID, tableID string, 
 		return nil, appErr
 	}
 
+	hidden, err := a.hiddenTables(user, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to read which tables are hidden for automations", "workspace_id", workspaceID, "error", err)
+		return nil, model.NewAppError("automation.load_failed", http.StatusInternalServerError)
+	}
+
 	offset, limit = pageBounds(offset, limit)
-	list, err := a.Store.Automations.List(ctx, workspaceID, tableID, offset, limit)
+	list, err := a.Store.Automations.List(ctx, workspaceID, tableID, hidden, offset, limit)
 	if err != nil {
 		tlog.Errorw("Failed to list automations", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("automation.load_failed", http.StatusInternalServerError)
@@ -57,21 +63,51 @@ func (a *App) GetAutomation(ctx context.Context, workspaceID, id string, user mo
 		return nil, appErr
 	}
 
-	return a.loadAutomationWarned(ctx, workspaceID, id)
+	return a.loadAutomationWarned(ctx, workspaceID, id, user)
 }
 
-func (a *App) loadAutomation(ctx context.Context, workspaceID, id string) (*model.Automation, *model.AppError) {
+// loadAutomation gives an automation of the workspace, as one the user
+// may see: one on a table hidden from them is not found.
+func (a *App) loadAutomation(ctx context.Context, workspaceID, id string, user model.User) (*model.Automation, *model.AppError) {
 	found, err := a.Store.Automations.Get(ctx, workspaceID, id)
 	if err != nil {
 		tlog.Errorw("Failed to load an automation", "automation_id", id, "error", err)
 		return nil, model.NewAppError("automation.load_failed", http.StatusInternalServerError)
 	}
 
-	if found == nil {
+	if found == nil || a.tableHiddenFrom(user, workspaceID, found.ScopeID) {
 		return nil, model.NewAppError("automation.not_found", http.StatusNotFound)
 	}
 
 	return found, nil
+}
+
+func (a *App) tableHiddenFrom(user model.User, workspaceID, tableID string) bool {
+	access := a.resolveAccess(a.buildAccessInput(user, workspaceID))
+
+	return len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0
+}
+
+// hiddenTables names the workspace's tables hidden from the user.
+func (a *App) hiddenTables(user model.User, workspaceID string) ([]string, error) {
+	tables, err := a.Store.Workspace.GetAllTablesBasic(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	shown := map[string]bool{}
+	for _, t := range a.resolveAccess(a.buildAccessInput(user, workspaceID)).VisibleTables(tables) {
+		shown[t.ID] = true
+	}
+
+	var hidden []string
+	for _, t := range tables {
+		if !shown[t.ID] {
+			hidden = append(hidden, t.ID)
+		}
+	}
+
+	return hidden, nil
 }
 
 // SaveAutomation creates a draft, or saves the definition of one that
@@ -89,7 +125,7 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 
 	var old *model.Automation
 	if in.ID != "" {
-		found, appErr := a.loadAutomationWarned(ctx, workspaceID, in.ID)
+		found, appErr := a.loadAutomationWarned(ctx, workspaceID, in.ID, user)
 		if appErr != nil {
 			return nil, appErr
 		}
@@ -130,7 +166,7 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 		a.recordAutomation(ctx, &in, model.AutomationDidTakeOver, user.ID, map[string]string{"from": old.OwnerName})
 	}
 
-	return a.loadAutomationWarned(ctx, workspaceID, in.ID)
+	return a.loadAutomationWarned(ctx, workspaceID, in.ID, user)
 }
 
 // CheckAutomation validates a definition, saved or not, as saving it
@@ -143,7 +179,7 @@ func (a *App) CheckAutomation(ctx context.Context, workspaceID string, in model.
 
 	in.WorkspaceID = workspaceID
 	if in.ID != "" {
-		if _, appErr := a.loadAutomation(ctx, workspaceID, in.ID); appErr != nil {
+		if _, appErr := a.loadAutomation(ctx, workspaceID, in.ID, user); appErr != nil {
 			return nil, appErr
 		}
 	}
@@ -155,8 +191,8 @@ func (a *App) CheckAutomation(ctx context.Context, workspaceID string, in model.
 	return a.automationWarnings(ctx, &in), nil
 }
 
-func (a *App) loadAutomationWarned(ctx context.Context, workspaceID, id string) (*model.Automation, *model.AppError) {
-	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+func (a *App) loadAutomationWarned(ctx context.Context, workspaceID, id string, user model.User) (*model.Automation, *model.AppError) {
+	found, appErr := a.loadAutomation(ctx, workspaceID, id, user)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -179,7 +215,7 @@ func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state str
 		return nil, model.NewAppError("automation.invalid_state", http.StatusBadRequest)
 	}
 
-	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	found, appErr := a.loadAutomation(ctx, workspaceID, id, user)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -206,7 +242,7 @@ func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state str
 	}
 
 	a.recordAutomation(ctx, found, action, user.ID, nil)
-	return a.loadAutomationWarned(ctx, workspaceID, id)
+	return a.loadAutomationWarned(ctx, workspaceID, id, user)
 }
 
 func (a *App) DeleteAutomation(ctx context.Context, workspaceID, id string, user model.User) *model.AppError {
@@ -214,7 +250,7 @@ func (a *App) DeleteAutomation(ctx context.Context, workspaceID, id string, user
 		return appErr
 	}
 
-	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	found, appErr := a.loadAutomation(ctx, workspaceID, id, user)
 	if appErr != nil {
 		return appErr
 	}
@@ -236,7 +272,7 @@ func (a *App) TakeOverAutomation(ctx context.Context, workspaceID, id string, us
 		return nil, appErr
 	}
 
-	found, appErr := a.loadAutomationWarned(ctx, workspaceID, id)
+	found, appErr := a.loadAutomationWarned(ctx, workspaceID, id, user)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -258,7 +294,7 @@ func (a *App) TakeOverAutomation(ctx context.Context, workspaceID, id string, us
 	}
 
 	a.recordAutomation(ctx, found, model.AutomationDidTakeOver, user.ID, map[string]string{"from": found.OwnerName})
-	return a.loadAutomationWarned(ctx, workspaceID, id)
+	return a.loadAutomationWarned(ctx, workspaceID, id, user)
 }
 
 // RetryAutomationRun queues a failed run of an automation that is on for
@@ -270,7 +306,7 @@ func (a *App) RetryAutomationRun(ctx context.Context, workspaceID, id, runID str
 		return appErr
 	}
 
-	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	found, appErr := a.loadAutomation(ctx, workspaceID, id, user)
 	if appErr != nil {
 		return appErr
 	}
@@ -298,7 +334,7 @@ func (a *App) ListAutomationRuns(ctx context.Context, workspaceID, id, status st
 		return nil, appErr
 	}
 
-	found, appErr := a.loadAutomation(ctx, workspaceID, id)
+	found, appErr := a.loadAutomation(ctx, workspaceID, id, user)
 	if appErr != nil {
 		return nil, appErr
 	}
@@ -468,6 +504,10 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 		return model.NewAppError("automation.invalid_table", http.StatusBadRequest)
 	}
 
+	if a.tableHiddenFrom(owner, in.WorkspaceID, in.ScopeID) {
+		return model.NewAppError("automation.table_hidden", http.StatusForbidden)
+	}
+
 	headers, appErr := a.automationHeaders(in.ScopeID)
 	if appErr != nil {
 		return appErr
@@ -582,7 +622,7 @@ func (a *App) automationWarnings(ctx context.Context, auto *model.Automation) []
 		}
 	}
 
-	others, err := a.Store.Automations.List(ctx, auto.WorkspaceID, auto.ScopeID, 0, automationPageLimit)
+	others, err := a.Store.Automations.List(ctx, auto.WorkspaceID, auto.ScopeID, nil, 0, automationPageLimit)
 	if err != nil {
 		return warnings
 	}
@@ -680,7 +720,7 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 	}
 
 	if in.Send {
-		saved, appErr := a.loadAutomation(ctx, workspaceID, def.ID)
+		saved, appErr := a.loadAutomation(ctx, workspaceID, def.ID, user)
 		if appErr != nil {
 			return nil, appErr
 		}
@@ -748,7 +788,7 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 // It counts toward the rate limits and is kept in the history as a test.
 func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, user model.User, post automationDelivery, rowID string,
 	result *model.AutomationTestResult) (*model.AutomationTestResult, *model.AppError) {
-	saved, appErr := a.loadAutomation(ctx, def.WorkspaceID, def.ID)
+	saved, appErr := a.loadAutomation(ctx, def.WorkspaceID, def.ID, user)
 	if appErr != nil {
 		return nil, appErr
 	}

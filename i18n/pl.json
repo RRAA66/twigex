@@ -2820,6 +2820,10 @@
     "translation": "Pole używane przez wyzwalacz, warunek lub wiadomość jest ukryte przed właścicielem automatyzacji."
   },
   {
+    "id": "automation.table_hidden",
+    "translation": "Tabela automatyzacji jest ukryta przed jej właścicielem."
+  },
+  {
     "id": "automation.invalid_row",
     "translation": "Wybierz wiersz tabeli do testu."
   },

@@ -111,13 +111,19 @@ func (r *automationRepository) Get(ctx context.Context, workspaceID, id string) 
 }
 
 // List gives a page of a workspace's automations, of one table when
-// tableID is set, with their table, owner and last day of runs.
-func (r *automationRepository) List(ctx context.Context, workspaceID, tableID string, offset, limit int) (*model.AutomationList, error) {
+// tableID is set and of none of hiddenTables, with their table, owner and
+// last day of runs.
+func (r *automationRepository) List(ctx context.Context, workspaceID, tableID string, hiddenTables []string, offset, limit int) (*model.AutomationList, error) {
 	where := `a.workspace_id = ? AND a.deleted_at = 0`
 	args := []any{workspaceID}
 	if tableID != "" {
 		where += ` AND a.scope_type = ? AND a.scope_id = ?`
 		args = append(args, model.AutomationScopeTable, tableID)
+	}
+
+	if len(hiddenTables) > 0 {
+		where += ` AND a.scope_id NOT IN (` + sqlPlaceholders(len(hiddenTables)) + `)`
+		args = append(args, toInterfaceSlice(hiddenTables)...)
 	}
 
 	list := &model.AutomationList{Items: []model.Automation{}}

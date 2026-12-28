@@ -900,7 +900,7 @@ type AutomationStore interface {
 	Create(ctx context.Context, a *model.Automation) error
 	Update(ctx context.Context, a *model.Automation) error
 	Get(ctx context.Context, workspaceID, id string) (*model.Automation, error)
-	List(ctx context.Context, workspaceID, tableID string, offset, limit int) (*model.AutomationList, error)
+	List(ctx context.Context, workspaceID, tableID string, hiddenTables []string, offset, limit int) (*model.AutomationList, error)
 	SetState(ctx context.Context, id, state, reason, by string) error
 	Delete(ctx context.Context, id, by string) error
 	CountFailure(ctx context.Context, id string, failed bool) (int, error)

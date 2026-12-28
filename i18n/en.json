@@ -2880,6 +2880,10 @@
     "translation": "A field the trigger, a condition or the message uses is hidden from the automation's owner."
   },
   {
+    "id": "automation.table_hidden",
+    "translation": "The automation's table is hidden from its owner."
+  },
+  {
     "id": "automation.invalid_row",
     "translation": "Choose a row of the table to test with."
   },

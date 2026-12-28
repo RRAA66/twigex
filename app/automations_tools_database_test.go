@@ -626,7 +626,7 @@ func TestCheckingAnAutomationGivesItsWarningsWithoutSavingIt(t *testing.T) {
 		t.Errorf("checking an unknown field: %v, want automation.unknown_field", appErr)
 	}
 
-	list, err := s.a.Store.Automations.List(ctx, s.ws, s.lines, 0, 10)
+	list, err := s.a.Store.Automations.List(ctx, s.ws, s.lines, nil, 0, 10)
 	if err != nil || list.Total != 1 || list.Items[0].Name != first.Name {
 		t.Errorf("automations after the checks: %+v %v, want only the first, unchanged", list, err)
 	}

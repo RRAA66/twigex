@@ -209,7 +209,7 @@ func (a *App) automationFault(ctx context.Context, auto *model.Automation) strin
 		return model.AutomationReasonNotMember
 	case "automation.public_channel_fields":
 		return model.AutomationReasonChannelPublic
-	case "automation.field_hidden":
+	case "automation.field_hidden", "automation.table_hidden":
 		return model.AutomationReasonOwnerLostAccess
 	}
 
@@ -232,7 +232,7 @@ func (a *App) ListAutomationActivity(ctx context.Context, workspaceID, id string
 		return nil, appErr
 	}
 
-	if _, appErr := a.loadAutomation(ctx, workspaceID, id); appErr != nil {
+	if _, appErr := a.loadAutomation(ctx, workspaceID, id, user); appErr != nil {
 		return nil, appErr
 	}
 
