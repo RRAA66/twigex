@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -33,6 +34,10 @@ type workspaceRepository struct {
 
 	// typedColumns holds, by table name, the fields that have a typed column.
 	typedColumns sync.Map
+
+	// invisibleColumns is whether the server can hide a column from SELECT *,
+	// once it has been asked.
+	invisibleColumns atomic.Pointer[bool]
 
 	// totalsTables holds, by table name, the id of the task table whose
 	// totals a write keeps, "" for a table that keeps none.
@@ -3667,7 +3672,7 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 	var picks []string
 	for _, c := range odd.Other {
 		if typed.plain[c] {
-			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+c+plainSuffix+"` IS NULL)")
+			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+model.PlainColumn(c)+"` IS NULL)")
 			continue
 		}
 
@@ -3747,7 +3752,7 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 		}
 
 		if typed.plain[c] {
-			plain := "main.`" + c + plainSuffix + "`"
+			plain := "main.`" + model.PlainColumn(c) + "`"
 			parts = []string{
 				"CAST(SUM(" + plain + ") AS DECIMAL(65,20))", "CAST(MIN(" + plain + ") AS DECIMAL(65,20))", "CAST(MAX(" + plain + ") AS DECIMAL(65,20))", "COUNT(" + plain + ")",
 				"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + plain + " IS NULL THEN 1 END)",

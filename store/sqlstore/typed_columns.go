@@ -9,6 +9,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
@@ -19,17 +20,6 @@ import (
 // visibleColumnSQL leaves the invisible columns, which the server keeps for
 // itself, out of a query of information_schema.COLUMNS.
 const visibleColumnSQL = " AND EXTRA NOT LIKE '%INVISIBLE%'"
-
-// typedSuffix ends the name of the column that holds a calculated field's
-// text as a number, so a sort or a filter reads it from an index rather than
-// casting the text of every row.
-const typedSuffix = "__n"
-
-// plainSuffix ends the name of the column that holds a calculated field's
-// text as a number where it is a plain one, model.PlainNumberPattern, which
-// a footer totals: the database works it out once a row read however many
-// totals take it.
-const plainSuffix = "__p"
 
 // typedNumberPattern is the text a typed column reads as a number: a plain
 // decimal, as wide as DECIMAL(65,30) holds. Anything else, blank or text, is
@@ -75,29 +65,35 @@ func (w *workspaceRepository) typedColumnsOf(ctx context.Context, db querier, ta
 
 	typed := typedSet{number: map[string]bool{}, plain: map[string]bool{}}
 	rows, err := db.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.COLUMNS
-		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND (COLUMN_NAME LIKE ? OR COLUMN_NAME LIKE ?)`,
-		tableName, "%"+likeEscaper.Replace(typedSuffix), "%"+likeEscaper.Replace(plainSuffix))
+		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`, tableName)
 	if err != nil {
 		return typed, err
 	}
 
 	defer rows.Close()
 
+	columns := map[string]bool{}
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			return typed, err
 		}
 
-		if field, ok := strings.CutSuffix(name, typedSuffix); ok {
-			typed.number[field] = true
-		} else {
-			typed.plain[strings.TrimSuffix(name, plainSuffix)] = true
-		}
+		columns[name] = true
 	}
 
 	if err := rows.Err(); err != nil {
 		return typed, err
+	}
+
+	for name := range columns {
+		if columns[model.TypedColumn(name)] {
+			typed.number[name] = true
+		}
+
+		if columns[model.PlainColumn(name)] {
+			typed.plain[name] = true
+		}
 	}
 
 	w.typedColumns.Store(tableName, typed)
@@ -108,7 +104,8 @@ func (w *workspaceRepository) typedColumnsOf(ctx context.Context, db querier, ta
 // EnsureTypedColumns gives each of fields that is a column of the table a
 // typed and a plain column, invisible to SELECT *, and indexes the typed one
 // while the table has room. They are made without copying the table or
-// stopping its writes.
+// stopping its writes. A server that cannot hide a column gets none, as
+// every row read would carry them.
 func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName string, fields []string) (err error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {
@@ -116,6 +113,10 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 	}
 
 	if err := checkIdents(fields...); err != nil {
+		return err
+	}
+
+	if hides, err := w.hidesColumns(ctx); err != nil || !hides {
 		return err
 	}
 
@@ -147,20 +148,20 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 
 	typedIndexes := 0
 	for column := range indexes.first {
-		if strings.HasSuffix(column, typedSuffix) {
+		if strings.HasSuffix(column, model.TypedSuffix) {
 			typedIndexes++
 		}
 	}
 
 	for _, field := range fields {
-		typed := field + typedSuffix
+		typed := model.TypedColumn(field)
 		if !columns[field] {
 			continue
 		}
 
 		for _, c := range []struct{ name, kind, pattern string }{
 			{typed, "DECIMAL(65,30)", typedNumberPattern},
-			{field + plainSuffix, "DECIMAL(15,2)", plainNumberPattern},
+			{model.PlainColumn(field), "DECIMAL(15,2)", plainNumberPattern},
 		} {
 			if columns[c.name] {
 				continue
@@ -180,7 +181,7 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 			continue
 		}
 
-		index := fmt.Sprintf("ALTER TABLE %s ADD INDEX `idx_%s` (`%s`), ALGORITHM=INPLACE, LOCK=NONE", table, typed, typed)
+		index := fmt.Sprintf("ALTER TABLE %s ADD INDEX `%s` (`%s`), ALGORITHM=INPLACE, LOCK=NONE", table, model.DerivedName("idx_", typed, ""), typed)
 		if err := ignoreDuplicate(execEither(ctx, conn, index)); err != nil {
 			return fmt.Errorf("index of the typed column of %s: %w", field, err)
 		}
@@ -191,6 +192,39 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 	}
 
 	return nil
+}
+
+func (w *workspaceRepository) hidesColumns(ctx context.Context) (bool, error) {
+	if kept := w.invisibleColumns.Load(); kept != nil {
+		return *kept, nil
+	}
+
+	var version string
+	if err := w.Db.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {
+		return false, err
+	}
+
+	hides := serverHidesColumns(version)
+	w.invisibleColumns.Store(&hides)
+
+	return hides, nil
+}
+
+// serverHidesColumns is whether a server of the version takes INVISIBLE
+// columns: MariaDB from 10.3.3 and MySQL from 8.0.23.
+func serverHidesColumns(version string) bool {
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		return false
+	}
+
+	release := [3]int{major, minor, patch}
+	since := [3]int{8, 0, 23}
+	if strings.Contains(strings.ToLower(version), "mariadb") {
+		since = [3]int{10, 3, 3}
+	}
+
+	return slices.Compare(release[:], since[:]) >= 0
 }
 
 // ddlConn is a connection whose DDL waits at most ddlWait seconds for the

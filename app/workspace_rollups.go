@@ -246,7 +246,7 @@ func storedRollupOrder(result string, h model.WorkspaceHeaders) (*model.RollupSQ
 		return nil, false
 	}
 
-	typed := "main.`" + h.Name + "__n`"
+	typed := "main.`" + model.TypedColumn(h.Name) + "`"
 
 	return &model.RollupSQL{Expr: typed, Number: typed}, true
 }

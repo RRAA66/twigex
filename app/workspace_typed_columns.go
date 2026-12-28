@@ -119,7 +119,7 @@ func sortOrders(headers []model.WorkspaceHeaders) map[string]string {
 	order := rollupOrder(headers)
 	for _, h := range headers {
 		if _, ok := order[h.Name]; !ok && h.Typed {
-			order[h.Name] = "main.`" + h.Name + "__n`"
+			order[h.Name] = "main.`" + model.TypedColumn(h.Name) + "`"
 		}
 	}
 
