@@ -913,6 +913,7 @@ type AutomationStore interface {
 	AddRun(ctx context.Context, run model.AutomationRun) error
 	GetRun(ctx context.Context, id string) (*model.AutomationRun, error)
 	ListRuns(ctx context.Context, automationID, status string, offset, limit int) (*model.AutomationRunList, error)
+	CountQueued(ctx context.Context, automationID string, limit int) (int, error)
 	Requeue(ctx context.Context, before int64) error
 	ReleaseBatch(ctx context.Context, batchID string) error
 	PauseIfOn(ctx context.Context, id, reason string) (bool, error)

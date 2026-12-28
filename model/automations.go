@@ -67,6 +67,11 @@ const (
 	AutomationEventMaxRows  = 1000
 	AutomationPauseFailures = 10
 	AutomationKeepRuns      = 1000
+
+	// AutomationMaxQueued is how many runs of one automation may wait; the
+	// runs of an event beyond it are skipped, so a flood of saves cannot
+	// grow the queue without end.
+	AutomationMaxQueued = 1000
 )
 
 type Automation struct {

@@ -348,6 +348,9 @@ func TestCleanupKeepsRecentAndFailedRuns(t *testing.T) {
 	insert("old-done", model.AutomationRunDone, 31)
 	insert("old-failed", model.AutomationRunFailed, 31)
 	insert("ancient-failed", model.AutomationRunFailed, 91)
+	insert("new-queued", model.AutomationRunQueued, 1)
+	insert("old-queued", model.AutomationRunQueued, 31)
+	insert("old-skipped", model.AutomationRunSkipped, 31)
 
 	if err := r.Cleanup(ctx, now, 30, 90); err != nil {
 		t.Fatal(err)
@@ -363,8 +366,29 @@ func TestCleanupKeepsRecentAndFailedRuns(t *testing.T) {
 		kept[run.ID] = true
 	}
 
-	if !kept["new-done"] || kept["old-done"] || !kept["old-failed"] || kept["ancient-failed"] {
-		t.Errorf("kept %v, want new-done and old-failed only", kept)
+	if !kept["new-done"] || kept["old-done"] || !kept["old-failed"] || kept["ancient-failed"] ||
+		!kept["new-queued"] || kept["old-queued"] || kept["old-skipped"] {
+		t.Errorf("kept %v, want new-done, old-failed and new-queued only", kept)
+	}
+}
+
+func TestCountQueuedCountsOnlyQueuedRunsUpToTheLimit(t *testing.T) {
+	_, r := setupAutomations(t)
+	now := time.Now().Unix()
+	for i := range 5 {
+		mustExec(t, `INSERT INTO workspace_automation_runs (id, automation_id, workspace_id, automation_version, event_id, row_id, status, created_at)
+			VALUES (?, 'a', 'ws', 1, ?, 'r', ?, ?)`, fmt.Sprint("q", i), fmt.Sprint("e", i), model.AutomationRunQueued, now)
+	}
+
+	mustExec(t, `INSERT INTO workspace_automation_runs (id, automation_id, workspace_id, automation_version, event_id, row_id, status, created_at)
+		VALUES ('d', 'a', 'ws', 1, 'ed', 'r', ?, ?), ('other', 'b', 'ws', 1, 'eo', 'r', ?, ?)`,
+		model.AutomationRunDone, now, model.AutomationRunQueued, now)
+
+	for limit, want := range map[int]int{3: 3, 10: 5} {
+		n, err := r.CountQueued(context.Background(), "a", limit)
+		if err != nil || n != want {
+			t.Errorf("limit %d: %d %v, want %d", limit, n, err, want)
+		}
 	}
 }
 

@@ -30,6 +30,9 @@ const (
 	automationWorkers = 4
 	automationTick    = time.Second
 	automationStale   = 5 * time.Minute
+	// automationWaitLimit is how long a run may wait for the rate limits
+	// before it is skipped rather than queued again.
+	automationWaitLimit = time.Hour
 )
 
 var automationBackoff = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 6 * time.Hour}
@@ -212,6 +215,18 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 			continue
 		}
 
+		queued, err := a.Store.Automations.CountQueued(ctx, auto.ID, model.AutomationMaxQueued)
+		if err != nil {
+			return err
+		}
+
+		if queued >= model.AutomationMaxQueued {
+			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, ids, len(ids)
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "too many runs are waiting", now
+			runs = append(runs, run)
+			continue
+		}
+
 		if len(ids) > model.AutomationBatchAbove {
 			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, ids, len(ids)
 			runs = append(runs, run)
@@ -340,6 +355,12 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 		ok, limitErr := perAutomation.Allow(auto.ID)
 		if limitErr == nil && ok {
 			ok, limitErr = perWorkspace.Allow(auto.WorkspaceID)
+		}
+
+		if limitErr == nil && !ok && time.Since(time.Unix(run.CreatedAt, 0)) > automationWaitLimit {
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "it waited too long for the rate limit", time.Now().Unix()
+			a.saveAutomationRun(ctx, run)
+			return
 		}
 
 		if limitErr == nil && !ok {

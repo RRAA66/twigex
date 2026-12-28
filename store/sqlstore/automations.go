@@ -583,6 +583,16 @@ func (r *automationRepository) ListRuns(ctx context.Context, automationID, statu
 	return list, rows.Err()
 }
 
+// CountQueued counts an automation's queued runs, but no further than
+// limit.
+func (r *automationRepository) CountQueued(ctx context.Context, automationID string, limit int) (int, error) {
+	var n int
+	err := r.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM workspace_automation_runs
+		WHERE automation_id = ? AND status = ? LIMIT ?) q`, automationID, model.AutomationRunQueued, limit).Scan(&n)
+
+	return n, err
+}
+
 // ReleaseBatch merges the held events of a batch into one per table and
 // kind, which keeps each row's value from before the first save and after
 // the last one, and lets it be dispatched. A row whose watched values end
@@ -744,9 +754,10 @@ func (r *automationRepository) Requeue(ctx context.Context, before int64) error 
 	return err
 }
 
-// Cleanup deletes done events after a day, runs after keep days and failed
-// runs after keepFailed days, and of each automation's done and skipped
-// runs keeps only the newest model.AutomationKeepRuns.
+// Cleanup deletes done events after a day, runs after keep days, also those
+// still queued, and failed runs after keepFailed days, and of each
+// automation's done and skipped runs keeps only the newest
+// model.AutomationKeepRuns.
 func (r *automationRepository) Cleanup(ctx context.Context, now int64, keep, keepFailed int) error {
 	if err := r.capRuns(ctx); err != nil {
 		return err
@@ -759,8 +770,8 @@ func (r *automationRepository) Cleanup(ctx context.Context, now int64, keep, kee
 		return err
 	}
 
-	_, err = r.Db.ExecContext(ctx, `DELETE FROM workspace_automation_runs WHERE status NOT IN (?, ?, ?) AND created_at < ?`,
-		model.AutomationRunFailed, model.AutomationRunQueued, model.AutomationRunRunning, now-int64(keep)*day)
+	_, err = r.Db.ExecContext(ctx, `DELETE FROM workspace_automation_runs WHERE status NOT IN (?, ?) AND created_at < ?`,
+		model.AutomationRunFailed, model.AutomationRunRunning, now-int64(keep)*day)
 	if err != nil {
 		return err
 	}

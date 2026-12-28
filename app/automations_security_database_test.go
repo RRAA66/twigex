@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store"
@@ -232,5 +234,82 @@ func TestATestThatFailsGivesAnErrorIDNotTheErrorText(t *testing.T) {
 	got, appErr := s.a.TestAutomation(context.Background(), s.ws, model.AutomationTest{Automation: *auto, RowID: s.lineIDs[0]}, s.boss)
 	if appErr == nil || appErr.ID != "automation.test_failed" || got != nil {
 		t.Errorf("a test whose channel members cannot be read: %+v %v, want automation.test_failed", got, appErr)
+	}
+}
+
+func TestAnEventBeyondTheBacklogIsSkippedNotQueued(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+
+	now := time.Now().Unix()
+	for chunk := range slices.Chunk(make([]struct{}, model.AutomationMaxQueued), 500) {
+		var values []string
+		var args []any
+		for range chunk {
+			id := model.NewID()
+			values = append(values, "(?, ?, ?, 1, ?, 'r', ?, ?, ?)")
+			args = append(args, id, auto.ID, s.ws, id, model.AutomationRunQueued, now+3600, now)
+		}
+
+		if _, err := s.db.Exec(`INSERT INTO workspace_automation_runs (id, automation_id, workspace_id, automation_version, event_id, row_id, status, next_at, created_at)
+			VALUES `+strings.Join(values, ", "), args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	event := s.event([]string{s.lineIDs[0]}, 0, "")
+	if err := s.a.dispatchAutomationEvent(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+
+	var status, reason string
+	if err := s.db.QueryRow(`SELECT status, error FROM workspace_automation_runs WHERE event_id = ?`, event.ID).Scan(&status, &reason); err != nil {
+		t.Fatal(err)
+	}
+
+	if status != model.AutomationRunSkipped || reason == "" {
+		t.Errorf("the event's run is %s (%s), want skipped with a reason", status, reason)
+	}
+}
+
+// exhaustedAuth answers every rate limit as used up.
+type exhaustedAuth struct{ countingAuth }
+
+func (exhaustedAuth) Incr(string, time.Duration) (int64, error) { return 1 << 30, nil }
+
+func TestARunHeldByTheRateLimitIsSkippedOnceItWaitedTooLong(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	s.a.Store.Auth = exhaustedAuth{}
+
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || run == nil {
+		t.Fatalf("claim the run: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunQueued || got.Attempt != 0 {
+		t.Fatalf("a fresh run at the limit is %s on attempt %d, want queued again without an attempt", got.Status, got.Attempt)
+	}
+
+	run, err = s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || run == nil {
+		t.Fatalf("claim the run again: %v %v", run, err)
+	}
+
+	run.CreatedAt -= int64((automationWaitLimit + time.Minute).Seconds())
+	s.a.executeAutomationRun(ctx, run)
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunSkipped {
+		t.Errorf("a run held past the wait limit is %s, want skipped", got.Status)
+	}
+
+	if n := s.posts(); n != 0 {
+		t.Errorf("%d posts, want none", n)
 	}
 }
