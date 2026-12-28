@@ -2620,3 +2620,15 @@ func TestSubmitPublicApp_LeavesOutABlankRepeatingRow(t *testing.T) {
 		t.Errorf("inserted %d rows, want the order only", len(ws.rows))
 	}
 }
+
+// A guest is refused alike for a made-up token and a real one, so the answer
+// does not tell which tokens exist.
+func TestPublicAppRoutesRefuseAGuestBeforeLookingUpTheToken(t *testing.T) {
+	for name, app := range map[string]*model.WorkspaceApp{"unknown token": nil, "real token": {ID: "app1", WorkspaceID: "ws1"}} {
+		a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
+
+		if _, appErr := a.GetPublicApp(context.Background(), "tok", nil); appErr == nil || appErr.Status != http.StatusUnauthorized {
+			t.Errorf("%s: got %v, want 401", name, appErr)
+		}
+	}
+}

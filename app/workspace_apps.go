@@ -902,6 +902,13 @@ func generateAppToken() (string, error) {
 }
 
 func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
+	// Anonymous access is disabled for all apps for now, until public
+	// submission gets its own hardening pass. A guest is refused before the
+	// token is looked up, so the answer does not tell whether it exists.
+	if user == nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
+	}
+
 	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve public app", "error", err)
@@ -910,11 +917,6 @@ func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User)
 
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
-	}
-	// Anonymous access is disabled for all apps for now, until public
-	// submission gets its own hardening pass.
-	if user == nil {
-		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
 
 	applyTableRules(app)
