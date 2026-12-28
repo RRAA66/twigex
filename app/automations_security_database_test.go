@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twigex/twigex/internal/i18n"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store"
 )
@@ -52,6 +53,37 @@ func TestATesterCannotLearnAHiddenFieldThroughAConditionOrTheTrigger(t *testing.
 		if _, appErr := s.a.CheckAutomation(ctx, s.ws, def, s.clerk); appErr == nil || appErr.ID != "automation.field_hidden" {
 			t.Errorf("%s: checking gave %v, want automation.field_hidden", name, appErr)
 		}
+	}
+}
+
+func TestAFieldHiddenFromTheEditorIsHiddenFromThemAndFromTheOwnerOnlyWhenTheyDiffer(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	ctx := context.Background()
+	post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: "{{f:name}}"})
+	def := model.Automation{
+		Name: "Priced", ScopeType: model.AutomationScopeTable, ScopeID: s.lines, TriggerType: model.AutomationTriggerRowCreated,
+		TriggerConfig: json.RawMessage("{}"), Conditions: pricedOver(s.price),
+		Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
+	}
+
+	_, appErr := s.a.SaveAutomation(ctx, s.ws, def, s.clerk)
+	if appErr == nil || appErr.ID != "automation.field_hidden" || !strings.Contains(i18n.T("en", appErr.ID), "hidden from you") {
+		t.Errorf("the clerk saving got %v, want automation.field_hidden worded as hidden from them", appErr)
+	}
+
+	auto := s.automationIf(pricedOver(s.price), model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	if _, err := s.db.Exec(`UPDATE workspace_automations SET owner_id = ?, state = ? WHERE id = ?`, s.clerk.ID, model.AutomationStatePaused, auto.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	_, appErr = s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStateOn, s.boss)
+	if appErr == nil || appErr.ID != "automation.field_hidden_owner" || !strings.Contains(i18n.T("en", appErr.ID), "owner") {
+		t.Errorf("the boss turning on the clerk's automation got %v, want automation.field_hidden_owner", appErr)
+	}
+
+	if _, appErr = s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStateOn, s.clerk); appErr == nil || appErr.ID != "automation.field_hidden" {
+		t.Errorf("the clerk turning on their own automation got %v, want automation.field_hidden", appErr)
 	}
 }
 

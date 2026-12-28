@@ -232,6 +232,10 @@ func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state str
 		}
 
 		if appErr := a.validateAutomation(ctx, found, *owner); appErr != nil {
+			if appErr.ID == "automation.field_hidden" && owner.ID != user.ID {
+				return nil, model.NewAppError("automation.field_hidden_owner", appErr.Status)
+			}
+
 			return nil, appErr
 		}
 	}

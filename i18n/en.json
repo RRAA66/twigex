@@ -2897,6 +2897,10 @@
   },
   {
     "id": "automation.field_hidden",
+    "translation": "A field the trigger, a condition or the message uses is hidden from you."
+  },
+  {
+    "id": "automation.field_hidden_owner",
     "translation": "A field the trigger, a condition or the message uses is hidden from the automation's owner."
   },
   {
