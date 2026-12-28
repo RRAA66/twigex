@@ -25,6 +25,36 @@ export function automationRunReason(text) {
     return worded === key ? text : worded;
 }
 
+const unnamedWhen = {
+    cannot_see_field: (r) => !r.field_name,
+    cannot_see_rollup: (r) => !r.field_name,
+    owner_lost_permission: (r) => !r.user_name,
+    owner_left_workspace: (r) => !r.user_name,
+    owner_inactive: (r) => !r.user_name,
+    channel_public: (r) => !r.channel_name,
+};
+
+// automationWhy words who and what kept a run's message from someone. The
+// server leaves out a name the viewer may not see, which gives the generic
+// text; a code this build does not know gives none.
+export function automationWhy(reason) {
+    if (!reason?.code) return "";
+
+    const unnamed = unnamedWhen[reason.code]?.(reason);
+    const key = `projects.automations.why_${reason.code}${unnamed ? "_unnamed" : ""}`;
+    const permissionKey = `projects.create_role.${reason.permission}.label`;
+    const permission = t.value(permissionKey);
+
+    const text = t.value(key, {
+        user: reason.user_name || t.value("projects.automations.why_someone"),
+        field: reason.field_name,
+        channel: reason.channel_name,
+        permission: permission === permissionKey ? reason.permission : permission,
+    });
+
+    return text === key ? "" : text;
+}
+
 export function automationWarningTexts(warnings) {
     return (warnings || []).map((w) =>
         w.code === "duplicate"

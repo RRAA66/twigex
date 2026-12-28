@@ -54,6 +54,24 @@ type errAutomationStop struct{ reason string }
 
 func (e errAutomationStop) Error() string { return e.reason }
 
+// errAutomationWhy is a run's skip or stop with who and what caused it, kept
+// in the run history.
+type errAutomationWhy struct {
+	error
+	why []model.AutomationReason
+}
+
+func (e errAutomationWhy) Unwrap() error { return e.error }
+
+func reasonsOf(err error) []model.AutomationReason {
+	var w errAutomationWhy
+	if errors.As(err, &w) {
+		return w.why
+	}
+
+	return nil
+}
+
 // startAutomations runs a dispatcher, which turns events into runs, and a
 // pool of workers, which do the runs, until ctx ends. Every server runs
 // them; each event and run is claimed by one.
@@ -216,6 +234,9 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 		if errors.As(err, &skip) {
 			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, event.RowIDs, len(event.RowIDs)
 			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, skip.reason, now
+			run.Steps = []model.AutomationStep{{
+				Type: auto.Actions[0].Type, Status: model.AutomationRunSkipped, Error: skip.reason, TableID: auto.ScopeID, Reasons: reasonsOf(err),
+			}}
 			runs = append(runs, run)
 			a.alertAutomation(ctx, auto, model.AutomationAlertSkipped, skip.reason)
 			continue
@@ -329,8 +350,10 @@ func automationMatch(auto *model.Automation, event *model.AutomationEvent) []str
 // rows through.
 func (a *App) automationConditions(ctx context.Context, auto *model.Automation, owner model.User, tableName string, ids []string) ([]string, error) {
 	hidden := a.hiddenFieldsFor(owner, auto.WorkspaceID, auto.ScopeID)
-	if slices.ContainsFunc(conditionFields(auto.Conditions), func(f string) bool { return hidden[f] }) {
-		return nil, errAutomationSkip{"field_hidden"}
+	fields := conditionFields(auto.Conditions)
+	if at := slices.IndexFunc(fields, func(f string) bool { return hidden[f] }); at >= 0 {
+		why := model.AutomationReason{Code: model.AutomationWhyField, UserID: owner.ID, Field: fields[at]}
+		return nil, errAutomationWhy{errAutomationSkip{"field_hidden"}, []model.AutomationReason{why}}
 	}
 
 	filter, err := a.taskFilterSQL(ctx, auto.WorkspaceID, auto.ScopeID, tableName, withoutHiddenFilters(auto.Conditions, hidden), owner)
@@ -493,12 +516,18 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 		return err
 	}
 
-	if owner == nil || owner.DeactivatedAt != 0 || a.canManageAutomations(*owner, auto.WorkspaceID) != nil {
-		return errAutomationStop{"owner_lost_access"}
-	}
-
 	for len(run.Steps) < len(auto.Actions) {
 		run.Steps = append(run.Steps, model.AutomationStep{Type: auto.Actions[len(run.Steps)].Type})
+	}
+
+	if why := a.ownerLostAccess(auto, owner); why != nil {
+		err := errAutomationWhy{errAutomationStop{"owner_lost_access"}, []model.AutomationReason{*why}}
+		pending := func(s model.AutomationStep) bool { return s.Status != model.AutomationRunDone }
+		if at := slices.IndexFunc(run.Steps, pending); at >= 0 {
+			markStep(&run.Steps[at], err)
+		}
+
+		return err
 	}
 
 	for i, action := range auto.Actions {
@@ -511,11 +540,7 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 				return err
 			}
 
-			run.Steps[i].Status, run.Steps[i].Error = model.AutomationRunFailed, runReason(err)
-			if errors.As(err, new(errAutomationSkip)) {
-				run.Steps[i].Status = model.AutomationRunSkipped
-			}
-
+			markStep(&run.Steps[i], err)
 			return err
 		}
 
@@ -525,6 +550,34 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 	}
 
 	return nil
+}
+
+// markStep records on a step the error that ended it, with who and what
+// caused it.
+func markStep(step *model.AutomationStep, err error) {
+	step.Status, step.Error, step.Reasons = model.AutomationRunFailed, runReason(err), reasonsOf(err)
+	if errors.As(err, new(errAutomationSkip)) {
+		step.Status = model.AutomationRunSkipped
+	}
+}
+
+// ownerLostAccess says why the owner may no longer run the automation, or
+// is nil when they may.
+func (a *App) ownerLostAccess(auto *model.Automation, owner *model.User) *model.AutomationReason {
+	switch {
+	case owner == nil:
+		return &model.AutomationReason{Code: model.AutomationWhyOwnerGone, UserID: auto.OwnerID}
+	case owner.DeactivatedAt != 0:
+		return &model.AutomationReason{Code: model.AutomationWhyOwnerInactive, UserID: owner.ID}
+	case a.canManageAutomations(*owner, auto.WorkspaceID) == nil:
+		return nil
+	}
+
+	if member, err := a.Store.Workspace.IsMember(auto.WorkspaceID, owner.ID); err == nil && !member {
+		return &model.AutomationReason{Code: model.AutomationWhyOwnerLeft, UserID: owner.ID}
+	}
+
+	return &model.AutomationReason{Code: model.AutomationWhyOwnerPermission, UserID: owner.ID, Permission: model.PermissionManageAutomations}
 }
 
 // takeAutomationAction sends an action's messages. A message is not sent
@@ -559,7 +612,13 @@ func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, 
 
 	d := deliveries[0]
 	if n := len(d.blocked); n > 0 {
-		return errAutomationSkip{fmt.Sprintf("members_blocked:%d", n)}
+		var why []model.AutomationReason
+		for _, b := range d.blocked[:min(n, model.AutomationMaxReasons)] {
+			b.reason.ChannelID = d.channel.ID
+			why = append(why, b.reason)
+		}
+
+		return errAutomationWhy{errAutomationSkip{fmt.Sprintf("members_blocked:%d", n)}, why}
 	}
 
 	step.Status, step.PostID = model.AutomationRunRunning, cmp.Or(step.PostID, model.NewID())
@@ -623,12 +682,12 @@ func (a *App) sendToReceiver(ctx context.Context, owner model.User, run *model.A
 	}
 
 	if post != nil {
-		rec.Status, rec.Error, rec.ChannelID = model.AutomationRunDone, "", post.ChannelID
+		rec.Status, rec.Error, rec.ChannelID, rec.Reason = model.AutomationRunDone, "", post.ChannelID, nil
 		return nil
 	}
 
-	if reason := receiverSkip(d); reason != "" {
-		rec.Status, rec.Error = model.AutomationRunSkipped, reason
+	if reason, why := receiverSkip(d); reason != "" {
+		rec.Status, rec.Error, rec.Reason = model.AutomationRunSkipped, reason, why
 		return nil
 	}
 
@@ -638,6 +697,7 @@ func (a *App) sendToReceiver(ctx context.Context, owner model.User, run *model.A
 	}
 
 	rec.Status, rec.Error, rec.PostID, rec.ChannelID = model.AutomationRunRunning, "", cmp.Or(rec.PostID, model.NewID()), channel.ID
+	rec.Reason = nil
 	if !a.saveAutomationRun(ctx, run) {
 		return errAutomationRunLost
 	}
@@ -657,18 +717,23 @@ func (a *App) sendToReceiver(ctx context.Context, owner model.User, run *model.A
 }
 
 // receiverSkip says why a person's own message is not sent to them, if it
-// is not.
-func receiverSkip(d automationDelivery) string {
-	switch {
-	case d.skip != "":
-		return d.skip
-	case slices.ContainsFunc(d.blocked, func(u model.User) bool { return u.ID == d.to.ID }):
-		return "cannot_see"
-	case len(d.blocked) > 0:
-		return "owner_cannot_see"
+// is not, and who and what kept it from them.
+func receiverSkip(d automationDelivery) (string, *model.AutomationReason) {
+	if d.skip != "" {
+		return d.skip, nil
 	}
 
-	return ""
+	for _, b := range d.blocked {
+		if b.user.ID == d.to.ID {
+			return "cannot_see", &b.reason
+		}
+	}
+
+	if len(d.blocked) > 0 {
+		return "owner_cannot_see", &d.blocked[0].reason
+	}
+
+	return "", nil
 }
 
 // directChannel gives the owner's direct message channel with a person,
@@ -717,14 +782,24 @@ func (a *App) sendAutomationMessage(ctx context.Context, owner model.User, chann
 	return created, nil
 }
 
+// automationBlock is a reader kept from a message, and why.
+type automationBlock struct {
+	user   model.User
+	reason model.AutomationReason
+}
+
+func blockOf(user model.User, code, field string) automationBlock {
+	return automationBlock{user: user, reason: model.AutomationReason{Code: code, UserID: user.ID, Field: field}}
+}
+
 // automationBlocked gives the users who may not see one of the rows, or
-// one of the fields, as the grid would show them; a user who is not in the
-// workspace sees none. A rollup or lookup among the fields, or one a
+// one of the fields, as the grid would show them, and why; a user who is
+// not in the workspace sees none. A rollup or lookup among the fields, or one a
 // calculation among them reads, is worked out over every row it reads, so
 // a user whose row rules limit those rows sees another value and is
 // blocked too. Members are read in bulk and each distinct row scope once,
 // so a big channel costs a few statements.
-func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, tableName string, rowIDs, fields []string, users []model.User) []model.User {
+func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, tableName string, rowIDs, fields []string, users []model.User) []automationBlock {
 	rollups := a.usedRollups(ctx, tableID, fields)
 	ids := make([]string, 0, len(users))
 	for _, user := range users {
@@ -734,7 +809,12 @@ func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, table
 	memberIDs, err := a.Store.Workspace.GetMemberUserIDs(ctx, workspaceID, ids)
 	if err != nil {
 		tlog.Errorw("Failed to read who is in the workspace for an automation", "workspace_id", workspaceID, "error", err)
-		return users
+		blocked := make([]automationBlock, 0, len(users))
+		for _, user := range users {
+			blocked = append(blocked, blockOf(user, model.AutomationWhyNotInWorkspace, ""))
+		}
+
+		return blocked
 	}
 
 	inWorkspace := make(map[string]bool, len(memberIDs))
@@ -742,12 +822,13 @@ func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, table
 		inWorkspace[id] = true
 	}
 
-	var blocked, members []model.User
+	var blocked []automationBlock
+	var members []model.User
 	for _, user := range users {
 		if inWorkspace[user.ID] {
 			members = append(members, user)
 		} else {
-			blocked = append(blocked, user)
+			blocked = append(blocked, blockOf(user, model.AutomationWhyNotInWorkspace, ""))
 		}
 	}
 
@@ -758,18 +839,18 @@ func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, table
 	for _, user := range members {
 		access := accessOf[user.ID]
 		if len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0 {
-			blocked = append(blocked, user)
+			blocked = append(blocked, blockOf(user, model.AutomationWhyTable, ""))
 			continue
 		}
 
 		hidden := hiddenOnly(access.RestrictedFields(tableID))
-		if slices.ContainsFunc(fields, func(f string) bool { return hidden[f] }) {
-			blocked = append(blocked, user)
+		if at := slices.IndexFunc(fields, func(f string) bool { return hidden[f] }); at >= 0 {
+			blocked = append(blocked, blockOf(user, model.AutomationWhyField, fields[at]))
 			continue
 		}
 
-		if len(rollups) > 0 && a.rollupsLimitedFor(ctx, access, user.ID, rollups) {
-			blocked = append(blocked, user)
+		if rollup := a.limitedRollup(ctx, access, user.ID, rollups); rollup != "" {
+			blocked = append(blocked, blockOf(user, model.AutomationWhyRollup, rollup))
 			continue
 		}
 
@@ -801,7 +882,7 @@ func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, table
 		}
 
 		if err != nil || slices.ContainsFunc(rowIDs, func(id string) bool { return !visible[i][id] }) {
-			blocked = append(blocked, user)
+			blocked = append(blocked, blockOf(user, model.AutomationWhyRow, ""))
 		}
 	}
 
@@ -826,16 +907,18 @@ func (a *App) usedRollups(ctx context.Context, tableID string, fields []string) 
 	return used
 }
 
-// rollupsLimitedFor is whether the user's row rules limit a row one of the
-// rollups reads, directly or through the rollups and lookups of the table
-// it reads.
-func (a *App) rollupsLimitedFor(ctx context.Context, access interfaces.WorkspaceAccess, userID string, rollups []tableRollup) bool {
-	if a.rollupsDiffer(access, userID, rollups) {
-		return true
+// limitedRollup gives the first of the rollups one of whose rows the
+// user's row rules limit, directly or through the rollups and lookups of
+// the table it reads, or "" when there is none.
+func (a *App) limitedRollup(ctx context.Context, access interfaces.WorkspaceAccess, userID string, rollups []tableRollup) string {
+	viewer := &rollupViewer{userID: userID, load: func() interfaces.WorkspaceAccess { return access }}
+	for _, r := range rollups {
+		if a.rollupsDiffer(access, userID, []tableRollup{r}) || a.limitsRollup(ctx, viewer, r) {
+			return r.name
+		}
 	}
 
-	viewer := &rollupViewer{userID: userID, load: func() interfaces.WorkspaceAccess { return access }}
-	return slices.ContainsFunc(rollups, func(r tableRollup) bool { return a.limitsRollup(ctx, viewer, r) })
+	return ""
 }
 
 // CreateAutomationPost posts an automation's message to a channel as its

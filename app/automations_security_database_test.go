@@ -61,7 +61,7 @@ func TestARunWhoseConditionAMemberCannotSeeIsSkipped(t *testing.T) {
 	auto := s.automationIf(pricedOver(s.price), model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
 
 	post := s.prepare(auto, s.boss, "{{f:name}}", []string{s.lineIDs[0]})
-	if len(post.blocked) != 1 || post.blocked[0].ID != s.clerk.ID {
+	if len(post.blocked) != 1 || post.blocked[0].user.ID != s.clerk.ID {
 		t.Fatalf("blocked %v, want the clerk, who cannot see the price the condition tests", post.blocked)
 	}
 
@@ -89,7 +89,7 @@ func TestATriggerFieldAMemberCannotSeeBlocksThem(t *testing.T) {
 	auto := s.automation(model.AutomationTriggerFieldChanged, model.AutomationFieldChange{Field: s.price, To: []string{"11"}}, "{{f:name}}")
 
 	post := s.prepare(auto, s.boss, "{{f:name}}", []string{s.lineIDs[0]})
-	if len(post.blocked) != 1 || post.blocked[0].ID != s.clerk.ID {
+	if len(post.blocked) != 1 || post.blocked[0].user.ID != s.clerk.ID {
 		t.Errorf("blocked %v, want the clerk, who cannot see the price that fired it", post.blocked)
 	}
 }

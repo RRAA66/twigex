@@ -82,14 +82,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                             })
                         }}
                     </RouterLink>
+                    <ul v-if="step.reasons?.length" class="text-xs text-gray-600">
+                        <li v-for="(reason, j) in step.reasons" :key="j">
+                            {{ automationWhy(reason) }}
+                        </li>
+                    </ul>
                     <ul v-if="step.receivers?.length" class="text-xs text-gray-600">
                         <li v-for="(receiver, j) in step.receivers" :key="j">
-                            {{ receiver.name || t("projects.automations.receiver_hidden") }}:
-                            {{
-                                receiver.status === "done"
-                                    ? t("projects.automations.receiver_sent")
-                                    : automationRunReason(receiver.error) || receiver.status
-                            }}
+                            {{ receiverText(receiver) }}
                         </li>
                     </ul>
                 </template>
@@ -108,7 +108,7 @@ import DataTable from "@/components/DataTable.vue";
 import useDateOperations from "@/composables/useDateOperations.js";
 import automationService from "@/services/automationService";
 import { useAlertStore } from "@/store/alerts";
-import { automationRunReason } from "@/utils/projects/automationTexts.js";
+import { automationRunReason, automationWhy } from "@/utils/projects/automationTexts.js";
 import { extractErrorMessage } from "@/utils/errors";
 import AutomationStateBadge from "./AutomationStateBadge.vue";
 
@@ -173,6 +173,24 @@ async function retry(run) {
     } finally {
         retrying.value = "";
     }
+}
+
+// receiverText says how a person's message went; a reason about the person
+// themselves already names them.
+function receiverText(receiver) {
+    const name = receiver.name || t.value("projects.automations.receiver_hidden");
+
+    if (receiver.status === "done") {
+        return `${name}: ${t.value("projects.automations.receiver_sent")}`;
+    }
+
+    const why = automationWhy(receiver.reason);
+
+    if (why && receiver.user_id && receiver.reason.user_id === receiver.user_id) {
+        return why;
+    }
+
+    return `${name}: ${why || automationRunReason(receiver.error) || receiver.status}`;
 }
 
 function goToPage(page) {

@@ -353,6 +353,7 @@ func (a *App) ListAutomationRuns(ctx context.Context, workspaceID, id, status st
 
 	a.nameRunRows(found.ScopeID, list.Items)
 	a.hideRunsFrom(ctx, found, user, list.Items)
+	a.nameRunReasons(ctx, found, user, list.Items)
 	return list, nil
 }
 
@@ -382,6 +383,11 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 				run.Steps[j].Output = ""
 				for k := range run.Steps[j].Receivers {
 					run.Steps[j].Receivers[k].UserID, run.Steps[j].Receivers[k].Name = "", ""
+					run.Steps[j].Receivers[k].Reason = nil
+				}
+
+				for k := range run.Steps[j].Reasons {
+					run.Steps[j].Reasons[k].UserID, run.Steps[j].Reasons[k].Field = "", ""
 				}
 			}
 		}
@@ -402,6 +408,104 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 			}
 		}
 	}
+}
+
+// nameRunReasons names the people, fields and channels of the runs'
+// reasons as they are now, but only those the viewer may see: a field
+// hidden from them, a channel they are not in and that channel's members
+// stay unnamed, and the UI words such a reason without the name.
+func (a *App) nameRunReasons(ctx context.Context, auto *model.Automation, viewer model.User, runs []model.AutomationRun) {
+	type found struct {
+		reason  *model.AutomationReason
+		tableID string
+	}
+
+	var reasons []found
+	for i := range runs {
+		for j := range runs[i].Steps {
+			step := &runs[i].Steps[j]
+			tableID := cmp.Or(step.TableID, auto.ScopeID)
+			for k := range step.Reasons {
+				reasons = append(reasons, found{&step.Reasons[k], tableID})
+			}
+
+			for k := range step.Receivers {
+				if r := step.Receivers[k].Reason; r != nil {
+					reasons = append(reasons, found{r, tableID})
+				}
+			}
+		}
+	}
+
+	if len(reasons) == 0 {
+		return
+	}
+
+	member := map[string]bool{}
+	channels := map[string]string{}
+	var userIDs []string
+	for _, f := range reasons {
+		r := f.reason
+		if _, seen := member[r.ChannelID]; r.ChannelID != "" && !seen {
+			in, err := a.Store.Channels.IsMember(r.ChannelID, viewer.ID)
+			member[r.ChannelID] = err == nil && in
+			if ch, err := a.Store.Channels.Get(r.ChannelID); member[r.ChannelID] && err == nil && ch != nil {
+				channels[r.ChannelID] = cmp.Or(ch.DisplayName, ch.Name)
+			}
+		}
+
+		if r.UserID != "" && (r.ChannelID == "" || member[r.ChannelID]) {
+			userIDs = append(userIDs, r.UserID)
+		}
+	}
+
+	users := map[string]string{}
+	if len(userIDs) > 0 {
+		list, err := a.Store.User.GetByIDs(slices.Compact(slices.Sorted(slices.Values(userIDs))))
+		if err != nil {
+			tlog.Warnw("Failed to name the people of automation run reasons", "automation_id", auto.ID, "error", err)
+		}
+
+		for _, u := range list {
+			users[u.ID] = strings.TrimSpace(u.Name + " " + u.LastName)
+		}
+	}
+
+	fieldsOf := map[string]map[string]string{}
+	for _, f := range reasons {
+		r := f.reason
+		if r.ChannelID == "" || member[r.ChannelID] {
+			r.UserName, r.ChannelName = users[r.UserID], channels[r.ChannelID]
+		}
+
+		if r.Field == "" {
+			continue
+		}
+
+		if _, seen := fieldsOf[f.tableID]; !seen {
+			fieldsOf[f.tableID] = a.fieldNamesFor(ctx, viewer, auto.WorkspaceID, f.tableID)
+		}
+
+		r.FieldName = fieldsOf[f.tableID][r.Field]
+	}
+}
+
+// fieldNamesFor gives the names of a table's fields the viewer may see.
+func (a *App) fieldNamesFor(_ context.Context, viewer model.User, workspaceID, tableID string) map[string]string {
+	headers, appErr := a.automationHeaders(tableID)
+	if appErr != nil {
+		return nil
+	}
+
+	hidden := a.hiddenFieldsFor(viewer, workspaceID, tableID)
+	names := map[string]string{}
+	for _, h := range headers {
+		if !hidden[h.Name] {
+			names[h.Name] = cmp.Or(h.DisplayName, h.Name)
+		}
+	}
+
+	return names
 }
 
 func (a *App) runVisibleTo(ctx context.Context, workspaceID, tableID string, rowIDs, fields []string, viewer model.User) bool {
@@ -804,7 +908,8 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 			checked[u.ID] = true
 		}
 
-		for _, u := range d.blocked {
+		for _, b := range d.blocked {
+			u := b.user
 			if !blocked[u.ID] {
 				blocked[u.ID] = true
 				result.Blocked = append(result.Blocked, strings.TrimSpace(u.Name+" "+u.LastName))
