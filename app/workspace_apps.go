@@ -1498,6 +1498,18 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 		return nil, appErr
 	}
 
+	if view.visible != nil {
+		seen, err := a.Store.Workspace.IsAppSessionVisible(ctx, sessionID, appID, view.visible)
+		if err != nil {
+			tlog.Errorw("Failed to check an app session is visible", "app_id", appID, "session_id", sessionID, "error", err)
+			return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+		}
+
+		if !seen {
+			return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+		}
+	}
+
 	return a.buildSessionDetail(ctx, user, view.app, sessionID, view.rows, view.hidden, false)
 }
 

@@ -873,6 +873,7 @@ type WorkspaceStore interface {
 	GetAppSessionsSubmissions(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmission, error)
 	GetAppSessionsBySubmitter(ctx context.Context, appID, userID string, limit int, visible []model.AppSessionScope) ([]model.WorkspaceAppSession, error)
 	GetAppSessionSubmitter(ctx context.Context, sessionID, appID string, visible []model.AppSessionScope) (string, error)
+	IsAppSessionVisible(ctx context.Context, sessionID, appID string, visible []model.AppSessionScope) (bool, error)
 	GetAppSessionsLinkedItems(ctx context.Context, appID string, sessionIDs []string) ([]model.WorkspaceAppSubmissionLink, error)
 	GetAppLinkTables(ctx context.Context, workspaceID string) ([]model.FormLinkTable, error)
 }

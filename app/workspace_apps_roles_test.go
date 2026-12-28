@@ -533,6 +533,25 @@ func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
 	}
 }
 
+// A viewer whose list leaves a session out does not open it by its id
+// either, so not even its sections are named.
+func TestSessionDetail_OpensOnlyASessionTheListShows(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items"}}
+
+	if _, appErr := a.GetSessionDetail(context.Background(), "sess-other", "app1", "ws1", model.User{ID: "u1"}); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("a session the list leaves out: got %v, want 404", appErr)
+	}
+
+	if len(ws.visible) == 0 {
+		t.Error("the session was looked up without the viewer's scope")
+	}
+
+	if _, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"}); appErr != nil {
+		t.Errorf("a session the list shows: %v", appErr)
+	}
+}
+
 func TestPublicApp_VisibleTableWithoutCreateIsHidden(t *testing.T) {
 	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})

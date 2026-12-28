@@ -9990,6 +9990,25 @@ func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessio
 	return submitter, err
 }
 
+// IsAppSessionVisible is whether the app has the session and one of its rows
+// is among those visible lists, as GetAppSessions lists them.
+func (w *workspaceRepository) IsAppSessionVisible(ctx context.Context, sessionID, appID string, visible []model.AppSessionScope) (bool, error) {
+	seen, err := w.appSessionsSeen(ctx, visible)
+	if err != nil {
+		return false, err
+	}
+
+	var found int
+	err = w.Db.QueryRowContext(ctx,
+		`SELECT 1 FROM workspace_app_sessions WHERE id = ? AND app_id = ? AND `+seen.SQL,
+		append([]any{sessionID, appID}, seen.Args...)...).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
 func (w *workspaceRepository) GetAppSessionsPage(ctx context.Context, appID string, dateFrom, dateTo int64, limit int, after *model.WorkspaceAppSession) ([]model.WorkspaceAppSession, error) {
 	where, args, err := w.appSessionsWhere(ctx, appID, dateFrom, dateTo, nil)
 	if err != nil {
