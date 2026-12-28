@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -18,19 +19,28 @@ import (
 // them; the message, the leak check and the post are the same for every
 // kind.
 type automationActionKind interface {
-	check(ctx context.Context, a *App, owner model.User, raw json.RawMessage) *model.AppError
+	check(ctx context.Context, a *App, owner model.User, headers []model.WorkspaceHeaders, raw json.RawMessage) *model.AppError
+	// fields names the fields the kind reads besides its message's, which
+	// its readers may learn from it as well.
+	fields(raw json.RawMessage) []string
 	deliveries(ctx context.Context, a *App, owner model.User, raw json.RawMessage, r *automationRender) ([]automationDelivery, error)
 }
 
 var automationActionKinds = map[string]automationActionKind{
-	model.AutomationActionChatPost: chatPostAction{},
+	model.AutomationActionChatPost:      chatPostAction{},
+	model.AutomationActionDirectMessage: directMessageAction{},
 }
 
-// automationDelivery is one message of an action: the channel it goes to,
-// the rendered rows it is about and everyone who will read it. It is sent
-// only when none of its readers is blocked.
+// automationDelivery is one message of an action: where it goes, the
+// rendered rows it is about and everyone who will read it. It is sent only
+// when none of its readers is blocked.
 type automationDelivery struct {
 	channel *model.Channel
+	// to is the one person a message of their own goes to; the channel of
+	// such a message is found when it is sent. A failing person is skipped
+	// and the others still get theirs.
+	to      *model.User
+	skip    string
 	rows    []int
 	readers []model.User
 	message string
@@ -53,10 +63,14 @@ func actionTemplate(raw json.RawMessage) string {
 
 // checkAction validates an action as its owner would take it: a known
 // kind, a message of known tokens, and the kind's own config.
-func (a *App) checkAction(ctx context.Context, action model.AutomationAction, owner model.User, known func(string) bool) *model.AppError {
+func (a *App) checkAction(ctx context.Context, action model.AutomationAction, owner model.User, headers []model.WorkspaceHeaders) *model.AppError {
 	kind, ok := automationActionKinds[action.Type]
 	if !ok {
 		return model.NewAppError("automation.invalid_action", http.StatusBadRequest)
+	}
+
+	known := func(f string) bool {
+		return slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == f })
 	}
 
 	template := actionTemplate(action.Config)
@@ -70,7 +84,27 @@ func (a *App) checkAction(ctx context.Context, action model.AutomationAction, ow
 		return model.NewAppErrorWithParams("automation.unknown_field", http.StatusBadRequest, map[string]any{"Field": unknown})
 	}
 
-	return kind.check(ctx, a, owner, action.Config)
+	return kind.check(ctx, a, owner, headers, action.Config)
+}
+
+// usedFields names the fields whose values an action's message can tell
+// its readers: those it shows, those its kind reads, those its
+// automation's conditions test and the trigger's field.
+func usedFields(auto *model.Automation, action model.AutomationAction) []string {
+	fields := append(templateFields(actionTemplate(action.Config)), conditionFields(auto.Conditions)...)
+	if kind, ok := automationActionKinds[action.Type]; ok {
+		fields = append(fields, kind.fields(action.Config)...)
+	}
+
+	if auto.TriggerType == model.AutomationTriggerFieldChanged {
+		var cfg model.AutomationFieldChange
+		if json.Unmarshal(auto.TriggerConfig, &cfg) == nil && cfg.Field != "" {
+			fields = append(fields, cfg.Field)
+		}
+	}
+
+	slices.Sort(fields)
+	return slices.Compact(fields)
 }
 
 // prepareAutomationAction renders an action's messages for the rows and
@@ -97,13 +131,17 @@ func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automatio
 
 	template := actionTemplate(action.Config)
 	batch := len(rowIDs) > model.AutomationBatchAbove
-	fields := usedFields(auto, template)
+	fields := usedFields(auto, action)
 	if batch {
 		fields = append(fields, "name")
 	}
 
 	for i := range deliveries {
 		d := &deliveries[i]
+		if d.skip != "" {
+			continue
+		}
+
 		switch {
 		case d.linkOnly && !linkOnlyTemplate(template):
 			return nil, errAutomationSkip{"public_fields"}
@@ -128,7 +166,7 @@ func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automatio
 // chatPostAction posts to a channel the owner is a member of.
 type chatPostAction struct{}
 
-func (chatPostAction) check(_ context.Context, a *App, owner model.User, raw json.RawMessage) *model.AppError {
+func (chatPostAction) check(_ context.Context, a *App, owner model.User, _ []model.WorkspaceHeaders, raw json.RawMessage) *model.AppError {
 	var cfg model.AutomationChatPost
 	if json.Unmarshal(raw, &cfg) != nil {
 		return model.NewAppError("automation.invalid_action", http.StatusBadRequest)
@@ -143,6 +181,10 @@ func (chatPostAction) check(_ context.Context, a *App, owner model.User, raw jso
 		return model.NewAppError("automation.public_channel_fields", http.StatusBadRequest)
 	}
 
+	return nil
+}
+
+func (chatPostAction) fields(json.RawMessage) []string {
 	return nil
 }
 
@@ -195,4 +237,125 @@ func (chatPostAction) deliveries(_ context.Context, a *App, owner model.User, ra
 	}
 
 	return []automationDelivery{{channel: channel, rows: r.all(), readers: users, linkOnly: channel.Type == model.ChannelTypePublic}}, nil
+}
+
+// directMessageAction sends each person of a person field of the row, and
+// each fixed person, a direct message from the owner.
+type directMessageAction struct{}
+
+func (directMessageAction) check(_ context.Context, a *App, _ model.User, headers []model.WorkspaceHeaders, raw json.RawMessage) *model.AppError {
+	var cfg model.AutomationDirectMessage
+	if json.Unmarshal(raw, &cfg) != nil {
+		return model.NewAppError("automation.invalid_action", http.StatusBadRequest)
+	}
+
+	if cfg.PersonField == "" && len(cfg.UserIDs) == 0 {
+		return model.NewAppError("automation.no_receivers", http.StatusBadRequest)
+	}
+
+	if cfg.PersonField != "" {
+		at := slices.IndexFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == cfg.PersonField })
+		if at < 0 || !isUserHeader(headers[at]) {
+			return model.NewAppError("automation.invalid_person_field", http.StatusBadRequest)
+		}
+	}
+
+	ids := slices.Compact(slices.Sorted(slices.Values(cfg.UserIDs)))
+	if len(ids) > model.AutomationMaxReceivers {
+		return model.NewAppError("automation.too_many_receivers", http.StatusBadRequest)
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	users, err := a.Store.User.GetByIDs(ids)
+	if err != nil {
+		return model.NewAppError("automation.load_failed", http.StatusInternalServerError)
+	}
+
+	if len(users) != len(ids) || slices.ContainsFunc(users, func(u model.User) bool { return u.DeactivatedAt != 0 }) {
+		return model.NewAppError("automation.invalid_receiver", http.StatusBadRequest)
+	}
+
+	return nil
+}
+
+func (directMessageAction) fields(raw json.RawMessage) []string {
+	var cfg model.AutomationDirectMessage
+	if json.Unmarshal(raw, &cfg) != nil || cfg.PersonField == "" {
+		return nil
+	}
+
+	return []string{cfg.PersonField}
+}
+
+// deliveries gives one message per person, about the rows they are named
+// on; a fixed person is named on every row. The owner reads each, as it is
+// in their direct messages too. People beyond the limit are skipped.
+func (directMessageAction) deliveries(_ context.Context, a *App, owner model.User, raw json.RawMessage, r *automationRender) ([]automationDelivery, error) {
+	var cfg model.AutomationDirectMessage
+	if json.Unmarshal(raw, &cfg) != nil {
+		return nil, errAutomationStop{"unknown_action"}
+	}
+
+	var order []string
+	rowsOf := map[string][]int{}
+	name := func(id string, i int) {
+		id = strings.TrimSpace(id)
+		if id == "" || slices.Contains(rowsOf[id], i) {
+			return
+		}
+
+		if _, seen := rowsOf[id]; !seen {
+			order = append(order, id)
+		}
+
+		rowsOf[id] = append(rowsOf[id], i)
+	}
+
+	for i, row := range r.rows {
+		for _, id := range cfg.UserIDs {
+			name(id, i)
+		}
+
+		if cfg.PersonField != "" {
+			v, _ := row[cfg.PersonField].(string)
+			for _, id := range strings.Split(v, ",") {
+				name(id, i)
+			}
+		}
+	}
+
+	users, err := a.Store.User.GetByIDs(order)
+	if err != nil {
+		return nil, err
+	}
+
+	byID := map[string]model.User{}
+	for _, u := range users {
+		byID[u.ID] = u
+	}
+
+	deliveries := make([]automationDelivery, 0, len(order))
+	for n, id := range order {
+		u, found := byID[id]
+		d := automationDelivery{to: &u, rows: rowsOf[id], readers: []model.User{u}}
+		if u.ID != owner.ID {
+			d.readers = append(d.readers, owner)
+		}
+
+		switch {
+		case !found:
+			d.to, d.skip = &model.User{ID: id}, "receiver_gone"
+		case u.DeactivatedAt != 0:
+			d.skip = "receiver_inactive"
+		case n >= model.AutomationMaxReceivers:
+			d.skip = "too_many_receivers"
+		}
+
+		deliveries = append(deliveries, d)
+	}
+
+	return deliveries, nil
 }

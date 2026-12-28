@@ -2820,6 +2820,22 @@
     "translation": "Автоматтандыру иесі арна мүшесі болуы керек."
   },
   {
+    "id": "automation.no_receivers",
+    "translation": "Жеке хабарды кім алатынын таңдаңыз: адам өрісін, адамдарды немесе екеуін де."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Осы кестенің адам өрісін таңдаңыз."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "Таңдалған адамдардың бірі енді белсенді емес. Оны алып тастап, қайта сақтаңыз."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Ең көбі 50 адам таңдаңыз."
+  },
+  {
     "id": "automation.field_hidden",
     "translation": "Іске қосушы, шарт немесе хабар пайдаланатын өріс автоматтандыру иесінен жасырылған."
   },

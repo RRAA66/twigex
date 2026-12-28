@@ -225,7 +225,7 @@ func (a *App) automationFault(ctx context.Context, auto *model.Automation) strin
 	}
 
 	switch appErr.ID {
-	case "automation.invalid_trigger", "automation.deleted_field", "automation.unknown_field":
+	case "automation.invalid_trigger", "automation.deleted_field", "automation.unknown_field", "automation.invalid_person_field":
 		return model.AutomationReasonFieldGone
 	case "automation.invalid_channel":
 		return model.AutomationReasonChannelGone

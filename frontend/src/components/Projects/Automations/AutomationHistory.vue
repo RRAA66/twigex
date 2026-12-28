@@ -82,6 +82,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                             })
                         }}
                     </RouterLink>
+                    <ul v-if="step.receivers?.length" class="text-xs text-gray-600">
+                        <li v-for="(receiver, j) in step.receivers" :key="j">
+                            {{ receiver.name || t("projects.automations.receiver_hidden") }}:
+                            {{
+                                receiver.status === "done"
+                                    ? t("projects.automations.receiver_sent")
+                                    : automationRunReason(receiver.error) || receiver.status
+                            }}
+                        </li>
+                    </ul>
                 </template>
             </div>
         </template>

@@ -363,7 +363,7 @@ func (a *App) ListAutomationRuns(ctx context.Context, workspaceID, id, status st
 func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer model.User, runs []model.AutomationRun) {
 	fields := []string{"name"}
 	for _, action := range auto.Actions {
-		fields = append(fields, usedFields(auto, actionTemplate(action.Config))...)
+		fields = append(fields, usedFields(auto, action)...)
 	}
 
 	member := map[string]bool{}
@@ -380,6 +380,9 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 			run.RowIDs = nil
 			for j := range run.Steps {
 				run.Steps[j].Output = ""
+				for k := range run.Steps[j].Receivers {
+					run.Steps[j].Receivers[k].UserID, run.Steps[j].Receivers[k].Name = "", ""
+				}
 			}
 		}
 
@@ -416,9 +419,34 @@ func (a *App) nameRunRows(tableID string, runs []model.AutomationRun) {
 		return
 	}
 
+	var receiverIDs []string
+	for _, run := range runs {
+		for _, step := range run.Steps {
+			for _, r := range step.Receivers {
+				receiverIDs = append(receiverIDs, r.UserID)
+			}
+		}
+	}
+
+	names := map[string]string{}
+	if len(receiverIDs) > 0 {
+		users, err := a.Store.User.GetByIDs(slices.Compact(slices.Sorted(slices.Values(receiverIDs))))
+		if err != nil {
+			tlog.Warnw("Failed to name the receivers of automation runs", "table_id", tableID, "error", err)
+		}
+
+		for _, u := range users {
+			names[u.ID] = strings.TrimSpace(u.Name + " " + u.LastName)
+		}
+	}
+
 	channels := map[string]string{}
 	for i, run := range runs {
-		for _, step := range run.Steps {
+		for j, step := range run.Steps {
+			for k, r := range step.Receivers {
+				runs[i].Steps[j].Receivers[k].Name = names[r.UserID]
+			}
+
 			if step.ChannelID == "" {
 				continue
 			}
@@ -553,31 +581,16 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 
 	hidden := a.hiddenFieldsFor(owner, in.WorkspaceID, in.ScopeID)
 	for _, action := range in.Actions {
-		if appErr := a.checkAction(ctx, action, owner, known); appErr != nil {
+		if appErr := a.checkAction(ctx, action, owner, headers); appErr != nil {
 			return appErr
 		}
 
-		if slices.ContainsFunc(usedFields(in, actionTemplate(action.Config)), func(f string) bool { return hidden[f] }) {
+		if slices.ContainsFunc(usedFields(in, action), func(f string) bool { return hidden[f] }) {
 			return model.NewAppError("automation.field_hidden", http.StatusForbidden)
 		}
 	}
 
 	return nil
-}
-
-// usedFields names the fields whose values a message can tell its readers:
-// those it shows, those its conditions test and the trigger's field.
-func usedFields(auto *model.Automation, template string) []string {
-	fields := append(templateFields(template), conditionFields(auto.Conditions)...)
-	if auto.TriggerType == model.AutomationTriggerFieldChanged {
-		var cfg model.AutomationFieldChange
-		if json.Unmarshal(auto.TriggerConfig, &cfg) == nil && cfg.Field != "" {
-			fields = append(fields, cfg.Field)
-		}
-	}
-
-	slices.Sort(fields)
-	return slices.Compact(fields)
 }
 
 func conditionFields(conditions model.FilterPayload) []string {
@@ -712,7 +725,7 @@ func (a *App) automationHeaders(tableID string) ([]model.WorkspaceHeaders, *mode
 
 // TestAutomation is a dry run of an automation on one row, as the user
 // would own it: whether the row meets its conditions, the message it would
-// post and the channel members who could not see it. Nothing is posted.
+// send and the readers who could not see it. Nothing is sent.
 func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.AutomationTest, user model.User) (*model.AutomationTestResult, *model.AppError) {
 	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
 		return nil, appErr
@@ -751,7 +764,7 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 		return nil, model.NewAppError("automation.invalid_row", http.StatusBadRequest)
 	}
 
-	fields := usedFields(&def, actionTemplate(def.Actions[0].Config))
+	fields := usedFields(&def, def.Actions[0])
 	if len(a.automationBlocked(ctx, workspaceID, def.ScopeID, tableName, []string{in.RowID}, fields, []model.User{user})) > 0 {
 		return nil, model.NewAppError("automation.test_row_hidden", http.StatusForbidden)
 	}
@@ -778,24 +791,40 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 		return nil, model.NewAppError("automation.test_failed", http.StatusInternalServerError)
 	}
 
-	post := deliveries[0]
-	result.Message = post.message
-	result.MembersChecked = len(post.readers)
-	for _, u := range post.blocked {
-		result.Blocked = append(result.Blocked, strings.TrimSpace(u.Name+" "+u.LastName))
+	sending := slices.DeleteFunc(deliveries, func(d automationDelivery) bool { return d.skip != "" })
+	if len(sending) == 0 {
+		result.Error = "no_receivers"
+		return result, nil
 	}
 
+	result.Message = sending[0].message
+	checked, blocked := map[string]bool{}, map[string]bool{}
+	for _, d := range sending {
+		for _, u := range d.readers {
+			checked[u.ID] = true
+		}
+
+		for _, u := range d.blocked {
+			if !blocked[u.ID] {
+				blocked[u.ID] = true
+				result.Blocked = append(result.Blocked, strings.TrimSpace(u.Name+" "+u.LastName))
+			}
+		}
+	}
+
+	result.MembersChecked = len(checked)
 	if !in.Send || len(result.Blocked) > 0 {
 		return result, nil
 	}
 
-	return a.sendAutomationTest(ctx, &def, user, post, in.RowID, result)
+	return a.sendAutomationTest(ctx, &def, user, sending, in.RowID, result)
 }
 
-// sendAutomationTest posts a saved automation's message once, as the user
-// testing it, so no one posts in the owner's name, and marked as a test.
-// It counts toward the rate limits and is kept in the history as a test.
-func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, user model.User, post automationDelivery, rowID string,
+// sendAutomationTest sends a saved automation's messages once, as the
+// user testing it, so no one posts in the owner's name, and marked as a
+// test. It counts toward the rate limits and is kept in the history as a
+// test.
+func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, user model.User, deliveries []automationDelivery, rowID string,
 	result *model.AutomationTestResult) (*model.AutomationTestResult, *model.AppError) {
 	saved, appErr := a.loadAutomation(ctx, def.WorkspaceID, def.ID, user)
 	if appErr != nil {
@@ -806,21 +835,49 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 		return nil, model.NewAppError("automation.rate_limited", http.StatusTooManyRequests)
 	}
 
-	message := i18n.T(a.emailLocale(user.ID), "automation.test_prefix") + " " + post.message
-	created, appErr := a.CreateAutomationPost(ctx, user, post.channel, message, model.NewID())
-	if appErr != nil {
-		return nil, appErr
+	now := time.Now().Unix()
+	step := model.AutomationStep{
+		Type: def.Actions[0].Type, Status: model.AutomationRunDone, DoneAt: now,
+		TableID: saved.ScopeID, Fields: usedFields(saved, saved.Actions[0]),
 	}
 
-	now := time.Now().Unix()
+	var names []string
+	for _, d := range deliveries {
+		channel := d.channel
+		if d.to != nil {
+			dm, err := a.directChannel(user, *d.to)
+			if err != nil {
+				tlog.Errorw("Failed to open a direct message for an automation test", "automation_id", saved.ID, "error", err)
+				return nil, model.NewAppError("automation.test_failed", http.StatusInternalServerError)
+			}
+
+			channel = dm
+		}
+
+		message := i18n.T(a.emailLocale(user.ID), "automation.test_prefix") + " " + d.message
+		created, appErr := a.CreateAutomationPost(ctx, user, channel, message, model.NewID())
+		if appErr != nil {
+			return nil, appErr
+		}
+
+		step.Output = cmp.Or(step.Output, created.Message)
+		result.ChannelID = cmp.Or(result.ChannelID, created.ChannelID)
+		if d.to == nil {
+			step.PostID, step.ChannelID = created.ID, created.ChannelID
+			names = append(names, cmp.Or(channel.DisplayName, channel.Name))
+			continue
+		}
+
+		step.Receivers = append(step.Receivers, model.AutomationReceiver{
+			UserID: d.to.ID, Status: model.AutomationRunDone, PostID: created.ID, ChannelID: created.ChannelID,
+		})
+		names = append(names, strings.TrimSpace(d.to.Name+" "+d.to.LastName))
+	}
+
 	run := model.AutomationRun{
 		ID: model.NewID(), AutomationID: saved.ID, WorkspaceID: saved.WorkspaceID, AutomationVersion: saved.Version,
 		EventID: "t:" + model.NewID(), RowID: rowID, RowIDs: []string{rowID}, RowsCount: 1, Status: model.AutomationRunTest,
-		Steps: []model.AutomationStep{{
-			Type: def.Actions[0].Type, Status: model.AutomationRunDone, Output: created.Message, DoneAt: now,
-			PostID: created.ID, ChannelID: created.ChannelID, TableID: saved.ScopeID, Fields: usedFields(saved, actionTemplate(saved.Actions[0].Config)),
-		}},
-		CreatedAt: now, FinishedAt: now,
+		Steps: []model.AutomationStep{step}, CreatedAt: now, FinishedAt: now,
 	}
 
 	if err := a.Store.Automations.AddRun(ctx, run); err != nil {
@@ -828,9 +885,8 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 	}
 
 	result.Sent = true
-	result.Message = created.Message
-	result.ChannelID = post.channel.ID
-	result.ChannelName = cmp.Or(post.channel.DisplayName, post.channel.Name)
+	result.Message = step.Output
+	result.ChannelName = strings.Join(names, ", ")
 	a.recordAutomation(ctx, saved, model.AutomationDidTest, user.ID, map[string]string{"channel": result.ChannelName})
 
 	return result, nil

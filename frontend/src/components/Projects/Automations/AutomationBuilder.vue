@@ -196,9 +196,43 @@ SPDX-License-Identifier: AGPL-3.0-only
 
                 <SectionCard
                     :title="t('projects.automations.then')"
-                    :description="t('projects.automations.action_chat')"
+                    :description="
+                        isDirect
+                            ? t('projects.automations.action_dm_description')
+                            : t('projects.automations.action_chat')
+                    "
                 >
-                    <div class="relative max-w-md px-4 pt-4">
+                    <div class="max-w-md px-4 pt-4">
+                        <BaseSelect
+                            :model-value="draft.actions[0].type"
+                            :options="actionOptions"
+                            :label="t('projects.automations.action')"
+                            @update:model-value="setActionType"
+                        />
+                    </div>
+                    <div v-if="isDirect" class="grid gap-4 px-4 pt-4 sm:grid-cols-2">
+                        <BaseSelect
+                            v-model="action.person_field"
+                            :options="personFieldOptions"
+                            :label="t('projects.automations.person_field')"
+                        />
+                        <div>
+                            <span class="block text-sm font-medium leading-6 text-gray-900">
+                                {{ t("projects.automations.people") }}
+                            </span>
+                            <div class="mt-2">
+                                <FormPersonPicker
+                                    v-model="action.user_ids"
+                                    multiple
+                                    :workspace-id="workspaceId"
+                                />
+                            </div>
+                        </div>
+                        <p class="text-xs text-gray-500 sm:col-span-2">
+                            {{ t("projects.automations.dm_help") }}
+                        </p>
+                    </div>
+                    <div v-else class="relative max-w-md px-4 pt-4">
                         <label
                             :for="`${id}-channel`"
                             class="block text-sm font-medium leading-6 text-gray-900"
@@ -325,7 +359,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         type="button"
                         variant="soft"
                         class="w-full"
-                        :is-disabled="!testRow || !action.channel_id || saving"
+                        :is-disabled="!testRow || !hasReceivers || saving"
                         :is-loading="sending"
                         @click="sendTest"
                     >
@@ -334,11 +368,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <div v-if="testResult" class="space-y-3 text-sm">
                         <p v-if="testResult.sent" class="text-green-700">
                             {{
-                                t("projects.automations.test_sent", {
-                                    channel: testResult.channel_name,
-                                })
+                                isDirect
+                                    ? t("projects.automations.test_sent_dm", {
+                                          names: testResult.channel_name,
+                                      })
+                                    : t("projects.automations.test_sent", {
+                                          channel: testResult.channel_name,
+                                      })
                             }}
                             <RouterLink
+                                v-if="!isDirect"
                                 :to="{ name: 'chat', params: { chatId: testResult.channel_id } }"
                                 class="font-medium text-indigo-600 hover:text-indigo-500"
                             >
@@ -402,9 +441,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <template v-else>
                                 <p>
                                     {{
-                                        t("projects.automations.leak_blocked", {
-                                            count: testResult.blocked.length,
-                                        })
+                                        t(
+                                            isDirect
+                                                ? "projects.automations.leak_blocked_dm"
+                                                : "projects.automations.leak_blocked",
+                                            { count: testResult.blocked.length },
+                                        )
                                     }}
                                 </p>
                                 <ul class="mt-1 list-disc pl-5">
@@ -431,6 +473,7 @@ import SectionCard from "@/components/SectionCard.vue";
 import FilterBuilder from "@/components/Projects/Filters/FilterBuilder.vue";
 import MessageContent from "@/components/Chat/Messages/MessageContent.vue";
 import FormLinkedPicker from "@/components/Projects/Form/FormLinkedPicker.vue";
+import FormPersonPicker from "@/components/Projects/Form/FormPersonPicker.vue";
 import { formRowsLoader } from "@/composables/projects/formRowsLoader";
 import { linkedTableId as linkedTableOf } from "@/utils/projects/forms";
 import automationService from "@/services/automationService";
@@ -542,7 +585,31 @@ const linkedTableId = computed(() => {
 
 const loadLinkedRows = computed(() => formRowsLoader(props.workspaceId, linkedTableId.value));
 
-const linkOnly = computed(() => channelType.value === "O");
+const isDirect = computed(() => draft.actions[0].type === "chat.dm");
+
+const actionOptions = computed(() => [
+    { value: "chat.post", label: t.value("projects.automations.action_channel") },
+    { value: "chat.dm", label: t.value("projects.automations.action_dm") },
+]);
+
+const personFieldOptions = computed(() => [
+    { value: "", label: t.value("projects.automations.person_field_none") },
+    ...headers.value
+        .filter(
+            (h) =>
+                ["assignee", "default_assignee"].includes(h.header_usage) ||
+                ["assignee", "created_by"].includes(h.name),
+        )
+        .map((h) => ({ value: h.name, label: fieldLabel(h) })),
+]);
+
+const hasReceivers = computed(() =>
+    isDirect.value
+        ? Boolean(action.value.person_field || action.value.user_ids?.length)
+        : Boolean(action.value.channel_id),
+);
+
+const linkOnly = computed(() => !isDirect.value && channelType.value === "O");
 
 const insertItems = computed(() => {
     const always = [
@@ -563,6 +630,20 @@ function tableTitle(tbl) {
     return tbl.display_name?.Valid && tbl.display_name.String?.trim()
         ? tbl.display_name.String
         : tbl.name;
+}
+
+function setActionType(type) {
+    if (type === draft.actions[0].type) return;
+
+    const template = action.value.template;
+    const config =
+        type === "chat.dm"
+            ? { person_field: "", user_ids: [], template }
+            : { channel_id: "", template };
+
+    draft.actions[0] = { type, config };
+    channelQuery.value = "";
+    channelType.value = "";
 }
 
 function setTriggerField(field) {
@@ -769,8 +850,11 @@ async function takeOver() {
 
 async function sendTest() {
     const channel = channelQuery.value || action.value.channel_id;
+    const confirmText = isDirect.value
+        ? t.value("projects.automations.send_test_confirm_dm")
+        : t.value("projects.automations.send_test_confirm", { channel });
 
-    if (!window.confirm(t.value("projects.automations.send_test_confirm", { channel }))) return;
+    if (!window.confirm(confirmText)) return;
     if (!(await save())) return;
 
     sending.value = true;

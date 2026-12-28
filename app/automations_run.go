@@ -498,13 +498,29 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 // the action is skipped.
 func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, owner model.User, action model.AutomationAction,
 	run *model.AutomationRun, step *model.AutomationStep) error {
-	if done, err := a.postedBefore(ctx, step); err != nil || done {
+	post, err := a.postedBefore(ctx, step.PostID)
+	if err != nil {
 		return err
+	}
+
+	if post != nil {
+		step.Status, step.Error, step.Output, step.ChannelID = model.AutomationRunDone, "", post.Message, post.ChannelID
+		step.DoneAt = time.Now().Unix()
+
+		return nil
 	}
 
 	deliveries, err := a.prepareAutomationAction(ctx, auto, owner, action, run.RowIDs)
 	if err != nil {
 		return err
+	}
+
+	if len(deliveries) == 0 {
+		return errAutomationSkip{"no_receivers"}
+	}
+
+	if deliveries[0].to != nil {
+		return a.sendToEach(ctx, auto, owner, action, run, step, deliveries)
 	}
 
 	d := deliveries[0]
@@ -524,29 +540,132 @@ func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, 
 
 	*step = model.AutomationStep{
 		Type: action.Type, Status: model.AutomationRunDone, Output: created.Message, DoneAt: time.Now().Unix(),
-		PostID: created.ID, ChannelID: created.ChannelID, TableID: auto.ScopeID, Fields: usedFields(auto, actionTemplate(action.Config)),
+		PostID: created.ID, ChannelID: created.ChannelID, TableID: auto.ScopeID, Fields: usedFields(auto, action),
 	}
 
 	return nil
 }
 
-// postedBefore marks a step done whose post was made by an earlier attempt
-// that stopped before it could record it; the post's id is kept before it
-// is made.
-func (a *App) postedBefore(ctx context.Context, step *model.AutomationStep) (bool, error) {
-	if step.PostID == "" {
-		return false, nil
+// sendToEach sends each person their own message, recording how it went
+// for each, so a later attempt sends only to those not done yet.
+func (a *App) sendToEach(ctx context.Context, auto *model.Automation, owner model.User, action model.AutomationAction,
+	run *model.AutomationRun, step *model.AutomationStep, deliveries []automationDelivery) error {
+	step.Type, step.TableID, step.Fields = action.Type, auto.ScopeID, usedFields(auto, action)
+
+	sent := 0
+	for _, d := range deliveries {
+		at := slices.IndexFunc(step.Receivers, func(r model.AutomationReceiver) bool { return r.UserID == d.to.ID })
+		if at < 0 {
+			step.Receivers = append(step.Receivers, model.AutomationReceiver{UserID: d.to.ID})
+			at = len(step.Receivers) - 1
+		}
+
+		if err := a.sendToReceiver(ctx, owner, run, &step.Receivers[at], d); err != nil {
+			return err
+		}
+
+		if step.Receivers[at].Status == model.AutomationRunDone {
+			sent++
+			step.Output = cmp.Or(step.Output, d.message)
+		}
 	}
 
-	posts, err := a.Store.Posts.GetByIDs(ctx, []string{step.PostID})
+	if sent == 0 {
+		return errAutomationSkip{fmt.Sprintf("receivers_blocked:%d", len(deliveries))}
+	}
+
+	step.Status, step.Error, step.DoneAt = model.AutomationRunDone, "", time.Now().Unix()
+	return nil
+}
+
+func (a *App) sendToReceiver(ctx context.Context, owner model.User, run *model.AutomationRun, rec *model.AutomationReceiver, d automationDelivery) error {
+	if rec.Status == model.AutomationRunDone {
+		return nil
+	}
+
+	post, err := a.postedBefore(ctx, rec.PostID)
+	if err != nil {
+		return err
+	}
+
+	if post != nil {
+		rec.Status, rec.Error, rec.ChannelID = model.AutomationRunDone, "", post.ChannelID
+		return nil
+	}
+
+	if reason := receiverSkip(d); reason != "" {
+		rec.Status, rec.Error = model.AutomationRunSkipped, reason
+		return nil
+	}
+
+	channel, err := a.directChannel(owner, *d.to)
+	if err != nil {
+		return err
+	}
+
+	rec.Status, rec.Error, rec.PostID, rec.ChannelID = model.AutomationRunRunning, "", cmp.Or(rec.PostID, model.NewID()), channel.ID
+	if !a.saveAutomationRun(ctx, run) {
+		return errAutomationRunLost
+	}
+
+	_, err = a.sendAutomationMessage(ctx, owner, channel, d.message, rec.PostID)
+	if errors.As(err, new(errAutomationStop)) {
+		rec.Status, rec.Error = model.AutomationRunFailed, runReason(err)
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	rec.Status = model.AutomationRunDone
+	return nil
+}
+
+// receiverSkip says why a person's own message is not sent to them, if it
+// is not.
+func receiverSkip(d automationDelivery) string {
+	switch {
+	case d.skip != "":
+		return d.skip
+	case slices.ContainsFunc(d.blocked, func(u model.User) bool { return u.ID == d.to.ID }):
+		return "cannot_see"
+	case len(d.blocked) > 0:
+		return "owner_cannot_see"
+	}
+
+	return ""
+}
+
+// directChannel gives the owner's direct message channel with a person,
+// made as chat makes it when there is none yet.
+func (a *App) directChannel(owner, to model.User) (*model.Channel, error) {
+	channel, err := a.Store.Channels.GetDirectMessage(owner.ID, to.ID)
+	if err != nil || (channel != nil && channel.ID != "") {
+		return channel, err
+	}
+
+	created, appErr := a.CreateChannel(owner, "", "direct", "", to.ID)
+	if appErr != nil {
+		return nil, errors.New(appErr.ID)
+	}
+
+	return created, nil
+}
+
+// postedBefore gives the post an earlier attempt made and stopped before it
+// could record; a post's id is kept before it is made.
+func (a *App) postedBefore(ctx context.Context, postID string) (*model.Post, error) {
+	if postID == "" {
+		return nil, nil
+	}
+
+	posts, err := a.Store.Posts.GetByIDs(ctx, []string{postID})
 	if err != nil || len(posts) == 0 {
-		return false, err
+		return nil, err
 	}
 
-	step.Status, step.Error, step.Output, step.ChannelID = model.AutomationRunDone, "", posts[0].Message, posts[0].ChannelID
-	step.DoneAt = time.Now().Unix()
-
-	return true, nil
+	return &posts[0], nil
 }
 
 // sendAutomationMessage posts a run's message; a refusal no later attempt

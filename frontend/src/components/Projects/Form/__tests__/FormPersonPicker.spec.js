@@ -122,4 +122,24 @@ describe("FormPersonPicker", () => {
 
         expect(w.emitted("update:modelValue")[0]).toEqual([""]);
     });
+
+    it("names the picked members and answers their ids when it picks many", async () => {
+        useUserStore().addUsers([ann]);
+        workspaceService.searchWorkspaceMembers.mockResolvedValue({ data: [ann, ben] });
+        w = mount(FormPersonPicker, {
+            props: { workspaceId: "w1", modelValue: ["u1"], multiple: true },
+            attachTo: document.body,
+        });
+        await flushPromises();
+
+        expect(w.text()).toContain("Ann Lee");
+
+        await open(w);
+        [...document.querySelectorAll("[role=option]")]
+            .find((o) => o.textContent.includes("Ben"))
+            .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue").at(-1)).toEqual([["u1", "u2"]]);
+    });
 });

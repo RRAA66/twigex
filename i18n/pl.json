@@ -2820,6 +2820,22 @@
     "translation": "Właściciel automatyzacji musi być członkiem kanału."
   },
   {
+    "id": "automation.no_receivers",
+    "translation": "Wybierz, kto otrzyma wiadomość bezpośrednią: pole osoby, osoby lub oba."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Wybierz pole osoby z tej tabeli."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "Jedna z wybranych osób nie jest już aktywna. Usuń ją i zapisz ponownie."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Wybierz najwyżej 50 osób."
+  },
+  {
     "id": "automation.field_hidden",
     "translation": "Pole używane przez wyzwalacz, warunek lub wiadomość jest ukryte przed właścicielem automatyzacji."
   },

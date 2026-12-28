@@ -5,8 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
     <FormLinkedPicker
         :model-value="picked"
+        :multiple="multiple"
         :loader="loadMembers"
-        @update:model-value="emit('update:modelValue', $event?.id || '')"
+        @update:model-value="pick"
     >
         <template #leading="{ item }">
             <span class="ml-0.5 size-5 shrink-0"><UserAvatar :user-id="item.id" /></span>
@@ -15,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { useUserState } from "@/composables/useUser";
 import workspaceService from "@/services/workspaceService";
 import { useUserStore } from "@/store/user";
@@ -23,7 +24,8 @@ import FormLinkedPicker from "@/components/Projects/Form/FormLinkedPicker.vue";
 import UserAvatar from "@/components/UserAvatar.vue";
 
 const props = defineProps({
-    modelValue: { type: String, default: "" },
+    modelValue: { type: [String, Array], default: "" },
+    multiple: { type: Boolean, default: false },
     workspaceId: { type: String, required: true },
     // Lists these in place of the workspace's members, as an app does.
     members: { type: Array, default: null },
@@ -33,15 +35,26 @@ const emit = defineEmits(["update:modelValue"]);
 
 const userStore = useUserStore();
 
-const { user } = useUserState(() => props.modelValue || null);
+const { user } = useUserState(() => (props.multiple ? null : props.modelValue || null));
 
 const picked = computed(() => {
+    if (props.multiple) {
+        return (props.modelValue || []).map((id) => ({
+            id,
+            name: memberName(userStore.getUserById(id)) || id,
+        }));
+    }
+
     if (!props.modelValue) return null;
 
     const member = props.members?.find((m) => m.id === props.modelValue) || user.value;
 
     return { id: props.modelValue, name: memberName(member) };
 });
+
+function pick(value) {
+    emit("update:modelValue", props.multiple ? value.map((item) => item.id) : value?.id || "");
+}
 
 function memberName(member) {
     if (!member) return "";
@@ -82,4 +95,10 @@ async function loadMembers({ page, limit, search }) {
         has_more: users.length > limit,
     };
 }
+
+watch(
+    () => (props.multiple ? props.modelValue : []),
+    (ids) => userStore.ensureUsers(ids || []),
+    { immediate: true },
+);
 </script>

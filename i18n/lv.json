@@ -2820,6 +2820,22 @@
     "translation": "Automatizācijas īpašniekam jābūt kanāla dalībniekam."
   },
   {
+    "id": "automation.no_receivers",
+    "translation": "Izvēlieties, kas saņems tiešo ziņu: personas lauku, cilvēkus vai abus."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Izvēlieties šīs tabulas personas lauku."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "Kāds no izvēlētajiem cilvēkiem vairs nav aktīvs. Noņemiet to un saglabājiet vēlreiz."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Izvēlieties ne vairāk kā 50 cilvēkus."
+  },
+  {
     "id": "automation.field_hidden",
     "translation": "Lauks, ko izmanto palaidējs, nosacījums vai ziņa, automatizācijas īpašniekam ir paslēpts."
   },

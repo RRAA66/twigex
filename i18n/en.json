@@ -2880,6 +2880,22 @@
     "translation": "The automation's owner must be a member of the channel."
   },
   {
+    "id": "automation.no_receivers",
+    "translation": "Choose who gets the direct message: a person field, people, or both."
+  },
+  {
+    "id": "automation.invalid_person_field",
+    "translation": "Choose a person field of this table."
+  },
+  {
+    "id": "automation.invalid_receiver",
+    "translation": "One of the chosen people is no longer active. Remove them and save again."
+  },
+  {
+    "id": "automation.too_many_receivers",
+    "translation": "Choose at most 50 people."
+  },
+  {
     "id": "automation.field_hidden",
     "translation": "A field the trigger, a condition or the message uses is hidden from the automation's owner."
   },

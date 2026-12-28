@@ -48,8 +48,14 @@ func newAutomationSceneOf(t *testing.T, withRollups bool) *automationScene {
 		t.Fatal(err)
 	}
 
+	preferences, err := sqlstore.NewPreferencesRepository(s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	s.a.Store.Channels = channels
 	s.a.Store.Posts = posts
+	s.a.Store.Preferences = preferences
 	s.a.Store.Automations = sqlstore.NewAutomationRepository(s.db)
 	s.a.ConfigStore.Config.ServerSettings.DefaultLocale = model.NewString("en")
 	s.a.ConfigStore.Config.ServerSettings.AllowUserLanguageOverride = model.NewBool(false)

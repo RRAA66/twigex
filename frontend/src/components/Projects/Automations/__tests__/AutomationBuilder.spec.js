@@ -7,6 +7,8 @@ import { createPinia, setActivePinia } from "pinia";
 import automationService from "@/services/automationService";
 import workspaceService from "@/services/workspaceService";
 import AutomationBuilder from "@/components/Projects/Automations/AutomationBuilder.vue";
+import BaseSelect from "@/components/BaseSelect.vue";
+import FormPersonPicker from "@/components/Projects/Form/FormPersonPicker.vue";
 
 vi.mock("@/services/automationService", () => ({
     default: {
@@ -31,6 +33,7 @@ const tables = [
         headers: [
             { name: "name", title: "Name" },
             { name: "f_customer", title: "Customer", linked_id: "j1", parent_table_id: "t2" },
+            { name: "assignee", display_name: "Assignee", header_usage: "assignee" },
         ],
     },
 ];
@@ -162,6 +165,39 @@ describe("AutomationBuilder", () => {
             field: "f_customer",
             to: ["c7", "c9"],
         });
+        wrapper.unmount();
+    });
+
+    it("sends a direct message to a person field and picked people, keeping the message", async () => {
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        const select = (label) =>
+            wrapper.findAllComponents(BaseSelect).find((c) => c.props("label") === label);
+
+        select("Action").vm.$emit("update:modelValue", "chat.dm");
+        await flushPromises();
+
+        expect(select("Person field on the row").props("options")).toEqual([
+            { value: "", label: "None" },
+            { value: "assignee", label: "Assignee" },
+        ]);
+
+        select("Person field on the row").vm.$emit("update:modelValue", "assignee");
+        wrapper.findComponent(FormPersonPicker).vm.$emit("update:modelValue", ["u9"]);
+        automationService.check.mockResolvedValue({ data: { warnings: [] } });
+        automationService.save.mockResolvedValue({ data: automation() });
+        automationService.setState.mockResolvedValue({ data: automation({ state: "on" }) });
+        await turnOnButton(wrapper).trigger("click");
+        await flushPromises();
+
+        expect(automationService.save.mock.calls[0][1].actions).toEqual([
+            {
+                type: "chat.dm",
+                config: { person_field: "assignee", user_ids: ["u9"], template: "{{f:name}}" },
+            },
+        ]);
         wrapper.unmount();
     });
 });

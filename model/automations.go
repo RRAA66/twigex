@@ -18,7 +18,8 @@ const (
 	AutomationTriggerRowCreated   = "row.created"
 	AutomationTriggerFieldChanged = "row.field_changed"
 
-	AutomationActionChatPost = "chat.post"
+	AutomationActionChatPost      = "chat.post"
+	AutomationActionDirectMessage = "chat.dm"
 
 	AutomationEventRowCreated = "row_created"
 	AutomationEventRowUpdated = "row_updated"
@@ -72,6 +73,10 @@ const (
 	// runs of an event beyond it are skipped, so a flood of saves cannot
 	// grow the queue without end.
 	AutomationMaxQueued = 1000
+
+	// AutomationMaxReceivers is how many people one direct message action
+	// may name besides those of its person field.
+	AutomationMaxReceivers = 50
 )
 
 type Automation struct {
@@ -137,6 +142,14 @@ type AutomationChatPost struct {
 	Template  string `json:"template"`
 }
 
+// AutomationDirectMessage is the config of the direct message action: it
+// goes to the people of a person field of the row, and to fixed people.
+type AutomationDirectMessage struct {
+	PersonField string   `json:"person_field"`
+	UserIDs     []string `json:"user_ids"`
+	Template    string   `json:"template"`
+}
+
 type AutomationList struct {
 	Items []Automation `json:"items"`
 	Total int          `json:"total"`
@@ -174,6 +187,18 @@ type AutomationStep struct {
 	// its history is hidden by them even after the automation changed.
 	TableID string   `json:"table_id,omitempty"`
 	Fields  []string `json:"fields,omitempty"`
+
+	Receivers []AutomationReceiver `json:"receivers,omitempty"`
+}
+
+// AutomationReceiver is how a step's message to one person went.
+type AutomationReceiver struct {
+	UserID    string `json:"user_id"`
+	Name      string `json:"name,omitempty"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	PostID    string `json:"post_id,omitempty"`
+	ChannelID string `json:"channel_id,omitempty"`
 }
 
 type AutomationRun struct {
