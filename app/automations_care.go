@@ -31,7 +31,7 @@ func (a *App) recordAutomation(ctx context.Context, auto *model.Automation, acti
 	}
 
 	if err := a.Store.Automations.AddActivity(ctx, auto.WorkspaceID, auto.ID, action, by, details); err != nil {
-		tlog.Errorw("Failed to log an automation change", "automation_id", auto.ID, "action", action, "error", err)
+		tlog.Warnw("Failed to log an automation change", "automation_id", auto.ID, "action", action, "error", err)
 	}
 }
 
@@ -99,7 +99,7 @@ func (a *App) alertAutomation(ctx context.Context, auto *model.Automation, kind,
 
 		m, err := a.Store.Notifications.Create(sender, user.ID, model.AppProjects, model.NOTIFICATION_AUTOMATION_ALERT, auto.WorkspaceID, data)
 		if err != nil {
-			tlog.Errorw("Failed to create an automation alert", "automation_id", auto.ID, "user_id", user.ID, "error", err)
+			tlog.Warnw("Failed to create an automation alert", "automation_id", auto.ID, "user_id", user.ID, "error", err)
 			continue
 		}
 
@@ -110,7 +110,7 @@ func (a *App) alertAutomation(ctx context.Context, auto *model.Automation, kind,
 		}
 
 		if err := a.sendPushNotifications(user, event); err != nil {
-			tlog.Errorw("Failed to send an automation alert", "automation_id", auto.ID, "user_id", user.ID, "error", err)
+			tlog.Warnw("Failed to send an automation alert", "automation_id", auto.ID, "user_id", user.ID, "error", err)
 		}
 	}
 }
@@ -120,7 +120,7 @@ func (a *App) alertAutomation(ctx context.Context, auto *model.Automation, kind,
 func (a *App) automationManagers(workspaceID string) []model.User {
 	members, err := a.Store.Workspace.GetMembers(workspaceID)
 	if err != nil {
-		tlog.Errorw("Failed to list workspace members for an automation alert", "workspace_id", workspaceID, "error", err)
+		tlog.Warnw("Failed to list workspace members for an automation alert", "workspace_id", workspaceID, "error", err)
 		return nil
 	}
 
@@ -131,7 +131,7 @@ func (a *App) automationManagers(workspaceID string) []model.User {
 
 	users, err := a.Store.User.GetByIDs(ids)
 	if err != nil {
-		tlog.Errorw("Failed to load workspace members for an automation alert", "workspace_id", workspaceID, "error", err)
+		tlog.Warnw("Failed to load workspace members for an automation alert", "workspace_id", workspaceID, "error", err)
 		return nil
 	}
 

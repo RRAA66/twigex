@@ -820,7 +820,7 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 	}
 
 	if err := a.Store.Automations.AddRun(ctx, run); err != nil {
-		tlog.Errorw("Failed to record an automation test", "automation_id", saved.ID, "error", err)
+		tlog.Warnw("Failed to record an automation test", "automation_id", saved.ID, "error", err)
 	}
 
 	result.Sent = true
