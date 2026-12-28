@@ -2784,6 +2784,10 @@
     "translation": "Automatizācijas īpašnieks vairs nepastāv."
   },
   {
+    "id": "automation.owner_cannot_run",
+    "translation": "Automatizācijas īpašnieks ir deaktivizēts vai vairs nedrīkst pārvaldīt automatizācijas. Pārņemiet to, lai to ieslēgtu."
+  },
+  {
     "id": "automation.invalid_name",
     "translation": "Norādiet automatizācijas nosaukumu līdz 255 rakstzīmēm."
   },

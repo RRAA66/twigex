@@ -227,6 +227,10 @@ func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state str
 			return nil, model.NewAppError("automation.owner_gone", http.StatusBadRequest)
 		}
 
+		if owner.DeactivatedAt != 0 || a.canManageAutomations(*owner, workspaceID) != nil {
+			return nil, model.NewAppError("automation.owner_cannot_run", http.StatusBadRequest)
+		}
+
 		if appErr := a.validateAutomation(ctx, found, *owner); appErr != nil {
 			return nil, appErr
 		}

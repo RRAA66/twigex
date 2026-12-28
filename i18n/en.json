@@ -2844,6 +2844,10 @@
     "translation": "The automation's owner no longer exists."
   },
   {
+    "id": "automation.owner_cannot_run",
+    "translation": "The automation's owner is deactivated or may no longer manage automations. Take it over to turn it on."
+  },
+  {
     "id": "automation.invalid_name",
     "translation": "Give the automation a name of up to 255 characters."
   },

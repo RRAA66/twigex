@@ -2784,6 +2784,10 @@
     "translation": "Właściciel automatyzacji już nie istnieje."
   },
   {
+    "id": "automation.owner_cannot_run",
+    "translation": "Właściciel automatyzacji jest dezaktywowany lub nie może już zarządzać automatyzacjami. Przejmij ją, aby ją włączyć."
+  },
+  {
     "id": "automation.invalid_name",
     "translation": "Nadaj automatyzacji nazwę o długości do 255 znaków."
   },

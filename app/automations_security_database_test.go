@@ -566,3 +566,81 @@ func TestARunsActionsSaveAsTheRunOneLevelDeeper(t *testing.T) {
 		t.Errorf("the actions saved as %+v, want run %s at depth 2", seen.seen, run.ID)
 	}
 }
+
+func (s *automationScene) deactivate(user model.User) {
+	s.t.Helper()
+
+	if _, err := s.db.Exec(`UPDATE users SET deactivated_at = ? WHERE id = ?`, time.Now().UnixMilli(), user.ID); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// runOnce dispatches an event of the first line and does its run.
+func (s *automationScene) runOnce(auto *model.Automation) model.AutomationRun {
+	s.t.Helper()
+	ctx := context.Background()
+
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		s.t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || run == nil {
+		s.t.Fatalf("claim the run: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+
+	return s.runs(auto.ID)[0]
+}
+
+func TestAnAutomationOfADeactivatedOwnerCannotBeTurnedOn(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.grantClerk(model.PermissionManageAutomations)
+
+	post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: "{{f:name}}"})
+	saved, appErr := s.a.SaveAutomation(ctx, s.ws, model.Automation{
+		Name: "x", ScopeID: s.lines, TriggerType: model.AutomationTriggerRowCreated,
+		Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
+	}, s.clerk)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	s.deactivate(s.clerk)
+	if _, appErr := s.a.SetAutomationState(ctx, s.ws, saved.ID, model.AutomationStateOn, s.boss); appErr == nil || appErr.ID != "automation.owner_cannot_run" {
+		t.Errorf("turning on: %v, want automation.owner_cannot_run", appErr)
+	}
+}
+
+func TestARunStopsWhenItsOwnerWasDeactivatedOrLeftTheChannel(t *testing.T) {
+	cases := map[string]struct {
+		change func(s *automationScene)
+		reason string
+	}{
+		"deactivated": {func(s *automationScene) { s.deactivate(s.boss) }, "owner_lost_access"},
+		"left the channel": {func(s *automationScene) {
+			if _, err := s.db.Exec(`DELETE FROM channel_members WHERE channel_id = ? AND user_id = ?`, s.channel, s.boss.ID); err != nil {
+				t.Fatal(err)
+			}
+		}, "not_channel_member"},
+	}
+
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newAutomationScene(t)
+			auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+			c.change(s)
+
+			got := s.runOnce(auto)
+			if got.Status != model.AutomationRunFailed || got.Error != c.reason {
+				t.Errorf("run %s (%s), want failed with %s", got.Status, got.Error, c.reason)
+			}
+
+			if n := s.posts(); n != 0 {
+				t.Errorf("%d posts, want none", n)
+			}
+		})
+	}
+}
