@@ -5401,7 +5401,7 @@ func (a *App) DeleteWorkspaceTableSingleField(ctx context.Context, workspaceID s
 		return false, model.NewAppError("workspace.single_field_delete_failed", http.StatusInternalServerError)
 	}
 
-	ok, err := a.Store.Workspace.DeleteTableSingleField(workspaceID, tableID, fieldID, linkedTableID, linkedTableName)
+	ok, err := a.Store.Workspace.DeleteTableSingleField(dbCtx, workspaceID, tableID, fieldID, linkedTableID, linkedTableName)
 	if err != nil {
 		tlog.Errorw("Failed to delete single select field",
 			"workspace_id", workspaceID,

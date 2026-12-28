@@ -4,6 +4,7 @@
 package sqlstore
 
 import (
+	"context"
 	"testing"
 )
 
@@ -31,7 +32,7 @@ func TestDeleteTableSingleFieldClearsTheOptionFromTheTasksThatHeldIt(t *testing.
 
 	w := &workspaceRepository{Db: testDB}
 
-	ok, err := w.DeleteTableSingleField("ws", "t-tasks", "o1", "t-status", "zz_opt_status")
+	ok, err := w.DeleteTableSingleField(context.Background(), "ws", "t-tasks", "o1", "t-status", "zz_opt_status")
 	if err != nil || !ok {
 		t.Fatalf("DeleteTableSingleField = %v, %v", ok, err)
 	}

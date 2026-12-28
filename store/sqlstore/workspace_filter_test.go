@@ -400,7 +400,7 @@ func TestATopLevelTaskIsStoredWithoutAParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, task := range []struct{ id, parent string }{{"new-top", ""}, {"new-self", "new-self"}, {"new-sub", "t1"}} {
-		if err := w.InsertTaskTx(tx, filterTaskTable, task.id, task.id, "u1", task.parent, 100); err != nil {
+		if err := w.InsertTaskTx(context.Background(), tx, filterTaskTable, task.id, task.id, "u1", task.parent, 100); err != nil {
 			t.Fatal(err)
 		}
 	}
