@@ -1331,3 +1331,26 @@ func TestSubmitFormLeavesTheFieldsTheTableRulesFillToThem(t *testing.T) {
 		t.Errorf("fields %+v, want the number read-only", form.Fields)
 	}
 }
+
+// A link to rows of a table the submitter does not see is not taken from
+// them, as an app does not take it: the row links to nothing they named, and
+// an id they guessed is neither checked nor stored.
+func TestSubmitFormDropsALinkToATableTheSubmitterCannotRead(t *testing.T) {
+	a, ws, _ := submitApp(
+		formTextField("name", true),
+		model.WorkspaceFormField{HeaderName: "customers", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true, Required: true},
+	)
+	a.WorkspaceRoles = formRoles{hiddenTable: tbl2}
+
+	_, appErr := submit(a, submitter,
+		model.FormValue{Name: "name", Value: "Order"},
+		model.FormValue{Name: "customers", Value: "row-1"},
+	)
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v", appErr)
+	}
+
+	if len(ws.created) != 1 || len(ws.created[0].Links["customers"]) != 0 {
+		t.Errorf("created %+v, want one row that links to no customer", ws.created)
+	}
+}
