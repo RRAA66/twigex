@@ -43,6 +43,10 @@ type errAutomationSkip struct{ reason string }
 
 func (e errAutomationSkip) Error() string { return e.reason }
 
+// errAutomationRunLost ends a run's work at once: another server queued it
+// again and holds it now.
+var errAutomationRunLost = errors.New("the run was queued again")
+
 // errAutomationStop ends a run as failed without a retry, as no later
 // attempt could go through. Turning its automation off is left to the
 // health check, which must find the fault twice.
@@ -379,6 +383,10 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 		err = a.runAutomationActions(ctx, auto, run)
 	}
 
+	if errors.Is(err, errAutomationRunLost) {
+		return
+	}
+
 	// Only a run that failed and was retried by hand has finished before;
 	// it gets the one attempt it was retried for.
 	retried := run.FinishedAt != 0
@@ -419,10 +427,22 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	}
 }
 
-func (a *App) saveAutomationRun(ctx context.Context, run *model.AutomationRun) {
-	if err := a.Store.Automations.SaveRun(ctx, run); err != nil {
-		tlog.Errorw("Failed to save an automation run", "run_id", run.ID, "error", err)
+// saveAutomationRun saves a run and, while it runs, renews its claim, so
+// it is not queued again under its worker. It answers whether the worker
+// still holds the run.
+func (a *App) saveAutomationRun(ctx context.Context, run *model.AutomationRun) bool {
+	lease := run.StartedAt
+	if run.Status == model.AutomationRunRunning {
+		run.StartedAt = max(time.Now().Unix(), lease+1)
 	}
+
+	held, err := a.Store.Automations.SaveRun(ctx, run, lease)
+	if err != nil || !held {
+		run.StartedAt = lease
+		tlog.Warnw("Failed to save an automation run its worker no longer holds", "run_id", run.ID, "held", held, "error", err)
+	}
+
+	return err == nil && held
 }
 
 func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, run *model.AutomationRun) error {
@@ -445,6 +465,10 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 		}
 
 		if err := a.takeAutomationAction(ctx, auto, *owner, action, run, &run.Steps[i]); err != nil {
+			if errors.Is(err, errAutomationRunLost) {
+				return err
+			}
+
 			run.Steps[i].Status, run.Steps[i].Error = model.AutomationRunFailed, err.Error()
 			if errors.As(err, new(errAutomationSkip)) {
 				run.Steps[i].Status = model.AutomationRunSkipped
@@ -453,7 +477,9 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 			return err
 		}
 
-		a.saveAutomationRun(ctx, run)
+		if !a.saveAutomationRun(ctx, run) {
+			return errAutomationRunLost
+		}
 	}
 
 	return nil
@@ -464,6 +490,10 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 // the action is skipped.
 func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, owner model.User, action model.AutomationAction,
 	run *model.AutomationRun, step *model.AutomationStep) error {
+	if done, err := a.postedBefore(ctx, step); err != nil || done {
+		return err
+	}
+
 	deliveries, err := a.prepareAutomationAction(ctx, auto, owner, action, run.RowIDs)
 	if err != nil {
 		return err
@@ -477,7 +507,12 @@ func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, 
 		return errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
 	}
 
-	created, err := a.sendAutomationMessage(ctx, owner, d.channel, d.message)
+	step.Status, step.PostID = model.AutomationRunRunning, cmp.Or(step.PostID, model.NewID())
+	if !a.saveAutomationRun(ctx, run) {
+		return errAutomationRunLost
+	}
+
+	created, err := a.sendAutomationMessage(ctx, owner, d.channel, d.message, step.PostID)
 	if err != nil {
 		return err
 	}
@@ -490,10 +525,29 @@ func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, 
 	return nil
 }
 
+// postedBefore marks a step done whose post was made by an earlier attempt
+// that stopped before it could record it; the post's id is kept before it
+// is made.
+func (a *App) postedBefore(ctx context.Context, step *model.AutomationStep) (bool, error) {
+	if step.PostID == "" {
+		return false, nil
+	}
+
+	posts, err := a.Store.Posts.GetByIDs(ctx, []string{step.PostID})
+	if err != nil || len(posts) == 0 {
+		return false, err
+	}
+
+	step.Status, step.Error, step.Output, step.ChannelID = model.AutomationRunDone, "", posts[0].Message, posts[0].ChannelID
+	step.DoneAt = time.Now().Unix()
+
+	return true, nil
+}
+
 // sendAutomationMessage posts a run's message; a refusal no later attempt
 // could get past stops the run.
-func (a *App) sendAutomationMessage(ctx context.Context, owner model.User, channel *model.Channel, message string) (*model.Post, error) {
-	created, appErr := a.CreateAutomationPost(ctx, owner, channel, message)
+func (a *App) sendAutomationMessage(ctx context.Context, owner model.User, channel *model.Channel, message, postID string) (*model.Post, error) {
+	created, appErr := a.CreateAutomationPost(ctx, owner, channel, message, postID)
 	if appErr != nil {
 		if appErr.Status < http.StatusInternalServerError {
 			return nil, errAutomationStop{appErr.ID}
@@ -628,14 +682,14 @@ func (a *App) rollupsLimitedFor(ctx context.Context, access interfaces.Workspace
 
 // CreateAutomationPost posts an automation's message to a channel as its
 // owner, marked as an automation's.
-func (a *App) CreateAutomationPost(ctx context.Context, owner model.User, channel *model.Channel, message string) (*model.Post, *model.AppError) {
+func (a *App) CreateAutomationPost(ctx context.Context, owner model.User, channel *model.Channel, message, postID string) (*model.Post, *model.AppError) {
 	if utf8.RuneCountInString(message) > model.MaxPostMessageRunes {
 		message = string([]rune(message)[:model.MaxPostMessageRunes])
 	}
 
 	now := time.Now().UnixMilli()
 	post, err := a.Store.Posts.Create(model.Post{
-		ID:        model.NewID(),
+		ID:        postID,
 		UserID:    owner.ID,
 		ChannelID: channel.ID,
 		Message:   message,

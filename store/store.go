@@ -909,7 +909,7 @@ type AutomationStore interface {
 	FinishEvent(ctx context.Context, id string, runs []model.AutomationRun) error
 	GetEvent(ctx context.Context, id string) (*model.AutomationEvent, error)
 	ClaimRun(ctx context.Context, now int64) (*model.AutomationRun, error)
-	SaveRun(ctx context.Context, run *model.AutomationRun) error
+	SaveRun(ctx context.Context, run *model.AutomationRun, lease int64) (bool, error)
 	AddRun(ctx context.Context, run model.AutomationRun) error
 	GetRun(ctx context.Context, id string) (*model.AutomationRun, error)
 	ListRuns(ctx context.Context, automationID, status string, offset, limit int) (*model.AutomationRunList, error)

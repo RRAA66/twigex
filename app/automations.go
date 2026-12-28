@@ -804,7 +804,7 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 	}
 
 	message := i18n.T(a.emailLocale(user.ID), "automation.test_prefix") + " " + post.message
-	created, appErr := a.CreateAutomationPost(ctx, user, post.channel, message)
+	created, appErr := a.CreateAutomationPost(ctx, user, post.channel, message, model.NewID())
 	if appErr != nil {
 		return nil, appErr
 	}

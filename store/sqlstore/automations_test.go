@@ -477,3 +477,41 @@ func TestCleanupKeepsTheNewestThousandDoneRunsOfAnAutomationAndItsFailedOnes(t *
 		t.Errorf("%d of the newest kept run, the failed run and another automation's run, want 3", n)
 	}
 }
+
+func TestARunQueuedAgainIsNotSavedByTheWorkerThatLostIt(t *testing.T) {
+	_, r := setupAutomations(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	mustExec(t, `INSERT INTO workspace_automation_runs (id, automation_id, workspace_id, automation_version, event_id, row_id, status, next_at, created_at)
+		VALUES ('run-1', 'a', 'ws', 1, 'e', 'r', ?, ?, ?)`, model.AutomationRunQueued, now, now)
+
+	first, err := r.ClaimRun(ctx, now)
+	if err != nil || first == nil {
+		t.Fatalf("claim: %+v %v", first, err)
+	}
+
+	mustExec(t, `UPDATE workspace_automation_runs SET started_at = started_at - 600 WHERE id = 'run-1'`)
+	lease := first.StartedAt - 600
+	if err := r.Requeue(ctx, now-300); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := r.ClaimRun(ctx, now)
+	if err != nil || second == nil {
+		t.Fatalf("claim again: %+v %v", second, err)
+	}
+
+	first.Status, first.StartedAt = model.AutomationRunDone, lease
+	if held, err := r.SaveRun(ctx, first, lease); err != nil || held {
+		t.Errorf("the first worker's save: held %v, %v; want refused", held, err)
+	}
+
+	second.Status = model.AutomationRunDone
+	if held, err := r.SaveRun(ctx, second, second.StartedAt); err != nil || !held {
+		t.Errorf("the second worker's save: held %v, %v; want saved", held, err)
+	}
+
+	if got, _ := r.GetRun(ctx, "run-1"); got == nil || got.Status != model.AutomationRunDone || got.Attempt != 2 {
+		t.Errorf("run %+v, want done on the second attempt", got)
+	}
+}

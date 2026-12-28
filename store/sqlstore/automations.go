@@ -519,17 +519,31 @@ func (r *automationRepository) ClaimRun(ctx context.Context, now int64) (*model.
 	return run, tx.Commit()
 }
 
-func (r *automationRepository) SaveRun(ctx context.Context, run *model.AutomationRun) error {
+// SaveRun saves a run its worker claimed, which still runs since lease, and
+// answers whether it did. A run another server queued again and claimed
+// since then is left as that server has it.
+func (r *automationRepository) SaveRun(ctx context.Context, run *model.AutomationRun, lease int64) (bool, error) {
 	steps, err := json.Marshal(run.Steps)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	_, err = r.Db.ExecContext(ctx, `UPDATE workspace_automation_runs SET status = ?, attempt = ?, next_at = ?, steps = ?,
-		error = ?, finished_at = ? WHERE id = ?`,
-		run.Status, run.Attempt, run.NextAt, steps, run.Error, run.FinishedAt, run.ID)
+	res, err := r.Db.ExecContext(ctx, `UPDATE workspace_automation_runs SET status = ?, attempt = ?, next_at = ?, steps = ?,
+		error = ?, finished_at = ?, started_at = ? WHERE id = ? AND status = ? AND started_at = ?`,
+		run.Status, run.Attempt, run.NextAt, steps, run.Error, run.FinishedAt, run.StartedAt, run.ID, model.AutomationRunRunning, lease)
+	if err != nil {
+		return false, err
+	}
 
-	return err
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return n > 0, err
+	}
+
+	var n int
+	err = r.Db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_automation_runs WHERE id = ? AND status = ? AND attempt = ? AND started_at = ?`,
+		run.ID, run.Status, run.Attempt, run.StartedAt).Scan(&n)
+
+	return n > 0, err
 }
 
 // RetryRun queues a failed run of an automation now, for one attempt

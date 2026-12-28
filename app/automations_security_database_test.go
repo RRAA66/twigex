@@ -384,3 +384,103 @@ func TestAManagerNeitherSeesNorChangesAutomationsOfATableHiddenFromThem(t *testi
 		t.Errorf("the boss's list %+v %v, want the automation", list, appErr)
 	}
 }
+
+// stealingChannels lets another server queue the run again and claim it
+// while the first worker reads the channel's members, as when that worker
+// stalls past the claim's five minutes.
+type stealingChannels struct {
+	store.ChannelStore
+	steal func()
+}
+
+func (c stealingChannels) GetMembers(channelID string) ([]model.ChannelMember, error) {
+	c.steal()
+	return c.ChannelStore.GetMembers(channelID)
+}
+
+func TestARunQueuedAgainUnderItsWorkerPostsOnce(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || first == nil {
+		t.Fatalf("claim the run: %v %v", first, err)
+	}
+
+	var second *model.AutomationRun
+	channels := s.a.Store.Channels
+	s.a.Store.Channels = stealingChannels{ChannelStore: channels, steal: func() {
+		if second != nil {
+			return
+		}
+
+		if _, err := s.db.Exec(`UPDATE workspace_automation_runs SET started_at = started_at - 600 WHERE id = ?`, first.ID); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := s.a.Store.Automations.Requeue(ctx, time.Now().Add(-automationStale).Unix()); err != nil {
+			t.Fatal(err)
+		}
+
+		if second, err = s.a.Store.Automations.ClaimRun(ctx, 1<<62); err != nil || second == nil {
+			t.Fatalf("claim the run again: %v %v", second, err)
+		}
+	}}
+
+	first.StartedAt -= 600
+	s.a.executeAutomationRun(ctx, first)
+	if n := s.posts(); n != 0 {
+		t.Fatalf("%d posts by the worker that lost the run, want none", n)
+	}
+
+	s.a.executeAutomationRun(ctx, second)
+	if n := s.posts(); n != 1 {
+		t.Errorf("%d posts, want one", n)
+	}
+
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunDone {
+		t.Errorf("run %s (%s), want done by the server that holds it", got.Status, got.Error)
+	}
+}
+
+func TestARunThatPostedBeforeItStoppedIsNotPostedAgain(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	channel, err := s.a.Store.Channels.Get(s.channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	postID := model.NewID()
+	if _, appErr := s.a.CreateAutomationPost(ctx, s.boss, channel, "Line 1.1", postID); appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	steps, _ := json.Marshal([]model.AutomationStep{{Type: model.AutomationActionChatPost, Status: model.AutomationRunRunning, PostID: postID}})
+	if _, err := s.db.Exec(`UPDATE workspace_automation_runs SET steps = ? WHERE automation_id = ?`, steps, auto.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || run == nil {
+		t.Fatalf("claim the run: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+	if n := s.posts(); n != 1 {
+		t.Errorf("%d posts, want only the one made before the stop", n)
+	}
+
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunDone || got.Steps[0].PostID != postID {
+		t.Errorf("run %s with steps %+v, want done with the post made before", got.Status, got.Steps)
+	}
+}
