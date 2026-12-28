@@ -14,14 +14,57 @@ const items = [
 ];
 
 vi.mock("@/services/automationService", () => ({
-    default: { list: () => Promise.resolve({ data: { items, total: items.length } }) },
+    default: {
+        list: () => Promise.resolve({ data: { items, total: items.length } }),
+        get: (ws, id) => Promise.resolve({ data: { ...items[0], id, channel_type: "O" } }),
+    },
 }));
 
 vi.mock("@/services/workspaceService", () => ({
     default: { getWorkspaceTables: () => Promise.resolve({ data: [] }) },
 }));
 
+function mountPanel() {
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [{ path: "/:pathMatch(.*)*", component: { template: "<div/>" } }],
+    });
+
+    return mount(AutomationsPanel, {
+        props: { workspaceId: "w1" },
+        global: {
+            plugins: [createPinia(), router],
+            stubs: {
+                AutomationBuilder: {
+                    name: "AutomationBuilder",
+                    props: ["automation"],
+                    template: "<div/>",
+                },
+            },
+        },
+    });
+}
+
 describe("AutomationsPanel", () => {
+    it("opens an automation as the server gives it, with its channel's type", async () => {
+        const wrapper = mountPanel();
+
+        await flushPromises();
+        await wrapper
+            .findAll("tbody button")
+            .find((b) => b.text() === "Quiet")
+            .trigger("click");
+        await flushPromises();
+
+        expect(
+            wrapper.findComponent({ name: "AutomationBuilder" }).props("automation"),
+        ).toMatchObject({
+            id: "a1",
+            channel_type: "O",
+        });
+        wrapper.unmount();
+    });
+
     it("shows a day's runs, failures and skips in one column, the failures in red", async () => {
         const router = createRouter({
             history: createMemoryHistory(),

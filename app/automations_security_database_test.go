@@ -276,6 +276,32 @@ func TestARunToAChannelThatBecamePublicShowsNoFields(t *testing.T) {
 	}
 }
 
+func TestAnAutomationGivesTheTypeOfItsChannelForTheLinkOnlyHint(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{link}}")
+
+	got, appErr := s.a.GetAutomation(ctx, s.ws, auto.ID, s.boss)
+	if appErr != nil {
+		t.Fatalf("private channel: %v", appErr)
+	}
+
+	if got.ChannelType != model.ChannelTypePrivate {
+		t.Errorf("private channel: type %q, want %q", got.ChannelType, model.ChannelTypePrivate)
+	}
+
+	s.makePublic()
+
+	got, appErr = s.a.GetAutomation(ctx, s.ws, auto.ID, s.boss)
+	if appErr != nil {
+		t.Fatalf("public channel: %v", appErr)
+	}
+
+	if got.ChannelType != model.ChannelTypePublic {
+		t.Errorf("public channel: type %q, want %q", got.ChannelType, model.ChannelTypePublic)
+	}
+}
+
 func TestARollupWorkedOutOverRowsAMemberCannotSeeBlocksThem(t *testing.T) {
 	s := newAutomationSceneOf(t, true)
 	auto := &model.Automation{Name: "Orders", WorkspaceID: s.ws, ScopeType: model.AutomationScopeTable, ScopeID: s.orders}

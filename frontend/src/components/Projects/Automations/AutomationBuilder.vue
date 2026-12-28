@@ -914,7 +914,7 @@ onMounted(async () => {
     const picked = channelResults.value.find((ch) => ch.id === action.value.channel_id);
 
     channelQuery.value = picked?.name || "";
-    channelType.value = picked?.type || "";
+    channelType.value = picked?.type || props.automation.channel_type || "";
 });
 
 onBeforeUnmount(() => {

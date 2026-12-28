@@ -203,7 +203,34 @@ func (a *App) loadAutomationWarned(ctx context.Context, workspaceID, id string, 
 		found.OwnerName = strings.TrimSpace(owner.Name + " " + owner.LastName)
 	}
 
+	found.ChannelType = a.automationChannelType(found)
+
 	return found, nil
+}
+
+// automationChannelType gives the type of the channel the automation posts
+// to, so the builder can say a public channel takes links only even when
+// that channel is not among the few it lists.
+func (a *App) automationChannelType(auto *model.Automation) string {
+	for _, action := range auto.Actions {
+		if action.Type != model.AutomationActionChatPost {
+			continue
+		}
+
+		var cfg model.AutomationChatPost
+		if json.Unmarshal(action.Config, &cfg) != nil || cfg.ChannelID == "" {
+			return ""
+		}
+
+		channel, err := a.Store.Channels.Get(cfg.ChannelID)
+		if err != nil || channel == nil {
+			return ""
+		}
+
+		return channel.Type
+	}
+
+	return ""
 }
 
 // SetAutomationState turns an automation on or pauses it.
