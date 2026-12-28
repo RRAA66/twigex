@@ -345,9 +345,20 @@ func (a *App) automationConditions(ctx context.Context, auto *model.Automation, 
 	return met, nil
 }
 
-func (a *App) automationLimits() (ratelimit.Limiter, ratelimit.Limiter) {
-	return ratelimit.New(a.Store.Auth, "automation_run", 60, time.Minute),
-		ratelimit.New(a.Store.Auth, "automation_workspace", 600, time.Minute)
+// allowAutomation counts a post of the automation toward its own and its
+// workspace's rate limits and answers whether it may go. When the limits
+// cannot be counted it may not.
+func (a *App) allowAutomation(auto *model.Automation) bool {
+	ok, err := ratelimit.New(a.Store.Auth, "automation_run", 60, time.Minute).Allow(auto.ID)
+	if err == nil && ok {
+		ok, err = ratelimit.New(a.Store.Auth, "automation_workspace", 600, time.Minute).Allow(auto.WorkspaceID)
+	}
+
+	if err != nil {
+		tlog.Warnw("Failed to count an automation toward its rate limits", "automation_id", auto.ID, "error", err)
+	}
+
+	return err == nil && ok
 }
 
 // executeAutomationRun does a run's actions in order, from the first one
@@ -355,19 +366,14 @@ func (a *App) automationLimits() (ratelimit.Limiter, ratelimit.Limiter) {
 func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun) {
 	auto, err := a.Store.Automations.Get(ctx, run.WorkspaceID, run.AutomationID)
 	if err == nil && auto != nil && auto.State == model.AutomationStateOn {
-		perAutomation, perWorkspace := a.automationLimits()
-		ok, limitErr := perAutomation.Allow(auto.ID)
-		if limitErr == nil && ok {
-			ok, limitErr = perWorkspace.Allow(auto.WorkspaceID)
-		}
-
-		if limitErr == nil && !ok && time.Since(time.Unix(run.CreatedAt, 0)) > automationWaitLimit {
+		limited := !a.allowAutomation(auto)
+		if limited && time.Since(time.Unix(run.CreatedAt, 0)) > automationWaitLimit {
 			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "it waited too long for the rate limit", time.Now().Unix()
 			a.saveAutomationRun(ctx, run)
 			return
 		}
 
-		if limitErr == nil && !ok {
+		if limited {
 			run.Status, run.Attempt, run.NextAt = model.AutomationRunQueued, run.Attempt-1, time.Now().Add(15*time.Second).Unix()
 			a.saveAutomationRun(ctx, run)
 			return

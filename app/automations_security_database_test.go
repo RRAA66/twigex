@@ -484,3 +484,52 @@ func TestARunThatPostedBeforeItStoppedIsNotPostedAgain(t *testing.T) {
 		t.Errorf("run %s with steps %+v, want done with the post made before", got.Status, got.Steps)
 	}
 }
+
+// downAuth cannot count, as when redis is down.
+type downAuth struct{ countingAuth }
+
+func (downAuth) Incr(string, time.Duration) (int64, error) { return 0, errors.New("redis is down") }
+
+func TestRateLimitsThatCannotBeCountedHoldRunsAndTests(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	s.a.Store.Auth = downAuth{}
+
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || run == nil {
+		t.Fatalf("claim the run: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunQueued || s.posts() != 0 {
+		t.Errorf("run %s with %d posts, want queued again and nothing posted", got.Status, s.posts())
+	}
+
+	_, appErr := s.a.TestAutomation(ctx, s.ws, model.AutomationTest{Automation: *auto, RowID: s.lineIDs[0]}, s.boss)
+	if appErr == nil || appErr.Status != http.StatusTooManyRequests {
+		t.Errorf("a test: %v, want 429", appErr)
+	}
+}
+
+func TestATesterIsLimitedToSomeTestsAMinute(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	s.a.Store.Auth = &sharedAuth{}
+
+	test := model.AutomationTest{Automation: *auto, RowID: s.lineIDs[0]}
+	for range automationTestsPerMinute {
+		if _, appErr := s.a.TestAutomation(ctx, s.ws, test, s.boss); appErr != nil {
+			t.Fatal(appErr)
+		}
+	}
+
+	if _, appErr := s.a.TestAutomation(ctx, s.ws, test, s.boss); appErr == nil || appErr.Status != http.StatusTooManyRequests {
+		t.Errorf("one test more: %v, want 429", appErr)
+	}
+}

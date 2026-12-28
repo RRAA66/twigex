@@ -15,11 +15,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/twigex/twigex/internal/i18n"
+	"github.com/twigex/twigex/internal/ratelimit"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/tlog"
 )
 
-const automationPageLimit = 100
+const (
+	automationPageLimit = 100
+	// automationTestsPerMinute caps a member's tests, each a full render and
+	// leak check of the channel.
+	automationTestsPerMinute = 30
+)
 
 func (a *App) canManageAutomations(user model.User, workspaceID string) *model.AppError {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionManageAutomations) {
@@ -713,6 +719,10 @@ func (a *App) TestAutomation(ctx context.Context, workspaceID string, in model.A
 		return nil, appErr
 	}
 
+	if ok, err := ratelimit.New(a.Store.Auth, "automation_test", automationTestsPerMinute, time.Minute).Allow(user.ID); err != nil || !ok {
+		return nil, model.NewAppError("automation.rate_limited", http.StatusTooManyRequests)
+	}
+
 	def := in.Automation
 	def.WorkspaceID = workspaceID
 	if in.Send && def.ID == "" {
@@ -793,13 +803,7 @@ func (a *App) sendAutomationTest(ctx context.Context, def *model.Automation, use
 		return nil, appErr
 	}
 
-	perAutomation, perWorkspace := a.automationLimits()
-	ok, err := perAutomation.Allow(saved.ID)
-	if err == nil && ok {
-		ok, err = perWorkspace.Allow(saved.WorkspaceID)
-	}
-
-	if err == nil && !ok {
+	if !a.allowAutomation(saved) {
 		return nil, model.NewAppError("automation.rate_limited", http.StatusTooManyRequests)
 	}
 
