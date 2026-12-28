@@ -392,8 +392,9 @@ func TestATableOfLinesWithNoSortChosenKeepsItsParentsLinesTogether(t *testing.T)
 // fields stored again.
 type setFieldsStore struct {
 	fakeReadAccessStore
-	rules     map[string]model.WorkspaceTableRules
-	refreshed [][]string
+	rules      map[string]model.WorkspaceTableRules
+	refreshed  [][]string
+	pageFilter model.SQLFilter
 }
 
 func (f *setFieldsStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
@@ -516,7 +517,10 @@ func TestAnAppShowsTheDateATableRuleSetsReadOnly(t *testing.T) {
 
 func (f *setFieldsStore) GetTableName(string) (string, error) { return "zz_plain", nil }
 
-func (f *setFieldsStore) GetTableRowsPage(_ context.Context, _ string, _ model.SQLFilter, _ []string, limit int) ([]map[string]interface{}, error) {
+func (f *setFieldsStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
+
+func (f *setFieldsStore) GetTableRowsPage(_ context.Context, _ string, filter model.SQLFilter, _ []string, limit int) ([]map[string]interface{}, error) {
+	f.pageFilter = filter
 	return []map[string]any{{"id": "r1", "name": "INV-1", "net": "2026-10-01"}, {"id": "r2", "name": "INV-2", "net": nil}}[:min(2, limit)], nil
 }
 
@@ -543,5 +547,33 @@ func TestASetFieldRuleIsPreviewedOnTheTablesRows(t *testing.T) {
 
 	if len(ws.refreshed) != 0 || len(ws.rules) != 0 {
 		t.Error("a preview saved something")
+	}
+}
+
+// The preview reads only rows the editor's row rule shows them, and names
+// none of them where the editor's role hides name.
+func TestASetFieldPreviewShowsOnlyWhatTheEditorSees(t *testing.T) {
+	ws := &setFieldsStore{rules: map[string]model.WorkspaceTableRules{}}
+	ws.fakeAccessWorkspaceStore = workspaceAdminAccess()
+	ws.tableOwner = map[string]string{"t-plain": "ws"}
+	a := readAccessApp(&ws.fakeReadAccessStore)
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = fixedRoles{rollupAccess{
+		scopes: []model.RowScope{{OwnerColumn: "created_by"}},
+		hidden: map[string]string{"name": model.FieldAccessHidden},
+	}}
+
+	got, appErr := a.PreviewSetField(context.Background(), "ws", "t-plain", dueRule(`IF([net] = "", "", [net] + 14)`), workspaceAdmin)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if ws.pageFilter.SQL == "" || len(ws.pageFilter.Args) != 1 || ws.pageFilter.Args[0] != workspaceAdmin.ID {
+		t.Errorf("read the rows with %+v, want the editor's own rows", ws.pageFilter)
+	}
+
+	want := []model.SetFieldPreview{{ID: "r1", Day: "2026-10-15"}, {ID: "r2"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("preview %+v, want %+v", got, want)
 	}
 }

@@ -454,7 +454,7 @@ func (a *App) PreviewSetField(ctx context.Context, workspaceID, tableID string, 
 		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
 	}
 
-	rows, err := a.Store.Workspace.GetTableRowsPage(ctx, name, model.SQLFilter{}, nil, setFieldPreviewRows)
+	rows, err := a.Store.Workspace.GetTableRowsPage(ctx, name, a.rowScope(user, workspaceID, tableID), nil, setFieldPreviewRows)
 	if err != nil {
 		tlog.Errorw("Failed to read a table's rows to preview a rule", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.table_rules_failed", http.StatusInternalServerError)
@@ -467,9 +467,14 @@ func (a *App) PreviewSetField(ctx context.Context, workspaceID, tableID string, 
 		}
 	}
 
+	nameHidden := a.restrictedFieldsFor(user, workspaceID, tableID)["name"] == model.FieldAccessHidden
 	previews := make([]model.SetFieldPreview, len(rows))
 	for i, set := range rules.SetFields(ctx, tableID, []model.TableSetField{rule}, rows) {
-		previews[i] = model.SetFieldPreview{ID: fmt.Sprint(rows[i]["id"]), Name: fmt.Sprint(cmp.Or(rows[i]["name"], any("")))}
+		previews[i] = model.SetFieldPreview{ID: fmt.Sprint(rows[i]["id"])}
+		if !nameHidden {
+			previews[i].Name = fmt.Sprint(cmp.Or(rows[i]["name"], any("")))
+		}
+
 		if day, ok := set[rule.Field].(string); ok {
 			previews[i].Day = day
 		}
