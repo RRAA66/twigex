@@ -138,12 +138,13 @@ func (r *automationRepository) List(ctx context.Context, workspaceID, tableID st
 		COALESCE((SELECT x.status FROM workspace_automation_runs x WHERE x.automation_id = a.id ORDER BY x.created_at DESC LIMIT 1), ''),
 		COALESCE((SELECT MAX(x.created_at) FROM workspace_automation_runs x WHERE x.automation_id = a.id), 0),
 		(SELECT COUNT(*) FROM workspace_automation_runs x WHERE x.automation_id = a.id AND x.created_at >= ? AND x.status <> ?),
+		(SELECT COUNT(*) FROM workspace_automation_runs x WHERE x.automation_id = a.id AND x.created_at >= ? AND x.status = ?),
 		(SELECT COUNT(*) FROM workspace_automation_runs x WHERE x.automation_id = a.id AND x.created_at >= ? AND x.status = ?)
 		FROM workspace_automations a
 		LEFT JOIN workspace_tables t ON a.scope_type = 'table' AND t.id = a.scope_id
 		LEFT JOIN users u ON u.id = a.owner_id
 		WHERE `+where+` ORDER BY a.created_at DESC, a.id LIMIT ? OFFSET ?`,
-		append([]any{day, model.AutomationRunTest, day, model.AutomationRunFailed}, append(args, limit, offset)...)...)
+		append([]any{day, model.AutomationRunTest, day, model.AutomationRunFailed, day, model.AutomationRunSkipped}, append(args, limit, offset)...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -153,13 +154,14 @@ func (r *automationRepository) List(ctx context.Context, workspaceID, tableID st
 	for rows.Next() {
 		var table, owner, last string
 		var lastAt int64
-		var runs, failed int
-		a, err := scanAutomation(rows.Scan, &table, &owner, &last, &lastAt, &runs, &failed)
+		var runs, failed, skipped int
+		a, err := scanAutomation(rows.Scan, &table, &owner, &last, &lastAt, &runs, &failed, &skipped)
 		if err != nil {
 			return nil, err
 		}
 
-		a.TableName, a.OwnerName, a.LastRunStatus, a.LastRunAt, a.Runs24h, a.Failed24h = table, owner, last, lastAt, runs, failed
+		a.TableName, a.OwnerName, a.LastRunStatus, a.LastRunAt = table, owner, last, lastAt
+		a.Runs24h, a.Failed24h, a.Skipped24h = runs, failed, skipped
 		list.Items = append(list.Items, *a)
 	}
 

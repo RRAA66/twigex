@@ -211,7 +211,17 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 			continue
 		}
 
-		if ids, err = a.automationConditions(ctx, auto, *owner, tableName, ids); err != nil {
+		ids, err = a.automationConditions(ctx, auto, *owner, tableName, ids)
+		var skip errAutomationSkip
+		if errors.As(err, &skip) {
+			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, event.RowIDs, len(event.RowIDs)
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, skip.reason, now
+			runs = append(runs, run)
+			a.alertAutomation(ctx, auto, model.AutomationAlertSkipped, skip.reason)
+			continue
+		}
+
+		if err != nil {
 			tlog.Warnw("Failed to check an automation's conditions", "automation_id", auto.ID, "event_id", event.ID, "error", err)
 			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, event.RowIDs, len(event.RowIDs)
 			run.Status, run.Error, run.FinishedAt = model.AutomationRunFailed, "conditions_failed", now
@@ -320,7 +330,7 @@ func automationMatch(auto *model.Automation, event *model.AutomationEvent) []str
 func (a *App) automationConditions(ctx context.Context, auto *model.Automation, owner model.User, tableName string, ids []string) ([]string, error) {
 	hidden := a.hiddenFieldsFor(owner, auto.WorkspaceID, auto.ScopeID)
 	if slices.ContainsFunc(conditionFields(auto.Conditions), func(f string) bool { return hidden[f] }) {
-		return nil, errAutomationStop{"field_hidden"}
+		return nil, errAutomationSkip{"field_hidden"}
 	}
 
 	filter, err := a.taskFilterSQL(ctx, auto.WorkspaceID, auto.ScopeID, tableName, withoutHiddenFilters(auto.Conditions, hidden), owner)
@@ -415,6 +425,10 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	}
 
 	a.saveAutomationRun(ctx, run)
+	if auto != nil && skippedUnseen(run) {
+		a.alertAutomation(ctx, auto, model.AutomationAlertSkipped, run.Error)
+	}
+
 	if auto == nil || (run.Status != model.AutomationRunDone && run.Status != model.AutomationRunFailed) {
 		return
 	}
@@ -433,6 +447,26 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	if run.Status == model.AutomationRunFailed {
 		a.alertAutomation(ctx, auto, model.AutomationAlertFailed, runReason(err))
 	}
+}
+
+// skippedUnseen is whether someone did not get a run's message because they
+// may not see its row or a field it shows. Such a skip is not a failure,
+// but its owner should hear of it.
+func skippedUnseen(run *model.AutomationRun) bool {
+	code, _, _ := strings.Cut(run.Error, ":")
+	if run.Status == model.AutomationRunSkipped && (code == "members_blocked" || code == "field_hidden") {
+		return true
+	}
+
+	for _, step := range run.Steps {
+		for _, r := range step.Receivers {
+			if r.Status == model.AutomationRunSkipped && (r.Error == "cannot_see" || r.Error == "owner_cannot_see") {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // saveAutomationRun saves a run and, while it runs, renews its claim, so

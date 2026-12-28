@@ -76,6 +76,23 @@ describe("constructNotificationMessage", () => {
         expect(failed).toBe("Automation “New ticket” failed: connection lost");
     });
 
+    it("words the alert about runs skipped because someone cannot see the row", () => {
+        const skipped = constructNotificationMessage({
+            app: "projects",
+            sender: "u1",
+            details: {
+                notificationType: "automation_alert",
+                automationName: "New ticket",
+                kind: "skipped",
+                detail: "members_blocked:1",
+            },
+        });
+
+        expect(skipped).toBe(
+            "Automation “New ticket”: runs were skipped because someone cannot see the row or a field it uses. See Run history.",
+        );
+    });
+
     it("does not throw on a type it does not know, so the rest of the list still renders", () => {
         const message = constructNotificationMessage({
             app: "projects",

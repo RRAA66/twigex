@@ -62,6 +62,7 @@ const (
 
 	AutomationAlertFailed    = "failed"
 	AutomationAlertTurnedOff = "turned_off"
+	AutomationAlertSkipped   = "skipped"
 
 	AutomationBatchAbove    = 20
 	AutomationMaxDepth      = 3
@@ -107,6 +108,7 @@ type Automation struct {
 	LastRunAt     int64  `json:"last_run_at,omitempty"`
 	Runs24h       int    `json:"runs_24h"`
 	Failed24h     int    `json:"failed_24h"`
+	Skipped24h    int    `json:"skipped_24h"`
 }
 
 // AutomationWarning is something about an automation worth a second look
