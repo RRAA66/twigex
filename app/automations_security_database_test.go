@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/twigex/twigex/internal/i18n"
 	"github.com/twigex/twigex/model"
 	"github.com/twigex/twigex/store"
 )
@@ -55,13 +56,44 @@ func TestATesterCannotLearnAHiddenFieldThroughAConditionOrTheTrigger(t *testing.
 	}
 }
 
+func TestAFieldHiddenFromTheEditorIsHiddenFromThemAndFromTheOwnerOnlyWhenTheyDiffer(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	ctx := context.Background()
+	post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: "{{f:name}}"})
+	def := model.Automation{
+		Name: "Priced", ScopeType: model.AutomationScopeTable, ScopeID: s.lines, TriggerType: model.AutomationTriggerRowCreated,
+		TriggerConfig: json.RawMessage("{}"), Conditions: pricedOver(s.price),
+		Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
+	}
+
+	_, appErr := s.a.SaveAutomation(ctx, s.ws, def, s.clerk)
+	if appErr == nil || appErr.ID != "automation.field_hidden" || !strings.Contains(i18n.T("en", appErr.ID), "hidden from you") {
+		t.Errorf("the clerk saving got %v, want automation.field_hidden worded as hidden from them", appErr)
+	}
+
+	auto := s.automationIf(pricedOver(s.price), model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	if _, err := s.db.Exec(`UPDATE workspace_automations SET owner_id = ?, state = ? WHERE id = ?`, s.clerk.ID, model.AutomationStatePaused, auto.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	_, appErr = s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStateOn, s.boss)
+	if appErr == nil || appErr.ID != "automation.field_hidden_owner" || !strings.Contains(i18n.T("en", appErr.ID), "owner") {
+		t.Errorf("the boss turning on the clerk's automation got %v, want automation.field_hidden_owner", appErr)
+	}
+
+	if _, appErr = s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStateOn, s.clerk); appErr == nil || appErr.ID != "automation.field_hidden" {
+		t.Errorf("the clerk turning on their own automation got %v, want automation.field_hidden", appErr)
+	}
+}
+
 func TestARunWhoseConditionAMemberCannotSeeIsSkipped(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()
 	auto := s.automationIf(pricedOver(s.price), model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
 
 	post := s.prepare(auto, s.boss, "{{f:name}}", []string{s.lineIDs[0]})
-	if len(post.blocked) != 1 || post.blocked[0].ID != s.clerk.ID {
+	if len(post.blocked) != 1 || post.blocked[0].user.ID != s.clerk.ID {
 		t.Fatalf("blocked %v, want the clerk, who cannot see the price the condition tests", post.blocked)
 	}
 
@@ -89,7 +121,7 @@ func TestATriggerFieldAMemberCannotSeeBlocksThem(t *testing.T) {
 	auto := s.automation(model.AutomationTriggerFieldChanged, model.AutomationFieldChange{Field: s.price, To: []string{"11"}}, "{{f:name}}")
 
 	post := s.prepare(auto, s.boss, "{{f:name}}", []string{s.lineIDs[0]})
-	if len(post.blocked) != 1 || post.blocked[0].ID != s.clerk.ID {
+	if len(post.blocked) != 1 || post.blocked[0].user.ID != s.clerk.ID {
 		t.Errorf("blocked %v, want the clerk, who cannot see the price that fired it", post.blocked)
 	}
 }
@@ -151,6 +183,43 @@ func TestAPublicChannelTakesOnlyLinkMessages(t *testing.T) {
 	summary := s.prepare(auto, s.boss, actionTemplate(auto.Actions[0].Config), ids)
 	if strings.Contains(summary.message, "Secret") || !strings.HasPrefix(summary.message, "25 rows matched") {
 		t.Errorf("summary %q, want the count and link without the rows' names", summary.message)
+	}
+}
+
+func TestALinkOnlyPostToAPublicChannelShowsNoRowAndNoPreview(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.a.ConfigStore.Config.ServerSettings.SiteURL = model.NewString("https://twigex.example")
+	s.a.ConfigStore.Config.ChannelSettings.LinkPreviews = model.NewBool(true)
+	s.makePublic()
+
+	var previews int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM linkmetadata`).Scan(&previews); err != nil {
+		t.Fatal(err)
+	}
+
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "A new line from {{automation}}: {{link}}")
+	if run := s.runOnce(auto); run.Status != model.AutomationRunDone {
+		t.Fatalf("run %s (%s), want done", run.Status, run.Error)
+	}
+
+	posts, appErr := s.a.GetChannelPosts(ctx, s.clerk, s.channel, "", "")
+	if appErr != nil || len(posts.Posts) != 1 {
+		t.Fatalf("posts %+v %v, want the one automation post", posts, appErr)
+	}
+
+	got := posts.Posts[0]
+	if strings.Contains(got.Message, "Line ") || strings.Contains(got.Message, "10.00") || !strings.Contains(got.Message, "?task="+s.lineIDs[0]) {
+		t.Errorf("message %q, want the link without the row's name or values", got.Message)
+	}
+
+	if len(got.Metadata.Links) != 0 {
+		t.Errorf("preview %+v, want none for an automation's link", got.Metadata.Links)
+	}
+
+	var after int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM linkmetadata`).Scan(&after); err != nil || after != previews {
+		t.Errorf("%d previews stored after the post, want %d: %v", after, previews, err)
 	}
 }
 

@@ -280,3 +280,62 @@ func TestADirectMessageTestNamesTheReceiversWhoCannotSeeIt(t *testing.T) {
 		t.Errorf("test of a line everyone sees: %+v %v", got, appErr)
 	}
 }
+
+// projectTrace gives what a run could have changed about a row for its
+// people: the row as stored, the automation events of saves runs made and
+// the project notifications of the users.
+func (s *automationScene) projectTrace(rowID string, users ...model.User) string {
+	s.t.Helper()
+
+	row, err := s.a.Store.Workspace.GetTableRowByID(s.tableName(s.lines), rowID)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	var events int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM workspace_automation_events WHERE table_id = ? AND origin_run_id <> ''`, s.lines).Scan(&events); err != nil {
+		s.t.Fatal(err)
+	}
+
+	notified := map[string]int{}
+	for _, u := range users {
+		var n int
+		err := s.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE receiver = ? AND app = ?`, u.ID, model.AppProjects).Scan(&n)
+		if err != nil {
+			s.t.Fatal(err)
+		}
+
+		notified[u.ID] = n
+	}
+
+	return fmt.Sprint(row, events, notified)
+}
+
+func TestAMessageAddsNoOneToTheRowNorSubscribesThemToIt(t *testing.T) {
+	s := newAutomationScene(t)
+	row := s.lineIDs[0]
+	s.set(s.boss, s.lines, row, "assignee", s.viewer.ID)
+
+	dm := s.dmAutomation("assignee", []string{s.clerk.ID}, "Assigned: {{f:name}} {{link}}")
+	before := s.projectTrace(row, s.viewer, s.clerk)
+	if run := s.runOn(dm, []string{row}); run.Status != model.AutomationRunDone || len(s.directMessages(s.clerk)) != 1 {
+		t.Fatalf("direct message run %s (%s), want done and sent", run.Status, run.Error)
+	}
+
+	if after := s.projectTrace(row, s.viewer, s.clerk); after != before {
+		t.Errorf("after the direct message: %s, want the row, its events and notifications as before: %s", after, before)
+	}
+
+	if _, err := s.db.Exec(`UPDATE workspace_automations SET state = ? WHERE id = ?`, model.AutomationStatePaused, dm.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	post := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New: {{f:name}} {{link}}")
+	if run := s.runOn(post, []string{row}); run.Status != model.AutomationRunDone {
+		t.Fatalf("channel post run %s (%s), want done", run.Status, run.Error)
+	}
+
+	if after := s.projectTrace(row, s.viewer, s.clerk); after != before {
+		t.Errorf("after the channel post: %s, want the row, its events and notifications as before: %s", after, before)
+	}
+}

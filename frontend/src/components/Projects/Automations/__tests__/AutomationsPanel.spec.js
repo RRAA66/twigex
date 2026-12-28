@@ -10,6 +10,7 @@ import AutomationsPanel from "@/components/Projects/Automations/AutomationsPanel
 const items = [
     { id: "a1", name: "Quiet", state: "on", runs_24h: 4, failed_24h: 0 },
     { id: "a2", name: "Failing", state: "on", runs_24h: 4, failed_24h: 1 },
+    { id: "a3", name: "Skipping", state: "on", runs_24h: 4, failed_24h: 1, skipped_24h: 2 },
 ];
 
 vi.mock("@/services/automationService", () => ({
@@ -21,7 +22,7 @@ vi.mock("@/services/workspaceService", () => ({
 }));
 
 describe("AutomationsPanel", () => {
-    it("shows a day's runs and failures in one column, the failures in red", async () => {
+    it("shows a day's runs, failures and skips in one column, the failures in red", async () => {
         const router = createRouter({
             history: createMemoryHistory(),
             routes: [{ path: "/:pathMatch(.*)*", component: { template: "<div/>" } }],
@@ -46,6 +47,8 @@ describe("AutomationsPanel", () => {
         expect(cells(rows[1])).toContain("4 · 1 failed");
         expect(rows[0].find("span.text-red-600").exists()).toBe(false);
         expect(rows[1].find("span.text-red-600").text().replace(/\s+/g, " ")).toBe("· 1 failed");
+        expect(cells(rows[2])).toContain("4 · 1 failed · 2 skipped");
+        expect(rows[1].find("span.text-amber-700").exists()).toBe(false);
         wrapper.unmount();
     });
 });

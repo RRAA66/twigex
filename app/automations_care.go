@@ -72,9 +72,20 @@ func (a *App) turnOffTableAutomations(ctx context.Context, tableID string) {
 	}
 }
 
+// automationAlertLimits is how often an automation's owner hears of its
+// runs, per kind of alert: the counter's scope and its window.
+var automationAlertLimits = map[string]struct {
+	scope string
+	every time.Duration
+}{
+	model.AutomationAlertFailed:  {"automation_alert", time.Hour},
+	model.AutomationAlertSkipped: {"automation_skip_alert", 24 * time.Hour},
+}
+
 // alertAutomation notifies about an automation: a failed run its owner,
-// at most once an hour per automation; one turned off its owner and every
-// member who may manage automations.
+// at most once an hour per automation; runs skipped as someone may not see
+// what they show its owner, at most once a day; one turned off its owner
+// and every member who may manage automations.
 func (a *App) alertAutomation(ctx context.Context, auto *model.Automation, kind, detail string) {
 	owner, err := a.Store.User.Get(auto.OwnerID)
 	if err != nil {
@@ -86,8 +97,8 @@ func (a *App) alertAutomation(ctx context.Context, auto *model.Automation, kind,
 		to = append(to, *owner)
 	}
 
-	if kind == model.AutomationAlertFailed {
-		ok, err := ratelimit.New(a.Store.Auth, "automation_alert", 1, time.Hour).Allow(auto.ID)
+	if limit, limited := automationAlertLimits[kind]; limited {
+		ok, err := ratelimit.New(a.Store.Auth, limit.scope, 1, limit.every).Allow(auto.ID)
 		if err == nil && !ok {
 			return
 		}

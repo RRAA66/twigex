@@ -44,7 +44,7 @@ type automationDelivery struct {
 	rows    []int
 	readers []model.User
 	message string
-	blocked []model.User
+	blocked []automationBlock
 	// linkOnly is a message to a public channel, whose history anyone may
 	// join and read later: it shows no row's values, so no reader is
 	// checked.
@@ -144,7 +144,8 @@ func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automatio
 
 		switch {
 		case d.linkOnly && !linkOnlyTemplate(template):
-			return nil, errAutomationSkip{"public_fields"}
+			why := model.AutomationReason{Code: model.AutomationWhyChannelPublic, ChannelID: d.channel.ID}
+			return nil, errAutomationWhy{errAutomationSkip{"public_fields"}, []model.AutomationReason{why}}
 		case d.linkOnly && batch:
 			d.message = r.linkSummary(a.emailLocale(owner.ID), d.rows)
 		case batch:

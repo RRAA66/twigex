@@ -70,17 +70,28 @@ const notificationMessages = {
         t.value("notifications.message.app_submission", {
             app: data.details.appName,
         }),
-    automation_alert: (user, item, data) =>
-        data.details.kind === "turned_off"
-            ? t.value("notifications.message.automation_alert_turned_off", {
-                  name: data.details.automationName,
-                  reason: automationReason(data.details.detail),
-              })
-            : t.value("notifications.message.automation_alert_failed", {
-                  name: data.details.automationName,
-                  detail: automationRunReason(data.details.detail),
-              }),
+    automation_alert: (user, item, data) => automationAlertText(data.details),
 };
+
+function automationAlertText(details) {
+    const name = details.automationName;
+
+    if (details.kind === "turned_off") {
+        return t.value("notifications.message.automation_alert_turned_off", {
+            name,
+            reason: automationReason(details.detail),
+        });
+    }
+
+    if (details.kind === "skipped") {
+        return t.value("notifications.message.automation_alert_skipped", { name });
+    }
+
+    return t.value("notifications.message.automation_alert_failed", {
+        name,
+        detail: automationRunReason(details.detail),
+    });
+}
 
 // A type this build does not know yet (a newer server) gets a generic line
 // instead of throwing, which would blank the whole notification list.

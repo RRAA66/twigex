@@ -111,7 +111,9 @@ func TestTheLeakCheckOfABigChannelReadsInBulk(t *testing.T) {
 		t.Errorf("%d blocked, want %d: every seeded member but the assignee", len(post.blocked), want)
 	}
 
-	if slices.ContainsFunc(post.blocked, func(u model.User) bool { return u.ID == assignee || u.ID == s.boss.ID || u.ID == s.clerk.ID }) {
+	if slices.ContainsFunc(post.blocked, func(b automationBlock) bool {
+		return b.user.ID == assignee || b.user.ID == s.boss.ID || b.user.ID == s.clerk.ID
+	}) {
 		t.Error("blocked a member who sees the row")
 	}
 

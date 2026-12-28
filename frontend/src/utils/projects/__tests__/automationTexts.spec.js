@@ -1,11 +1,13 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLocale } from "@/i18n/index.js";
 import {
     automationReason,
     automationRunReason,
     automationWarningTexts,
+    automationWhy,
 } from "@/utils/projects/automationTexts.js";
 
 describe("automationReason", () => {
@@ -44,5 +46,44 @@ describe("automationWarningTexts", () => {
             "No conditions: this posts on every new row (120 rows were added in the last 7 days).",
             "“New ticket” already does the same: same trigger, conditions and channel.",
         ]);
+    });
+});
+
+describe("automationWhy", () => {
+    afterEach(() => setLocale("en"));
+
+    it("names who and what", () => {
+        const field = { code: "cannot_see_field", user_name: "Bob Smith", field_name: "Salary" };
+
+        expect(automationWhy(field)).toBe("Bob Smith cannot see field Salary");
+        expect(automationWhy({ code: "cannot_see_row", user_name: "Carol" })).toBe(
+            "Carol cannot see this row",
+        );
+        expect(
+            automationWhy({
+                code: "owner_lost_permission",
+                user_name: "Ada",
+                permission: "manage_automations",
+            }),
+        ).toBe("Owner Ada lost permission Manage automations");
+        expect(automationWhy({ code: "channel_public", channel_name: "x" })).toBe(
+            "Channel #x became public",
+        );
+    });
+
+    it("falls back to a generic text for a name the viewer may not see", () => {
+        expect(automationWhy({ code: "cannot_see_field" })).toBe(
+            "Someone cannot see a field the message uses",
+        );
+        expect(automationWhy({ code: "channel_public" })).toBe("The channel became public");
+        expect(automationWhy({ code: "something_new" })).toBe("");
+    });
+
+    it("words them in Latvian", async () => {
+        await setLocale("lv");
+
+        const field = { code: "cannot_see_field", user_name: "Bob Smith", field_name: "Salary" };
+
+        expect(automationWhy(field)).toBe("Bob Smith neredz lauku Salary");
     });
 });

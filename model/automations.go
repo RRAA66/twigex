@@ -62,6 +62,7 @@ const (
 
 	AutomationAlertFailed    = "failed"
 	AutomationAlertTurnedOff = "turned_off"
+	AutomationAlertSkipped   = "skipped"
 
 	AutomationBatchAbove    = 20
 	AutomationMaxDepth      = 3
@@ -107,6 +108,7 @@ type Automation struct {
 	LastRunAt     int64  `json:"last_run_at,omitempty"`
 	Runs24h       int    `json:"runs_24h"`
 	Failed24h     int    `json:"failed_24h"`
+	Skipped24h    int    `json:"skipped_24h"`
 }
 
 // AutomationWarning is something about an automation worth a second look
@@ -189,6 +191,41 @@ type AutomationStep struct {
 	Fields  []string `json:"fields,omitempty"`
 
 	Receivers []AutomationReceiver `json:"receivers,omitempty"`
+	Reasons   []AutomationReason   `json:"reasons,omitempty"`
+}
+
+// Who or what kept a run's message from someone, or its owner from running
+// it; the UI words each.
+const (
+	AutomationWhyRow             = "cannot_see_row"
+	AutomationWhyField           = "cannot_see_field"
+	AutomationWhyRollup          = "cannot_see_rollup"
+	AutomationWhyTable           = "cannot_see_table"
+	AutomationWhyNotInWorkspace  = "not_in_workspace"
+	AutomationWhyOwnerPermission = "owner_lost_permission"
+	AutomationWhyOwnerLeft       = "owner_left_workspace"
+	AutomationWhyOwnerInactive   = "owner_inactive"
+	AutomationWhyOwnerGone       = "owner_gone"
+	AutomationWhyChannelPublic   = "channel_public"
+
+	// AutomationMaxReasons is how many readers kept from one message a
+	// step names; its error still counts them all.
+	AutomationMaxReasons = 10
+)
+
+// AutomationReason names the cause of a skip or a stop by ids. The names
+// are filled in only when the run history is read, so they are current and
+// only those its viewer may see.
+type AutomationReason struct {
+	Code       string `json:"code"`
+	UserID     string `json:"user_id,omitempty"`
+	Field      string `json:"field,omitempty"`
+	ChannelID  string `json:"channel_id,omitempty"`
+	Permission string `json:"permission,omitempty"`
+
+	UserName    string `json:"user_name,omitempty"`
+	FieldName   string `json:"field_name,omitempty"`
+	ChannelName string `json:"channel_name,omitempty"`
 }
 
 // AutomationReceiver is how a step's message to one person went.
@@ -199,6 +236,8 @@ type AutomationReceiver struct {
 	Error     string `json:"error,omitempty"`
 	PostID    string `json:"post_id,omitempty"`
 	ChannelID string `json:"channel_id,omitempty"`
+
+	Reason *AutomationReason `json:"reason,omitempty"`
 }
 
 type AutomationRun struct {

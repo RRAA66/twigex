@@ -92,6 +92,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                             ·
                             {{ t("projects.automations.runs_failed", { count: item.failed_24h }) }}
                         </span>
+                        <span v-if="item.skipped_24h" class="text-amber-700">
+                            ·
+                            {{
+                                t("projects.automations.runs_skipped", { count: item.skipped_24h })
+                            }}
+                        </span>
                     </span>
                 </template>
 

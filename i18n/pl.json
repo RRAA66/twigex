@@ -2837,6 +2837,10 @@
   },
   {
     "id": "automation.field_hidden",
+    "translation": "Pole używane przez wyzwalacz, warunek lub wiadomość jest przed Tobą ukryte."
+  },
+  {
+    "id": "automation.field_hidden_owner",
     "translation": "Pole używane przez wyzwalacz, warunek lub wiadomość jest ukryte przed właścicielem automatyzacji."
   },
   {

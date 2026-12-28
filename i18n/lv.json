@@ -2837,6 +2837,10 @@
   },
   {
     "id": "automation.field_hidden",
+    "translation": "Lauks, ko izmanto palaidējs, nosacījums vai ziņa, jums ir paslēpts."
+  },
+  {
+    "id": "automation.field_hidden_owner",
     "translation": "Lauks, ko izmanto palaidējs, nosacījums vai ziņa, automatizācijas īpašniekam ir paslēpts."
   },
   {
