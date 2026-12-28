@@ -186,6 +186,43 @@ func TestAPublicChannelTakesOnlyLinkMessages(t *testing.T) {
 	}
 }
 
+func TestALinkOnlyPostToAPublicChannelShowsNoRowAndNoPreview(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.a.ConfigStore.Config.ServerSettings.SiteURL = model.NewString("https://twigex.example")
+	s.a.ConfigStore.Config.ChannelSettings.LinkPreviews = model.NewBool(true)
+	s.makePublic()
+
+	var previews int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM linkmetadata`).Scan(&previews); err != nil {
+		t.Fatal(err)
+	}
+
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "A new line from {{automation}}: {{link}}")
+	if run := s.runOnce(auto); run.Status != model.AutomationRunDone {
+		t.Fatalf("run %s (%s), want done", run.Status, run.Error)
+	}
+
+	posts, appErr := s.a.GetChannelPosts(ctx, s.clerk, s.channel, "", "")
+	if appErr != nil || len(posts.Posts) != 1 {
+		t.Fatalf("posts %+v %v, want the one automation post", posts, appErr)
+	}
+
+	got := posts.Posts[0]
+	if strings.Contains(got.Message, "Line ") || strings.Contains(got.Message, "10.00") || !strings.Contains(got.Message, "?task="+s.lineIDs[0]) {
+		t.Errorf("message %q, want the link without the row's name or values", got.Message)
+	}
+
+	if len(got.Metadata.Links) != 0 {
+		t.Errorf("preview %+v, want none for an automation's link", got.Metadata.Links)
+	}
+
+	var after int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM linkmetadata`).Scan(&after); err != nil || after != previews {
+		t.Errorf("%d previews stored after the post, want %d: %v", after, previews, err)
+	}
+}
+
 func TestARunToAChannelThatBecamePublicShowsNoFields(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()
