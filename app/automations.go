@@ -145,10 +145,10 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 
 	var err error
 	action := model.AutomationDidEdit
+	in.OwnerID = user.ID
 	if in.ID == "" {
 		in.ID = model.NewID()
 		in.State = model.AutomationStateDraft
-		in.OwnerID = user.ID
 		in.CreatedBy = user.ID
 		in.CreatedAt = now
 		action = model.AutomationDidCreate
@@ -164,11 +164,6 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 
 	a.recordAutomation(ctx, &in, action, user.ID, nil)
 	if old != nil && old.OwnerID != user.ID {
-		if err := a.Store.Automations.SetOwner(ctx, in.ID, user.ID, user.ID); err != nil {
-			tlog.Errorw("Failed to make the editor an automation's owner", "automation_id", in.ID, "error", err)
-			return nil, model.NewAppError("automation.save_failed", http.StatusInternalServerError)
-		}
-
 		a.recordAutomation(ctx, &in, model.AutomationDidTakeOver, user.ID, map[string]string{"from": old.OwnerName})
 	}
 

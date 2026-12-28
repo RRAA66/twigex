@@ -515,3 +515,24 @@ func TestARunQueuedAgainIsNotSavedByTheWorkerThatLostIt(t *testing.T) {
 		t.Errorf("run %+v, want done on the second attempt", got)
 	}
 }
+
+func TestAnUpdateSavesTheDefinitionWithItsOwnerButNotItsState(t *testing.T) {
+	_, r := setupAutomations(t)
+	ctx := context.Background()
+	a := addAutomation(t, r, model.AutomationTriggerRowCreated, map[string]any{}, model.AutomationStatePaused)
+
+	edited := *a
+	edited.Name, edited.OwnerID, edited.State, edited.UpdatedBy = "edited", "u2", model.AutomationStateOn, "u2"
+	if err := r.Update(ctx, &edited); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := r.Get(ctx, "ws", a.ID)
+	if err != nil || got == nil {
+		t.Fatalf("get: %+v %v", got, err)
+	}
+
+	if got.Name != "edited" || got.OwnerID != "u2" || got.State != model.AutomationStatePaused {
+		t.Errorf("saved %q owned by %s in state %s, want the new name and owner and the state kept", got.Name, got.OwnerID, got.State)
+	}
+}

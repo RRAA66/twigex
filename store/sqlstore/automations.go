@@ -80,8 +80,9 @@ func (r *automationRepository) Create(ctx context.Context, a *model.Automation) 
 	return err
 }
 
-// Update saves an automation's definition; one that is on gets a new
-// version, which its later runs record.
+// Update saves an automation's definition with its owner in one
+// statement, so no run sees the one without the other; one that is on gets
+// a new version, which its later runs record.
 func (r *automationRepository) Update(ctx context.Context, a *model.Automation) error {
 	trigger, conditions, actions, err := automationJSON(a)
 	if err != nil {
@@ -89,10 +90,10 @@ func (r *automationRepository) Update(ctx context.Context, a *model.Automation) 
 	}
 
 	_, err = r.Db.ExecContext(ctx, `UPDATE workspace_automations SET scope_type = ?, scope_id = ?, name = ?,
-		trigger_type = ?, trigger_config = ?, conditions = ?, actions = ?, updated_by = ?, updated_at = ?,
+		trigger_type = ?, trigger_config = ?, conditions = ?, actions = ?, owner_id = ?, updated_by = ?, updated_at = ?,
 		version = version + IF(state = ?, 1, 0)
 		WHERE id = ? AND workspace_id = ? AND deleted_at = 0`,
-		a.ScopeType, a.ScopeID, a.Name, a.TriggerType, trigger, conditions, actions, a.UpdatedBy, a.UpdatedAt,
+		a.ScopeType, a.ScopeID, a.Name, a.TriggerType, trigger, conditions, actions, a.OwnerID, a.UpdatedBy, a.UpdatedAt,
 		model.AutomationStateOn, a.ID, a.WorkspaceID)
 
 	return err
