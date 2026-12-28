@@ -533,3 +533,36 @@ func TestATesterIsLimitedToSomeTestsAMinute(t *testing.T) {
 		t.Errorf("one test more: %v, want 429", appErr)
 	}
 }
+
+// originSeen keeps the run and depth of the saves a run's actions make.
+type originSeen struct {
+	store.AutomationStore
+	seen []model.AutomationOrigin
+}
+
+func (o *originSeen) SaveRun(ctx context.Context, run *model.AutomationRun, lease int64) (bool, error) {
+	o.seen = append(o.seen, model.AutomationOriginFrom(ctx))
+	return o.AutomationStore.SaveRun(ctx, run, lease)
+}
+
+func TestARunsActionsSaveAsTheRunOneLevelDeeper(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 1, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || run == nil {
+		t.Fatalf("claim the run: %v %v", run, err)
+	}
+
+	seen := &originSeen{AutomationStore: s.a.Store.Automations}
+	s.a.Store.Automations = seen
+	s.a.executeAutomationRun(ctx, run)
+
+	if len(seen.seen) == 0 || seen.seen[0] != (model.AutomationOrigin{RunID: run.ID, Depth: 2}) {
+		t.Errorf("the actions saved as %+v, want run %s at depth 2", seen.seen, run.ID)
+	}
+}

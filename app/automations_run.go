@@ -386,7 +386,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	case auto == nil || auto.State != model.AutomationStateOn:
 		err = errAutomationSkip{"not_on"}
 	default:
-		err = a.runAutomationActions(ctx, auto, run)
+		err = a.runAutomationActions(model.WithAutomationOrigin(ctx, model.AutomationOrigin{RunID: run.ID, Depth: run.Depth + 1}), auto, run)
 	}
 
 	if errors.Is(err, errAutomationRunLost) {
