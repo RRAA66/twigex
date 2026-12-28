@@ -567,3 +567,17 @@ func TestAChangeCarriesARollupOverRowsADeeperRowRuleLimits(t *testing.T) {
 		t.Errorf("clerk-a sees spend = %s, want 11 from their own lines", got)
 	}
 }
+
+// Two clerks share a role and a row rule on the orders that names no user,
+// but each sees only their own lines: neither gets the other's copy.
+func TestMembersWithTheSameRolesShareACopyOnlyWhenTheirDeeperRowsMatch(t *testing.T) {
+	scopes := deepRollupRoles{
+		"t-o": {{RecordLimits: map[string][]string{"t-o": {"o1", "o2"}}}},
+		"t-l": {{OwnerColumn: "created_by"}},
+	}
+
+	got := publishDeepRollup(t, scopes, "clerk-a", "clerk-b")
+	if got["clerk-a"] != "11" || got["clerk-b"] != "22" {
+		t.Errorf("spend = %v, want clerk-a 11 and clerk-b 22 from their own lines", got)
+	}
+}

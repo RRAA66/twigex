@@ -229,7 +229,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 	}
 
 	shownTable := cmp.Or(change.optionOf, change.tableID)
-	copyTables := readTables(change.headers, rollups)
+	copyTables := a.readTables(ctx, change.headers, rollups)
 	accessOf := a.membersAccess(ctx, candidates, change.workspaceID)
 	inScope := map[string]bool{}
 	for _, user := range candidates {
@@ -272,8 +272,8 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 }
 
 // readTables lists the tables whose rows a task's own copy reads: those its
-// links lead to and those its rollups read.
-func readTables(headers []model.WorkspaceHeaders, rollups []tableRollup) []string {
+// links lead to, those its rollups read and those their source fields read.
+func (a *App) readTables(ctx context.Context, headers []model.WorkspaceHeaders, rollups []tableRollup) []string {
 	var tables []string
 	for _, h := range headers {
 		if h.LinkedID != "" && !h.SingleSelect && h.ParentTableID != "" {
@@ -283,6 +283,7 @@ func readTables(headers []model.WorkspaceHeaders, rollups []tableRollup) []strin
 
 	for _, r := range rollups {
 		tables = append(tables, r.spec.TableID)
+		tables = append(tables, a.rollupSourceTables(ctx, r)...)
 	}
 
 	slices.Sort(tables)
