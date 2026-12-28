@@ -87,7 +87,7 @@ func (a *App) checkAppSectionTables(ctx context.Context, user model.User, sectio
 			return model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 		}
 
-		if !ok || !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) {
+		if !ok || !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) || !a.canReadTable(ctx, user, sec.WorkspaceID, sec.TableID) {
 			return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
 

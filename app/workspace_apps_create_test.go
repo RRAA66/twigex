@@ -47,6 +47,34 @@ func TestCreateWorkspaceAppRefusesATableOfAnotherWorkspace(t *testing.T) {
 	}
 }
 
+func (f *fakeAppCreateStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	return f.tablesOf[tableID], nil
+}
+
+// An editor builds no section on a table their role hides, as the builder
+// does not offer it.
+func TestCreateWorkspaceAppRefusesATableTheEditorsRoleHides(t *testing.T) {
+	ws := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}, tablesOf: map[string]string{"t-secret": "ws1", "t-open": "ws1"}}
+	a := exportAppTestApp(ws.fakeAppExportStore)
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-secret"}}
+
+	name := model.WorkspaceAppSectionField{HeaderName: "name", Visible: true}
+	req := model.WorkspaceApp{Sections: []model.WorkspaceAppSection{{Name: "Orders", TableID: "t-secret", WorkspaceID: "ws1", Fields: []model.WorkspaceAppSectionField{name}}}}
+	if _, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", req, model.User{ID: "u1"}); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("want 403, got %v", appErr)
+	}
+
+	if ws.created {
+		t.Error("CreateApp ran for a section on a table the role hides")
+	}
+
+	req.Sections[0].TableID = "t-open"
+	if _, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", req, model.User{ID: "u1"}); appErr != nil || !ws.created {
+		t.Errorf("a table the role shows: %v, created %v", appErr, ws.created)
+	}
+}
+
 type fakeTableFieldsStore struct {
 	*fakeAppExportStore
 	tablesOf map[string]string
@@ -258,6 +286,10 @@ func (f *fakeAppNamesStore) GetRolesByName([]string, string) ([]model.ProjectWor
 
 func (f *fakeAppNamesStore) DataTableBelongsToWorkspace(_ context.Context, tableID, workspaceID string) (bool, error) {
 	return f.tablesOf[tableID] == workspaceID, nil
+}
+
+func (f *fakeAppNamesStore) GetTableWorkspaceID(_ context.Context, tableID string) (string, error) {
+	return f.tablesOf[tableID], nil
 }
 
 func (f *fakeAppNamesStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
