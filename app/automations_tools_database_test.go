@@ -667,8 +667,8 @@ func TestATesterSeesNoMessageForARowOrFieldHiddenFromThem(t *testing.T) {
 	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}} at {{f:"+s.price+"}}")
 
 	got, appErr := s.a.TestAutomation(context.Background(), s.ws, model.AutomationTest{Automation: *auto, RowID: s.lineIDs[0]}, s.clerk)
-	if appErr == nil || appErr.ID != "automation.test_row_hidden" || got != nil {
-		t.Errorf("the clerk testing with the price hidden from them: %+v %v, want automation.test_row_hidden", got, appErr)
+	if appErr == nil || appErr.ID != "automation.field_hidden" || got != nil {
+		t.Errorf("the clerk testing with the price hidden from them: %+v %v, want automation.field_hidden", got, appErr)
 	}
 }
 

@@ -294,9 +294,16 @@ func automationMatch(auto *model.Automation, event *model.AutomationEvent) []str
 }
 
 // automationConditions gives the rows of ids that meet the automation's
-// conditions as the owner would filter them now.
+// conditions as the owner would filter them now. A condition on a field
+// hidden from the owner fails them all, as leaving it out would let more
+// rows through.
 func (a *App) automationConditions(ctx context.Context, auto *model.Automation, owner model.User, tableName string, ids []string) ([]string, error) {
-	filter, err := a.taskFilterSQL(ctx, auto.WorkspaceID, auto.ScopeID, tableName, auto.Conditions, owner)
+	hidden := a.hiddenFieldsFor(owner, auto.WorkspaceID, auto.ScopeID)
+	if slices.ContainsFunc(conditionFields(auto.Conditions), func(f string) bool { return hidden[f] }) {
+		return nil, errAutomationStop{"a condition's field is hidden from the owner"}
+	}
+
+	filter, err := a.taskFilterSQL(ctx, auto.WorkspaceID, auto.ScopeID, tableName, withoutHiddenFilters(auto.Conditions, hidden), owner)
 	if err != nil || filter.SQL == "" {
 		return ids, err
 	}

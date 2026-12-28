@@ -93,7 +93,7 @@ func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automatio
 
 	template := actionTemplate(action.Config)
 	batch := len(rowIDs) > model.AutomationBatchAbove
-	fields := templateFields(template)
+	fields := usedFields(auto, template)
 	if batch {
 		fields = append(fields, "name")
 	}

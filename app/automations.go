@@ -325,7 +325,7 @@ func (a *App) hideRunsFrom(ctx context.Context, auto *model.Automation, viewer m
 
 	fields := []string{"name"}
 	for _, action := range auto.Actions {
-		fields = append(fields, templateFields(actionTemplate(action.Config))...)
+		fields = append(fields, usedFields(auto, actionTemplate(action.Config))...)
 	}
 
 	member := map[string]bool{}
@@ -493,13 +493,33 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 		return model.NewAppError("automation.invalid_action", http.StatusBadRequest)
 	}
 
+	hidden := a.hiddenFieldsFor(owner, in.WorkspaceID, in.ScopeID)
 	for _, action := range in.Actions {
 		if appErr := a.checkAction(ctx, action, owner, known); appErr != nil {
 			return appErr
 		}
+
+		if slices.ContainsFunc(usedFields(in, actionTemplate(action.Config)), func(f string) bool { return hidden[f] }) {
+			return model.NewAppError("automation.field_hidden", http.StatusForbidden)
+		}
 	}
 
 	return nil
+}
+
+// usedFields names the fields whose values a message can tell its readers:
+// those it shows, those its conditions test and the trigger's field.
+func usedFields(auto *model.Automation, template string) []string {
+	fields := append(templateFields(template), conditionFields(auto.Conditions)...)
+	if auto.TriggerType == model.AutomationTriggerFieldChanged {
+		var cfg model.AutomationFieldChange
+		if json.Unmarshal(auto.TriggerConfig, &cfg) == nil && cfg.Field != "" {
+			fields = append(fields, cfg.Field)
+		}
+	}
+
+	slices.Sort(fields)
+	return slices.Compact(fields)
 }
 
 func conditionFields(conditions model.FilterPayload) []string {

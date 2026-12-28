@@ -71,11 +71,19 @@ func (s *automationScene) join(users ...model.User) {
 func (s *automationScene) automation(trigger string, cfg any, template string) *model.Automation {
 	s.t.Helper()
 
+	return s.automationIf(model.FilterPayload{}, trigger, cfg, template)
+}
+
+// automationIf saves an automation of the boss on the lines with
+// conditions, posting to the scene's channel, and turns it on.
+func (s *automationScene) automationIf(conditions model.FilterPayload, trigger string, cfg any, template string) *model.Automation {
+	s.t.Helper()
+
 	raw, _ := json.Marshal(cfg)
 	post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: template})
 	saved, appErr := s.a.SaveAutomation(context.Background(), s.ws, model.Automation{
 		Name: "Lines", ScopeType: model.AutomationScopeTable, ScopeID: s.lines, TriggerType: trigger, TriggerConfig: raw,
-		Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
+		Conditions: conditions, Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
 	}, s.boss)
 	if appErr != nil {
 		s.t.Fatalf("save automation: %v", appErr)

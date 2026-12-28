@@ -2816,6 +2816,10 @@
     "translation": "Automatizācijas īpašniekam jābūt kanāla dalībniekam."
   },
   {
+    "id": "automation.field_hidden",
+    "translation": "Lauks, ko izmanto palaidējs, nosacījums vai ziņa, automatizācijas īpašniekam ir paslēpts."
+  },
+  {
     "id": "automation.invalid_row",
     "translation": "Izvēlieties tabulas rindu testam."
   },

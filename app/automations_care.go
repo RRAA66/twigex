@@ -207,6 +207,8 @@ func (a *App) automationFault(ctx context.Context, auto *model.Automation) strin
 		return model.AutomationReasonChannelGone
 	case "automation.not_channel_member":
 		return model.AutomationReasonNotMember
+	case "automation.field_hidden":
+		return model.AutomationReasonOwnerLostAccess
 	}
 
 	return ""

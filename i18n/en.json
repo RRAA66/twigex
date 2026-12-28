@@ -2876,6 +2876,10 @@
     "translation": "The automation's owner must be a member of the channel."
   },
   {
+    "id": "automation.field_hidden",
+    "translation": "A field the trigger, a condition or the message uses is hidden from the automation's owner."
+  },
+  {
     "id": "automation.invalid_row",
     "translation": "Choose a row of the table to test with."
   },
