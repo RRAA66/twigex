@@ -644,3 +644,46 @@ func TestARunStopsWhenItsOwnerWasDeactivatedOrLeftTheChannel(t *testing.T) {
 		})
 	}
 }
+
+func TestDeletingATableTurnsItsAutomationsOffAtOnce(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	scratch := s.table("Scratch")
+
+	post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: "{{f:name}}"})
+	saved, appErr := s.a.SaveAutomation(ctx, s.ws, model.Automation{
+		Name: "Scratch", ScopeID: scratch, TriggerType: model.AutomationTriggerRowCreated,
+		Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
+	}, s.boss)
+	if appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if _, appErr := s.a.SetAutomationState(ctx, s.ws, saved.ID, model.AutomationStateOn, s.boss); appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if _, appErr := s.a.DeleteTable(ctx, s.ws, scratch, s.boss); appErr != nil {
+		t.Fatal(appErr)
+	}
+
+	if got := s.reload(saved); got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonTableGone {
+		t.Errorf("state %s (%s), want paused at once as its table is gone", got.State, got.PausedReason)
+	}
+}
+
+func TestTheHealthCheckTurnsOffAnAutomationOfADeletedTableTheFirstTime(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.a.Store.Auth = &sharedAuth{}
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{f:name}}")
+
+	if _, err := s.db.Exec(`UPDATE workspace_tables SET deleted_at = ? WHERE id = ?`, time.Now().Unix(), s.lines); err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.checkAutomations(ctx)
+	if got := s.reload(auto); got.State != model.AutomationStatePaused || got.PausedReason != model.AutomationReasonTableGone {
+		t.Errorf("state %s (%s), want paused after one check", got.State, got.PausedReason)
+	}
+}

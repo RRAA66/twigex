@@ -6155,6 +6155,7 @@ func (a *App) DeleteTable(ctx context.Context, workspaceID string, tableID strin
 	a.publishProjectChange(ctx, projectChange{kind: "DELETE_TABLE", workspaceID: workspaceID, tableID: tableID,
 		data: map[string]any{"delete_id": tableID}})
 	a.publishLinkedFieldsGone(ctx, workspaceID, table)
+	a.turnOffTableAutomations(ctx, tableID)
 	return table, nil
 }
 

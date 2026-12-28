@@ -54,6 +54,24 @@ func (a *App) turnOffAutomation(ctx context.Context, auto *model.Automation, rea
 	a.alertAutomation(ctx, auto, model.AutomationAlertTurnedOff, reason)
 }
 
+// turnOffTableAutomations turns off the automations of a deleted table,
+// which can never run again.
+func (a *App) turnOffTableAutomations(ctx context.Context, tableID string) {
+	if a.Store.Automations == nil {
+		return
+	}
+
+	list, err := a.Store.Automations.ActiveForTable(ctx, tableID)
+	if err != nil {
+		tlog.Warnw("Failed to list the automations of a deleted table", "table_id", tableID, "error", err)
+		return
+	}
+
+	for i := range list {
+		a.turnOffAutomation(ctx, &list[i], model.AutomationReasonTableGone)
+	}
+}
+
 // alertAutomation notifies about an automation: a failed run its owner,
 // at most once an hour per automation; one turned off its owner and every
 // member who may manage automations.
@@ -142,7 +160,8 @@ func (a *App) automationManagers(workspaceID string) []model.User {
 
 // checkAutomations turns off every automation that is on but could no
 // longer run: its owner lost access, or its table, a field it uses or its
-// channel is gone. A fault must be found twice in a row.
+// channel is gone. A fault must be found twice in a row, but a deleted
+// table, which TableAlive tells from a failed read, once.
 func (a *App) checkAutomations(ctx context.Context) {
 	list, err := a.Store.Automations.ListOn(ctx)
 	if err != nil {
@@ -157,6 +176,11 @@ func (a *App) checkAutomations(ctx context.Context) {
 		key := "automation_fault:" + auto.ID
 		if reason == "" {
 			_ = a.Store.Auth.Delete(key)
+			continue
+		}
+
+		if reason == model.AutomationReasonTableGone {
+			a.turnOffAutomation(ctx, auto, reason)
 			continue
 		}
 
