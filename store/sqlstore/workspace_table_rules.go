@@ -1013,6 +1013,8 @@ func (w *workspaceRepository) inTx(ctx context.Context, fn func(tx *sql.Tx) erro
 // EnsureAutoNumberIndex indexes a numbered column, unless an index already
 // starts with it, so finding the next free number is a lookup and not a
 // scan of the table. A text column is indexed by its first 64 characters.
+// The index is built without stopping the table's writes, and gives up
+// rather than queue them behind a long read.
 func (w *workspaceRepository) EnsureAutoNumberIndex(ctx context.Context, tableName, field string) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {
@@ -1050,9 +1052,17 @@ func (w *workspaceRepository) EnsureAutoNumberIndex(ctx context.Context, tableNa
 	h := fnv.New64a()
 	h.Write([]byte(field))
 	name := fmt.Sprintf("idx_autonum_%016x", h.Sum64())
-	_, err = w.Db.ExecContext(ctx, fmt.Sprintf("CREATE INDEX %s ON %s (%s)", name, table, part))
 
-	return err
+	conn, release, err := w.ddlConn(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer release()
+
+	add := fmt.Sprintf("ALTER TABLE %s ADD INDEX %s (%s), ALGORITHM=INPLACE, LOCK=NONE", table, name, part)
+
+	return ignoreDuplicate(execEither(ctx, conn, add))
 }
 
 // GetAppLinePairs lists, for one app or every app when appID is empty, each

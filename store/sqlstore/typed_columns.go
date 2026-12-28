@@ -6,6 +6,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"strings"
@@ -48,10 +49,10 @@ const maxTypedIndexes = 40
 // columns are indexed.
 const maxTableIndexes = 60
 
-// typedDDLWait is how long, in seconds, adding a typed column or its index
-// waits for a query reading the table; one that waits longer is tried again
-// later rather than holding up the table's writes behind it.
-const typedDDLWait = 5
+// ddlWait is how long, in seconds, adding a typed column or an index waits
+// for a query reading the table; one that waits longer is tried again later
+// rather than holding up the table's writes behind it.
+const ddlWait = 5
 
 // typedSet is the fields of a table that have a typed column, and those that
 // have a plain one.
@@ -130,16 +131,12 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 		return err
 	}
 
-	conn, err := w.Db.Conn(ctx)
+	conn, release, err := w.ddlConn(ctx)
 	if err != nil {
 		return err
 	}
 
-	defer conn.Close()
-
-	if _, err := conn.ExecContext(ctx, fmt.Sprintf("SET SESSION lock_wait_timeout = %d", typedDDLWait)); err != nil {
-		return err
-	}
+	defer release()
 
 	added := false
 	defer func() {
@@ -194,6 +191,31 @@ func (w *workspaceRepository) EnsureTypedColumns(ctx context.Context, tableName 
 	}
 
 	return nil
+}
+
+// ddlConn is a connection whose DDL waits at most ddlWait seconds for the
+// table. release puts the server's wait back before the connection returns to
+// the pool, or drops the connection where it cannot.
+func (w *workspaceRepository) ddlConn(ctx context.Context) (*sql.Conn, func(), error) {
+	conn, err := w.Db.Conn(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if _, err := conn.ExecContext(ctx, fmt.Sprintf("SET SESSION lock_wait_timeout = %d", ddlWait)); err != nil {
+		conn.Close()
+		return nil, nil, err
+	}
+
+	release := func() {
+		if _, err := conn.ExecContext(context.WithoutCancel(ctx), "SET SESSION lock_wait_timeout = DEFAULT"); err != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+
+		conn.Close()
+	}
+
+	return conn, release, nil
 }
 
 // execEither runs the first statement the server takes: an ALGORITHM a
