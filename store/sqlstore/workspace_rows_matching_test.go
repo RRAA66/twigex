@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -147,5 +148,26 @@ func TestRowsMatchingEachGivesEveryFilterItsOwnRowsAsRowsMatchingDoes(t *testing
 		if !slices.Equal(have, want) {
 			t.Errorf("filter %d %q = %v, want %v", i, filter.SQL, have, want)
 		}
+	}
+}
+
+func TestRowsMatchingEachTakesAFilterWithMoreArgsThanAStatementHolds(t *testing.T) {
+	w := setupRowsMatching(t)
+	ids := []string{"t1", "t2", "t3", "t4"}
+
+	values := make([]string, 20001)
+	args := make([]any, len(values))
+	for i := range values {
+		values[i], args[i] = "?", "u1"
+	}
+
+	big := model.SQLFilter{SQL: "`assignee` IN (" + strings.Join(values, ", ") + ")", Args: args}
+	got, err := w.RowsMatchingEach(context.Background(), filterTaskTable, ids, []model.SQLFilter{big})
+	if err != nil {
+		t.Fatalf("one filter of %d args: %v", len(args), err)
+	}
+
+	if have, want := slices.Sorted(maps.Keys(got[0])), matchingIDs(t, w, ownerFilter("u1")); !slices.Equal(have, want) {
+		t.Errorf("rows %v, want %v", have, want)
 	}
 }

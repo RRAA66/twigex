@@ -9171,7 +9171,7 @@ func (w *workspaceRepository) RowsMatchingEach(ctx context.Context, tableName st
 				where += " AND (" + filter.SQL + ")"
 			}
 
-			if len(next.selects) == 250 || len(next.args)+len(idChunk)+len(filter.Args) > 20000 {
+			if len(next.selects) > 0 && (len(next.selects) == 250 || len(next.args)+len(idChunk)+len(filter.Args) > 20000) {
 				statements = append(statements, next)
 				next = statement{}
 			}
