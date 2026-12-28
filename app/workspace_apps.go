@@ -498,6 +498,10 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 
+	if appErr := a.enforceAppAccess(ctx, current, &user); appErr != nil {
+		return nil, appErr
+	}
+
 	if appErr := checkAppLook(req); appErr != nil {
 		return nil, appErr
 	}
@@ -573,10 +577,16 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	var images []model.WorkspaceAttachment
-	if app, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID); err == nil && app != nil {
-		images = a.appImages(app)
+	app, appErr := a.getAppForWorkspace(ctx, appID, workspaceID)
+	if appErr != nil {
+		return appErr
 	}
+
+	if appErr := a.enforceAppAccess(ctx, app, &user); appErr != nil {
+		return appErr
+	}
+
+	images := a.appImages(app)
 
 	deleted, err := a.Store.Workspace.DeleteApp(ctx, appID, workspaceID)
 	if err != nil {
@@ -738,9 +748,9 @@ type appSubmissions struct {
 	visible []model.AppSessionScope
 }
 
-// loadAppSubmissions lets in whoever edits apps, and whoever may open the app
-// and sees one of its tables in Grid, as forms do. Someone who may only add
-// to the app's tables sees only their own submissions, on the app page.
+// loadAppSubmissions lets in whoever may open the app and edits apps or sees
+// one of its tables in Grid, as forms do. Someone who may only add to the
+// app's tables sees only their own submissions, on the app page.
 func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string, user model.User) (*appSubmissions, *model.AppError) {
 	editor := a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp)
 	if !editor && !a.canUseAppWorkspace(user, workspaceID) {
@@ -752,10 +762,8 @@ func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string,
 		return nil, appErr
 	}
 
-	if !editor {
-		if appErr = a.enforceAppAccess(ctx, app, &user); appErr != nil {
-			return nil, appErr
-		}
+	if appErr = a.enforceAppAccess(ctx, app, &user); appErr != nil {
+		return nil, appErr
 	}
 
 	sections, hidden := a.readableAppSections(user, app)

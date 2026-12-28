@@ -38,8 +38,13 @@ type fakeAppFileStore struct {
 	deletedApp string
 }
 
-func (f *fakeAppFileStore) GetApp(context.Context, string, string) (*model.WorkspaceApp, error) {
-	return nil, nil
+func (f *fakeAppFileStore) GetApp(_ context.Context, appID, workspaceID string) (*model.WorkspaceApp, error) {
+	if appID != f.app.ID || workspaceID != f.app.WorkspaceID {
+		return nil, nil
+	}
+
+	app := *f.app
+	return &app, nil
 }
 
 func (f *fakeAppFileStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {

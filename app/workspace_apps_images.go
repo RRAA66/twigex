@@ -136,7 +136,16 @@ func (a *App) appForImageChange(ctx context.Context, workspaceID, appID, kind st
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
-	return a.getAppForWorkspace(ctx, appID, workspaceID)
+	app, appErr := a.getAppForWorkspace(ctx, appID, workspaceID)
+	if appErr != nil {
+		return nil, appErr
+	}
+
+	if appErr := a.enforceAppAccess(ctx, app, &user); appErr != nil {
+		return nil, appErr
+	}
+
+	return app, nil
 }
 
 func (a *App) appImageAttachment(app *model.WorkspaceApp, kind string) (model.WorkspaceAttachment, *model.AppError) {

@@ -6859,10 +6859,8 @@ func (a *App) GetWorkspaceAttachment(ctx context.Context, fileID, workspaceID st
 	}
 
 	if app != nil {
-		if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp) {
-			if appErr := a.enforceAppAccess(ctx, app, &user); appErr != nil {
-				return nil, appErr
-			}
+		if appErr := a.enforceAppAccess(ctx, app, &user); appErr != nil {
+			return nil, appErr
 		}
 
 		return attachment, nil
