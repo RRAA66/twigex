@@ -200,4 +200,34 @@ describe("AutomationBuilder", () => {
         ]);
         wrapper.unmount();
     });
+
+    it("shows the link-only hint next to the channel once, only for a public channel", async () => {
+        automationService.channels.mockResolvedValue({
+            data: [
+                { id: "ch1", name: "general", type: "O" },
+                { id: "ch2", name: "team", type: "P" },
+            ],
+        });
+
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        const hint = "Public channel: link only — field values are not sent.";
+        const hints = wrapper.findAll("p").filter((p) => p.text().startsWith(hint));
+
+        expect(hints).toHaveLength(1);
+        expect(
+            hints[0].element.parentElement.querySelector("input[id$='-channel']"),
+        ).not.toBeNull();
+
+        await wrapper.find("input[id$='-channel']").trigger("focus");
+        await wrapper
+            .findAll("li button")
+            .find((b) => b.text() === "# team")
+            .trigger("click");
+
+        expect(wrapper.findAll("p").some((p) => p.text().startsWith(hint))).toBe(false);
+        wrapper.unmount();
+    });
 });

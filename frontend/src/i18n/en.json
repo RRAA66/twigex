@@ -3492,7 +3492,7 @@
     "projects.automations.message": "Message",
     "projects.automations.insert_field": "Insert field",
     "projects.automations.message_help": "Values are inserted as plain text, so a row cannot mention people or add links.",
-    "projects.automations.public_link_only": "This channel is public: anyone can join it and read its history later. The message may show only your text, the row's link and the automation's name.",
+    "projects.automations.public_link_only": "Public channel: link only — field values are not sent. Anyone can join it and read its history later.",
     "projects.automations.token_link": "Link to the row",
     "projects.automations.token_automation": "Automation name",
     "projects.automations.token_table": "Table name",

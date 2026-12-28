@@ -262,6 +262,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </button>
                             </li>
                         </ul>
+                        <p v-if="linkOnly" class="mt-1 text-xs text-amber-700">
+                            {{ t("projects.automations.public_link_only") }}
+                        </p>
                     </div>
                     <div class="p-4">
                         <div class="flex items-center justify-between">
@@ -306,9 +309,6 @@ SPDX-License-Identifier: AGPL-3.0-only
                         />
                         <p class="mt-1 text-xs text-gray-500">
                             {{ t("projects.automations.message_help") }}
-                        </p>
-                        <p v-if="linkOnly" class="mt-1 text-xs text-amber-700">
-                            {{ t("projects.automations.public_link_only") }}
                         </p>
                     </div>
                 </SectionCard>
