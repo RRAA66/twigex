@@ -3539,7 +3539,7 @@
     "projects.automations.reason_failures": "10 uruchomień z rzędu się nie powiodło. Zobacz historię uruchomień, usuń przyczynę i włącz ją ponownie.",
     "projects.automations.run_reason_not_on": "automatyzacja nie jest włączona",
     "projects.automations.run_reason_row_gone": "wiersz został usunięty",
-    "projects.automations.run_reason_members_blocked": "one {count} członek kanału nie widzi tego wiersza | few {count} członkowie kanału nie widzą tego wiersza | many {count} członków kanału nie widzi tego wiersza | other {count} członka kanału nie widzi tego wiersza",
+    "projects.automations.run_reason_members_blocked": "one {count} członek kanału nie widzi wiersza lub używanego pola | few {count} członkowie kanału nie widzą wiersza lub używanego pola | many {count} członków kanału nie widzi wiersza lub używanego pola | other {count} członka kanału nie widzi wiersza lub używanego pola",
     "projects.automations.run_reason_public_fields": "kanał jest publiczny, a wiadomość zawiera pola",
     "projects.automations.run_reason_owner_lost_access": "właściciel nie może już zarządzać automatyzacjami",
     "projects.automations.run_reason_unknown_action": "ta wersja nie zna tej akcji",

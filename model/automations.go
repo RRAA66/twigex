@@ -104,6 +104,7 @@ type Automation struct {
 
 	TableName     string `json:"table_name,omitempty"`
 	OwnerName     string `json:"owner_name,omitempty"`
+	ChannelType   string `json:"channel_type,omitempty"`
 	LastRunStatus string `json:"last_run_status,omitempty"`
 	LastRunAt     int64  `json:"last_run_at,omitempty"`
 	Runs24h       int    `json:"runs_24h"`

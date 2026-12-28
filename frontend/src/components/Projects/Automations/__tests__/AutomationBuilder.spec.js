@@ -230,4 +230,19 @@ describe("AutomationBuilder", () => {
         expect(wrapper.findAll("p").some((p) => p.text().startsWith(hint))).toBe(false);
         wrapper.unmount();
     });
+
+    it("shows the link-only hint for a public channel the channel list does not reach", async () => {
+        automationService.channels.mockResolvedValue({
+            data: [{ id: "ch2", name: "team", type: "P" }],
+        });
+
+        const wrapper = mountBuilder({ automation: automation({ channel_type: "O" }) });
+
+        await flushPromises();
+
+        const hint = "Public channel: link only — field values are not sent.";
+
+        expect(wrapper.findAll("p").filter((p) => p.text().startsWith(hint))).toHaveLength(1);
+        wrapper.unmount();
+    });
 });

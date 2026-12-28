@@ -3539,7 +3539,7 @@
     "projects.automations.reason_failures": "10 izpildes pēc kārtas neizdevās. Skatiet izpildes vēsturi, novērsiet cēloni un ieslēdziet to vēlreiz.",
     "projects.automations.run_reason_not_on": "automatizācija nav ieslēgta",
     "projects.automations.run_reason_row_gone": "rinda ir dzēsta",
-    "projects.automations.run_reason_members_blocked": "zero {count} kanāla dalībnieki neredz šo rindu | one {count} kanāla dalībnieks neredz šo rindu | other {count} kanāla dalībnieki neredz šo rindu",
+    "projects.automations.run_reason_members_blocked": "zero {count} kanāla dalībnieki neredz rindu vai tajā izmantotu lauku | one {count} kanāla dalībnieks neredz rindu vai tajā izmantotu lauku | other {count} kanāla dalībnieki neredz rindu vai tajā izmantotu lauku",
     "projects.automations.run_reason_public_fields": "kanāls ir publisks, un ziņā ir lauki",
     "projects.automations.run_reason_owner_lost_access": "īpašnieks vairs nedrīkst pārvaldīt automatizācijas",
     "projects.automations.run_reason_unknown_action": "šī versija nepazīst darbību",

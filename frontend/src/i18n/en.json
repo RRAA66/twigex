@@ -3539,7 +3539,7 @@
     "projects.automations.reason_failures": "10 runs in a row failed. See Run history, fix the cause and turn it on again.",
     "projects.automations.run_reason_not_on": "the automation is not on",
     "projects.automations.run_reason_row_gone": "the row is gone",
-    "projects.automations.run_reason_members_blocked": "one {count} channel member cannot see this row | other {count} channel members cannot see this row",
+    "projects.automations.run_reason_members_blocked": "one {count} channel member cannot see the row or a field it uses | other {count} channel members cannot see the row or a field it uses",
     "projects.automations.run_reason_public_fields": "the channel is public and the message shows fields",
     "projects.automations.run_reason_owner_lost_access": "the owner may no longer manage automations",
     "projects.automations.run_reason_unknown_action": "this version does not know the action",

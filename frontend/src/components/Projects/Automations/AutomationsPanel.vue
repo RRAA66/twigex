@@ -239,7 +239,7 @@ function startNew() {
 }
 
 function open(item) {
-    editing.value = item;
+    openLinked(item.id);
 }
 
 function closeBuilder() {

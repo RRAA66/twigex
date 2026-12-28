@@ -87,6 +87,30 @@ func TestAFieldHiddenFromTheEditorIsHiddenFromThemAndFromTheOwnerOnlyWhenTheyDif
 	}
 }
 
+func TestATableHiddenFromTheEditorIsHiddenFromThemAndFromTheOwnerOnlyWhenTheyDiffer(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{link}}")
+	if _, err := s.db.Exec(`UPDATE workspace_automations SET owner_id = ?, state = ? WHERE id = ?`, s.clerk.ID, model.AutomationStatePaused, auto.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.WorkspaceRoles.(*limitedRoles).hideTable = s.lines
+
+	fresh := *auto
+	fresh.ID = ""
+	_, appErr := s.a.SaveAutomation(ctx, s.ws, fresh, s.clerk)
+	if appErr == nil || appErr.ID != "automation.table_hidden" || !strings.Contains(i18n.T("en", appErr.ID), "hidden from you") {
+		t.Errorf("the clerk saving got %v, want automation.table_hidden worded as hidden from them", appErr)
+	}
+
+	_, appErr = s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStateOn, s.boss)
+	if appErr == nil || appErr.ID != "automation.table_hidden_owner" || !strings.Contains(i18n.T("en", appErr.ID), "owner") {
+		t.Errorf("the boss turning on the clerk's automation got %v, want automation.table_hidden_owner", appErr)
+	}
+}
+
 func TestARunWhoseConditionAMemberCannotSeeIsSkipped(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()
@@ -249,6 +273,32 @@ func TestARunToAChannelThatBecamePublicShowsNoFields(t *testing.T) {
 
 	if reason := s.a.automationFault(ctx, auto); reason != model.AutomationReasonChannelPublic {
 		t.Errorf("health check reason %q, want %q", reason, model.AutomationReasonChannelPublic)
+	}
+}
+
+func TestAnAutomationGivesTheTypeOfItsChannelForTheLinkOnlyHint(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{link}}")
+
+	got, appErr := s.a.GetAutomation(ctx, s.ws, auto.ID, s.boss)
+	if appErr != nil {
+		t.Fatalf("private channel: %v", appErr)
+	}
+
+	if got.ChannelType != model.ChannelTypePrivate {
+		t.Errorf("private channel: type %q, want %q", got.ChannelType, model.ChannelTypePrivate)
+	}
+
+	s.makePublic()
+
+	got, appErr = s.a.GetAutomation(ctx, s.ws, auto.ID, s.boss)
+	if appErr != nil {
+		t.Fatalf("public channel: %v", appErr)
+	}
+
+	if got.ChannelType != model.ChannelTypePublic {
+		t.Errorf("public channel: type %q, want %q", got.ChannelType, model.ChannelTypePublic)
 	}
 }
 
