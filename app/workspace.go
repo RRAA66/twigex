@@ -2813,14 +2813,16 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("workspace.task_link_value_invalid", http.StatusBadRequest)
 	}
 
-	if field == "start_date" || field == "due_date" {
+	if field == "start_date" || field == "due_date" || fieldType == "date" || fieldType == "default_date" {
 		day, ok := taskDay(value)
 		if !ok {
 			return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 		}
 
-		if appErr := a.checkTaskDatesInOrder(tableName, taskID, field, day); appErr != nil {
-			return nil, appErr
+		if field == "start_date" || field == "due_date" {
+			if appErr := a.checkTaskDatesInOrder(tableName, taskID, field, day); appErr != nil {
+				return nil, appErr
+			}
 		}
 
 		value = day

@@ -157,3 +157,31 @@ func TestEditingADateKeepsStartBeforeDue(t *testing.T) {
 		})
 	}
 }
+
+func TestADateFieldTakesTheDayOfATimestampAndRefusesOtherText(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  any
+	}{
+		{"2026-12-01", "2026-12-01"},
+		{"2026-12-01T00:00:00Z", "2026-12-01"},
+		{"", nil},
+	} {
+		a, ws := taskWriteApp()
+		if _, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "when", tc.value, workspaceAdmin, "", false); appErr != nil {
+			t.Fatalf("%q: %v", tc.value, appErr)
+		}
+
+		if ws.written != tc.want {
+			t.Errorf("%q stored %#v, want %#v", tc.value, ws.written, tc.want)
+		}
+	}
+
+	for _, value := range []string{"01.12.2026", "2026-02-30", "soon"} {
+		a, ws := taskWriteApp()
+		_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", "when", value, workspaceAdmin, "", false)
+		if appErr == nil || appErr.Status != http.StatusBadRequest || ws.writes != 0 {
+			t.Errorf("%q: error %v after %d writes, want a bad request and no write", value, appErr, ws.writes)
+		}
+	}
+}

@@ -147,6 +147,8 @@ func (f *fakeTaskWriteStore) GetFieldType(_ context.Context, _, field string) (s
 		return "link", nil
 	case "done":
 		return "bool", nil
+	case "when":
+		return "date", nil
 	}
 	return "", nil
 }
@@ -158,7 +160,7 @@ func (f *fakeTaskWriteStore) GetTableMeta(string) (string, bool, error) {
 func taskWriteApp() (*App, *fakeTaskWriteStore) {
 	ws := &fakeTaskWriteStore{
 		columns: map[string]bool{"id": true, "name": true, "assignee": true, "created_by": true, "deleted_at": true, "priority": true, "updated_at": true,
-			"status": true, "start_date": true, "due_date": true, "description": true, "reviewer": true, "website": true, "done": true, "owner": true},
+			"status": true, "start_date": true, "due_date": true, "description": true, "reviewer": true, "website": true, "done": true, "owner": true, "when": true},
 		members: map[string]bool{"member": true},
 		options: map[string]bool{"high": true, "todo": true},
 	}
