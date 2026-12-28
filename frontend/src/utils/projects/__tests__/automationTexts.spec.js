@@ -23,10 +23,10 @@ describe("automationReason", () => {
 describe("automationRunReason", () => {
     it("words a code with its count", () => {
         expect(automationRunReason("members_blocked:2")).toBe(
-            "2 channel members cannot see this row",
+            "2 channel members cannot see the row or a field it uses",
         );
         expect(automationRunReason("members_blocked:1")).toBe(
-            "1 channel member cannot see this row",
+            "1 channel member cannot see the row or a field it uses",
         );
     });
 

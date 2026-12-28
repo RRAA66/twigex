@@ -3539,7 +3539,7 @@
     "projects.automations.reason_failures": "Қатарынан 10 орындау сәтсіз аяқталды. Орындау тарихын қарап, себебін түзетіп, қайта қосыңыз.",
     "projects.automations.run_reason_not_on": "автоматтандыру қосылмаған",
     "projects.automations.run_reason_row_gone": "жол жойылған",
-    "projects.automations.run_reason_members_blocked": "one {count} арна мүшесі бұл жолды көре алмайды | other {count} арна мүшесі бұл жолды көре алмайды",
+    "projects.automations.run_reason_members_blocked": "one {count} арна мүшесі жолды немесе ол қолданатын өрісті көре алмайды | other {count} арна мүшесі жолды немесе ол қолданатын өрісті көре алмайды",
     "projects.automations.run_reason_public_fields": "арна ашық, ал хабарда өрістер бар",
     "projects.automations.run_reason_owner_lost_access": "иесі енді автоматтандыруларды басқара алмайды",
     "projects.automations.run_reason_unknown_action": "бұл нұсқа әрекетті білмейді",
