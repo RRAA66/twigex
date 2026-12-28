@@ -2832,6 +2832,14 @@
     "translation": "{{.Count}} rindas atbilst “{{.Automation}}” tabulā {{.Table}}: {{.Names}} un vēl {{.More}}. {{.Link}}"
   },
   {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} rindas atbilst “{{.Automation}}”. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Publiskam kanālam var pievienoties ikviens un izlasīt tā vēsturi, tāpēc ziņā tam drīkst būt tikai jūsu teksts, rindas saite un automatizācijas nosaukums. Noņemiet laukus vai izvēlieties privātu kanālu."
+  },
+  {
     "id": "automation.test_prefix",
     "translation": "[Tests]"
   },

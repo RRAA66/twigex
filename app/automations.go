@@ -623,19 +623,19 @@ func computedField(h model.WorkspaceHeaders) bool {
 }
 
 // automationChannel checks that the owner may post to the channel, which
-// must not be a direct message.
-func (a *App) automationChannel(channelID string, owner model.User) *model.AppError {
+// must not be a direct message, and gives it.
+func (a *App) automationChannel(channelID string, owner model.User) (*model.Channel, *model.AppError) {
 	channel, appErr := a.writableChannel(channelID)
 	if appErr != nil || channel.Type == model.ChannelTypeDirect {
-		return model.NewAppError("automation.invalid_channel", http.StatusBadRequest)
+		return nil, model.NewAppError("automation.invalid_channel", http.StatusBadRequest)
 	}
 
 	member, err := a.Store.Channels.IsMember(channelID, owner.ID)
 	if err != nil || !member {
-		return model.NewAppError("automation.not_channel_member", http.StatusBadRequest)
+		return nil, model.NewAppError("automation.not_channel_member", http.StatusBadRequest)
 	}
 
-	return nil
+	return channel, nil
 }
 
 func (a *App) automationHeaders(tableID string) ([]model.WorkspaceHeaders, *model.AppError) {

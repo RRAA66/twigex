@@ -2832,6 +2832,14 @@
     "translation": "{{.Count}} wierszy w {{.Table}} spełnia „{{.Automation}}”: {{.Names}} i {{.More}} więcej. {{.Link}}"
   },
   {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} wierszy spełnia „{{.Automation}}”. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Do kanału publicznego może dołączyć każdy i przeczytać jego historię, więc wiadomość do niego może zawierać tylko Twój tekst, link do wiersza i nazwę automatyzacji. Usuń pola lub wybierz kanał prywatny."
+  },
+  {
     "id": "automation.test_prefix",
     "translation": "[Test]"
   },

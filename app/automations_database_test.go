@@ -47,7 +47,7 @@ func newAutomationScene(t *testing.T) *automationScene {
 	s.a.ConfigStore.Config.ServerSettings.AllowUserLanguageOverride = model.NewBool(false)
 
 	s.channel = model.NewID()
-	if _, err := channels.Create(&model.Channel{ID: s.channel, Type: model.ChannelTypePublic, DisplayName: "support", Name: "support", CreatedBy: s.boss.ID}); err != nil {
+	if _, err := channels.Create(&model.Channel{ID: s.channel, Type: model.ChannelTypePrivate, DisplayName: "support", Name: "support", CreatedBy: s.boss.ID}); err != nil {
 		t.Fatal(err)
 	}
 

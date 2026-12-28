@@ -2832,6 +2832,14 @@
     "translation": "{{.Table}} кестесінде {{.Count}} жол “{{.Automation}}” шартына сәйкес келді: {{.Names}} және тағы {{.More}}. {{.Link}}"
   },
   {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} жол “{{.Automation}}” шартына сәйкес келді. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Ашық арнаға кез келген адам қосылып, оның тарихын оқи алады, сондықтан оған жіберілетін хабарда тек сіздің мәтініңіз, жолдың сілтемесі және автоматтандырудың атауы болуы мүмкін. Өрістерді алып тастаңыз немесе жабық арнаны таңдаңыз."
+  },
+  {
     "id": "automation.test_prefix",
     "translation": "[Тест]"
   },

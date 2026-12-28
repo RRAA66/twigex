@@ -273,6 +273,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <p class="mt-1 text-xs text-gray-500">
                             {{ t("projects.automations.message_help") }}
                         </p>
+                        <p v-if="linkOnly" class="mt-1 text-xs text-amber-700">
+                            {{ t("projects.automations.public_link_only") }}
+                        </p>
                     </div>
                 </SectionCard>
             </div>
@@ -468,6 +471,7 @@ const insertOpen = ref(false);
 const channelQuery = ref("");
 const channelResults = ref([]);
 const channelsOpen = ref(false);
+const channelType = ref("");
 const statusOptions = ref([]);
 const linkedPicked = ref([]);
 const filterReady = ref(false);
@@ -532,12 +536,22 @@ const linkedTableId = computed(() => {
 
 const loadLinkedRows = computed(() => formRowsLoader(props.workspaceId, linkedTableId.value));
 
-const insertItems = computed(() => [
-    ...headers.value.map((h) => ({ label: fieldLabel(h), token: `{{${fieldLabel(h)}}}` })),
-    { label: t.value("projects.automations.token_link"), token: "{{link}}" },
-    { label: t.value("projects.automations.token_automation"), token: "{{automation}}" },
-    { label: t.value("projects.automations.token_table"), token: "{{table}}" },
-]);
+const linkOnly = computed(() => channelType.value === "O");
+
+const insertItems = computed(() => {
+    const always = [
+        { label: t.value("projects.automations.token_link"), token: "{{link}}" },
+        { label: t.value("projects.automations.token_automation"), token: "{{automation}}" },
+    ];
+
+    if (linkOnly.value) return always;
+
+    return [
+        ...headers.value.map((h) => ({ label: fieldLabel(h), token: `{{${fieldLabel(h)}}}` })),
+        ...always,
+        { label: t.value("projects.automations.token_table"), token: "{{table}}" },
+    ];
+});
 
 function tableTitle(tbl) {
     return tbl.display_name?.Valid && tbl.display_name.String?.trim()
@@ -619,6 +633,7 @@ async function searchChannels() {
 
 function pickChannel(ch) {
     action.value.channel_id = ch.id;
+    channelType.value = ch.type;
     channelQuery.value = ch.name;
     channelsOpen.value = false;
 }
@@ -805,8 +820,11 @@ onMounted(async () => {
     const res = await automationService.channels(props.workspaceId, "").catch(() => null);
 
     channelResults.value = res?.data || [];
-    channelQuery.value =
-        channelResults.value.find((ch) => ch.id === action.value.channel_id)?.name || "";
+
+    const picked = channelResults.value.find((ch) => ch.id === action.value.channel_id);
+
+    channelQuery.value = picked?.name || "";
+    channelType.value = picked?.type || "";
 });
 
 onBeforeUnmount(() => {

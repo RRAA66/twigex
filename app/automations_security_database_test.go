@@ -6,6 +6,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -94,5 +96,84 @@ func TestConditionsOnAFieldHiddenFromTheOwnerLetNoRowThrough(t *testing.T) {
 	met, err := s.a.automationConditions(context.Background(), auto, s.clerk, s.tableName(s.lines), s.lineIDs[:1])
 	if err == nil || len(met) != 0 {
 		t.Errorf("rows %v, error %v: want none and an error, not the condition left out", met, err)
+	}
+}
+
+// makePublic turns the scene's channel public, as a channel admin may at
+// any time.
+func (s *automationScene) makePublic() {
+	s.t.Helper()
+
+	if _, err := s.db.Exec(`UPDATE channels SET type = ? WHERE id = ?`, model.ChannelTypePublic, s.channel); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func TestAPublicChannelTakesOnlyLinkMessages(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	s.a.ConfigStore.Config.ServerSettings.SiteURL = model.NewString("https://twigex.example")
+	s.makePublic()
+
+	cases := map[string]string{
+		"a field":   "New {{f:name}} {{link}}",
+		"the table": "New row in {{table}} {{link}}",
+		"the price": "{{f:" + s.price + "}}",
+	}
+
+	for name, template := range cases {
+		post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: template})
+		_, appErr := s.a.SaveAutomation(ctx, s.ws, model.Automation{
+			Name: "x", ScopeID: s.lines, TriggerType: model.AutomationTriggerRowCreated,
+			Actions: []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: post}},
+		}, s.boss)
+		if appErr == nil || appErr.ID != "automation.public_channel_fields" {
+			t.Errorf("%s: %v, want automation.public_channel_fields", name, appErr)
+		}
+	}
+
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "A new line from {{automation}}: {{link}}")
+	post := s.prepare(auto, s.boss, actionTemplate(auto.Actions[0].Config), []string{s.lineIDs[2]})
+	if len(post.blocked) != 0 || !strings.Contains(post.message, "?task="+s.lineIDs[2]) || strings.Contains(post.message, "Line ") {
+		t.Errorf("message %q blocked %v, want only the link, posted whoever joins", post.message, post.blocked)
+	}
+
+	var ids []string
+	for i := range 25 {
+		ids = append(ids, s.task(s.lines, fmt.Sprintf("Secret %02d", i)))
+	}
+
+	summary := s.prepare(auto, s.boss, actionTemplate(auto.Actions[0].Config), ids)
+	if strings.Contains(summary.message, "Secret") || !strings.HasPrefix(summary.message, "25 rows matched") {
+		t.Errorf("summary %q, want the count and link without the rows' names", summary.message)
+	}
+}
+
+func TestARunToAChannelThatBecamePublicShowsNoFields(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+	s.makePublic()
+
+	if err := s.a.dispatchAutomationEvent(ctx, s.event([]string{s.lineIDs[0]}, 0, "")); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := s.a.Store.Automations.ClaimRun(ctx, 1<<62)
+	if err != nil || run == nil {
+		t.Fatalf("claim the run: %v %v", run, err)
+	}
+
+	s.a.executeAutomationRun(ctx, run)
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunSkipped {
+		t.Errorf("run %s (%s), want skipped", got.Status, got.Error)
+	}
+
+	if n := s.posts(); n != 0 {
+		t.Errorf("%d posts, want none", n)
+	}
+
+	if reason := s.a.automationFault(ctx, auto); reason != model.AutomationReasonChannelPublic {
+		t.Errorf("health check reason %q, want %q", reason, model.AutomationReasonChannelPublic)
 	}
 }

@@ -2892,6 +2892,14 @@
     "translation": "{{.Count}} rows matched “{{.Automation}}” in {{.Table}}: {{.Names}} and {{.More}} more. {{.Link}}"
   },
   {
+    "id": "automation.summary_link_only",
+    "translation": "{{.Count}} rows matched “{{.Automation}}”. {{.Link}}"
+  },
+  {
+    "id": "automation.public_channel_fields",
+    "translation": "Anyone can join a public channel and read its history, so a message to it may show only your text, the row's link and the automation's name. Remove the fields or pick a private channel."
+  },
+  {
     "id": "automation.test_prefix",
     "translation": "[Test]"
   },

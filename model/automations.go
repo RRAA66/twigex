@@ -45,6 +45,7 @@ const (
 	AutomationReasonFieldGone       = "field_gone"
 	AutomationReasonChannelGone     = "channel_gone"
 	AutomationReasonNotMember       = "not_channel_member"
+	AutomationReasonChannelPublic   = "channel_public"
 	AutomationReasonFailures        = "failures"
 
 	// What the Changes log of an automation records.

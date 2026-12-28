@@ -35,6 +35,10 @@ type automationDelivery struct {
 	readers []model.User
 	message string
 	blocked []model.User
+	// linkOnly is a message to a public channel, whose history anyone may
+	// join and read later: it shows no row's values, so no reader is
+	// checked.
+	linkOnly bool
 }
 
 // actionTemplate gives the message template every kind of action has.
@@ -100,10 +104,19 @@ func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automatio
 
 	for i := range deliveries {
 		d := &deliveries[i]
-		if batch {
+		switch {
+		case d.linkOnly && !linkOnlyTemplate(template):
+			return nil, errAutomationSkip{"the channel is public and the message shows fields"}
+		case d.linkOnly && batch:
+			d.message = r.linkSummary(a.emailLocale(owner.ID), d.rows)
+		case batch:
 			d.message = r.summary(a.emailLocale(owner.ID), d.rows)
-		} else {
+		default:
 			d.message = r.message(template, d.rows[0])
+		}
+
+		if d.linkOnly {
+			continue
 		}
 
 		d.blocked = a.automationBlocked(ctx, auto.WorkspaceID, auto.ScopeID, r.tableName, r.idsOf(d.rows), fields, d.readers)
@@ -121,7 +134,28 @@ func (chatPostAction) check(_ context.Context, a *App, owner model.User, raw jso
 		return model.NewAppError("automation.invalid_action", http.StatusBadRequest)
 	}
 
-	return a.automationChannel(cfg.ChannelID, owner)
+	channel, appErr := a.automationChannel(cfg.ChannelID, owner)
+	if appErr != nil {
+		return appErr
+	}
+
+	if channel.Type == model.ChannelTypePublic && !linkOnlyTemplate(cfg.Template) {
+		return model.NewAppError("automation.public_channel_fields", http.StatusBadRequest)
+	}
+
+	return nil
+}
+
+// linkOnlyTemplate is whether a message shows nothing of a row but its
+// link: besides its own text, only {{link}} and {{automation}}.
+func linkOnlyTemplate(template string) bool {
+	for _, m := range automationTokenRe.FindAllStringSubmatch(template, -1) {
+		if m[1] != "link" && m[1] != "automation" {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (chatPostAction) deliveries(_ context.Context, a *App, owner model.User, raw json.RawMessage, r *automationRender) ([]automationDelivery, error) {
@@ -160,5 +194,5 @@ func (chatPostAction) deliveries(_ context.Context, a *App, owner model.User, ra
 		return nil, err
 	}
 
-	return []automationDelivery{{channel: channel, rows: r.all(), readers: users}}, nil
+	return []automationDelivery{{channel: channel, rows: r.all(), readers: users, linkOnly: channel.Type == model.ChannelTypePublic}}, nil
 }

@@ -750,6 +750,16 @@ func (r *automationRender) summary(locale string, rows []int) string {
 	})
 }
 
+// linkSummary is the summary for a public channel: how many rows, with a
+// link to the table and nothing of their values.
+func (r *automationRender) linkSummary(locale string, rows []int) string {
+	return i18n.Tf(locale, "automation.summary_link_only", map[string]any{
+		"Count":      len(rows),
+		"Automation": escapeChat(r.auto.Name),
+		"Link":       r.link,
+	})
+}
+
 var chatSpecial = strings.NewReplacer(
 	`\`, `\\`, "*", `\*`, "_", `\_`, "`", "\\`", "~", `\~`, "[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`,
 	"#", `\#`, "<", `\<`, ">", `\>`, "|", `\|`, "!", `\!`, "@", "@\u200b", "\n", " ", "\r", " ",
