@@ -27,9 +27,17 @@ type automationScene struct {
 
 func newAutomationScene(t *testing.T) *automationScene {
 	t.Helper()
+
+	return newAutomationSceneOf(t, false)
+}
+
+// newAutomationSceneOf is newAutomationScene whose orders, withRollups,
+// roll up their lines.
+func newAutomationSceneOf(t *testing.T, withRollups bool) *automationScene {
+	t.Helper()
 	loadTranslations(t)
 
-	s := &automationScene{realtimeScene: newRealtimeScene(t, 2, 2, false)}
+	s := &automationScene{realtimeScene: newRealtimeScene(t, 2, 2, withRollups)}
 	channels, err := sqlstore.NewChannelsRepository(s.db)
 	if err != nil {
 		t.Fatal(err)

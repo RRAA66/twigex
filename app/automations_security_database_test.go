@@ -177,3 +177,26 @@ func TestARunToAChannelThatBecamePublicShowsNoFields(t *testing.T) {
 		t.Errorf("health check reason %q, want %q", reason, model.AutomationReasonChannelPublic)
 	}
 }
+
+func TestARollupWorkedOutOverRowsAMemberCannotSeeBlocksThem(t *testing.T) {
+	s := newAutomationSceneOf(t, true)
+	auto := &model.Automation{Name: "Orders", WorkspaceID: s.ws, ScopeType: model.AutomationScopeTable, ScopeID: s.orders}
+	order := s.orderIDs[0]
+
+	cases := []struct {
+		name     string
+		template string
+		blocked  int
+	}{
+		{"the order's own field and a stored total", "{{f:name}} {{f:" + s.net + "}}", 0},
+		{"a rollup of the lines", "{{f:name}} {{f:" + s.count + "}}", 1},
+		{"a calculation over rollups", "{{f:" + s.perLine + "}}", 1},
+	}
+
+	for _, c := range cases {
+		post := s.prepare(auto, s.boss, c.template, []string{order})
+		if len(post.blocked) != c.blocked {
+			t.Errorf("%s: %d blocked, want %d", c.name, len(post.blocked), c.blocked)
+		}
+	}
+}

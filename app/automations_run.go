@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/twigex/twigex/interfaces"
 	"github.com/twigex/twigex/internal/i18n"
 	"github.com/twigex/twigex/internal/ratelimit"
 	"github.com/twigex/twigex/model"
@@ -485,9 +486,13 @@ func (a *App) sendAutomationMessage(ctx context.Context, owner model.User, chann
 
 // automationBlocked gives the users who may not see one of the rows, or
 // one of the fields, as the grid would show them; a user who is not in the
-// workspace sees none. Members are read in bulk and each distinct row scope
-// once, so a big channel costs a few statements.
+// workspace sees none. A rollup or lookup among the fields, or one a
+// calculation among them reads, is worked out over every row it reads, so
+// a user whose row rules limit those rows sees another value and is
+// blocked too. Members are read in bulk and each distinct row scope once,
+// so a big channel costs a few statements.
 func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, tableName string, rowIDs, fields []string, users []model.User) []model.User {
+	rollups := a.usedRollups(ctx, tableID, fields)
 	ids := make([]string, 0, len(users))
 	for _, user := range users {
 		ids = append(ids, user.ID)
@@ -530,6 +535,11 @@ func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, table
 			continue
 		}
 
+		if len(rollups) > 0 && a.rollupsLimitedFor(ctx, access, user.ID, rollups) {
+			blocked = append(blocked, user)
+			continue
+		}
+
 		scope := a.rowScopeFilter(access, user.ID, tableID)
 		if scope.SQL == "" {
 			continue
@@ -563,6 +573,36 @@ func (a *App) automationBlocked(ctx context.Context, workspaceID, tableID, table
 	}
 
 	return blocked
+}
+
+// usedRollups gives the table's rollups and lookups whose value one of the
+// fields shows: the field itself or a calculation reading it.
+func (a *App) usedRollups(ctx context.Context, tableID string, fields []string) []tableRollup {
+	engine := a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
+		return nil
+	}
+
+	var used []tableRollup
+	for _, r := range engine.rollups {
+		if slices.ContainsFunc(engine.readers(r.name), func(name string) bool { return slices.Contains(fields, name) }) {
+			used = append(used, r)
+		}
+	}
+
+	return used
+}
+
+// rollupsLimitedFor is whether the user's row rules limit a row one of the
+// rollups reads, directly or through the rollups and lookups of the table
+// it reads.
+func (a *App) rollupsLimitedFor(ctx context.Context, access interfaces.WorkspaceAccess, userID string, rollups []tableRollup) bool {
+	if a.rollupsDiffer(access, userID, rollups) {
+		return true
+	}
+
+	viewer := &rollupViewer{userID: userID, load: func() interfaces.WorkspaceAccess { return access }}
+	return slices.ContainsFunc(rollups, func(r tableRollup) bool { return a.limitsRollup(ctx, viewer, r) })
 }
 
 // CreateAutomationPost posts an automation's message to a channel as its
