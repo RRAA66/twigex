@@ -504,7 +504,7 @@ func scanTotalsTx(ctx context.Context, tx *sql.Tx, tableName string, fields []st
 
 	list := "COALESCE(main.status, ''), COUNT(*)"
 	for _, f := range fields {
-		col, plain := "main.`"+f+"`", "main.`"+f+plainSuffix+"`"
+		col, plain := "main.`"+f+"`", "main.`"+model.PlainColumn(f)+"`"
 		list += ", COALESCE(CAST(SUM(" + plain + ") AS CHAR), '0'), COUNT(" + plain + "), COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + plain + " IS NULL THEN 1 END)"
 	}
 
@@ -882,7 +882,7 @@ func (w *workspaceRepository) KeptColumnTotals(ctx context.Context, tableName st
 // typedExtremes reads the least and the greatest number of a column from its
 // typed column's index.
 func (w *workspaceRepository) typedExtremes(ctx context.Context, table, field string, statuses *model.StatusFilter) (low, high string, err error) {
-	typed := "main.`" + field + typedSuffix + "`"
+	typed := "main.`" + model.TypedColumn(field) + "`"
 	where := taskSourceWhere + " AND " + typed + " IS NOT NULL"
 	var args []any
 	if statuses != nil {

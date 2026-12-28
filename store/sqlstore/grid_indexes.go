@@ -63,16 +63,12 @@ func (w *workspaceRepository) EnsureGridIndexes(ctx context.Context, tableName s
 		return err
 	}
 
-	conn, err := w.Db.Conn(ctx)
+	conn, release, err := w.ddlConn(ctx)
 	if err != nil {
 		return err
 	}
 
-	defer conn.Close()
-
-	if _, err := conn.ExecContext(ctx, fmt.Sprintf("SET SESSION lock_wait_timeout = %d", typedDDLWait)); err != nil {
-		return err
-	}
+	defer release()
 
 	for _, want := range layout.indexes {
 		if slices.ContainsFunc(have, func(got []string) bool { return len(got) >= len(want) && slices.Equal(got[:len(want)], want) }) {

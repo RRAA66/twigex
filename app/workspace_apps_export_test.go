@@ -182,6 +182,13 @@ func (f *fakeAppExportStore) GetAppSessions(_ context.Context, _ string, _, _ in
 	return f.sessions, len(f.sessions), nil
 }
 
+// IsAppSessionVisible stands in for the scope's SQL: a limited viewer sees
+// the sessions listed and no other.
+func (f *fakeAppExportStore) IsAppSessionVisible(_ context.Context, sessionID, _ string, visible []model.AppSessionScope) (bool, error) {
+	f.visible = visible
+	return slices.ContainsFunc(f.sessions, func(s model.WorkspaceAppSession) bool { return s.ID == sessionID }), nil
+}
+
 func (f *fakeAppExportStore) GetAppSessionsSubmissions(_ context.Context, _ string, sessionIDs []string) ([]model.WorkspaceAppSubmission, error) {
 	f.read("submissions")
 	var out []model.WorkspaceAppSubmission

@@ -913,7 +913,7 @@ func (a *App) usedRollups(ctx context.Context, tableID string, fields []string) 
 func (a *App) limitedRollup(ctx context.Context, access interfaces.WorkspaceAccess, userID string, rollups []tableRollup) string {
 	viewer := &rollupViewer{userID: userID, load: func() interfaces.WorkspaceAccess { return access }}
 	for _, r := range rollups {
-		if a.rollupsDiffer(access, userID, []tableRollup{r}) || a.limitsRollup(ctx, viewer, r) {
+		if a.rollupsDiffer(ctx, access, userID, []tableRollup{r}) || a.limitsRollup(ctx, viewer, r) {
 			return r.name
 		}
 	}

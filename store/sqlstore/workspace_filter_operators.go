@@ -148,7 +148,7 @@ func operatorCondition(col string, header *model.WorkspaceHeaders, f model.Filte
 	case model.FilterKindCalculated:
 		cond = textCondition(col, op, f.Value)
 		if cond.SQL == "" && header.Typed {
-			cond = numberCondition(col[:len(col)-1]+typedSuffix+"`", false, op, f.Value, f.Value2)
+			cond = numberCondition(strings.TrimSuffix(col, header.Name+"`")+model.TypedColumn(header.Name)+"`", false, op, f.Value, f.Value2)
 		} else if cond.SQL == "" {
 			cond = numberCondition(col, true, op, f.Value, f.Value2)
 		}

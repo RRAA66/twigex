@@ -129,6 +129,7 @@ func (a *API) initPublicForms() {
 	forms.HandleFunc("/{token}/files", a.uploadPublicFormFiles).Methods("POST")
 	forms.HandleFunc("/{token}/linked/{tableId}", a.getPublicLinkedItems).Methods("GET")
 	forms.Use(a.RequireCSRF)
+	forms.Use(a.RequireSessionIfSent)
 }
 
 func (a *API) getFormSubmissions(w http.ResponseWriter, r *http.Request) {

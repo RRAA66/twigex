@@ -67,6 +67,20 @@ func (a *API) RequireSession(next http.Handler) http.Handler {
 	})
 }
 
+// RequireSessionIfSent runs RequireSession for a request that sends a session
+// cookie, so an expired session or a deactivated account is refused as it is
+// elsewhere, and lets a guest through to handlers that answer them.
+func (a *API) RequireSessionIfSent(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := r.Cookie(model.SessionCookieToken); err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		a.RequireSession(next).ServeHTTP(w, r)
+	})
+}
+
 // RecordOriginClient passes the tab id the client sends on to the app, which
 // stamps it on the project changes the request causes.
 func (a *API) RecordOriginClient(next http.Handler) http.Handler {

@@ -87,7 +87,7 @@ func (a *App) checkAppSectionTables(ctx context.Context, user model.User, sectio
 			return model.NewAppError("workspace.app_retrieval_failed", http.StatusInternalServerError)
 		}
 
-		if !ok || !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) {
+		if !ok || !a.ProjectWorkspaceHasPermission(user, sec.WorkspaceID, model.PermissionViewGrid) || !a.canReadTable(ctx, user, sec.WorkspaceID, sec.TableID) {
 			return model.NewAppError("workspace.forbidden", http.StatusForbidden)
 		}
 
@@ -498,6 +498,10 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
 	}
 
+	if appErr := a.enforceAppAccess(ctx, current, &user); appErr != nil {
+		return nil, appErr
+	}
+
 	if appErr := checkAppLook(req); appErr != nil {
 		return nil, appErr
 	}
@@ -573,10 +577,16 @@ func (a *App) DeleteWorkspaceApp(ctx context.Context, appID, workspaceID string,
 	ctx, cancel := a.dbCtx(ctx)
 	defer cancel()
 
-	var images []model.WorkspaceAttachment
-	if app, err := a.Store.Workspace.GetApp(ctx, appID, workspaceID); err == nil && app != nil {
-		images = a.appImages(app)
+	app, appErr := a.getAppForWorkspace(ctx, appID, workspaceID)
+	if appErr != nil {
+		return appErr
 	}
+
+	if appErr := a.enforceAppAccess(ctx, app, &user); appErr != nil {
+		return appErr
+	}
+
+	images := a.appImages(app)
 
 	deleted, err := a.Store.Workspace.DeleteApp(ctx, appID, workspaceID)
 	if err != nil {
@@ -738,9 +748,9 @@ type appSubmissions struct {
 	visible []model.AppSessionScope
 }
 
-// loadAppSubmissions lets in whoever edits apps, and whoever may open the app
-// and sees one of its tables in Grid, as forms do. Someone who may only add
-// to the app's tables sees only their own submissions, on the app page.
+// loadAppSubmissions lets in whoever may open the app and edits apps or sees
+// one of its tables in Grid, as forms do. Someone who may only add to the
+// app's tables sees only their own submissions, on the app page.
 func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string, user model.User) (*appSubmissions, *model.AppError) {
 	editor := a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateApp)
 	if !editor && !a.canUseAppWorkspace(user, workspaceID) {
@@ -752,10 +762,8 @@ func (a *App) loadAppSubmissions(ctx context.Context, appID, workspaceID string,
 		return nil, appErr
 	}
 
-	if !editor {
-		if appErr = a.enforceAppAccess(ctx, app, &user); appErr != nil {
-			return nil, appErr
-		}
+	if appErr = a.enforceAppAccess(ctx, app, &user); appErr != nil {
+		return nil, appErr
 	}
 
 	sections, hidden := a.readableAppSections(user, app)
@@ -902,6 +910,13 @@ func generateAppToken() (string, error) {
 }
 
 func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
+	// Anonymous access is disabled for all apps for now, until public
+	// submission gets its own hardening pass. A guest is refused before the
+	// token is looked up, so the answer does not tell whether it exists.
+	if user == nil {
+		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
+	}
+
 	app, err := a.Store.Workspace.GetAppByToken(ctx, token)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve public app", "error", err)
@@ -910,11 +925,6 @@ func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User)
 
 	if app == nil {
 		return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
-	}
-	// Anonymous access is disabled for all apps for now, until public
-	// submission gets its own hardening pass.
-	if user == nil {
-		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
 
 	applyTableRules(app)
@@ -1089,6 +1099,12 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 			columns = append(columns, AppListColumn{Key: f.HeaderName, Label: f.Label})
 			fieldNames = append(fieldNames, f.HeaderName)
 		}
+	}
+
+	// The search reads only name, so a list that does not show it is not
+	// searched: the totals would spell it out.
+	if !slices.Contains(fieldNames, "name") {
+		search = ""
 	}
 
 	scope := a.rowScope(*user, section.WorkspaceID, section.TableID)
@@ -1480,6 +1496,18 @@ func (a *App) GetSessionDetail(ctx context.Context, sessionID, appID, workspaceI
 	view, appErr := a.loadAppSubmissions(ctx, appID, workspaceID, user)
 	if appErr != nil {
 		return nil, appErr
+	}
+
+	if view.visible != nil {
+		seen, err := a.Store.Workspace.IsAppSessionVisible(ctx, sessionID, appID, view.visible)
+		if err != nil {
+			tlog.Errorw("Failed to check an app session is visible", "app_id", appID, "session_id", sessionID, "error", err)
+			return nil, model.NewAppError("workspace.app_list_failed", http.StatusInternalServerError)
+		}
+
+		if !seen {
+			return nil, model.NewAppError("workspace.app_not_found", http.StatusNotFound)
+		}
 	}
 
 	return a.buildSessionDetail(ctx, user, view.app, sessionID, view.rows, view.hidden, false)

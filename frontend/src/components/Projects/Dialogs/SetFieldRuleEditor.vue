@@ -79,7 +79,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             <li v-for="row in preview" :key="row.id">
                 {{
                     t("projects.table_rules.set_preview_row", {
-                        name: row.name,
+                        name: row.name || "—",
                         day: row.day || "—",
                     })
                 }}

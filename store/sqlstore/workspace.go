@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twigex/twigex/model"
@@ -33,6 +34,10 @@ type workspaceRepository struct {
 
 	// typedColumns holds, by table name, the fields that have a typed column.
 	typedColumns sync.Map
+
+	// invisibleColumns is whether the server can hide a column from SELECT *,
+	// once it has been asked.
+	invisibleColumns atomic.Pointer[bool]
 
 	// totalsTables holds, by table name, the id of the task table whose
 	// totals a write keeps, "" for a table that keeps none.
@@ -112,7 +117,7 @@ func (w *workspaceRepository) CreateTask(ctx context.Context, workspaceID, table
 		}
 	}()
 
-	if err = w.InsertTaskTx(tx, tableName, taskID, name, userID, parentTaskID, timestamp); err != nil {
+	if err = w.InsertTaskTx(ctx, tx, tableName, taskID, name, userID, parentTaskID, timestamp); err != nil {
 		return nil, err
 	}
 
@@ -262,7 +267,7 @@ func (w *workspaceRepository) UpdateTaskTx(ctx context.Context, workspaceID, tab
 		return nil, err
 	}
 
-	result, err := w.UpdateTaskFieldTx(tx, workspaceID, tableID, taskID, field, typedValue, hasUpdatedAt)
+	result, err := w.UpdateTaskFieldTx(ctx, tx, workspaceID, tableID, taskID, field, typedValue, hasUpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -305,9 +310,9 @@ func (w *workspaceRepository) UpdateTaskTx(ctx context.Context, workspaceID, tab
 	return result, err
 }
 
-func (w *workspaceRepository) UpdateTaskFieldTx(tx *sql.Tx, workspaceID, tableID, taskID, field string, typedValue interface{}, hasUpdatedAt bool) (*map[string]interface{}, error) {
+func (w *workspaceRepository) UpdateTaskFieldTx(ctx context.Context, tx *sql.Tx, workspaceID, tableID, taskID, field string, typedValue interface{}, hasUpdatedAt bool) (*map[string]interface{}, error) {
 	var tableName string
-	err := tx.QueryRow(`SELECT name FROM workspace_tables WHERE workspace_id = ? AND id = ?`, workspaceID, tableID).Scan(&tableName)
+	err := tx.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE workspace_id = ? AND id = ?`, workspaceID, tableID).Scan(&tableName)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
@@ -336,8 +341,8 @@ func (w *workspaceRepository) UpdateTaskFieldTx(tx *sql.Tx, workspaceID, tableID
 		args = []interface{}{typedValue, taskID}
 	}
 
-	err = w.totalsAroundTx(context.Background(), tx, tableName, []string{taskID}, []string{field}, func() error {
-		_, err := tx.Exec(updateQuery, args...)
+	err = w.totalsAroundTx(ctx, tx, tableName, []string{taskID}, []string{field}, func() error {
+		_, err := tx.ExecContext(ctx, updateQuery, args...)
 
 		return err
 	})
@@ -348,7 +353,7 @@ func (w *workspaceRepository) UpdateTaskFieldTx(tx *sql.Tx, workspaceID, tableID
 	return w.SelectTaskByIDTx(tx, tableName, taskID)
 }
 
-func (w *workspaceRepository) InsertTaskTx(tx *sql.Tx, tableName, newID, name, userID, parentTaskID string, timestamp int64) error {
+func (w *workspaceRepository) InsertTaskTx(ctx context.Context, tx *sql.Tx, tableName, newID, name, userID, parentTaskID string, timestamp int64) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {
 		return err
@@ -363,8 +368,8 @@ func (w *workspaceRepository) InsertTaskTx(tx *sql.Tx, tableName, newID, name, u
 
 	query := `INSERT INTO ` + table + ` (id, name, created_at, created_by, parent_task_id) VALUES (?, ?, ?, ?, ?)`
 
-	return w.totalsAroundTx(context.Background(), tx, tableName, []string{newID}, nil, func() error {
-		_, err := tx.Exec(query, newID, name, timestamp, userID, parent)
+	return w.totalsAroundTx(ctx, tx, tableName, []string{newID}, nil, func() error {
+		_, err := tx.ExecContext(ctx, query, newID, name, timestamp, userID, parent)
 
 		return err
 	})
@@ -3682,7 +3687,7 @@ func (w *workspaceRepository) StreamBranchRows(ctx context.Context, tableName st
 	var picks []string
 	for _, c := range odd.Other {
 		if typed.plain[c] {
-			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+c+plainSuffix+"` IS NULL)")
+			picks = append(picks, "(CHAR_LENGTH(main.`"+c+"`) > 0 AND main.`"+model.PlainColumn(c)+"` IS NULL)")
 			continue
 		}
 
@@ -3762,7 +3767,7 @@ func (w *workspaceRepository) TotalBranchColumns(ctx context.Context, tableName 
 		}
 
 		if typed.plain[c] {
-			plain := "main.`" + c + plainSuffix + "`"
+			plain := "main.`" + model.PlainColumn(c) + "`"
 			parts = []string{
 				"CAST(SUM(" + plain + ") AS DECIMAL(65,20))", "CAST(MIN(" + plain + ") AS DECIMAL(65,20))", "CAST(MAX(" + plain + ") AS DECIMAL(65,20))", "COUNT(" + plain + ")",
 				"COUNT(CASE WHEN CHAR_LENGTH(" + col + ") > 0 AND " + plain + " IS NULL THEN 1 END)",
@@ -4248,13 +4253,13 @@ func rebalanceKanbanOnFieldDelete(itemOrderJSON, fieldID string) (string, error)
 	return string(b), nil
 }
 
-func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID string, fieldID string, linkedTableID string, linkedTableName string) (bool, error) {
+func (w *workspaceRepository) DeleteTableSingleField(ctx context.Context, workspaceID string, tableID string, fieldID string, linkedTableID string, linkedTableName string) (bool, error) {
 	optionTable, err := quoteIdent(linkedTableName)
 	if err != nil {
 		return false, err
 	}
 
-	tx, err := w.Db.Begin()
+	tx, err := w.Db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
@@ -4270,7 +4275,7 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 	}()
 
 	var parentTable, column string
-	err = tx.QueryRow(`
+	err = tx.QueryRowContext(ctx, `
 		SELECT pt.name, r.table_name
 		FROM workspace_relationships r
 		JOIN workspace_tables pt ON pt.id = r.table_id
@@ -4296,24 +4301,24 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 			return false, err
 		}
 
-		if err = w.staleTotalsTx(context.Background(), tx, parentTable); err != nil {
+		if err = w.staleTotalsTx(ctx, tx, parentTable); err != nil {
 			return false, err
 		}
 
-		_, err = tx.Exec(fmt.Sprintf("UPDATE %s SET %s = NULL WHERE %s = ?", quotedParent, quotedColumn, quotedColumn), fieldID)
+		_, err = tx.ExecContext(ctx, fmt.Sprintf("UPDATE %s SET %s = NULL WHERE %s = ?", quotedParent, quotedColumn, quotedColumn), fieldID)
 		if err != nil {
 			return false, err
 		}
 	}
 
-	_, execErr := tx.Exec(fmt.Sprintf("DELETE FROM %s WHERE id = ?", optionTable), fieldID)
+	_, execErr := tx.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE id = ?", optionTable), fieldID)
 	if execErr != nil {
 		err = execErr
 
 		return false, err
 	}
 
-	rows, err := tx.Query(`
+	rows, err := tx.QueryContext(ctx, `
 		SELECT id, item_order
 		FROM workspace_view
 		WHERE parent_table_id = ? AND view_type = 'kanban'
@@ -4335,7 +4340,7 @@ func (w *workspaceRepository) DeleteTableSingleField(workspaceID string, tableID
 			return false, err
 		}
 
-		if _, err := tx.Exec(`UPDATE workspace_view SET item_order = ? WHERE id = ?`, updatedJSON, viewID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE workspace_view SET item_order = ? WHERE id = ?`, updatedJSON, viewID); err != nil {
 			return false, err
 		}
 	}
@@ -10093,6 +10098,25 @@ func (w *workspaceRepository) GetAppSessionSubmitter(ctx context.Context, sessio
 	}
 
 	return submitter, err
+}
+
+// IsAppSessionVisible is whether the app has the session and one of its rows
+// is among those visible lists, as GetAppSessions lists them.
+func (w *workspaceRepository) IsAppSessionVisible(ctx context.Context, sessionID, appID string, visible []model.AppSessionScope) (bool, error) {
+	seen, err := w.appSessionsSeen(ctx, visible)
+	if err != nil {
+		return false, err
+	}
+
+	var found int
+	err = w.Db.QueryRowContext(ctx,
+		`SELECT 1 FROM workspace_app_sessions WHERE id = ? AND app_id = ? AND `+seen.SQL,
+		append([]any{sessionID, appID}, seen.Args...)...).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+
+	return err == nil, err
 }
 
 func (w *workspaceRepository) GetAppSessionsPage(ctx context.Context, appID string, dateFrom, dateTo int64, limit int, after *model.WorkspaceAppSession) ([]model.WorkspaceAppSession, error) {

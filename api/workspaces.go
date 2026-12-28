@@ -3086,6 +3086,7 @@ func (a *API) initApps() {
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions", a.requireWorkspaceRoles(a.getMyAppSubmissions)).Methods("GET")
 	a.BaseRoutes.Apps.HandleFunc("/public/{token}/my-submissions/{sessionId}", a.requireWorkspaceRoles(a.getMyAppSubmission)).Methods("GET")
 	a.BaseRoutes.Apps.Use(a.RequireCSRF)
+	a.BaseRoutes.Apps.Use(a.RequireSessionIfSent)
 }
 
 func (a *API) getAllTablesForUser(w http.ResponseWriter, r *http.Request) {

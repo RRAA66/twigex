@@ -113,8 +113,8 @@ func TestSubmitPublicApp_OutsiderIsRefused(t *testing.T) {
 	}
 }
 
-// Seeing an app's tables in Grid shows its submissions only to someone whose
-// roles let them open the app; editing apps needs no more.
+// Seeing an app's tables in Grid or editing apps shows its submissions only
+// to someone whose roles let them open the app.
 func TestAppSessionAccess_NeedsTheAppOpen(t *testing.T) {
 	a, ws := exportHiddenItemsApp()
 	ws.memberRole = "member"
@@ -139,8 +139,19 @@ func TestAppSessionAccess_NeedsTheAppOpen(t *testing.T) {
 
 	ws.memberRole = ""
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", user, 50, 0, 0, 0); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("sessions for one who edits apps but may not open this one: %v, want 403", appErr)
+	}
+	if _, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", user); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("detail for one who edits apps but may not open this one: %v, want 403", appErr)
+	}
+	if _, appErr := exportAppCSV(a, user, 0, 0, "UTC", ""); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Errorf("export for one who edits apps but may not open this one: %v, want 403", appErr)
+	}
+
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{}}
 	if _, _, appErr := a.GetAppSessions(context.Background(), "app1", "ws1", user, 50, 0, 0, 0); appErr != nil {
-		t.Errorf("sessions for one who edits apps: %v, want them", appErr)
+		t.Errorf("sessions for one who edits apps and opens this one: %v, want them", appErr)
 	}
 }
 
@@ -522,6 +533,25 @@ func TestSubmissions_ShowOnlyOwnRowsWhereGridDoes(t *testing.T) {
 	}
 }
 
+// A viewer whose list leaves a session out does not open it by its id
+// either, so not even its sections are named.
+func TestSessionDetail_OpensOnlyASessionTheListShows(t *testing.T) {
+	a, ws := exportHiddenItemsApp()
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{ownOnly: "t-items"}}
+
+	if _, appErr := a.GetSessionDetail(context.Background(), "sess-other", "app1", "ws1", model.User{ID: "u1"}); appErr == nil || appErr.Status != http.StatusNotFound {
+		t.Errorf("a session the list leaves out: got %v, want 404", appErr)
+	}
+
+	if len(ws.visible) == 0 {
+		t.Error("the session was looked up without the viewer's scope")
+	}
+
+	if _, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"}); appErr != nil {
+		t.Errorf("a session the list shows: %v", appErr)
+	}
+}
+
 func TestPublicApp_VisibleTableWithoutCreateIsHidden(t *testing.T) {
 	fake := &fakeAppSubmitStore{app: addOnlyApp(), workspaceMembers: map[string]bool{"u1": true}}
 	a := newSubmitAppTestApp(fake, &fakeAuthCounter{})
@@ -756,5 +786,41 @@ func TestSubmissions_CreateOnlyGetsNone(t *testing.T) {
 	}
 	if _, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", ""); appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Errorf("export: %v, want 403", appErr)
+	}
+}
+
+// An app the role hides opens through none of its link's routes, and a
+// submission to it writes nothing.
+func TestAHiddenAppOpensThroughNoneOfItsLinksRoutes(t *testing.T) {
+	a, ws := fileFieldApp()
+	ws.app.Sections = append(ws.app.Sections, model.WorkspaceAppSection{ID: "sec-list", AppID: "app1", TableID: "t-order", SectionType: "list"})
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+	ctx := context.Background()
+
+	checks := map[string]*model.AppError{}
+	_, checks["open"] = a.GetPublicApp(ctx, "tok", testAppUser)
+	checks["submit"] = submitFiles(a, testAppUser, map[string]interface{}{"name": "Order 1"})
+	_, checks["list"] = a.GetPublicAppListSection(ctx, "tok", "sec-list", testAppUser, 1, 10, "")
+	_, checks["linked"] = a.GetPublicAppLinkedItems(ctx, "tok", "t-order", testAppUser, "", 1, 10)
+	_, checks["upload"] = a.CheckAppUpload(ctx, "tok", testAppUser)
+	_, checks["my submissions"] = a.GetMyAppSubmissions(ctx, "tok", testAppUser)
+	_, checks["my submission"] = a.GetMyAppSubmission(ctx, "tok", "sess1", testAppUser)
+
+	for name, appErr := range checks {
+		if appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Errorf("%s: got %v, want 403", name, appErr)
+		}
+	}
+
+	if len(ws.rows) != 0 || len(ws.sessions) != 0 {
+		t.Errorf("wrote %d rows and %d sessions, want none", len(ws.rows), len(ws.sessions))
+	}
+
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{}}
+	if _, appErr := a.GetPublicApp(ctx, "tok", testAppUser); appErr != nil {
+		t.Errorf("open an app the role shows: %v", appErr)
+	}
+	if _, appErr := a.CheckAppUpload(ctx, "tok", testAppUser); appErr != nil {
+		t.Errorf("upload to an app the role shows: %v", appErr)
 	}
 }

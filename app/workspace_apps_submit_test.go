@@ -2070,11 +2070,13 @@ func statusList(s *[]string) any {
 
 type fakeListSectionStore struct {
 	*fakeAppSubmitStore
-	access []model.SQLFilter
+	access   []model.SQLFilter
+	searches []string
 }
 
-func (f *fakeListSectionStore) GetAppListSectionRows(_ context.Context, _ string, _ []string, _, _ int, _ string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
+func (f *fakeListSectionStore) GetAppListSectionRows(_ context.Context, _ string, _ []string, _, _ int, search string, access model.SQLFilter) ([]map[string]interface{}, int, error) {
 	f.access = append(f.access, access)
+	f.searches = append(f.searches, search)
 	return nil, 0, nil
 }
 
@@ -2097,6 +2099,47 @@ func TestGetPublicAppListSection_ReadsOnlyRowsInTheUsersScope(t *testing.T) {
 
 	if len(ws.access) != 1 || ws.access[0].SQL == "" {
 		t.Errorf("read the list with %+v, want the user's own-rows scope", ws.access)
+	}
+}
+
+// The search matches name only, so it is dropped where the list does not
+// show name: the totals of ever longer searches would spell it out.
+func TestGetPublicAppListSection_SearchesOnlyAShownName(t *testing.T) {
+	cases := []struct {
+		name  string
+		shown bool
+		roles interfaces.WorkspaceRoles
+		want  string
+	}{
+		{"name shown", true, nil, "ab"},
+		{"name hidden by the role", true, fixedRoles{restrictedFieldsAccess{fields: map[string]string{"name": model.FieldAccessHidden}}}, ""},
+		{"name not in the list", false, nil, ""},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			app := &model.WorkspaceApp{
+				ID: "app1", WorkspaceID: "ws1",
+				Sections: []model.WorkspaceAppSection{{
+					ID: "sec-list", AppID: "app1", TableID: "t-clients", SectionType: "list",
+					Fields: []model.WorkspaceAppSectionField{{HeaderName: "name", Visible: c.shown}, {HeaderName: "city", Visible: true}},
+				}},
+			}
+			ws := &fakeListSectionStore{fakeAppSubmitStore: &fakeAppSubmitStore{app: app}}
+			a := newSubmitAppTestApp(ws.fakeAppSubmitStore, &fakeAuthCounter{})
+			a.Store.Workspace = ws
+			if c.roles != nil {
+				a.WorkspaceRoles = c.roles
+			}
+
+			if _, appErr := a.GetPublicAppListSection(context.Background(), "tok", "sec-list", testAppUser, 1, 10, "ab"); appErr != nil {
+				t.Fatalf("unexpected error: %+v", appErr)
+			}
+
+			if len(ws.searches) != 1 || ws.searches[0] != c.want {
+				t.Errorf("searched %q, want %q", ws.searches, c.want)
+			}
+		})
 	}
 }
 
@@ -2575,5 +2618,17 @@ func TestSubmitPublicApp_LeavesOutABlankRepeatingRow(t *testing.T) {
 
 	if len(ws.rows) != 1 {
 		t.Errorf("inserted %d rows, want the order only", len(ws.rows))
+	}
+}
+
+// A guest is refused alike for a made-up token and a real one, so the answer
+// does not tell which tokens exist.
+func TestPublicAppRoutesRefuseAGuestBeforeLookingUpTheToken(t *testing.T) {
+	for name, app := range map[string]*model.WorkspaceApp{"unknown token": nil, "real token": {ID: "app1", WorkspaceID: "ws1"}} {
+		a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
+
+		if _, appErr := a.GetPublicApp(context.Background(), "tok", nil); appErr == nil || appErr.Status != http.StatusUnauthorized {
+			t.Errorf("%s: got %v, want 401", name, appErr)
+		}
 	}
 }

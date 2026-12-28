@@ -8,8 +8,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/twigex/twigex/model"
 )
@@ -492,6 +496,55 @@ func TestEnsureAutoNumberIndexIndexesTheColumnOnce(t *testing.T) {
 	mustScan(t, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'zz_items' AND COLUMN_NAME = 'number'", &indexes)
 	if indexes != 1 {
 		t.Errorf("%d indexes on the numbered column, want 1", indexes)
+	}
+}
+
+// Numbering a table while a long read holds it gives up after the wait
+// rather than queue every later query on the table behind the index, and the
+// connection goes back to the pool with the server's own wait.
+func TestEnsureAutoNumberIndexGivesUpBehindALongRead(t *testing.T) {
+	setupInvoiceLines(t, false)
+	ctx := context.Background()
+
+	cfg, err := mysql.ParseDSN(os.Getenv("TEST_MYSQL_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg.DBName = testDBName
+	one, err := sql.Open("mysql", cfg.FormatDSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer one.Close()
+	one.SetMaxOpenConns(1)
+
+	reader, err := testDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer reader.Rollback()
+	if _, err := reader.ExecContext(ctx, "SELECT COUNT(*) FROM zz_items"); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	err = (&workspaceRepository{Db: one}).EnsureAutoNumberIndex(ctx, "zz_items", "number")
+
+	var my *mysql.MySQLError
+	if !errors.As(err, &my) || my.Number != 1205 {
+		t.Fatalf("got %v, want a lock wait timeout", err)
+	}
+
+	if waited := time.Since(start); waited > 3*ddlWait*time.Second {
+		t.Errorf("waited %v, want about %d s", waited, ddlWait)
+	}
+
+	var reset bool
+	if err := one.QueryRowContext(ctx, "SELECT @@SESSION.lock_wait_timeout = @@GLOBAL.lock_wait_timeout").Scan(&reset); err != nil || !reset {
+		t.Errorf("the pooled connection kept the short wait: %v, %v", reset, err)
 	}
 }
 

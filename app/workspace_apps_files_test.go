@@ -17,8 +17,7 @@ import (
 )
 
 func TestCheckAppUploadIsRateLimited(t *testing.T) {
-	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
-	a := newSubmitAppTestApp(&fakeAppSubmitStore{app: app}, &fakeAuthCounter{})
+	a, _ := fileFieldApp()
 
 	var appErr *model.AppError
 	for range 31 {
@@ -39,8 +38,13 @@ type fakeAppFileStore struct {
 	deletedApp string
 }
 
-func (f *fakeAppFileStore) GetApp(context.Context, string, string) (*model.WorkspaceApp, error) {
-	return nil, nil
+func (f *fakeAppFileStore) GetApp(_ context.Context, appID, workspaceID string) (*model.WorkspaceApp, error) {
+	if appID != f.app.ID || workspaceID != f.app.WorkspaceID {
+		return nil, nil
+	}
+
+	app := *f.app
+	return &app, nil
 }
 
 func (f *fakeAppFileStore) GetRolesByName(names []string, _ string) ([]model.ProjectWorkspaceRole, error) {
@@ -282,5 +286,82 @@ func TestDeleteWorkspaceAppRefusesAnIDThatIsNotOne(t *testing.T) {
 
 	if ws.deletedApp != "" {
 		t.Errorf("deleted %q", ws.deletedApp)
+	}
+}
+
+func TestUploadAppFilesStopsWhenTooMuchIsWaitingToBeSent(t *testing.T) {
+	a, _ := fileFieldApp()
+	usePrimaryStorage(t, a)
+
+	userCap, appCap := maxPendingFormBytesPerUser, maxPendingFormBytesPerForm
+	t.Cleanup(func() { maxPendingFormBytesPerUser, maxPendingFormBytesPerForm = userCap, appCap })
+	maxPendingFormBytesPerUser, maxPendingFormBytesPerForm = 20, 30
+
+	app := &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1"}
+	upload := func(user *model.User, name, content string) *model.AppError {
+		_, appErr := a.UploadAppFiles(context.Background(), app, uploadedFiles(t, "files", map[string]string{name: content}), *user)
+		return appErr
+	}
+
+	uploadToApp(t, a, testAppUser, "a.txt", "0123456789")
+
+	if appErr := upload(testAppUser, "b.txt", "0123456789A"); appErr == nil || appErr.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("a second file past the uploader's cap: got %v, want 413", appErr)
+	}
+
+	other := &model.User{ID: "u2"}
+	uploadToApp(t, a, other, "c.txt", "0123456789")
+
+	if appErr := upload(other, "d.txt", "0123456789"); appErr != nil {
+		t.Fatalf("another uploader within their own cap: got %v", appErr)
+	}
+
+	if appErr := upload(testAppUser, "e.txt", "0"); appErr == nil || appErr.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("past the app's cap: got %v, want 413", appErr)
+	}
+}
+
+// A file can be sent only through a file field the user sees and may fill in,
+// in a section they add rows in.
+func TestCheckAppUploadNeedsAFileFieldTheUserMayFill(t *testing.T) {
+	cases := []struct {
+		name  string
+		edit  func(s *model.WorkspaceAppSection)
+		roles interfaces.WorkspaceRoles
+	}{
+		{"no file field", func(s *model.WorkspaceAppSection) { s.Fields = s.Fields[:0] }, nil},
+		{"file fields not shown", func(s *model.WorkspaceAppSection) {
+			for i := range s.Fields {
+				s.Fields[i].Visible = false
+			}
+		}, nil},
+		{"a list section", func(s *model.WorkspaceAppSection) { s.SectionType = "list" }, nil},
+		{"rows not added", func(s *model.WorkspaceAppSection) { s.AllowCreate = false }, nil},
+		{"no create rights", func(*model.WorkspaceAppSection) {}, stubAppRoles{stubAppAccess{noCreate: true}}},
+		{"file fields hidden by the role", func(*model.WorkspaceAppSection) {}, fixedRoles{restrictedFieldsAccess{fields: map[string]string{
+			"docs": model.FieldAccessHidden, "more": model.FieldAccessHidden,
+		}}}},
+		{"file fields read-only for the role", func(*model.WorkspaceAppSection) {}, fixedRoles{restrictedFieldsAccess{fields: map[string]string{
+			"docs": model.FieldAccessReadOnly, "more": model.FieldAccessReadOnly,
+		}}}},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, ws := fileFieldApp()
+			c.edit(&ws.app.Sections[0])
+			if c.roles != nil {
+				a.WorkspaceRoles = c.roles
+			}
+
+			if _, appErr := a.CheckAppUpload(context.Background(), "tok", testAppUser); appErr == nil || appErr.Status != http.StatusBadRequest {
+				t.Fatalf("got %v, want 400", appErr)
+			}
+		})
+	}
+
+	a, _ := fileFieldApp()
+	if _, appErr := a.CheckAppUpload(context.Background(), "tok", testAppUser); appErr != nil {
+		t.Fatalf("a file field the user may fill: got %v", appErr)
 	}
 }

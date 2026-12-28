@@ -129,8 +129,9 @@ func (a *App) GetPublicLinkedItems(ctx context.Context, token, tableID, search s
 		return nil, appErr
 	}
 
+	hidden := hiddenOnly(a.restrictedFieldsFor(*user, form.WorkspaceID, form.TableID))
 	i := slices.IndexFunc(form.Fields, func(f model.WorkspaceFormField) bool {
-		return f.Visible && f.LinkedID != "" && pickedTable(f) == tableID
+		return f.Visible && !hidden[f.HeaderName] && f.LinkedID != "" && pickedTable(f) == tableID
 	})
 	if i == -1 {
 		return nil, model.NewAppError("workspace.form_linked_not_found", http.StatusNotFound)
@@ -219,8 +220,9 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 
 	fields := make(map[string]model.WorkspaceFormField, len(form.Fields))
 	fileFields := map[string]model.WorkspaceFormField{}
-	// A field the role limits is filled as a read-only one is: with the
-	// form's default, which the submitter does not choose.
+	// A field the role limits, or a link to a table the submitter does not
+	// see in Grid, is filled as a read-only one is: with the form's default,
+	// which the submitter does not choose.
 	for _, f := range form.Fields {
 		_, limited := restricted[f.HeaderName]
 		switch {
@@ -230,7 +232,7 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 				fileFields[f.HeaderName] = f
 			}
 		default:
-			f.ReadOnly = f.ReadOnly || limited
+			f.ReadOnly = f.ReadOnly || limited || a.unseenFormLink(ctx, *user, form.WorkspaceID, f)
 			fields[f.HeaderName] = f
 		}
 	}
@@ -780,6 +782,10 @@ func (a *App) getFormByToken(ctx context.Context, token string, user *model.User
 	}
 
 	return form, nil
+}
+
+func (a *App) unseenFormLink(ctx context.Context, user model.User, workspaceID string, f model.WorkspaceFormField) bool {
+	return f.LinkedID != "" && !f.SingleSelect && f.ParentTableID != "" && !a.canReadTable(ctx, user, workspaceID, f.ParentTableID)
 }
 
 func (a *App) canSubmitForm(user model.User, form *model.WorkspaceFormWithFields) bool {

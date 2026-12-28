@@ -105,3 +105,64 @@ func TestRemoveAppImageAsksForTheRightToChangeTheApp(t *testing.T) {
 		t.Errorf("a member who may not change apps: got %v, want 403", appErr)
 	}
 }
+
+type fakeHiddenAppStore struct {
+	*fakeAppLookStore
+	deleted bool
+}
+
+func (f *fakeHiddenAppStore) DeleteApp(context.Context, string, string) (bool, error) {
+	f.deleted = true
+	return true, nil
+}
+
+func (f *fakeHiddenAppStore) GetRolesByName([]string, string) ([]model.ProjectWorkspaceRole, error) {
+	return []model.ProjectWorkspaceRole{{ID: "r-editor", Name: "editor", Permissions: []string{
+		model.PermissionUpdateApp, model.PermissionDeleteApp, model.PermissionViewGrid,
+	}}}, nil
+}
+
+func (f *fakeHiddenAppStore) SetAppImage(context.Context, string, string, *model.WorkspaceAttachment, string) error {
+	f.saved = &model.WorkspaceApp{}
+	return nil
+}
+
+func (f *fakeHiddenAppStore) GetAttachment(fileID, workspaceID string) (*model.WorkspaceAttachment, error) {
+	return &model.WorkspaceAttachment{ID: fileID, WorkspaceID: workspaceID, TableID: appImageTable, TaskID: "app1", FieldID: appImageFieldID(model.FormImageCover)}, nil
+}
+
+// An app the role hides is closed to someone who edits apps as it is to
+// someone who fills it in: they neither change, delete nor see it.
+func TestAnEditorReachesNoAppTheirRoleHides(t *testing.T) {
+	a, look := lookApp()
+	ws := &fakeHiddenAppStore{fakeAppLookStore: look}
+	a.Store.Workspace = ws
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hidden: true}}
+	editor := model.User{ID: "u1"}
+	ctx := context.Background()
+
+	checks := map[string]*model.AppError{}
+	_, checks["update"] = a.UpdateWorkspaceApp(ctx, "app1", "ws1", model.WorkspaceApp{Name: "Renamed"}, editor)
+	checks["delete"] = a.DeleteWorkspaceApp(ctx, "app1", "ws1", editor)
+	_, checks["remove an image"] = a.RemoveAppImage(ctx, "ws1", "app1", model.FormImageCover, editor)
+	_, checks["set an image"] = a.SetAppImage(ctx, "ws1", "app1", model.FormImageCover, nil, editor)
+	_, checks["open the cover"] = a.GetWorkspaceAttachment(ctx, "f-cover", "ws1", editor)
+
+	for name, appErr := range checks {
+		if appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Errorf("%s: got %v, want 403", name, appErr)
+		}
+	}
+
+	if ws.saved != nil || ws.deleted {
+		t.Errorf("saved %v, deleted %v; want nothing written", ws.saved, ws.deleted)
+	}
+
+	a.WorkspaceRoles = stubAppRoles{stubAppAccess{}}
+	if _, appErr := a.GetWorkspaceAttachment(ctx, "f-cover", "ws1", editor); appErr != nil {
+		t.Errorf("the cover of an app the role opens: %v", appErr)
+	}
+	if appErr := a.DeleteWorkspaceApp(ctx, "app1", "ws1", editor); appErr != nil || !ws.deleted {
+		t.Errorf("deleting an app the role opens: %v, deleted %v", appErr, ws.deleted)
+	}
+}

@@ -394,6 +394,16 @@ func TestGetAppSessionsBySubmitterSkipsADeletedMainRow(t *testing.T) {
 			t.Errorf("submitter of %s = %q (%v), want %q", id, got, err, want)
 		}
 	}
+
+	for id, want := range map[string]bool{"s-live": true, "s-null": true, "s-gone0": false, "s-hard": false, "s-none": false} {
+		if got, err := w.IsAppSessionVisible(context.Background(), id, "app-s", main); err != nil || got != want {
+			t.Errorf("%s visible = %v (%v), want %v", id, got, err, want)
+		}
+	}
+
+	if got, err := w.IsAppSessionVisible(context.Background(), "s-live", "app-other", nil); err != nil || got {
+		t.Errorf("a session of another app: visible = %v (%v), want false", got, err)
+	}
 }
 
 // Each session's rows come in the order they were sent, the same second's in

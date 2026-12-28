@@ -697,6 +697,27 @@ func TestPublicLinkedItemsOfAStatusAreItsOptionsNotTheFormsTable(t *testing.T) {
 	}
 }
 
+// The picker lists no options or rows for a field the role hides, though
+// the form shows it to others.
+func TestPublicLinkedItemsOfAFieldTheRoleHidesAreNotFound(t *testing.T) {
+	a, _, _ := submitApp(
+		model.WorkspaceFormField{HeaderName: "status", FieldType: "status", LinkedID: "status-options", SingleSelect: true, ParentTableID: tbl1, Visible: true},
+		model.WorkspaceFormField{HeaderName: "customers", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true},
+	)
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"status": model.FieldAccessHidden, "customers": model.FieldAccessHidden}}}
+
+	for _, table := range []string{"status-options", tbl2} {
+		if _, appErr := a.GetPublicLinkedItems(context.Background(), "token-1", table, "", 1, 10, submitter); appErr == nil || appErr.Status != http.StatusNotFound {
+			t.Errorf("%s: want 404, got %v", table, appErr)
+		}
+	}
+
+	a.WorkspaceRoles = fixedRoles{restrictedFieldsAccess{fields: map[string]string{"status": model.FieldAccessReadOnly}}}
+	if _, appErr := a.GetPublicLinkedItems(context.Background(), "token-1", "status-options", "", 1, 10, submitter); appErr != nil {
+		t.Errorf("the options of a field the role lets them read: %v", appErr)
+	}
+}
+
 func TestFormSubmissionsNamesTheSubmitters(t *testing.T) {
 	a, ws, users := submitApp()
 	ws.submissions = []model.WorkspaceFormSubmission{
@@ -1329,5 +1350,28 @@ func TestSubmitFormLeavesTheFieldsTheTableRulesFillToThem(t *testing.T) {
 
 	if i := slices.IndexFunc(form.Fields, func(f model.WorkspaceFormField) bool { return f.HeaderName == "number" }); i < 0 || !form.Fields[i].ReadOnly {
 		t.Errorf("fields %+v, want the number read-only", form.Fields)
+	}
+}
+
+// A link to rows of a table the submitter does not see is not taken from
+// them, as an app does not take it: the row links to nothing they named, and
+// an id they guessed is neither checked nor stored.
+func TestSubmitFormDropsALinkToATableTheSubmitterCannotRead(t *testing.T) {
+	a, ws, _ := submitApp(
+		formTextField("name", true),
+		model.WorkspaceFormField{HeaderName: "customers", FieldType: "link", LinkedID: "link-table", ParentTableID: tbl2, Visible: true, Required: true},
+	)
+	a.WorkspaceRoles = formRoles{hiddenTable: tbl2}
+
+	_, appErr := submit(a, submitter,
+		model.FormValue{Name: "name", Value: "Order"},
+		model.FormValue{Name: "customers", Value: "row-1"},
+	)
+	if appErr != nil {
+		t.Fatalf("SubmitForm: %v", appErr)
+	}
+
+	if len(ws.created) != 1 || len(ws.created[0].Links["customers"]) != 0 {
+		t.Errorf("created %+v, want one row that links to no customer", ws.created)
 	}
 }

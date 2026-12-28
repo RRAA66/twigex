@@ -88,6 +88,17 @@ describe("AppListSection", () => {
         w.unmount();
     });
 
+    it("offers no search when the list does not show the name it matches", async () => {
+        const res = page(["Pen"]);
+
+        res.data.columns = [{ key: "status", label: "Status" }];
+        appService.getPublicAppListSection.mockResolvedValue(res);
+        const w = await mountList();
+
+        expect(w.find("input[type='search']").exists()).toBe(false);
+        w.unmount();
+    });
+
     it("says so when the table has no rows", async () => {
         appService.getPublicAppListSection.mockResolvedValue(page([]));
         const w = await mountList();
