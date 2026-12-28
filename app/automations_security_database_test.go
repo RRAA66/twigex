@@ -87,6 +87,30 @@ func TestAFieldHiddenFromTheEditorIsHiddenFromThemAndFromTheOwnerOnlyWhenTheyDif
 	}
 }
 
+func TestATableHiddenFromTheEditorIsHiddenFromThemAndFromTheOwnerOnlyWhenTheyDiffer(t *testing.T) {
+	s := newAutomationScene(t)
+	s.grantClerk(model.PermissionManageAutomations)
+	ctx := context.Background()
+	auto := s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "{{link}}")
+	if _, err := s.db.Exec(`UPDATE workspace_automations SET owner_id = ?, state = ? WHERE id = ?`, s.clerk.ID, model.AutomationStatePaused, auto.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	s.a.WorkspaceRoles.(*limitedRoles).hideTable = s.lines
+
+	fresh := *auto
+	fresh.ID = ""
+	_, appErr := s.a.SaveAutomation(ctx, s.ws, fresh, s.clerk)
+	if appErr == nil || appErr.ID != "automation.table_hidden" || !strings.Contains(i18n.T("en", appErr.ID), "hidden from you") {
+		t.Errorf("the clerk saving got %v, want automation.table_hidden worded as hidden from them", appErr)
+	}
+
+	_, appErr = s.a.SetAutomationState(ctx, s.ws, auto.ID, model.AutomationStateOn, s.boss)
+	if appErr == nil || appErr.ID != "automation.table_hidden_owner" || !strings.Contains(i18n.T("en", appErr.ID), "owner") {
+		t.Errorf("the boss turning on the clerk's automation got %v, want automation.table_hidden_owner", appErr)
+	}
+}
+
 func TestARunWhoseConditionAMemberCannotSeeIsSkipped(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()

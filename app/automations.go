@@ -236,6 +236,10 @@ func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state str
 				return nil, model.NewAppError("automation.field_hidden_owner", appErr.Status)
 			}
 
+			if appErr.ID == "automation.table_hidden" && owner.ID != user.ID {
+				return nil, model.NewAppError("automation.table_hidden_owner", appErr.Status)
+			}
+
 			return nil, appErr
 		}
 	}

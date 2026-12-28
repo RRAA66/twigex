@@ -2905,6 +2905,10 @@
   },
   {
     "id": "automation.table_hidden",
+    "translation": "The automation's table is hidden from you."
+  },
+  {
+    "id": "automation.table_hidden_owner",
     "translation": "The automation's table is hidden from its owner."
   },
   {

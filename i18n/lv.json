@@ -2845,6 +2845,10 @@
   },
   {
     "id": "automation.table_hidden",
+    "translation": "Automatizācijas tabula jums ir paslēpta."
+  },
+  {
+    "id": "automation.table_hidden_owner",
     "translation": "Automatizācijas tabula tās īpašniekam ir paslēpta."
   },
   {

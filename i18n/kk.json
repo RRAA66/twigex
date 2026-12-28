@@ -2845,6 +2845,10 @@
   },
   {
     "id": "automation.table_hidden",
+    "translation": "Автоматтандыру кестесі сізден жасырылған."
+  },
+  {
+    "id": "automation.table_hidden_owner",
     "translation": "Автоматтандыру кестесі оның иесінен жасырылған."
   },
   {

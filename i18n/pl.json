@@ -2845,6 +2845,10 @@
   },
   {
     "id": "automation.table_hidden",
+    "translation": "Tabela automatyzacji jest przed Tobą ukryta."
+  },
+  {
+    "id": "automation.table_hidden_owner",
     "translation": "Tabela automatyzacji jest ukryta przed jej właścicielem."
   },
   {
