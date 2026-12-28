@@ -203,3 +203,23 @@ func TestARollupWorkedOutHereGivesWhatItsSQLGives(t *testing.T) {
 		t.Errorf("SUM of nothing = %q, want NULL", got)
 	}
 }
+
+func TestAMembersJumpToARowNamesThePageTheirSortShowsItOn(t *testing.T) {
+	s := newCountedOrdersScene(t)
+
+	for _, direction := range []string{"desc", "asc"} {
+		names, _ := s.gridColumn(s.clerk, s.orders, s.tenfold, sortedBy(s.tenfold, direction))
+		for i, name := range names {
+			id := s.orderIDs[slices.Index([]string{"Order 1", "Order 2", "Order 3"}, name)]
+
+			page, appErr := s.a.GetTaskPageNumber(context.Background(), s.ws, s.orders, id, 1, sortedBy(s.tenfold, direction), s.clerk)
+			if appErr != nil {
+				t.Fatalf("page of %s: %v", name, appErr)
+			}
+
+			if page != i+1 {
+				t.Errorf("sorted %s, %s is on page %d of the clerk's grid %v, but the jump names page %d", direction, name, i+1, names, page)
+			}
+		}
+	}
+}
