@@ -240,7 +240,7 @@ func TestTheLoopGuardSkipsDeepEventsAndAnAutomationsOwnChain(t *testing.T) {
 	skipped, queued := 0, 0
 	for _, run := range s.runs(auto.ID) {
 		switch {
-		case run.Status == model.AutomationRunSkipped && run.Error == "loop guard":
+		case run.Status == model.AutomationRunSkipped && run.Error == "loop_guard":
 			skipped++
 		case run.Status == model.AutomationRunQueued:
 			queued++
@@ -296,7 +296,7 @@ func TestARunForARowAMemberCannotSeeIsSkippedAndPostsNothing(t *testing.T) {
 
 	s.a.executeAutomationRun(ctx, run)
 	got := s.runs(auto.ID)[0]
-	if got.Status != model.AutomationRunSkipped || got.Error != "1 channel member cannot see this row" {
+	if got.Status != model.AutomationRunSkipped || got.Error != "members_blocked:1" {
 		t.Errorf("run %s (%s), want skipped by the leak check", got.Status, got.Error)
 	}
 
@@ -339,7 +339,7 @@ func TestARunThatFailsOnAPassingErrorIsRetriedWithBackoffThenFails(t *testing.T)
 			continue
 		}
 
-		if got.Status != model.AutomationRunFailed || got.Error != "connection lost" {
+		if got.Status != model.AutomationRunFailed || got.Error != "failed" {
 			t.Fatalf("after the last attempt: %s (%s), want failed", got.Status, got.Error)
 		}
 	}

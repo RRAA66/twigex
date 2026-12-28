@@ -78,7 +78,7 @@ func (a *App) checkAction(ctx context.Context, action model.AutomationAction, ow
 func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automation, owner model.User, action model.AutomationAction, rowIDs []string) ([]automationDelivery, error) {
 	kind, ok := automationActionKinds[action.Type]
 	if !ok {
-		return nil, errAutomationStop{"unknown action"}
+		return nil, errAutomationStop{"unknown_action"}
 	}
 
 	r, err := a.newAutomationRender(ctx, auto, owner, rowIDs)
@@ -87,7 +87,7 @@ func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automatio
 	}
 
 	if len(r.rows) == 0 {
-		return nil, errAutomationSkip{"the row is gone"}
+		return nil, errAutomationSkip{"row_gone"}
 	}
 
 	deliveries, err := kind.deliveries(ctx, a, owner, action.Config, r)
@@ -106,7 +106,7 @@ func (a *App) prepareAutomationAction(ctx context.Context, auto *model.Automatio
 		d := &deliveries[i]
 		switch {
 		case d.linkOnly && !linkOnlyTemplate(template):
-			return nil, errAutomationSkip{"the channel is public and the message shows fields"}
+			return nil, errAutomationSkip{"public_fields"}
 		case d.linkOnly && batch:
 			d.message = r.linkSummary(a.emailLocale(owner.ID), d.rows)
 		case batch:
@@ -161,7 +161,7 @@ func linkOnlyTemplate(template string) bool {
 func (chatPostAction) deliveries(_ context.Context, a *App, owner model.User, raw json.RawMessage, r *automationRender) ([]automationDelivery, error) {
 	var cfg model.AutomationChatPost
 	if json.Unmarshal(raw, &cfg) != nil {
-		return nil, errAutomationStop{"unknown action"}
+		return nil, errAutomationStop{"unknown_action"}
 	}
 
 	channel, err := a.Store.Channels.Get(cfg.ChannelID)
@@ -170,13 +170,13 @@ func (chatPostAction) deliveries(_ context.Context, a *App, owner model.User, ra
 	}
 
 	if channel == nil || channel.DeletedAt != 0 {
-		return nil, errAutomationStop{"the channel is gone or archived"}
+		return nil, errAutomationStop{"channel_gone"}
 	}
 
 	if member, err := a.Store.Channels.IsMember(channel.ID, owner.ID); err != nil {
 		return nil, err
 	} else if !member {
-		return nil, errAutomationStop{"the owner is not a member of the channel"}
+		return nil, errAutomationStop{"not_channel_member"}
 	}
 
 	members, err := a.Store.Channels.GetMembers(channel.ID)

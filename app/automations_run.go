@@ -196,7 +196,7 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 
 		if event.Depth >= model.AutomationMaxDepth || chain[auto.ID] {
 			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, event.RowIDs, len(event.RowIDs)
-			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "loop guard", now
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "loop_guard", now
 			runs = append(runs, run)
 			continue
 		}
@@ -214,7 +214,7 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 		if ids, err = a.automationConditions(ctx, auto, *owner, tableName, ids); err != nil {
 			tlog.Warnw("Failed to check an automation's conditions", "automation_id", auto.ID, "event_id", event.ID, "error", err)
 			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, event.RowIDs, len(event.RowIDs)
-			run.Status, run.Error, run.FinishedAt = model.AutomationRunFailed, "conditions could not be checked", now
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunFailed, "conditions_failed", now
 			runs = append(runs, run)
 			continue
 		}
@@ -226,7 +226,7 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 
 		if queued >= model.AutomationMaxQueued {
 			run.ID, run.RowID, run.RowIDs, run.RowsCount = model.NewID(), model.AutomationBatchRowID, ids, len(ids)
-			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "too many runs are waiting", now
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "backlog", now
 			runs = append(runs, run)
 			continue
 		}
@@ -320,7 +320,7 @@ func automationMatch(auto *model.Automation, event *model.AutomationEvent) []str
 func (a *App) automationConditions(ctx context.Context, auto *model.Automation, owner model.User, tableName string, ids []string) ([]string, error) {
 	hidden := a.hiddenFieldsFor(owner, auto.WorkspaceID, auto.ScopeID)
 	if slices.ContainsFunc(conditionFields(auto.Conditions), func(f string) bool { return hidden[f] }) {
-		return nil, errAutomationStop{"a condition's field is hidden from the owner"}
+		return nil, errAutomationStop{"field_hidden"}
 	}
 
 	filter, err := a.taskFilterSQL(ctx, auto.WorkspaceID, auto.ScopeID, tableName, withoutHiddenFilters(auto.Conditions, hidden), owner)
@@ -368,7 +368,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	if err == nil && auto != nil && auto.State == model.AutomationStateOn {
 		limited := !a.allowAutomation(auto)
 		if limited && time.Since(time.Unix(run.CreatedAt, 0)) > automationWaitLimit {
-			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "it waited too long for the rate limit", time.Now().Unix()
+			run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, "rate_limited", time.Now().Unix()
 			a.saveAutomationRun(ctx, run)
 			return
 		}
@@ -384,7 +384,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	case err != nil:
 		err = fmt.Errorf("load automation: %w", err)
 	case auto == nil || auto.State != model.AutomationStateOn:
-		err = errAutomationSkip{"automation is not on"}
+		err = errAutomationSkip{"not_on"}
 	default:
 		err = a.runAutomationActions(ctx, auto, run)
 	}
@@ -406,10 +406,12 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 		run.Status, run.Error, run.FinishedAt = model.AutomationRunSkipped, skip.reason, now
 		tlog.Infow("Skipped an automation run", "automation_id", run.AutomationID, "run_id", run.ID, "reason", skip.reason)
 	case !errors.As(err, &stop) && !retried && run.Attempt <= len(automationBackoff):
-		run.Status, run.Error = model.AutomationRunQueued, err.Error()
+		tlog.Warnw("Failed an automation run's attempt", "automation_id", run.AutomationID, "run_id", run.ID, "attempt", run.Attempt, "error", err)
+		run.Status, run.Error = model.AutomationRunQueued, runReason(err)
 		run.NextAt = time.Now().Add(automationBackoff[run.Attempt-1]).Unix()
 	default:
-		run.Status, run.Error, run.FinishedAt = model.AutomationRunFailed, err.Error(), now
+		tlog.Warnw("Failed an automation run", "automation_id", run.AutomationID, "run_id", run.ID, "error", err)
+		run.Status, run.Error, run.FinishedAt = model.AutomationRunFailed, runReason(err), now
 	}
 
 	a.saveAutomationRun(ctx, run)
@@ -429,7 +431,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	}
 
 	if run.Status == model.AutomationRunFailed {
-		a.alertAutomation(ctx, auto, model.AutomationAlertFailed, alertDetail(err))
+		a.alertAutomation(ctx, auto, model.AutomationAlertFailed, runReason(err))
 	}
 }
 
@@ -458,7 +460,7 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 	}
 
 	if owner == nil || owner.DeactivatedAt != 0 || a.canManageAutomations(*owner, auto.WorkspaceID) != nil {
-		return errAutomationStop{"the owner may no longer manage automations"}
+		return errAutomationStop{"owner_lost_access"}
 	}
 
 	for len(run.Steps) < len(auto.Actions) {
@@ -475,7 +477,7 @@ func (a *App) runAutomationActions(ctx context.Context, auto *model.Automation, 
 				return err
 			}
 
-			run.Steps[i].Status, run.Steps[i].Error = model.AutomationRunFailed, err.Error()
+			run.Steps[i].Status, run.Steps[i].Error = model.AutomationRunFailed, runReason(err)
 			if errors.As(err, new(errAutomationSkip)) {
 				run.Steps[i].Status = model.AutomationRunSkipped
 			}
@@ -506,11 +508,8 @@ func (a *App) takeAutomationAction(ctx context.Context, auto *model.Automation, 
 	}
 
 	d := deliveries[0]
-	switch n := len(d.blocked); {
-	case n == 1:
-		return errAutomationSkip{"1 channel member cannot see this row"}
-	case n > 1:
-		return errAutomationSkip{fmt.Sprintf("%d channel members cannot see this row", n)}
+	if n := len(d.blocked); n > 0 {
+		return errAutomationSkip{fmt.Sprintf("members_blocked:%d", n)}
 	}
 
 	step.Status, step.PostID = model.AutomationRunRunning, cmp.Or(step.PostID, model.NewID())
@@ -556,7 +555,7 @@ func (a *App) sendAutomationMessage(ctx context.Context, owner model.User, chann
 	created, appErr := a.CreateAutomationPost(ctx, owner, channel, message, postID)
 	if appErr != nil {
 		if appErr.Status < http.StatusInternalServerError {
-			return nil, errAutomationStop{appErr.ID}
+			return nil, errAutomationStop{"post_failed"}
 		}
 
 		return nil, errors.New(appErr.ID)

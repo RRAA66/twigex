@@ -216,15 +216,20 @@ func (a *App) automationFault(ctx context.Context, auto *model.Automation) strin
 	return ""
 }
 
-// alertDetail is what an alert says of a run's error: the reason the run
-// stopped, which is ours to word, and nothing of a passing error's text.
-func alertDetail(err error) string {
+// runReason is the code a run's history and alerts give for its error,
+// which the UI words: the reason a run was skipped or stopped, and
+// "failed" for any other error, whose text is only logged.
+func runReason(err error) string {
+	var skip errAutomationSkip
 	var stop errAutomationStop
-	if errors.As(err, &stop) {
+	switch {
+	case errors.As(err, &skip):
+		return skip.reason
+	case errors.As(err, &stop):
 		return stop.reason
 	}
 
-	return "see the run history"
+	return "failed"
 }
 
 func (a *App) ListAutomationActivity(ctx context.Context, workspaceID, id string, offset, limit int, user model.User) (*model.AutomationActivityList, *model.AppError) {

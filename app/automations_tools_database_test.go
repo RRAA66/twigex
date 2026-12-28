@@ -556,7 +556,7 @@ func TestARetriedRunCountsItsAttemptAndIsNotRetriedAgainByItself(t *testing.T) {
 	}
 
 	s.a.executeAutomationRun(ctx, run)
-	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunFailed || got.Attempt != 2 || got.Error != "connection lost" {
+	if got := s.runs(auto.ID)[0]; got.Status != model.AutomationRunFailed || got.Attempt != 2 || got.Error != "failed" {
 		t.Errorf("retried run %s on attempt %d (%s), want failed on the second with no retry of its own", got.Status, got.Attempt, got.Error)
 	}
 }

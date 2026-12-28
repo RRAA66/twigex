@@ -57,7 +57,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 
         <template #details="{ item }">
             <div class="max-w-md">
-                <p v-if="item.error" class="truncate" :title="item.error">{{ item.error }}</p>
+                <p v-if="item.error" class="truncate" :title="automationRunReason(item.error)">
+                    {{ automationRunReason(item.error) }}
+                </p>
                 <button
                     v-if="item.status === 'failed' && automation.state === 'on'"
                     type="button"
@@ -96,6 +98,7 @@ import DataTable from "@/components/DataTable.vue";
 import useDateOperations from "@/composables/useDateOperations.js";
 import automationService from "@/services/automationService";
 import { useAlertStore } from "@/store/alerts";
+import { automationRunReason } from "@/utils/projects/automationTexts.js";
 import { extractErrorMessage } from "@/utils/errors";
 import AutomationStateBadge from "./AutomationStateBadge.vue";
 

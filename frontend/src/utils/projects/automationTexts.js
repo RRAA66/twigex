@@ -12,6 +12,19 @@ export function automationReason(code) {
     return text === key ? code : text;
 }
 
+// automationRunReason words why a run was skipped or failed, from the code
+// the server keeps, such as "members_blocked:2"; a run kept before codes
+// shows its text as it came.
+export function automationRunReason(text) {
+    if (!text) return "";
+
+    const [code, count] = text.split(":");
+    const key = `projects.automations.run_reason_${code}`;
+    const worded = t.value(key, { count: Number(count) || 0 });
+
+    return worded === key ? text : worded;
+}
+
 export function automationWarningTexts(warnings) {
     return (warnings || []).map((w) =>
         w.code === "duplicate"

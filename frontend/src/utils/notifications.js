@@ -4,7 +4,7 @@
 import { useUserStore } from "@/store/user";
 import { app } from "@/constants/system";
 import { t } from "@/i18n/index";
-import { automationReason } from "@/utils/projects/automationTexts.js";
+import { automationReason, automationRunReason } from "@/utils/projects/automationTexts.js";
 
 const notificationMessages = {
     file_create: (user, file) => t.value("notifications.message.file_create", { file }),
@@ -78,7 +78,7 @@ const notificationMessages = {
               })
             : t.value("notifications.message.automation_alert_failed", {
                   name: data.details.automationName,
-                  detail: data.details.detail,
+                  detail: automationRunReason(data.details.detail),
               }),
 };
 

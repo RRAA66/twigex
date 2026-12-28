@@ -380,7 +380,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </div>
                             </div>
                         </div>
-                        <p v-if="testResult.error" class="text-red-700">{{ testResult.error }}</p>
+                        <p v-if="testResult.error" class="text-red-700">
+                            {{ automationRunReason(testResult.error) }}
+                        </p>
                         <div
                             :class="[
                                 testResult.blocked.length
@@ -437,7 +439,11 @@ import { useAlertStore } from "@/store/alerts";
 import { useUserStore } from "@/store/user";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { extractErrorMessage } from "@/utils/errors";
-import { automationReason, automationWarningTexts } from "@/utils/projects/automationTexts.js";
+import {
+    automationReason,
+    automationRunReason,
+    automationWarningTexts,
+} from "@/utils/projects/automationTexts.js";
 import {
     fieldLabel,
     templateForEditor,
