@@ -95,10 +95,10 @@ func (a *App) rollupScope(v *rollupViewer, tableID string) model.SQLFilter {
 
 // rollupsDiffer reports whether the viewer's rollups could differ from those of
 // someone who sees every row.
-func (a *App) rollupsDiffer(access interfaces.WorkspaceAccess, userID string, rollups []tableRollup) bool {
+func (a *App) rollupsDiffer(ctx context.Context, access interfaces.WorkspaceAccess, userID string, rollups []tableRollup) bool {
 	v := &rollupViewer{userID: userID, load: func() interfaces.WorkspaceAccess { return access }}
 	for _, r := range rollups {
-		if !v.sees(r.spec) || a.rollupScope(v, r.spec.TableID).SQL != "" {
+		if !v.sees(r.spec) || a.rollupScope(v, r.spec.TableID).SQL != "" || a.limitsRollup(ctx, v, r) {
 			return true
 		}
 	}

@@ -256,7 +256,7 @@ func (a *App) projectChangeRecipients(ctx context.Context, change projectChange)
 			audience.hiddenFields[user.ID] = hidden
 		}
 
-		if len(rollups) > 0 && a.rollupsDiffer(access, user.ID, rollups) {
+		if len(rollups) > 0 && a.rollupsDiffer(ctx, access, user.ID, rollups) {
 			audience.rollupViews[user.ID] = access
 		}
 

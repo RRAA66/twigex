@@ -188,7 +188,7 @@ func TestARollupsViewDiffersOnlyForAViewerWithLessThanEveryRow(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if got := a.rollupsDiffer(c.access, "anna", rollups); got != c.differ {
+		if got := a.rollupsDiffer(context.Background(), c.access, "anna", rollups); got != c.differ {
 			t.Errorf("%s: differs = %v, want %v", c.name, got, c.differ)
 		}
 	}
@@ -430,5 +430,140 @@ func TestARollupNoSortOrFilterNamesIsNotWorkedOut(t *testing.T) {
 
 	if s.asked != 0 || headers[0].Rollup != nil {
 		t.Errorf("a rollup nothing sorts or filters by was worked out: asked %d, %+v", s.asked, headers[0].Rollup)
+	}
+}
+
+// deepRollupStore is a Customers table whose spend sums the total of its
+// orders, and an Orders table whose total sums the amount of its lines. Each
+// clerk created lines of their own, and every member holds the role clerk.
+type deepRollupStore struct {
+	fakeTaskRowStore
+}
+
+func deepRollup(table, source string) *model.FormulaSpec {
+	return &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: table}, {Type: "link", Value: "link"}, {Type: "source", Value: source}, {Type: "op", Value: "SUM"},
+	}}
+}
+
+func (deepRollupStore) GetTableHeaderMeta(_ context.Context, tableID string) (*model.TableHeaderMeta, error) {
+	switch tableID {
+	case "t-c":
+		return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+			"spend": {FieldType: "calculations", Formula: deepRollup("t-o", "total")},
+		}}, nil
+	case "t-o":
+		return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{
+			"total":  {FieldType: "calculations", Formula: deepRollup("t-l", "amount")},
+			"amount": {FieldType: "number"},
+		}}, nil
+	}
+
+	return &model.TableHeaderMeta{Fields: map[string]model.WorkspaceFieldData{"amount": {FieldType: "number"}}}, nil
+}
+
+func (deepRollupStore) GetRoleNamesForUsers(_ context.Context, _ string, userIDs []string) (map[string][]string, error) {
+	out := make(map[string][]string, len(userIDs))
+	for _, id := range userIDs {
+		out[id] = []string{"role-clerk"}
+	}
+
+	return out, nil
+}
+
+func (deepRollupStore) GetTableName(tableID string) (string, error) { return "tbl_" + tableID, nil }
+
+func (deepRollupStore) IsTableSingleSelect(string) (bool, error) { return false, nil }
+
+func (deepRollupStore) GetRollupRows(context.Context, model.RollupQuery) (map[string][]string, error) {
+	return map[string][]string{"row-1": {"o1", "o2"}}, nil
+}
+
+func (deepRollupStore) GetTasksByIDs(_ context.Context, _ string, ids []string, _ model.SQLFilter) ([]map[string]interface{}, error) {
+	rows := make([]map[string]interface{}, 0, len(ids))
+	for _, id := range ids {
+		rows = append(rows, map[string]interface{}{"id": id})
+	}
+
+	return rows, nil
+}
+
+// GetRollupValues gives each order the total of the lines the scope lets
+// through: clerk-a's, clerk-b's or every line.
+func (deepRollupStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	if q.TableID == "t-c" {
+		return []model.RollupValues{{Values: map[string]string{"row-1": "100"}, Numeric: true}}, nil
+	}
+
+	totals := map[string]string{"o1": "50", "o2": "50"}
+	if scope := q.Scope["t-l"]; len(scope.Args) == 1 {
+		switch scope.Args[0] {
+		case "clerk-a":
+			totals = map[string]string{"o1": "10", "o2": "1"}
+		case "clerk-b":
+			totals = map[string]string{"o1": "20", "o2": "2"}
+		}
+	}
+
+	return []model.RollupValues{{Values: totals, Numeric: true}}, nil
+}
+
+type deepRollupRoles map[string][]model.RowScope
+
+func (r deepRollupRoles) Resolve(interfaces.AccessInput) interfaces.WorkspaceAccess {
+	return deepRollupAccess{scopes: r}
+}
+
+type deepRollupAccess struct {
+	openAccess
+	scopes map[string][]model.RowScope
+}
+
+func (d deepRollupAccess) RowScopes(tableID string) []model.RowScope { return d.scopes[tableID] }
+
+func (deepRollupAccess) RestrictedFields(string) map[string]string { return nil }
+
+func (deepRollupAccess) VisibleTables(tables []model.WorkspaceTable) []model.WorkspaceTable {
+	return tables
+}
+
+func publishDeepRollup(t *testing.T, scopes deepRollupRoles, clerks ...string) map[string]string {
+	t.Helper()
+	a, clients := changeApp(clerks, changeRoles{})
+	ws := a.Store.Workspace.(perUserRoleStore)
+	users := a.Store.User.(fakeChangeUserStore).users
+	for _, id := range clerks {
+		ws.members[id] = true
+		users[id] = model.User{ID: id, Role: model.SystemUserRoleId}
+	}
+
+	a.WorkspaceRoles = scopes
+	a.Store.Workspace = deepRollupStore{fakeTaskRowStore{
+		perUserRoleStore: ws,
+		rows:             map[string]map[string]interface{}{"row-1": {"id": "row-1"}},
+	}}
+	a.publishProjectChange(context.Background(), projectChange{
+		kind: "task_updated", workspaceID: "ws-a", tableID: "t-c",
+		task:    map[string]interface{}{"id": "row-1", "spend": "100"},
+		headers: []model.WorkspaceHeaders{{Name: "spend", HeaderUsage: "calculations"}},
+	})
+
+	spend := map[string]string{}
+	for _, id := range clerks {
+		row, _ := received(clients[id])["task"].(map[string]any)
+		spend[id] = fmt.Sprint(row["spend"])
+	}
+
+	return spend
+}
+
+// A clerk whose row rule limits only the lines that the orders' totals read
+// gets the spend over their own lines, as their grid shows it, not over
+// every line.
+func TestAChangeCarriesARollupOverRowsADeeperRowRuleLimits(t *testing.T) {
+	own := deepRollupRoles{"t-l": {{OwnerColumn: "created_by"}}}
+
+	if got := publishDeepRollup(t, own, "clerk-a")["clerk-a"]; got != "11" {
+		t.Errorf("clerk-a sees spend = %s, want 11 from their own lines", got)
 	}
 }
