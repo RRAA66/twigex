@@ -12,7 +12,7 @@ import {
     readNumber,
     validateExpression,
 } from "./expressionParser";
-import { coerceDate, datedif } from "./dateCoercion";
+import { coerceDate, datedif, stripQuotes } from "./dateCoercion";
 
 export const headerKey = (h) => h?.header_name || h?.name || "";
 
@@ -71,12 +71,7 @@ export const expressionWithLabels = (source, allHeaders) =>
         return label && !label.includes("]") ? label : ref;
     });
 
-export const stripQuotes = (s) =>
-    typeof s === "string" &&
-    s.length >= 2 &&
-    ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))
-        ? s.slice(1, -1)
-        : s;
+export { stripQuotes };
 
 export const toNumber = (v) => {
     if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
@@ -171,7 +166,7 @@ const resolveArg = (argSpec, row) => {
 
 // A select cell holds its option; an Advanced formula reads the option's name,
 // as the server and the app page do.
-export const optionName = (v) =>
+const optionName = (v) =>
     v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && "name" in v
         ? v.name
         : v;

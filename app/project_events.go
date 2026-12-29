@@ -105,7 +105,7 @@ func (a *App) publishProjectChange(ctx context.Context, change projectChange) {
 	for userID := range personal {
 		task := maps.Clone(change.task)
 		if seesOwnOnly := ownTasksOnly[userID]; seesOwnOnly != nil {
-			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
+			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, seesOwnOnly)
 		}
 
 		stripHiddenValues([]map[string]interface{}{task}, hiddenFields[userID])
