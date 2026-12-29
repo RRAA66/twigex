@@ -7,6 +7,8 @@ import {
     parseViewSort,
     pickView,
     readOnlyFieldNames,
+    rowLockHint,
+    rowLocksField,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -177,5 +179,26 @@ describe("parseViewSort", () => {
         expect(parseViewSort(undefined)).toEqual([]);
         expect(parseViewSort("{broken")).toEqual([]);
         expect(parseViewSort('{"field":"name"}')).toEqual([]);
+    });
+});
+
+describe("rowLocksField", () => {
+    it("locks a field the row's rules lock, and every field of a closed document", () => {
+        expect(rowLocksField({ locked_fields: ["total"] }, "total")).toBe(true);
+        expect(rowLocksField({ locked_fields: ["total"] }, "notes")).toBe(false);
+        expect(rowLocksField({ locked_fields: [], document_state: "submitted" }, "notes")).toBe(
+            true,
+        );
+        expect(rowLocksField({ document_state: "cancelled" }, "notes")).toBe(true);
+        expect(rowLocksField(null, "notes")).toBe(false);
+    });
+
+    it("gives a closed document's reason before a locked field's", () => {
+        expect(rowLockHint({ document_state: "submitted", locked_fields: ["notes"] })).toBe(
+            "projects.grid_view.document_closed",
+        );
+        expect(rowLockHint({ locked_fields: ["notes"] })).toBe(
+            "projects.grid_view.locked_field_hint",
+        );
     });
 });

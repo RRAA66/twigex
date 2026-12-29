@@ -60,6 +60,37 @@ func TestADocumentIsSubmittedThenCancelled(t *testing.T) {
 	}
 }
 
+func TestClosedDocumentRowsNamesTheRowsOfAClosedDocument(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	if err := move(t, w, "p1", model.DocumentSubmitted); err != nil {
+		t.Fatal(err)
+	}
+
+	docs, err := w.ClosedDocumentRows(context.Background(), "t-inv", []string{"p1", "p2"})
+	if err != nil || len(docs) != 1 || docs["p1"] != model.DocumentSubmitted {
+		t.Errorf("documents %v, %v, want only p1 submitted", docs, err)
+	}
+
+	lines, err := w.ClosedDocumentRows(context.Background(), "t-items", []string{"l1", "l2", "l3"})
+	if err != nil || len(lines) != 2 || lines["l1"] != model.DocumentSubmitted || lines["l2"] != model.DocumentSubmitted {
+		t.Errorf("lines %v, %v, want l1 and l2 submitted and l3 left out", lines, err)
+	}
+
+	if err := move(t, w, "p1", model.DocumentCancelled); err != nil {
+		t.Fatal(err)
+	}
+
+	lines, err = w.ClosedDocumentRows(context.Background(), "t-items", []string{"l1"})
+	if err != nil || lines["l1"] != model.DocumentCancelled {
+		t.Errorf("lines %v, %v, want l1 cancelled", lines, err)
+	}
+
+	plain, err := w.ClosedDocumentRows(context.Background(), "t-plain", []string{"x1"})
+	if err != nil || len(plain) != 0 {
+		t.Errorf("rows of a table outside documents %v, %v, want none", plain, err)
+	}
+}
+
 func TestASubmittedDocumentRefusesEveryChange(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 	if err := move(t, w, "p1", model.DocumentSubmitted); err != nil {

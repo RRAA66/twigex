@@ -3051,6 +3051,7 @@
     "projects.grid_view.locked_field_confirm_message": "This field is locked. Only change it if you are sure the new value is right.",
     "projects.grid_view.locked_field_confirm_button": "Edit anyway",
     "projects.grid_view.locked_field_hint": "This field is locked",
+    "projects.grid_view.document_closed": "This document is submitted or cancelled, so it and its lines can't be changed.",
     "projects.grid_view.locked_field_message": "This field is locked and can't be edited here.",
     "agents.experimental": "Experimental",
     "agents.experimental_hint": "Agents are still being built. They may change, and their answers can be wrong.",

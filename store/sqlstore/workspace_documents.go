@@ -1303,6 +1303,40 @@ func (w *workspaceRepository) GetDocumentState(ctx context.Context, tableID, row
 	return got, nil
 }
 
+// ClosedDocumentRows gives the state of each of the rows that is, or is a
+// line of, a submitted or cancelled document; the others are left out.
+func (w *workspaceRepository) ClosedDocumentRows(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error) {
+	d := w.newDocSave()
+	t, err := d.table(ctx, w.Db, tableID)
+	if err != nil || t == nil || !t.isDocument() || len(rowIDs) == 0 {
+		return map[string]string{}, err
+	}
+
+	owners, err := d.ownersTx(ctx, w.Db, tableID, rowIDs, map[string][]string{})
+	if err != nil {
+		return nil, err
+	}
+
+	var docs []string
+	for _, ids := range owners {
+		docs = append(docs, ids...)
+	}
+
+	states, err := documentStatesTx(ctx, w.Db, docs)
+	if err != nil {
+		return nil, err
+	}
+
+	closed := map[string]string{}
+	for _, id := range rowIDs {
+		if state := closest(states, owners[id]); state != model.DocumentDraft {
+			closed[id] = state
+		}
+	}
+
+	return closed, nil
+}
+
 // SetDocumentState moves a document on as the document rules allow from the
 // state it is in once locked, and keeps the move in its history. A submit
 // works the document out once more, so it closes with the values its rules

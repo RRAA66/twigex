@@ -3051,6 +3051,7 @@
     "projects.grid_view.locked_field_confirm_message": "Бұл өріс құлыпталған. Жаңа мәннің дұрыс екеніне сенімді болсаңыз ғана өзгертіңіз.",
     "projects.grid_view.locked_field_confirm_button": "Бәрібір өңдеу",
     "projects.grid_view.locked_field_hint": "Бұл өріс құлыпталған",
+    "projects.grid_view.document_closed": "Бұл құжат жіберілген немесе күші жойылған, сондықтан оны және оның жолдарын өзгерту мүмкін емес.",
     "projects.grid_view.locked_field_message": "Бұл өріс құлыпталған, оны мұнда өңдеуге болмайды.",
     "agents.experimental": "Тәжірибелік",
     "agents.experimental_hint": "Агенттер әлі әзірленуде. Олар өзгеруі мүмкін, ал жауаптары қате болуы мүмкін.",

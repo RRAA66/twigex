@@ -1070,6 +1070,25 @@ func (a *App) hydrateLockedFields(ctx context.Context, items []map[string]interf
 			item["locked_fields"] = []string{}
 		}
 	}
+
+	a.hydrateDocumentStates(ctx, items, tableID, taskIDs)
+}
+
+// hydrateDocumentStates marks the rows of a submitted or cancelled document,
+// which no one may edit, with its state.
+func (a *App) hydrateDocumentStates(ctx context.Context, items []map[string]interface{}, tableID string, taskIDs []string) {
+	closed, err := a.Store.Workspace.ClosedDocumentRows(ctx, tableID, taskIDs)
+	if err != nil {
+		tlog.Warnw("Failed to load the document states of rows", "table_id", tableID, "error", err)
+		return
+	}
+
+	for _, item := range items {
+		id, _ := item["id"].(string)
+		if state := closed[id]; state != "" {
+			item["document_state"] = state
+		}
+	}
 }
 
 // hydrateFileAttachments loads file attachments for all file-type headers into items.

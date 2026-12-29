@@ -36,6 +36,22 @@ describe("useLockedFieldGuard", () => {
         expect(open).not.toHaveBeenCalled();
     });
 
+    it("opens no field of a closed document, not even for a role that may override", () => {
+        const { guard, warn } = setup(true);
+        const open = vi.fn();
+
+        guard.guard(
+            header,
+            { id: "r1", locked_fields: [], document_state: "submitted" },
+            "anchor",
+            open,
+        );
+
+        expect(warn).toHaveBeenCalledWith("anchor", "submitted");
+        expect(open).not.toHaveBeenCalled();
+        expect(guard.confirmOpen.value).toBe(false);
+    });
+
     it("lets one save of the confirmed field override the lock", async () => {
         const { guard } = setup();
         const open = vi.fn();

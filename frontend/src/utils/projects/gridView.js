@@ -95,6 +95,19 @@ export function withReadOnly(headers, names) {
     return headers.map((h) => (names.has(h.name) ? { ...h, read_only: true } : h));
 }
 
+// rowLocksField answers whether a row's field is locked: by the row's rules,
+// or as the row is, or belongs to, a submitted or cancelled document.
+export function rowLocksField(item, name) {
+    return Boolean(item?.document_state) || Boolean(item?.locked_fields?.includes(name));
+}
+
+// rowLockHint is the reason a locked field of the row gives.
+export function rowLockHint(item) {
+    return item?.document_state
+        ? "projects.grid_view.document_closed"
+        : "projects.grid_view.locked_field_hint";
+}
+
 // tableDisplayNames maps each table's id to the name it is shown by.
 export function tableDisplayNames(tables) {
     const names = {};

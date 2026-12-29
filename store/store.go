@@ -866,6 +866,7 @@ type WorkspaceStore interface {
 	// field.
 	GetCalculatedTableIDs(ctx context.Context) ([]string, error)
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
+	ClosedDocumentRows(ctx context.Context, tableID string, rowIDs []string) (map[string]string, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
 	GetAppLinePairs(ctx context.Context, appID string) ([]model.AppLinePair, error)
 	// visible keeps the sessions holding a row of one of its sections; nil

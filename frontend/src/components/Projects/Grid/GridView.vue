@@ -87,19 +87,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 <span
                                     v-if="
-                                        item.locked_fields?.includes(header.name) &&
+                                        rowLocksField(item, header.name) &&
                                         header.name !== 'name' &&
                                         !isEditing(colIndex, item)
                                     "
                                     class="relative flex-shrink-0 mr-1"
-                                    :title="t('projects.grid_view.locked_field_hint')"
+                                    :title="t(rowLockHint(item))"
                                 >
                                     <LockClosedIcon
                                         class="w-3 h-3 text-red-400"
                                         aria-hidden="true"
                                     />
                                     <span class="sr-only">
-                                        {{ t("projects.grid_view.locked_field_hint") }}
+                                        {{ t(rowLockHint(item)) }}
                                     </span>
                                 </span>
                                 <div
@@ -584,27 +584,17 @@ SPDX-License-Identifier: AGPL-3.0-only
                                                                 v-if="
                                                                     getHeaderType(colIndex)
                                                                         .header_name === 'name' &&
-                                                                    item.locked_fields?.includes(
-                                                                        header.name,
-                                                                    )
+                                                                    rowLocksField(item, header.name)
                                                                 "
                                                                 class="relative flex-shrink-0"
-                                                                :title="
-                                                                    t(
-                                                                        'projects.grid_view.locked_field_hint',
-                                                                    )
-                                                                "
+                                                                :title="t(rowLockHint(item))"
                                                             >
                                                                 <LockClosedIcon
                                                                     class="w-3 h-3 text-red-400"
                                                                     aria-hidden="true"
                                                                 />
                                                                 <span class="sr-only">
-                                                                    {{
-                                                                        t(
-                                                                            "projects.grid_view.locked_field_hint",
-                                                                        )
-                                                                    }}
+                                                                    {{ t(rowLockHint(item)) }}
                                                                 </span>
                                                             </span>
                                                             <button
@@ -1214,6 +1204,8 @@ import {
     parseViewSort,
     pickView,
     readOnlyFieldNames,
+    rowLockHint,
+    rowLocksField,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -1590,7 +1582,7 @@ const isReadOnlyHeader = (header) => !!header?.read_only || readOnlyFields.value
 const canEditCell = (header) => canEditRow.value && !isReadOnlyHeader(header);
 // A locked row's field shows its lock before the value, so a kept date shows no second one.
 const showsDateLock = (item, header) =>
-    isReadOnlyHeader(header) && !item?.locked_fields?.includes(header?.name);
+    isReadOnlyHeader(header) && !rowLocksField(item, header?.name);
 const canCreateRow = computed(() => {
     if (props.isSingleSelect) return canManageOptions.value;
 
@@ -2287,7 +2279,7 @@ const cellEditorOpener = (colIndex, item, { name = false } = {}) => {
 const handleLockedCheckboxClick = (event, item, colIndex) => {
     const header = tableHeaders.value[colIndex];
 
-    if (!item?.locked_fields?.includes(header?.name)) return;
+    if (!rowLocksField(item, header?.name)) return;
 
     event.stopPropagation();
     event.preventDefault();
@@ -2339,9 +2331,13 @@ const {
     closed: lockConfirmClosed,
 } = useLockedFieldGuard({
     canOverride: canOverrideLockedFields,
-    warn: (event) => {
+    warn: (event, documentState) => {
         const anchor = event?.currentTarget || event?.target;
-        const message = t.value("projects.grid_view.locked_field_message");
+        const message = t.value(
+            documentState
+                ? "projects.grid_view.document_closed"
+                : "projects.grid_view.locked_field_message",
+        );
 
         if (anchor instanceof Element) {
             lockWarningRef.value?.show(anchor, message);
