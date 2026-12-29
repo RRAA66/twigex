@@ -1647,8 +1647,6 @@ func appShownFields(sec model.WorkspaceAppSection) []model.WorkspaceAppSectionFi
 	return fields
 }
 
-// keepOnlyFields drops from each row every value but its id and those of
-// fields.
 func keepOnlyFields(rows map[string]map[string]interface{}, fields []model.WorkspaceAppSectionField) {
 	keep := map[string]bool{"id": true}
 	for _, f := range fields {

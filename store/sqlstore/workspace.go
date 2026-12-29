@@ -10046,7 +10046,7 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 	return result, nil
 }
 
-// GetAppSectionRows reads rows by id as GetAppSectionRow does, by id.
+// GetAppSectionRows reads many rows as GetAppSectionRow reads one.
 func (w *workspaceRepository) GetAppSectionRows(ctx context.Context, tableName string, ids []string) (map[string]map[string]interface{}, error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {
