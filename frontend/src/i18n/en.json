@@ -3472,6 +3472,7 @@
     "projects.automations.field": "Field",
     "projects.automations.changes_to": "Changes to",
     "projects.automations.changes_to_help": "Runs only when the field becomes one of these values, not on every later edit.",
+    "projects.automations.value_unavailable": "Row deleted or not visible to you",
     "projects.automations.if_help": "Conditions read the row as it is when the automation runs. Leave empty to run for every row.",
     "projects.automations.action_chat": "Post a message to a chat channel",
     "projects.automations.channel": "Channel",

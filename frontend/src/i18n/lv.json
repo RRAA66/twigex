@@ -3472,6 +3472,7 @@
     "projects.automations.field": "Lauks",
     "projects.automations.changes_to": "Mainās uz",
     "projects.automations.changes_to_help": "Izpildās tikai tad, kad lauks kļūst par kādu no šīm vērtībām, nevis pie katras nākamās labošanas.",
+    "projects.automations.value_unavailable": "Rinda dzēsta vai jums nav redzama",
     "projects.automations.if_help": "Nosacījumi pārbauda rindu tādu, kāda tā ir izpildes brīdī. Atstājiet tukšu, lai izpildītu katrai rindai.",
     "projects.automations.action_chat": "Publicēt ziņu tērzēšanas kanālā",
     "projects.automations.channel": "Kanāls",

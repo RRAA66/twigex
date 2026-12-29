@@ -3472,6 +3472,7 @@
     "projects.automations.field": "Өріс",
     "projects.automations.changes_to": "Мынаған өзгереді",
     "projects.automations.changes_to_help": "Өріс осы мәндердің біріне айналғанда ғана іске қосылады, әр келесі өңдеуде емес.",
+    "projects.automations.value_unavailable": "Жол жойылған немесе сізге көрінбейді",
     "projects.automations.if_help": "Шарттар жолды автоматтандыру іске қосылған кездегі күйінде оқиды. Әр жол үшін іске қосу үшін бос қалдырыңыз.",
     "projects.automations.action_chat": "Чат арнасына хабарлама жариялау",
     "projects.automations.channel": "Арна",

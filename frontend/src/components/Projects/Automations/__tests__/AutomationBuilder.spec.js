@@ -33,6 +33,7 @@ const tables = [
         headers: [
             { name: "name", title: "Name" },
             { name: "f_customer", title: "Customer", linked_id: "j1", parent_table_id: "t2" },
+            { name: "f_payment", title: "Payment", linked_id: "o1", single_select: true },
             { name: "assignee", display_name: "Assignee", header_usage: "assignee" },
         ],
     },
@@ -54,9 +55,10 @@ function automation(extra = {}) {
     };
 }
 
-function mountBuilder(props = {}) {
+function mountBuilder(props = {}, stubs = {}) {
     return mount(AutomationBuilder, {
         props: { workspaceId: "w1", tables, automation: automation(), ...props },
+        attachTo: document.body,
         global: {
             stubs: {
                 FilterBuilder: true,
@@ -69,6 +71,7 @@ function mountBuilder(props = {}) {
                     template:
                         "<div class='linked-picker'>{{ modelValue.map((i) => i.name).join(',') }}</div>",
                 },
+                ...stubs,
             },
         },
     });
@@ -165,6 +168,60 @@ describe("AutomationBuilder", () => {
             field: "f_customer",
             to: ["c7", "c9"],
         });
+        wrapper.unmount();
+    });
+
+    it("lists the new field's values in Changes to once the field is switched", async () => {
+        workspaceService.getLinkedRecordsLite.mockImplementation((ws, table, params) => {
+            if (params.ids) return Promise.resolve({ data: [{ id: "c7", name: "Acme" }] });
+
+            return Promise.resolve({
+                data: table === "o1" ? [{ id: "p1", name: "Paid" }] : [{ id: "c9", name: "Zeta" }],
+            });
+        });
+        const wrapper = mountBuilder({}, { FormLinkedPicker: false });
+        const optionNames = () =>
+            [...document.querySelectorAll("[role='option']")].map((o) => o.textContent.trim());
+        const openPicker = async () => {
+            await wrapper.find("input[id$='-to']").trigger("click");
+            await flushPromises();
+        };
+
+        await flushPromises();
+        await openPicker();
+
+        expect(optionNames()).toEqual(["Zeta"]);
+
+        await wrapper.find("input[id$='-to']").trigger("keydown", { key: "Escape" });
+        wrapper
+            .findAllComponents(BaseSelect)
+            .find((c) => c.props("label") === "Field")
+            .vm.$emit("update:modelValue", "f_payment");
+        await flushPromises();
+
+        expect(wrapper.text()).not.toContain("Acme");
+
+        await openPicker();
+
+        expect(workspaceService.getLinkedRecordsLite).toHaveBeenLastCalledWith("w1", "o1", {
+            q: undefined,
+            limit: 51,
+            offset: 0,
+        });
+        expect(optionNames()).toEqual(["Paid"]);
+        wrapper.unmount();
+    });
+
+    it("names a saved value it cannot find instead of showing its id", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: [] });
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        const picker = wrapper.find(".linked-picker");
+
+        expect(picker.text()).toBe("Row deleted or not visible to you");
+        expect(picker.text()).not.toContain("c7");
         wrapper.unmount();
     });
 
