@@ -239,6 +239,28 @@ describe("useAppBuilder", () => {
         expect(payload.sections.map((s) => s.name)).toEqual(["Invoice", "Invoice items"]);
     });
 
+    it("keeps the table field's name of each loaded field", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({
+            data: {
+                id: "a1",
+                name: "App",
+                sections: [
+                    {
+                        id: "s1",
+                        table_id: "t1",
+                        fields: [{ header_name: "ca9c7", label: "", display_name: "Notes" }],
+                    },
+                ],
+            },
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+
+        expect(builder.currentApp.value.sections[0].fields[0].displayName).toBe("Notes");
+    });
+
     it("keeps an edit made while the save was on its way", async () => {
         const saving = deferred();
         const loaded = {

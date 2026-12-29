@@ -114,7 +114,7 @@ const triggers = computed(() =>
 );
 
 const triggerOptions = computed(() =>
-    triggers.value.map((f) => ({ value: f.name, label: f.label || f.name })),
+    triggers.value.map((f) => ({ value: f.name, label: f.label || f.displayName || f.name })),
 );
 
 const operatorOptions = computed(() =>

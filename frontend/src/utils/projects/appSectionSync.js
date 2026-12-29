@@ -35,6 +35,7 @@ const conditionsOf = (r) => r.conditions;
 const columnWidthOf = (f) => f.column_width || f.columnWidthPx;
 const tableColumnOf = (f) => (f.table_column !== undefined ? f.table_column : f.tableColumn);
 const singleSelectOf = (f) => f.single_select || f.singleSelect;
+const displayNameOf = (f) => f.display_name || f.displayName;
 const parentTableIdOf = (f) => f.parent_table_id || f.parentTableId;
 const tableIdOf = (s) => s.table_id || s.tableId;
 const linesLinkFieldOf = (s) => s.lines_link_field || s.linesLinkField;
@@ -185,7 +186,8 @@ const plainLabel = (label) =>
         .replace(/[\s_]+/g, " ");
 
 // appFieldLabel is the label an app shows for a field: a built-in column's
-// default label in the user's language, a label someone typed as typed.
+// default label in the user's language, a label someone typed as typed, or
+// else the table field's name.
 export function appFieldLabel(field, translate) {
     const name = headerKey(field);
     const label = field.label || "";
@@ -195,7 +197,7 @@ export function appFieldLabel(field, translate) {
         return headerLabel({ name }, translate);
     }
 
-    return label || name;
+    return label || displayNameOf(field) || name;
 }
 
 export function appFormField(field) {
@@ -203,7 +205,7 @@ export function appFormField(field) {
 
     return {
         header_name: name,
-        label: field.label || name,
+        label: field.label || displayNameOf(field) || name,
         placeholder: field.placeholder || "",
         description: field.description || "",
         required: Boolean(field.required),
@@ -470,7 +472,10 @@ export function computeAggregatedTotals(dataStore, sections, sourceSectionId) {
             const value = Math.round((toNumber(formRow[rule.target_field]) || 0) * 100) / 100;
 
             if (field?.visible || value !== 0) {
-                items.push({ label: field?.label || rule.target_field, value });
+                items.push({
+                    label: field?.label || (field && displayNameOf(field)) || rule.target_field,
+                    value,
+                });
             }
         }
     }
@@ -552,7 +557,7 @@ export function sectionTotalItems(dataStore, section, skip = new Set()) {
     return result.fields
         .filter((f) => !skip.has(headerKey(f)))
         .map((f) => ({
-            label: f.label || headerKey(f),
+            label: f.label || displayNameOf(f) || headerKey(f),
             value: result.totals[headerKey(f)],
         }));
 }

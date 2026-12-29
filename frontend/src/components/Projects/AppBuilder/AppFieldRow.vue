@@ -28,7 +28,7 @@
                             field.visible ? 'text-gray-700' : 'text-gray-300 line-through',
                         ]"
                     >
-                        {{ field.label || field.name }}
+                        {{ field.label || field.displayName || field.name }}
                     </span>
                     <span v-if="field.required" class="shrink-0 text-xs text-red-400">*</span>
                     <span v-if="halfWidth" class="shrink-0 text-xs text-indigo-400">
@@ -67,7 +67,7 @@
                     :value="field.label"
                     type="text"
                     :class="inputClass"
-                    :placeholder="field.name"
+                    :placeholder="field.displayName || field.name"
                     @input="emit('update', { label: $event.target.value })"
                 />
             </div>
