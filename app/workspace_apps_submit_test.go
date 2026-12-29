@@ -1816,6 +1816,10 @@ func (f *fakeRowLockStore) GetLockedFieldsForRows(context.Context, string, []str
 	return nil, nil
 }
 
+func (f *fakeRowLockStore) ClosedDocumentRows(context.Context, string, []string) (map[string]string, error) {
+	return nil, nil
+}
+
 // The row is locked as it is saved, so it is never editable after the commit,
 // even for a moment or when a later write fails.
 func TestSubmitPublicApp_StatusThatLocksLocksTheWholeRowAsItIsSaved(t *testing.T) {

@@ -459,6 +459,10 @@ func (l lockedTaskStore) GetLockedFieldsForRows(context.Context, string, []strin
 	return map[string][]string{"task-1": {"amount"}}, nil
 }
 
+func (l lockedTaskStore) ClosedDocumentRows(context.Context, string, []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func TestAnOpenedTaskNamesItsLockedFields(t *testing.T) {
 	a, ws := assignedOnlyApp(nil)
 	a.Store.Workspace = lockedTaskStore{ws}
@@ -488,6 +492,10 @@ func (l *lockOnMoveStore) LockRowFields(context.Context, string, string, string,
 
 func (l *lockOnMoveStore) GetLockedFieldsForRows(context.Context, string, []string) (map[string][]string, error) {
 	return map[string][]string{"task-1": l.locked}, nil
+}
+
+func (l *lockOnMoveStore) ClosedDocumentRows(context.Context, string, []string) (map[string]string, error) {
+	return nil, nil
 }
 
 func (l *lockOnMoveStore) GetTaskNameByID(string, string, string) (*string, error) {
