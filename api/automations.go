@@ -12,6 +12,10 @@ import (
 )
 
 func (a *API) initAutomations() {
+	if !*a.app.ConfigStore.Config.FeatureFlags.Automations {
+		return
+	}
+
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations", a.listAutomations).Methods("GET")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations", a.saveAutomation).Methods("POST")
 	a.BaseRoutes.Workspaces.HandleFunc("/{id}/automations/channels", a.automationChannels).Methods("GET")

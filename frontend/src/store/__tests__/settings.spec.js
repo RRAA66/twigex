@@ -86,3 +86,25 @@ describe("isAppBuilderAvailable", () => {
         expect(setUp({ module: false }).isAppBuilderAvailable).toBe(false);
     });
 });
+
+describe("isAutomationsAvailable", () => {
+    it("is on with the flag", () => {
+        const settingsStore = useSettingsStore();
+
+        settingsStore.setConfig({ FeatureFlags: { Automations: true } });
+
+        expect(settingsStore.isAutomationsAvailable).toBe(true);
+    });
+
+    it("is off without the flag", () => {
+        const settingsStore = useSettingsStore();
+
+        settingsStore.setConfig({ FeatureFlags: { Automations: false } });
+
+        expect(settingsStore.isAutomationsAvailable).toBe(false);
+    });
+
+    it("is off before the config has loaded", () => {
+        expect(useSettingsStore().isAutomationsAvailable).toBe(false);
+    });
+});
