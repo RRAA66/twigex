@@ -26,6 +26,11 @@ func (w *workspaceRepository) SetDocumentRules(rules model.DocumentRules) {
 	w.documentRules = rules
 }
 
+// SetAutomationsOn says whether saves record events for automations.
+func (w *workspaceRepository) SetAutomationsOn(on bool) {
+	w.automationsOff = !on
+}
+
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
@@ -168,7 +173,7 @@ func (w *workspaceRepository) newDocSave() *docSave {
 		history: map[rowKey]*model.RowChanges{},
 		readers: map[string]map[string]bool{},
 		holders: map[string][]rollupHolder{},
-		auto:    newAutoCapture(),
+		auto:    newAutoCapture(w.automationsOff),
 	}
 }
 

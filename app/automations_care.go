@@ -57,7 +57,7 @@ func (a *App) turnOffAutomation(ctx context.Context, auto *model.Automation, rea
 // turnOffTableAutomations turns off the automations of a deleted table,
 // which can never run again.
 func (a *App) turnOffTableAutomations(ctx context.Context, tableID string) {
-	if a.Store.Automations == nil {
+	if !a.automationsOn() {
 		return
 	}
 

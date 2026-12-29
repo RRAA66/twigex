@@ -15,7 +15,7 @@ import (
 
 func appBuilderConfig(on bool) config.ConfigStore {
 	return config.ConfigStore{Config: &model.ServerConfig{
-		FeatureFlags: model.FeatureFlags{Forms: model.NewBool(false), AppBuilder: model.NewBool(on)},
+		FeatureFlags: model.FeatureFlags{Forms: model.NewBool(false), AppBuilder: model.NewBool(on), Automations: model.NewBool(false)},
 	}}
 }
 
