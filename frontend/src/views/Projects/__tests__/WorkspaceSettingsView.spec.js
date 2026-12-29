@@ -6,14 +6,16 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import WorkspaceSettingsView from "@/views/Projects/WorkspaceSettingsView.vue";
+import { useSettingsStore } from "@/store/settings";
 import { useWorkspaceStore } from "@/store/workspaces";
 
 vi.mock("@/services/workspaceService", () => ({ default: {} }));
 
-async function mountWith(permissions, tab = "automations") {
+async function mountWith(permissions, tab = "automations", automationsOn = true) {
     const pinia = createPinia();
 
     setActivePinia(pinia);
+    useSettingsStore().setConfig({ FeatureFlags: { Automations: automationsOn } });
     useWorkspaceStore().setWorkspaces([{ id: "ws", title: "Shop", user_permissions: permissions }]);
 
     const router = createRouter({
@@ -47,6 +49,13 @@ describe("WorkspaceSettingsView", () => {
 
         expect(w.findAll("nav button").map((b) => b.text())).toContain("Automations");
         expect(w.findComponent({ name: "AutomationsPanel" }).exists()).toBe(true);
+    });
+
+    it("hides it with the Automations flag off, even from one who may manage them", async () => {
+        const w = await mountWith(["manage_automations"], "automations", false);
+
+        expect(w.findAll("nav button").map((b) => b.text())).not.toContain("Automations");
+        expect(w.findComponent({ name: "AutomationsPanel" }).exists()).toBe(false);
     });
 
     it("hides it from one who may not, even with a link to it", async () => {

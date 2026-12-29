@@ -19,7 +19,7 @@ import (
 func singleLinkAPI(on bool) *API {
 	a := &API{
 		app: &app.App{ConfigStore: config.ConfigStore{Config: &model.ServerConfig{
-			FeatureFlags: model.FeatureFlags{Forms: model.NewBool(false), AppBuilder: model.NewBool(on)},
+			FeatureFlags: model.FeatureFlags{Forms: model.NewBool(false), AppBuilder: model.NewBool(on), Automations: model.NewBool(false)},
 		}}},
 		BaseRoutes: &Routes{Workspaces: mux.NewRouter()},
 	}
