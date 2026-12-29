@@ -100,6 +100,7 @@ import WorkspaceMembers from "@/components/Projects/Members/WorkspaceMembers.vue
 import AutomationsPanel from "@/components/Projects/Automations/AutomationsPanel.vue";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
+import { useSettingsStore } from "@/store/settings";
 import { useUserStore } from "@/store/user";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { extractErrorMessage } from "@/utils/errors";
@@ -108,6 +109,7 @@ const route = useRoute();
 const router = useRouter();
 const workspaceStore = useWorkspaceStore();
 const userStore = useUserStore();
+const settingsStore = useSettingsStore();
 
 const name = ref("");
 const description = ref("");
@@ -123,8 +125,10 @@ const canEdit = computed(
         (workspace.value?.user_permissions || []).includes("update_workspace"),
 );
 
-const canAutomate = computed(() =>
-    (workspace.value?.user_permissions || []).includes("manage_automations"),
+const canAutomate = computed(
+    () =>
+        settingsStore.isAutomationsAvailable &&
+        (workspace.value?.user_permissions || []).includes("manage_automations"),
 );
 
 const tabs = computed(() => [
