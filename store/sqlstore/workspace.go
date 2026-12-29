@@ -7238,10 +7238,6 @@ func (w *workspaceRepository) TaskOrParentMatches(ctx context.Context, tableName
 	return false, nil
 }
 
-// StreamTableRows calls fn with each of a table's rows that match filter, in
-// the order orderSQL gives, reading them from the database as fn takes them
-// so a table of any size is never held in memory. orderSQL may be a lines
-// order, as LinesOrderSQL gives it.
 // CountTableRowsWhere counts the rows StreamTableRows reads.
 func (w *workspaceRepository) CountTableRowsWhere(ctx context.Context, tableName string, filter model.SQLFilter) (int, error) {
 	table, err := quoteIdent(tableName)
@@ -7260,6 +7256,10 @@ func (w *workspaceRepository) CountTableRowsWhere(ctx context.Context, tableName
 	return n, err
 }
 
+// StreamTableRows calls fn with each of a table's rows that match filter, in
+// the order orderSQL gives, reading them from the database as fn takes them
+// so a table of any size is never held in memory. orderSQL may be a lines
+// order, as LinesOrderSQL gives it.
 func (w *workspaceRepository) StreamTableRows(ctx context.Context, tableName string, filter model.SQLFilter, orderSQL string, fn func(map[string]interface{}) error) error {
 	table, err := quoteIdent(tableName)
 	if err != nil {
@@ -9293,7 +9293,7 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 		return err
 	}
 
-	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.Sections); err != nil {
 		return err
 	}
 
@@ -9301,7 +9301,7 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 }
 
 // Runs in the caller's transaction, so a failure rolls back the app row too.
-func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID, workspaceID string, sections []model.WorkspaceAppSection) error {
+func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID string, sections []model.WorkspaceAppSection) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID); err != nil {
 		return err
 	}
@@ -10162,7 +10162,7 @@ func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.Workspac
 		return err
 	}
 
-	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.Sections); err != nil {
 		return err
 	}
 
@@ -10253,7 +10253,7 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 	return result, nil
 }
 
-// GetAppSectionRows reads rows by id as GetAppSectionRow does, by id.
+// GetAppSectionRows reads many rows as GetAppSectionRow reads one.
 func (w *workspaceRepository) GetAppSectionRows(ctx context.Context, tableName string, ids []string) (map[string]map[string]interface{}, error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {

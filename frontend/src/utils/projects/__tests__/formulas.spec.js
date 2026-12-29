@@ -15,6 +15,7 @@ import {
     isComputedCalculations,
     resolveFieldRef,
     roundDecimals,
+    stripQuotes,
 } from "../formulas";
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 
@@ -1062,5 +1063,18 @@ describe("a calculation over a field the role hides", () => {
         const all = [...seen, { name: "price" }];
 
         expect(calculateRowValueForRow(amount, { qty: 2, price: 5, amount: "20" }, all)).toBe(10);
+    });
+});
+
+describe("stripQuotes", () => {
+    it("drops one pair of matching outer quotes and leaves anything else as it is", () => {
+        expect(stripQuotes('"a b"')).toBe("a b");
+        expect(stripQuotes("'x'")).toBe("x");
+        expect(stripQuotes('""')).toBe("");
+        expect(stripQuotes("\"a'")).toBe("\"a'");
+        expect(stripQuotes('"')).toBe('"');
+        expect(stripQuotes("plain")).toBe("plain");
+        expect(stripQuotes(5)).toBe(5);
+        expect(stripQuotes(null)).toBe(null);
     });
 });
