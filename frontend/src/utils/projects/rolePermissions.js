@@ -43,6 +43,11 @@ export function rolePermissionGroups(translate, perTable) {
 const APP_BUILDER_PERMISSIONS = ["edit_locked_fields", "create_app", "update_app", "delete_app"];
 
 // shownRolePermissions is what a role's permission list shows: App Builder's
-// own permissions only while App Builder is available.
-export const shownRolePermissions = (permissions, appBuilder) =>
-    (permissions || []).filter((p) => appBuilder || !APP_BUILDER_PERMISSIONS.includes(p));
+// own permissions only while App Builder is available, and the automations
+// one only while automations are.
+export const shownRolePermissions = (permissions, appBuilder, automations) =>
+    (permissions || []).filter(
+        (p) =>
+            (appBuilder || !APP_BUILDER_PERMISSIONS.includes(p)) &&
+            (automations || p !== "manage_automations"),
+    );
