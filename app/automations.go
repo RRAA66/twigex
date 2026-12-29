@@ -710,6 +710,10 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 		if computedField(headers[at]) {
 			return model.NewAppError("automation.computed_trigger", http.StatusBadRequest)
 		}
+
+		if appErr := a.requireTriggerValues(ctx, owner, in.WorkspaceID, in.ScopeID, headers[at], cfg.To); appErr != nil {
+			return appErr
+		}
 	default:
 		return model.NewAppError("automation.invalid_trigger", http.StatusBadRequest)
 	}
@@ -726,6 +730,59 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 
 		if slices.ContainsFunc(usedFields(in, action), func(f string) bool { return hidden[f] }) {
 			return model.NewAppError("automation.field_hidden", http.StatusForbidden)
+		}
+	}
+
+	return nil
+}
+
+// requireTriggerValues refuses "changes to" values that are not options of
+// the field, for a status or a single select, or records the owner sees of
+// the table it links to. A typed field takes any value.
+func (a *App) requireTriggerValues(ctx context.Context, owner model.User, workspaceID, tableID string, h model.WorkspaceHeaders, to []string) *model.AppError {
+	invalid := model.NewAppError("automation.invalid_trigger_value", http.StatusBadRequest)
+	failed := model.NewAppError("automation.load_failed", http.StatusInternalServerError)
+
+	if h.HeaderUsage == "status" {
+		options, err := a.Store.Workspace.GetStatusOptions(ctx, tableID)
+		if err != nil {
+			return failed
+		}
+
+		for _, id := range to {
+			if !slices.ContainsFunc(options, func(o map[string]string) bool { return o["id"] == id }) {
+				return invalid
+			}
+		}
+
+		return nil
+	}
+
+	if h.LinkedID == "" {
+		return nil
+	}
+
+	linkedTableID := cmp.Or(h.ParentTableID, h.LinkedID)
+	var scope model.SQLFilter
+	if h.SingleSelect && h.HeaderType != "link" {
+		linkedTableID = h.LinkedID
+	} else {
+		scope = a.rowScope(owner, workspaceID, linkedTableID)
+	}
+
+	tableName, err := a.Store.Workspace.GetTableName(linkedTableID)
+	if err != nil {
+		return failed
+	}
+
+	found, err := a.Store.Workspace.RowsMatching(ctx, tableName, to, scope)
+	if err != nil {
+		return failed
+	}
+
+	for _, id := range to {
+		if !found[id] {
+			return invalid
 		}
 	}
 

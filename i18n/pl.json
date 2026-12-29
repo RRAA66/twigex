@@ -2808,6 +2808,10 @@
     "translation": "Wybierz wyzwalacz, a dla zmiany pola — pole i co najmniej jedną wartość."
   },
   {
+    "id": "automation.invalid_trigger_value",
+    "translation": "Wybierz wartości spośród opcji lub rekordów wybranego pola."
+  },
+  {
     "id": "automation.invalid_action",
     "translation": "Dodaj akcję wiadomości na czacie."
   },

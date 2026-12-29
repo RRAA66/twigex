@@ -2808,6 +2808,10 @@
     "translation": "Izvēlieties trigeri, bet lauka maiņai — lauku un vismaz vienu vērtību."
   },
   {
+    "id": "automation.invalid_trigger_value",
+    "translation": "Izvēlieties vērtības no izvēlētā lauka opcijām vai ierakstiem."
+  },
+  {
     "id": "automation.invalid_action",
     "translation": "Pievienojiet tērzēšanas ziņas darbību."
   },
