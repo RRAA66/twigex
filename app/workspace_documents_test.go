@@ -102,6 +102,27 @@ func TestADocumentsTotalIsAnAppsTotal(t *testing.T) {
 	}
 }
 
+func TestALineTotalReadsEachLineAsTheBrowserDoes(t *testing.T) {
+	r := documentRules{}
+	cases := []struct {
+		line string
+		want string
+	}{
+		{"1,5,6", "1.56"},
+		{"1.2.3", "1.2"},
+		{"12 EUR", "12"},
+		{"-3.5", "-3.5"},
+		{"abc", "0"},
+		{"-", "0"},
+	}
+
+	for _, c := range cases {
+		if got := r.Total("SUM", []any{c.line}); got != c.want {
+			t.Errorf("SUM of %q = %s, want %s", c.line, got, c.want)
+		}
+	}
+}
+
 func TestASavedDayIsReadAsADay(t *testing.T) {
 	day := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	if got := calculationValue(day, "date"); got != "2026-12-03" {

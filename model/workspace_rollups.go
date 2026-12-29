@@ -9,6 +9,9 @@ import "slices"
 // to a row, not from the row's own fields.
 const FormulaRollup = "rollup"
 
+// RollupJoinLength is the most characters a JOIN rollup shows.
+const RollupJoinLength = 1000
+
 // RollupOps are what a rollup does with the linked rows: SUM, AVERAGE, MIN
 // and MAX of a field, COUNT of the rows, COUNTA of the rows where a field is
 // not empty, COUNT_DISTINCT of its different values, JOIN of them into one

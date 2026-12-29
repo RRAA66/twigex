@@ -842,8 +842,6 @@ type WorkspaceStore interface {
 	// RefreshReaders stores again the row formulas of a batch of rows whose
 	// lookups or rollups read what a save wrote, as its queued job asks.
 	RefreshReaders(ctx context.Context, tableID string, ids []string, depth int) error
-	// GetCalculatedTableIDs lists the live tables that have a calculated
-	// field.
 	GetCalculatedTableIDs(ctx context.Context) ([]string, error)
 	GetDocumentState(ctx context.Context, tableID, rowID string) (*model.DocumentState, error)
 	SetDocumentState(ctx context.Context, tableID, rowID, to, userID string) (*model.DocumentState, error)
