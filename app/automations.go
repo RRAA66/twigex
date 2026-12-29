@@ -714,9 +714,17 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 			return model.NewAppError("automation.computed_trigger", http.StatusBadRequest)
 		}
 
-		if appErr := a.requireTriggerValues(ctx, owner, in.WorkspaceID, in.ScopeID, headers[at], cfg.To); appErr != nil {
+		to, ok := storedTriggerValues(headers[at], cfg.To)
+		if !ok {
+			return model.NewAppError("automation.invalid_trigger_value", http.StatusBadRequest)
+		}
+
+		if appErr := a.requireTriggerValues(ctx, owner, in.WorkspaceID, in.ScopeID, headers[at], to); appErr != nil {
 			return appErr
 		}
+
+		cfg.To = to
+		in.TriggerConfig, _ = json.Marshal(cfg)
 	default:
 		return model.NewAppError("automation.invalid_trigger", http.StatusBadRequest)
 	}
@@ -812,6 +820,42 @@ func (a *App) requireTriggerValues(ctx context.Context, owner model.User, worksp
 	}
 
 	return nil
+}
+
+// storedTriggerValues gives the "changes to" values of a checkbox or a date
+// as a row stores them, which is what a change is matched against: a box as
+// 1 or 0, a day as its midnight UTC. ok is false for a value that is neither.
+func storedTriggerValues(h model.WorkspaceHeaders, to []string) (stored []string, ok bool) {
+	isDate := strings.EqualFold(h.HeaderType, "DATE")
+	if h.HeaderUsage != "bool" && !isDate {
+		return to, true
+	}
+
+	for _, v := range to {
+		v = strings.ToLower(strings.TrimSpace(v))
+		switch {
+		case h.HeaderUsage == "bool" && (v == "1" || v == "true"):
+			stored = append(stored, "1")
+		case h.HeaderUsage == "bool" && (v == "0" || v == "false"):
+			stored = append(stored, "0")
+		case isDate:
+			day, err := time.Parse(time.DateOnly, v)
+			if err != nil {
+				day, err = time.Parse(time.RFC3339, strings.ToUpper(v))
+			}
+
+			if err != nil {
+				return nil, false
+			}
+
+			y, m, d := day.Date()
+			stored = append(stored, time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Format(time.RFC3339))
+		default:
+			return nil, false
+		}
+	}
+
+	return stored, true
 }
 
 func conditionFields(conditions model.FilterPayload) []string {
