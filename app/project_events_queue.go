@@ -47,8 +47,3 @@ func (q *publishQueue) add(job func()) {
 	q.pending.Add(1)
 	q.jobs <- job
 }
-
-// wait returns once every send queued so far is done.
-func (q *publishQueue) wait() {
-	q.pending.Wait()
-}

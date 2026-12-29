@@ -6,6 +6,7 @@ import { close, initialize, onProjectChange } from "@/js/websocket";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 
 const STATUS_BY_HTTP = {
     // The API's 401 handler already sends the user to the login page and back.
@@ -24,7 +25,7 @@ export function usePublicApp(token, { live = false, draft = null } = {}) {
     const loadError = ref("");
     const app = ref(null);
     const configChanged = ref(false);
-    let request = 0;
+    const request = useLatestRequest();
 
     function failLoad(error) {
         status.value = STATUS_BY_HTTP[error?.response?.status] || "failed";
@@ -32,36 +33,36 @@ export function usePublicApp(token, { live = false, draft = null } = {}) {
     }
 
     async function load() {
-        const current = ++request;
+        const current = request.start();
 
         status.value = "loading";
         try {
             const { data } = await appService.getPublicApp(toValue(token));
 
-            if (current !== request) return;
+            if (!current.isCurrent()) return;
 
             app.value = data;
             status.value = "ready";
         } catch (error) {
-            if (current === request) failLoad(error);
+            if (current.isCurrent()) failLoad(error);
         }
     }
 
     // The event names the workspace, not the app, so only a newer save of
     // this app is a change worth telling the user about.
     async function reloadChanged() {
-        const current = ++request;
+        const current = request.start();
         const shownSave = app.value?.updated_at;
 
         try {
             const { data } = await appService.getPublicApp(toValue(token));
 
-            if (current !== request) return;
+            if (!current.isCurrent()) return;
 
             app.value = data;
             if (data.updated_at !== shownSave) configChanged.value = true;
         } catch (error) {
-            if (current !== request) return;
+            if (!current.isCurrent()) return;
 
             if (STATUS_BY_HTTP[error?.response?.status]) failLoad(error);
             else alertStore.showError(extractErrorMessage(error));

@@ -7,6 +7,7 @@ import appService from "@/services/appService";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import { sectionLacksName } from "@/utils/projects/appSectionSync";
 
 // The field mapping below renames only a field's own keys, and Go's JSON
@@ -243,9 +244,9 @@ export function useAppBuilder(workspaceId, appId) {
     const savedPayload = ref("");
     const savedSectionIds = ref([]);
 
-    let loadRequest = 0;
-    let tablesRequest = 0;
-    let membersRequest = 0;
+    const loadRequest = useLatestRequest();
+    const tablesRequest = useLatestRequest();
+    const membersRequest = useLatestRequest();
 
     const payloadOf = (app) => JSON.stringify(appPayload(app, workspaceId.value));
 
@@ -254,7 +255,7 @@ export function useAppBuilder(workspaceId, appId) {
     );
 
     async function load() {
-        const request = ++loadRequest;
+        const request = loadRequest.start();
 
         if (appId.value === NEW_APP_ID) {
             currentApp.value = blankApp();
@@ -269,21 +270,21 @@ export function useAppBuilder(workspaceId, appId) {
         try {
             const { data } = await appService.getWorkspaceApp(workspaceId.value, appId.value);
 
-            if (request !== loadRequest) return;
+            if (!request.isCurrent()) return;
 
             currentApp.value = appFromApi(data);
             savedPayload.value = payloadOf(currentApp.value);
             savedSectionIds.value = (data.sections || []).map((s) => s.id);
             status.value = "ready";
         } catch (err) {
-            if (request !== loadRequest) return;
+            if (!request.isCurrent()) return;
 
             const code = err?.response?.status;
 
             if (code === 403) {
                 const submissionsOnly = await canReadSubmissions();
 
-                if (request !== loadRequest) return;
+                if (!request.isCurrent()) return;
 
                 status.value = submissionsOnly ? "submissions_only" : "forbidden";
 
@@ -393,7 +394,7 @@ export function useAppBuilder(workspaceId, appId) {
     }
 
     async function loadTables() {
-        const request = ++tablesRequest;
+        const request = tablesRequest.start();
 
         availableTables.value = [];
         if (!workspaceId.value) return;
@@ -401,7 +402,7 @@ export function useAppBuilder(workspaceId, appId) {
         try {
             const res = await appService.getAllTablesForUser(workspaceId.value);
 
-            if (request !== tablesRequest) return;
+            if (!request.isCurrent()) return;
 
             availableTables.value = (res?.data || [])
                 .filter((tbl) => tbl.id)
@@ -433,9 +434,9 @@ export function useAppBuilder(workspaceId, appId) {
                         })),
                 }));
         } catch (err) {
-            if (request === tablesRequest) alertStore.showError(extractErrorMessage(err));
+            if (request.isCurrent()) alertStore.showError(extractErrorMessage(err));
         } finally {
-            if (request === tablesRequest) loadingTables.value = false;
+            if (request.isCurrent()) loadingTables.value = false;
         }
     }
 
@@ -597,7 +598,7 @@ export function useAppBuilder(workspaceId, appId) {
     }
 
     async function loadPreviewMembers() {
-        const request = ++membersRequest;
+        const request = membersRequest.start();
 
         previewMembers.value = [];
         if (!workspaceId.value) return;
@@ -609,11 +610,11 @@ export function useAppBuilder(workspaceId, appId) {
                 0,
             );
 
-            if (request !== membersRequest) return;
+            if (!request.isCurrent()) return;
 
             previewMembers.value = (res?.data || []).filter((m) => m?.id);
         } catch (err) {
-            if (request === membersRequest) alertStore.showError(extractErrorMessage(err));
+            if (request.isCurrent()) alertStore.showError(extractErrorMessage(err));
         }
     }
 
@@ -650,7 +651,6 @@ export function useAppBuilder(workspaceId, appId) {
         updateApp,
         setImage,
         saveApp,
-        isSectionAdded,
         addSection,
         updateSection,
         updateField,
