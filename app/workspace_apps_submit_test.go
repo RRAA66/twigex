@@ -57,6 +57,15 @@ type fakeAppSubmitStore struct {
 	locks map[string][]string
 }
 
+func (f *fakeAppSubmitStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	found := map[string]bool{}
+	for _, id := range ids {
+		found[id] = true
+	}
+
+	return found, nil
+}
+
 func (f *fakeAppSubmitStore) GetTableRowsFiltered(_ context.Context, _ string, filter model.SQLFilter) ([]map[string]interface{}, error) {
 	if len(filter.Args) == 0 {
 		return nil, nil

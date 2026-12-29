@@ -158,7 +158,12 @@ func (a *App) GetPublicLinkedItems(ctx context.Context, token, tableID, search s
 	}
 
 	// One row past the page tells whether another page follows.
-	access := a.rowScope(*user, form.WorkspaceID, tableID)
+	var picks []pickField
+	if !form.Fields[i].SingleSelect {
+		picks = []pickField{{form.TableID, form.Fields[i].HeaderName}}
+	}
+
+	access := a.pickScope(*user, form.WorkspaceID, tableID, picks)
 	rows, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, nil, limit+1, (page-1)*limit, access)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked items for a form",
@@ -355,6 +360,17 @@ func (a *App) SubmitForm(ctx context.Context, token string, request model.FormSu
 
 	if appErr := a.requireFormRecordsAllowed(*user, form.WorkspaceID, fields, task); appErr != nil {
 		return "", appErr
+	}
+
+	for name, ids := range task.Links {
+		field, ok := fields[name]
+		if !ok || field.ReadOnly || field.SingleSelect {
+			continue
+		}
+
+		if appErr := a.requirePickable(ctx, *user, form.WorkspaceID, form.TableID, name, field.ParentTableID, ids); appErr != nil {
+			return "", appErr
+		}
 	}
 
 	if appErr := a.presetFormValues(ctx, form, defaultLinkTables, &task); appErr != nil {

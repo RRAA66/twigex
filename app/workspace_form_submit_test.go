@@ -42,6 +42,15 @@ type fakeFormSubmitStore struct {
 	mainViewErr       error
 }
 
+func (f *fakeFormSubmitStore) RowsMatching(_ context.Context, _ string, ids []string, _ model.SQLFilter) (map[string]bool, error) {
+	found := map[string]bool{}
+	for _, id := range ids {
+		found[id] = true
+	}
+
+	return found, nil
+}
+
 func (f *fakeFormSubmitStore) GetViewVisibility(context.Context, string) (bool, string, error) {
 	return !f.privateView, "creator", nil
 }
