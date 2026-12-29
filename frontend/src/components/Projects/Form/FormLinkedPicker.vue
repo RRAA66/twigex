@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         :model-value="multiple ? modelValue || [] : modelValue"
         :multiple="multiple"
         :nullable="!multiple"
-        @update:model-value="emit('update:modelValue', $event)"
+        @update:model-value="pick"
     >
         <div
             ref="anchor"
@@ -63,7 +63,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 v-if="picked"
                 type="button"
                 class="absolute inset-y-0 right-8 flex items-center px-1 text-gray-400 hover:text-gray-600"
-                @click="emit('update:modelValue', null)"
+                @click="pick(null)"
             >
                 <span class="sr-only">{{ t("common.button.clear") }}</span>
                 <XMarkIcon class="h-4 w-4" aria-hidden="true" />
@@ -151,7 +151,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
     Combobox,
     ComboboxButton,
@@ -265,10 +265,19 @@ function loadFirstPage() {
 }
 
 function remove(item) {
-    emit(
-        "update:modelValue",
-        chips.value.filter((i) => i.id !== item.id),
-    );
+    pick(chips.value.filter((i) => i.id !== item.id));
+}
+
+// A multiple pick keeps the list open, so it lists every row again at once.
+function pick(value) {
+    emit("update:modelValue", value);
+
+    if (!search.value) return;
+
+    clearTimeout(searchTimer);
+    search.value = "";
+    if (input.value?.$el) input.value.$el.value = "";
+    fetchPage(1);
 }
 
 function onType(text) {
@@ -276,6 +285,22 @@ function onType(text) {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => fetchPage(1), SEARCH_DELAY_MS);
 }
+
+// A caller's loader can be rebuilt with the same rows behind it, so a caller
+// that swaps it for another table remounts the picker instead.
+watch(
+    () => [props.tableId, props.token],
+    () => {
+        clearTimeout(searchTimer);
+        request++;
+        search.value = "";
+        items.value = [];
+        hasMore.value = false;
+        page.value = 0;
+        loading.value = false;
+        loadingMore.value = false;
+    },
+);
 
 onBeforeUnmount(() => clearTimeout(searchTimer));
 </script>

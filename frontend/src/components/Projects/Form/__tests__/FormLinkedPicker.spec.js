@@ -204,6 +204,86 @@ describe("FormLinkedPicker", () => {
         expect(options.map((o) => o.textContent.trim())).toEqual(["One", "Two"]);
     });
 
+    it("lists every row again after a search left with Escape", async () => {
+        formService.getPublicLinkedItems
+            .mockResolvedValueOnce(page([one, two]))
+            .mockResolvedValueOnce(page([two]))
+            .mockResolvedValueOnce(page([one, two]));
+        w = mountPicker({ modelValue: one });
+        await open(w);
+
+        await w.find("input").setValue("tw");
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+        await w.find("input").trigger("keydown", { key: "Escape" });
+        await flushPromises();
+
+        expect(w.find("input").element.value).toBe("One");
+
+        await open(w);
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(formService.getPublicLinkedItems).toHaveBeenLastCalledWith("tok", "t-x", {
+            page: 1,
+            limit: 50,
+            search: undefined,
+        });
+        const options = [...document.body.querySelectorAll("[role='option']")];
+
+        expect(options.map((o) => o.textContent.trim())).toEqual(["One", "Two"]);
+    });
+
+    it("empties the typed text after a multiple pick and lists every row", async () => {
+        formService.getPublicLinkedItems
+            .mockResolvedValueOnce(page([one, two]))
+            .mockResolvedValueOnce(page([two]))
+            .mockResolvedValueOnce(page([one, two]));
+        w = mountPicker({ multiple: true });
+        await open(w);
+
+        await w.find("input").setValue("tw");
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        document
+            .querySelector("[role=option]")
+            .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        await w.setProps({ modelValue: [two] });
+        await flushPromises();
+
+        expect(w.find("input").element.value).toBe("");
+        expect(formService.getPublicLinkedItems).toHaveBeenLastCalledWith("tok", "t-x", {
+            page: 1,
+            limit: 50,
+            search: undefined,
+        });
+        const options = [...document.body.querySelectorAll("[role='option']")];
+
+        expect(options.map((o) => o.textContent.trim())).toEqual(["One", "Two"]);
+    });
+
+    it("lists the rows of a new table once it is given", async () => {
+        formService.getPublicLinkedItems
+            .mockResolvedValueOnce(page([one]))
+            .mockResolvedValueOnce(page([two]));
+        w = mountPicker();
+        await open(w);
+        await w.find("input").trigger("keydown", { key: "Escape" });
+
+        await w.setProps({ tableId: "t-y" });
+        await open(w);
+
+        expect(formService.getPublicLinkedItems).toHaveBeenLastCalledWith("tok", "t-y", {
+            page: 1,
+            limit: 50,
+            search: undefined,
+        });
+        const options = [...document.body.querySelectorAll("[role='option']")];
+
+        expect(options.map((o) => o.textContent.trim())).toEqual(["Two"]);
+    });
+
     it("lists its options through a given loader", async () => {
         const loader = vi.fn().mockResolvedValue({ items: [one], has_more: true });
 
