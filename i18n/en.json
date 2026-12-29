@@ -2868,6 +2868,10 @@
     "translation": "Choose a trigger, and for a field change the field and at least one value."
   },
   {
+    "id": "automation.invalid_trigger_value",
+    "translation": "Pick the values from the options or records of the chosen field."
+  },
+  {
     "id": "automation.invalid_action",
     "translation": "Add a chat message action."
   },
