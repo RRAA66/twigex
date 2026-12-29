@@ -87,6 +87,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :title="t(`projects.document.${confirming || 'submit'}_title`)"
             :message="t(`projects.document.${confirming || 'submit'}_message`)"
             :confirm-label="t(`projects.document.${confirming || 'submit'}`)"
+            :cancel-label="confirming === 'cancel' ? t('projects.document.keep') : ''"
             @confirm="move"
             @close="confirming = ''"
         />

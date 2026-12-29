@@ -1775,6 +1775,7 @@
     "projects.document.cancelled": "Күші жойылған",
     "projects.document.submit": "Жіберу",
     "projects.document.cancel": "Құжаттың күшін жою",
+    "projects.document.keep": "Құжатты сақтау",
     "projects.document.submit_title": "Бұл құжатты жіберу керек пе?",
     "projects.document.submit_message": "Жіберілгеннен кейін құжатты және оның жолдарын өзгерту мүмкін болмайды. Оның тек күшін жоюға болады.",
     "projects.document.cancel_title": "Бұл құжаттың күшін жою керек пе?",
