@@ -1726,6 +1726,30 @@ const rowHeaders = computed(() => tableHeaders.value.filter((h) => h.name !== "i
 
 const route = useRoute();
 
+// watchUntil watches source until done returns true, which it may do on its
+// first, immediate call, before watch has returned the handle to stop it.
+function watchUntil(source, done) {
+    let finished = false;
+    let stop = null;
+
+    stop = watch(
+        source,
+        (value) => {
+            if (finished) return;
+            finished = done(value) === true;
+            if (finished) stop?.();
+        },
+        { immediate: true },
+    );
+
+    if (finished) stop();
+
+    return () => {
+        finished = true;
+        stop();
+    };
+}
+
 function handleTaskQuery(taskId) {
     if (!taskId) return;
 
@@ -1742,43 +1766,36 @@ function handleTaskQuery(taskId) {
     nextTick(() => {
         // Expand ALL ancestors of the task so it becomes visible in visibleData.
         // Do NOT stop on miss. doPageNav may load a different page later.
-        const stopTableWatch = watch(
-            tableData,
-            (data) => {
-                if (data.length === 0) return;
-                const task = data.find((item) => item.id == taskId);
+        const stopTableWatch = watchUntil(tableData, (data) => {
+            if (data.length === 0) return false;
+            const task = data.find((item) => item.id == taskId);
 
-                if (!task) return;
-                // Walk up the ancestor chain and expand every level.
-                const idMap = new Map(data.map((r) => [String(r.id), r]));
-                let cur = task;
+            if (!task) return false;
+            // Walk up the ancestor chain and expand every level.
+            const idMap = new Map(data.map((r) => [String(r.id), r]));
+            let cur = task;
 
-                while (cur && cur.parent_task_id && cur.parent_task_id !== cur.id) {
-                    expandedTasks.value.add(String(cur.parent_task_id));
-                    cur = idMap.get(String(cur.parent_task_id));
-                }
+            while (cur && cur.parent_task_id && cur.parent_task_id !== cur.id) {
+                expandedTasks.value.add(String(cur.parent_task_id));
+                cur = idMap.get(String(cur.parent_task_id));
+            }
 
-                stopTableWatch();
-            },
-            { immediate: true },
-        );
+            return true;
+        });
 
         // Highlight once the task actually appears in visibleData. Watching
         // visibleData (not tableData) means a second loadData triggered by the
         // filter-deactivation watcher is handled naturally, we just wait for
         // the task to appear after whichever load cycle completes last.
-        const stopVisibleWatch = watch(
-            visibleData,
-            (data) => {
-                const task = data.find((item) => item.id == taskId);
+        watchUntil(visibleData, (data) => {
+            const task = data.find((item) => item.id == taskId);
 
-                if (!task) return;
-                stopVisibleWatch();
-                stopTableWatch();
-                findAndHighlightTask(taskId);
-            },
-            { immediate: true },
-        );
+            if (!task) return false;
+            stopTableWatch();
+            findAndHighlightTask(taskId);
+
+            return true;
+        });
 
         // Find which page the task is on and navigate there if needed.
         // Must wait for the filter to be applied first (awaitingFilterLoad cycle)
@@ -1818,36 +1835,30 @@ function handleTaskQuery(taskId) {
         // Case A: full navigation. awaitingFilterLoad cycles true→false after fetchPage(1) with filter.
         // Case B: same-route (loadData not called). awaitingFilterLoad stays false, isLoading is false.
         // Use let so each watcher closure can call the other's stop handle.
-        let stopFilterCheck, stopLoadingCheck;
+        let stopLoadingCheck;
 
-        stopFilterCheck = watch(
-            awaitingFilterLoad,
-            (awaiting) => {
-                if (awaiting) {
-                    filterLoadStarted = true;
+        const stopFilterCheck = watchUntil(awaitingFilterLoad, (awaiting) => {
+            if (awaiting) {
+                filterLoadStarted = true;
 
-                    return;
-                }
+                return false;
+            }
 
-                if (!filterLoadStarted) return;
-                stopFilterCheck();
-                stopLoadingCheck?.();
-                doPageNav();
-            },
-            { immediate: true },
-        );
+            if (!filterLoadStarted) return false;
+            stopLoadingCheck?.();
+            doPageNav();
 
-        stopLoadingCheck = watch(
-            isLoading,
-            (loading) => {
-                if (loading) return;
-                if (awaitingFilterLoad.value || filterLoadStarted) return;
-                stopLoadingCheck();
-                stopFilterCheck?.();
-                doPageNav();
-            },
-            { immediate: true },
-        );
+            return true;
+        });
+
+        stopLoadingCheck = watchUntil(isLoading, (loading) => {
+            if (loading) return false;
+            if (awaitingFilterLoad.value || filterLoadStarted) return false;
+            stopFilterCheck();
+            doPageNav();
+
+            return true;
+        });
     });
 
     // DTR and AssignedToMe pre-set the store before navigating, skip the call
