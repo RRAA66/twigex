@@ -1775,6 +1775,7 @@
     "projects.document.cancelled": "Anulowany",
     "projects.document.submit": "Zatwierdź",
     "projects.document.cancel": "Anuluj dokument",
+    "projects.document.keep": "Zachowaj dokument",
     "projects.document.submit_title": "Zatwierdzić ten dokument?",
     "projects.document.submit_message": "Po zatwierdzeniu dokumentu ani jego pozycji nie można już zmienić. Można go tylko anulować.",
     "projects.document.cancel_title": "Anulować ten dokument?",

@@ -75,7 +75,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     class="mt-3 inline-flex w-full justify-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50 sm:mt-0 sm:w-auto"
                                     @click="emit('close')"
                                 >
-                                    {{ t("common.button.cancel") }}
+                                    {{ cancelLabel || t("common.button.cancel") }}
                                 </button>
                             </div>
                         </DialogPanel>
@@ -97,6 +97,7 @@ defineProps({
     title: { type: String, default: "" },
     message: { type: String, default: "" },
     confirmLabel: { type: String, default: "" },
+    cancelLabel: { type: String, default: "" },
     // A confirm opened from inside a popover or date picker has to cover it.
     aboveAll: { type: Boolean, default: false },
 });

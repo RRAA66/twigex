@@ -141,6 +141,27 @@ describe("DocumentStateBar", () => {
         expect(useWorkspaceStore().getSelectedItem.id).toBe("p0");
     });
 
+    it("names the way out of the cancel confirm Keep document, and leaves Submit's as Cancel", async () => {
+        const w = await mountBar({ kind: "document", state: "submitted" });
+
+        await w.find("[data-test=document-cancel]").trigger("click");
+
+        const dialog = w.findComponent(ConfirmDialog);
+
+        expect(dialog.props("confirmLabel")).toBe("Cancel document");
+        expect(dialog.props("cancelLabel")).toBe("Keep document");
+
+        dialog.vm.$emit("close");
+        await flushPromises();
+
+        expect(appService.moveDocument).not.toHaveBeenCalled();
+
+        const draft = await mountBar({ kind: "document", state: "draft" });
+
+        await draft.find("[data-test=document-submit]").trigger("click");
+        expect(draft.findComponent(ConfirmDialog).props("cancelLabel")).toBe("");
+    });
+
     it("offers no move to whoever may not edit the row", async () => {
         const w = await mountBar({ kind: "document", state: "draft" }, { canEdit: false });
 

@@ -1775,6 +1775,7 @@
     "projects.document.cancelled": "Atcelts",
     "projects.document.submit": "Iesniegt",
     "projects.document.cancel": "Atcelt dokumentu",
+    "projects.document.keep": "Paturēt dokumentu",
     "projects.document.submit_title": "Iesniegt šo dokumentu?",
     "projects.document.submit_message": "Pēc iesniegšanas dokumentu un tā rindas vairs nevar mainīt. To var tikai atcelt.",
     "projects.document.cancel_title": "Atcelt šo dokumentu?",
