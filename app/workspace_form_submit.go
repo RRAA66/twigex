@@ -738,6 +738,7 @@ func (a *App) attachSubmissionRows(ctx context.Context, submissions []model.Work
 	}
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	a.withCalculatedValues(a.withRollupViewer(ctx, user, workspaceID), tableID, headers, rows)
 	a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
 	a.restrictLinkedItems(ctx, rows, headers, user, workspaceID)
 	a.hydrateFileAttachments(ctx, rows, headers, tableID)

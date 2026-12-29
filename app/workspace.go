@@ -2201,9 +2201,11 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 	}
 
 	rows := append(shown, page.Subtasks...)
+	headers := a.buildTableHeaders(tableID, colTypes, true, true)
+	a.withCalculatedValues(a.withRollupViewer(ctx, user, workspaceID), tableID, headers, rows)
 	a.hydrateKanbanRows(ctx, tableID, colTypes, rows)
 	stripHiddenValues(rows, hidden)
-	a.restrictLinkedItems(ctx, rows, a.buildTableHeaders(tableID, colTypes, true, true), user, workspaceID)
+	a.restrictLinkedItems(ctx, rows, headers, user, workspaceID)
 	return page, nil
 }
 
@@ -3031,6 +3033,10 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
+	if workspaceTask != nil {
+		a.withViewerCalculations(ctx, user, workspaceID, tableID, []map[string]any{*workspaceTask})
+	}
+
 	stripHiddenTaskValues(workspaceTask, a.hiddenFieldsFor(user, workspaceID, tableID))
 
 	return workspaceTask, nil
@@ -3291,6 +3297,7 @@ func (a *App) GetItemForTableByID(ctx context.Context, workspaceID, tableID, ite
 	}
 
 	headers := a.buildTableHeaders(tableID, colTypes, false, true)
+	a.withCalculatedValues(a.withRollupViewer(ctx, user, workspaceID), tableID, headers, []map[string]interface{}{item})
 
 	// hydrate single item
 	id, _ := item["id"].(string)
@@ -4815,6 +4822,10 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	if appErr := a.announceTaskCreated(workspaceID, tableID, taskID, name, fields.Assignee, user); appErr != nil {
 		return nil, appErr
+	}
+
+	if workspaceTask != nil {
+		a.withViewerCalculations(ctx, user, workspaceID, tableID, []map[string]any{*workspaceTask})
 	}
 
 	stripHiddenTaskValues(workspaceTask, a.hiddenFieldsFor(user, workspaceID, tableID))

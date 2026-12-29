@@ -1118,6 +1118,11 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 		rows = []map[string]interface{}{}
 	}
 
+	if err := a.withViewerCalculatedColumns(ctx, *user, section.WorkspaceID, section.TableID, tableName, rows); err != nil {
+		tlog.Errorw("Failed to work out list section rows", "table", tableName, "error", err)
+		return nil, model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
+	}
+
 	if len(rows) > 0 {
 		if colTypes, err := a.Store.Workspace.GetTableColumnTypes(tableName); err == nil {
 			headers := a.buildTableHeaders(section.TableID, colTypes, true, true)
@@ -1191,6 +1196,13 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 
 	if items == nil {
 		items = []map[string]interface{}{}
+	}
+
+	if !singleSelect {
+		if err := a.withViewerCalculatedColumns(ctx, *user, workspaceID, linkedTableID, tableName, items); err != nil {
+			tlog.Errorw("Failed to work out linked table rows for app", "table", tableName, "error", err)
+			return nil, model.NewAppError("workspace.app_linked_failed", http.StatusInternalServerError)
+		}
 	}
 
 	return &LinkedItemsResponse{Items: items, Total: total, Page: page, Limit: limit}, nil
@@ -1847,6 +1859,7 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 
 	rows := slices.Collect(maps.Values(byID))
 	if t.headers != nil {
+		r.a.withCalculatedValues(r.a.withRollupViewer(ctx, r.user, sec.WorkspaceID), sec.TableID, t.headers, rows)
 		r.a.hydrateLinkedAndSingleSelect(ctx, rows, t.headers)
 		r.a.restrictLinkedItems(ctx, rows, t.headers, r.user, sec.WorkspaceID)
 	}

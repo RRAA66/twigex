@@ -301,6 +301,81 @@ func rollupOrder(headers []model.WorkspaceHeaders) map[string]string {
 	return order
 }
 
+// withViewerCalculations is withCalculatedValues for rows sent to user, as
+// their grid shows them: what is stored counts every linked row.
+func (a *App) withViewerCalculations(ctx context.Context, user model.User, workspaceID, tableID string, rows []map[string]any) {
+	if len(rows) == 0 {
+		return
+	}
+
+	ctx = a.withRollupViewer(ctx, user, workspaceID)
+	engine := a.tableCalculationsOf(ctx, tableID)
+	if engine == nil {
+		return
+	}
+
+	if len(engine.rollups) > 0 {
+		a.fillRollups(ctx, tableID, engine.rollups, rows)
+	}
+
+	for _, row := range rows {
+		engine.fill(row)
+	}
+}
+
+// withViewerCalculatedColumns is withViewerCalculations for rows read with
+// only some of their columns: the calculated ones among them are worked out
+// from the whole rows.
+func (a *App) withViewerCalculatedColumns(ctx context.Context, user model.User, workspaceID, tableID, tableName string, rows []map[string]any) error {
+	engine := a.tableCalculationsOf(ctx, tableID)
+	if engine == nil || len(rows) == 0 {
+		return nil
+	}
+
+	var names []string
+	for _, r := range engine.rollups {
+		names = append(names, r.name)
+	}
+
+	for _, c := range engine.calcs {
+		names = append(names, c.name)
+	}
+
+	names = slices.DeleteFunc(names, func(name string) bool {
+		_, read := rows[0][name]
+		return !read
+	})
+	if len(names) == 0 {
+		return nil
+	}
+
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, fmt.Sprint(row["id"]))
+	}
+
+	full, err := a.Store.Workspace.GetTasksByIDs(ctx, tableName, ids, model.SQLFilter{})
+	if err != nil {
+		return err
+	}
+
+	a.withViewerCalculations(ctx, user, workspaceID, tableID, full)
+
+	byID := make(map[string]map[string]any, len(full))
+	for _, row := range full {
+		byID[fmt.Sprint(row["id"])] = row
+	}
+
+	for _, row := range rows {
+		worked := byID[fmt.Sprint(row["id"])]
+		for _, name := range names {
+			row[name] = worked[name]
+		}
+	}
+
+	return nil
+}
+
 // fillRollups puts the value of each rollup into rows, which are as the
 // database holds them. It reads once per link, however many rollups, and counts a row with nothing linked as the sum or count of nothing.
 func (a *App) fillRollups(ctx context.Context, tableID string, rollups []tableRollup, rows []map[string]any) {
