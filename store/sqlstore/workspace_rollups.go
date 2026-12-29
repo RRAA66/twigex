@@ -19,9 +19,6 @@ import (
 
 const rollupBatch = 1000
 
-// rollupJoinLength is the most characters a JOIN rollup shows.
-const rollupJoinLength = 1000
-
 // rollupLink is the junction of a link field and the table its rows are read
 // from.
 type rollupLink struct {
@@ -412,7 +409,7 @@ func (w *workspaceRepository) rollupAggregate(ctx context.Context, r model.Rollu
 
 	value := "s." + column
 	filled := "NULLIF(CAST(s." + column + " AS CHAR), '')"
-	joined := "LEFT(GROUP_CONCAT(" + filled + " ORDER BY " + filled + ", s.id SEPARATOR ', '), " + strconv.Itoa(rollupJoinLength) + ")"
+	joined := "LEFT(GROUP_CONCAT(" + filled + " ORDER BY " + filled + ", s.id SEPARATOR ', '), " + strconv.Itoa(model.RollupJoinLength) + ")"
 	switch r.Op {
 	case "COUNTA":
 		return "COUNT(" + filled + ")", true, nil

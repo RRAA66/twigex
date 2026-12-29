@@ -1133,7 +1133,6 @@ func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldH
 	return cols
 }
 
-// sectionLookup reads a section field's formula as a lookup.
 func sectionLookup(f model.WorkspaceAppSectionField) (model.RollupSpec, bool) {
 	if f.FieldType != "calculations" || f.Formula == nil {
 		return model.RollupSpec{}, false
@@ -1183,29 +1182,15 @@ func filterKnownColumns(cols []string, exists map[string]bool) []string {
 	return valid
 }
 
-// Must match the frontend's toNumber: anything unparseable counts as 0.
+// toFloatValue is formulaNumber with 0 for what does not read as a number,
+// as toNumber(v) || 0 is in the browser.
 func toFloatValue(v interface{}) float64 {
-	switch val := v.(type) {
-	case float64:
-		return val
-	case string:
-		cleaned := strings.ReplaceAll(val, ",", ".")
-		var kept []rune
-		for _, r := range cleaned {
-			if (r >= '0' && r <= '9') || r == '.' || r == '-' {
-				kept = append(kept, r)
-			}
-		}
-
-		f, err := strconv.ParseFloat(string(kept), 64)
-		if err != nil {
-			return 0
-		}
-
-		return f
-	default:
+	n, ok := formulaNumber(v)
+	if !ok {
 		return 0
 	}
+
+	return n
 }
 
 // Must match reduceAggregateValues in appSectionSync.js, or the preview and
