@@ -1844,6 +1844,7 @@
     "projects.grid_view.filled_by_fetch": "Aizpilda lietotne: ņemts no {field}",
     "projects.grid_view.filled_by_numbering": "Aizpilda lietotne: numerācija",
     "projects.grid_view.filled_by_calculated": "Aizpilda lietotne: aprēķināts",
+    "projects.grid_view.line_parent_fixed": "Rinda paliek pie sava dokumenta, to nevar pārvietot uz citu.",
     "projects.grid_view.edit_field": "Rediģēt lauku",
     "projects.grid_view.formula": "Formula",
     "projects.grid_view.select_a_formula": "Izvēlieties formulu",

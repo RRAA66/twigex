@@ -828,7 +828,7 @@ import UserAvatarWithText from "@/components/UserAvatarWithText.vue";
 import { useUserStore } from "@/store/user";
 import MasterLinkDialog from "@/components/Projects/Dialogs/MasterLinkDialog.vue";
 import { fileTypeOf } from "@/utils/projects/files";
-import { readOnlyReason } from "@/utils/projects/gridView";
+import { fixedLineParent, readOnlyReason } from "@/utils/projects/gridView";
 import { useTaskFiles } from "@/composables/projects/useTaskFiles";
 import { useTaskSubtasks } from "@/composables/projects/useTaskSubtasks";
 import {
@@ -876,7 +876,13 @@ const unlockedField = ref(null);
 const canEditField = (name) =>
     canEditRow.value &&
     !setFullViewHeaders.value?.find((h) => h.name === name)?.read_only &&
+    !fixedLineParentField(name) &&
     (!isLocked(name) || unlockedField.value === name);
+const fixedLineParentField = (name) =>
+    fixedLineParent(
+        setFullViewHeaders.value?.find((h) => h.name === name),
+        fieldValues[name],
+    );
 const canEditAt = (index) => canEditField(setFullViewHeaders.value?.[index]?.name);
 const userStore = useUserStore();
 const lockWarningRef = ref(null);
@@ -941,7 +947,8 @@ const blockedValue = (header, event) =>
     !event.target?.closest?.("a[href], [data-view]");
 
 // A role that may edit a locked field is asked whether to, as in the grid.
-const asksToOverride = (header) => !header.read_only && canOverrideLockedFields.value;
+const asksToOverride = (header) =>
+    !header.read_only && !fixedLineParentField(header.name) && canOverrideLockedFields.value;
 
 // A disabled control gets no click, so its pointerdown asks instead. An
 // enabled one asks on its click, which would otherwise close the question.
@@ -957,9 +964,11 @@ function explainBlockedValue(header, index, event) {
         return;
     }
 
-    const [reason, values] = header.read_only
-        ? readOnlyReason(header, setFullViewHeaders.value)
-        : ["projects.grid_view.locked_field_message", {}];
+    const [reason, values] = fixedLineParentField(header.name)
+        ? ["projects.grid_view.line_parent_fixed", {}]
+        : header.read_only
+          ? readOnlyReason(header, setFullViewHeaders.value)
+          : ["projects.grid_view.locked_field_message", {}];
 
     lockWarningRef.value?.show(event.target, t.value(reason, values));
 }

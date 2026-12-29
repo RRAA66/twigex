@@ -1844,6 +1844,7 @@
     "projects.grid_view.filled_by_fetch": "Wypełniane przez aplikację: pobierane z {field}",
     "projects.grid_view.filled_by_numbering": "Wypełniane przez aplikację: numeracja",
     "projects.grid_view.filled_by_calculated": "Wypełniane przez aplikację: obliczane",
+    "projects.grid_view.line_parent_fixed": "Pozycja pozostaje w swoim dokumencie i nie można jej przenieść do innego.",
     "projects.grid_view.edit_field": "Edytuj pole",
     "projects.grid_view.formula": "Formuła",
     "projects.grid_view.select_a_formula": "Wybierz formułę",

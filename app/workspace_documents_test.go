@@ -286,6 +286,20 @@ func TestTheGridSaysWhichRuleFillsAKeptField(t *testing.T) {
 	}
 }
 
+func TestTheGridMarksTheLinkOfALineToItsDocument(t *testing.T) {
+	a := &App{}
+	a.Store.Workspace = &fakeRulesStore{rules: markedRules()}
+
+	got := a.markLinesParent(context.Background(), "t-items", []model.WorkspaceHeaders{{Name: "invoice"}, {Name: "product"}})
+	if !got[0].LinesParent || got[1].LinesParent {
+		t.Errorf("headers %+v, want the invoice link marked as the line's document, not the product", got)
+	}
+
+	if got := a.markLinesParent(context.Background(), "t-inv", []model.WorkspaceHeaders{{Name: "invoice"}}); got[0].LinesParent {
+		t.Errorf("a table that holds no lines marks %+v", got)
+	}
+}
+
 type fakeDocumentStateStore struct {
 	*fakeTaskWriteStore
 	err    error
