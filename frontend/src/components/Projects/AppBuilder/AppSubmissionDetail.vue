@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                     class="min-w-0"
                 >
                     <dt class="text-xs font-medium text-gray-500">
-                        {{ h.label || h.header_name }}
+                        {{ appFieldLabel(h, t) }}
                     </dt>
                     <dd class="mt-0.5 text-sm">
                         <AppSubmissionValue
@@ -58,7 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     'whitespace-nowrap px-3 py-2 text-xs font-semibold text-gray-900',
                                 ]"
                             >
-                                {{ h.label || h.header_name }}
+                                {{ appFieldLabel(h, t) }}
                             </th>
                         </tr>
                     </thead>
@@ -113,7 +113,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { t } from "@/i18n/index.js";
-import { totalText, withCalcDecimals } from "@/utils/projects/appSectionSync";
+import { appFieldLabel, totalText, withCalcDecimals } from "@/utils/projects/appSectionSync";
 import BaseSpinner from "@/components/BaseSpinner.vue";
 import AppSubmissionValue from "@/components/Projects/AppBuilder/AppSubmissionValue.vue";
 import AppTotals from "@/components/Projects/AppBuilder/AppTotals.vue";
