@@ -2886,8 +2886,12 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	syncColors := field == "color" && typedValue != nil
 
+	// A row rule reads the assignee or a picked option or record, so a
+	// change to one may move the row into or out of what a member sees.
+	movesRow := field == "assignee" || isRelationship
+
 	var viewersBefore map[string]bool
-	if field == "assignee" {
+	if movesRow {
 		viewersBefore = a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
 	}
 
@@ -2937,9 +2941,15 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		}
 	}
 
-	if field == "assignee" {
+	switch {
+	case field == "assignee":
 		a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
-	} else {
+	case movesRow:
+		// Rollups may read the option or record itself, so everyone gets the
+		// rows that read this one, not only those whose view changed.
+		a.publishTaskUpdate(ctx, workspaceID, tableID, taskID, viewersBefore)
+		a.publishRollupParents(withPublishAccess(ctx), workspaceID, a.rollupParentsOf(ctx, tableID, []string{taskID}))
+	default:
 		a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
 	}
 
