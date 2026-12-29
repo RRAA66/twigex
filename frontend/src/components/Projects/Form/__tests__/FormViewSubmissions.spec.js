@@ -229,6 +229,31 @@ describe("FormViewSubmissions", () => {
         click.mockRestore();
     });
 
+    it("keeps the page picked last when an earlier load answers after it", async () => {
+        respond([submission("1", { name: "First" })], 60);
+        w = await mountList();
+
+        let answerSecond;
+        const second = new Promise((resolve) => (answerSecond = resolve));
+
+        formService.getSubmissions.mockReturnValueOnce(second).mockResolvedValueOnce({
+            data: { items: [submission("3", { name: "Third" })], total: 60 },
+        });
+
+        const table = w.findComponent({ name: "DataTable" });
+
+        table.vm.$emit("update:currentPage", 2);
+        table.vm.$emit("update:currentPage", 3);
+        await flushPromises();
+
+        answerSecond({ data: { items: [submission("2", { name: "Second" })], total: 60 } });
+        await flushPromises();
+
+        expect(w.text()).toContain("Third");
+        expect(w.text()).not.toContain("Second");
+        expect(table.props("loading")).toBe(false);
+    });
+
     it("reloads when a row of its table changes", async () => {
         vi.useFakeTimers();
         respond([]);
