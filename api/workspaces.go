@@ -2793,8 +2793,6 @@ func (a *API) getProjectWorkspaces(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusOK, workspaces)
 }
 
-// One-record links ship behind the AppBuilder flag, so merging them changes
-// nothing until it is turned on.
 func (a *API) initGridSingleLink() {
 	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
 		return
@@ -2817,8 +2815,6 @@ func (a *API) requireWorkspaceRoles(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// Role rules ship behind the AppBuilder flag too, so merging them changes
-// nothing until it is turned on.
 func (a *API) initRoleRules() {
 	if !*a.app.ConfigStore.Config.FeatureFlags.AppBuilder {
 		return

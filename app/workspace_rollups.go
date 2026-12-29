@@ -536,7 +536,7 @@ func aggregateRollup(op string, values []any, numeric bool) (string, bool) {
 		slices.SortStableFunc(filled, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
 		joined := []rune(strings.Join(filled, ", "))
 
-		return string(joined[:min(len(joined), rollupJoinLength)]), true
+		return string(joined[:min(len(joined), model.RollupJoinLength)]), true
 	}
 
 	if !numeric {
@@ -596,10 +596,6 @@ func castNumber(text string) float64 {
 
 	return n
 }
-
-// rollupJoinLength is the most characters a JOIN rollup shows, as the store
-// cuts it.
-const rollupJoinLength = 1000
 
 // maxRollupPushes is how many rows of one table a change sends again for
 // their rollups; a change that reaches more, such as a customer's name read

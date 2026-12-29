@@ -7249,7 +7249,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 
 				a.withCalculatedValues(withRollupAccess(context.Background(), va, userID), rt.ID, headers, items)
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
-				a.hideUnseenLinks(context.Background(), items, headers, userID, func(tableID string) model.SQLFilter {
+				a.hideUnseenLinks(context.Background(), items, headers, func(tableID string) model.SQLFilter {
 					return a.rowScopeFilter(va, userID, tableID)
 				})
 				if items == nil {

@@ -170,6 +170,7 @@ import { extractErrorMessage } from "@/utils/errors";
 import PaginationProjectFolder from "@/components/Projects/Navigation/PaginationProjectFolder.vue";
 import MoveItemDialog from "@/components/Projects/Dialogs/MoveItemDialog.vue";
 import { useMoveProjectItem } from "@/composables/projects/useMoveProjectItem";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import { findTreeNode } from "@/utils/projects/tree";
 
 const route = useRoute();
@@ -190,19 +191,19 @@ const settingsStore = useSettingsStore();
 // The sidebar opens a workspace as its own folder, so its root has the
 // workspace's id as its folder id, or none.
 const atWorkspaceRoot = computed(() => !route.params.fid || route.params.fid === route.params.id);
-let appsRequest = 0;
+const appsRequest = useLatestRequest();
 
 async function loadWorkspaceApps() {
-    const request = ++appsRequest;
+    const request = appsRequest.start();
 
     workspaceApps.value = [];
     if (!route.params.id || !settingsStore.isAppBuilderAvailable) return;
     try {
         const res = await appService.getWorkspaceApps(route.params.id);
 
-        if (request === appsRequest) workspaceApps.value = res?.data || [];
+        if (request.isCurrent()) workspaceApps.value = res?.data || [];
     } catch (err) {
-        if (request === appsRequest) alertStore.showError(extractErrorMessage(err));
+        if (request.isCurrent()) alertStore.showError(extractErrorMessage(err));
     }
 }
 
