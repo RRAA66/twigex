@@ -89,6 +89,16 @@ export function readOnlyFieldNames(served) {
     return new Set((served || []).filter((h) => h.read_only).map((h) => h.name));
 }
 
+// fixedLineParent is whether header is the link of a line to its document
+// and the line has one: the server never moves a line to another document.
+export function fixedLineParent(header, value) {
+    if (!header?.lines_parent) return false;
+
+    if (Array.isArray(value)) return value.length > 0;
+
+    return !!value && value !== "0";
+}
+
 // withReadOnly marks the headers the server named read-only, so the task
 // panel opened from a grid locks the same fields the grid does.
 export function withReadOnly(headers, names) {

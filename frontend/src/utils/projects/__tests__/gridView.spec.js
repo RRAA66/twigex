@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+    fixedLineParent,
     keepServedColumns,
     parseViewSort,
     pickView,
@@ -177,5 +178,21 @@ describe("parseViewSort", () => {
         expect(parseViewSort(undefined)).toEqual([]);
         expect(parseViewSort("{broken")).toEqual([]);
         expect(parseViewSort('{"field":"name"}')).toEqual([]);
+    });
+});
+
+describe("fixedLineParent", () => {
+    const link = { name: "invoice", lines_parent: true };
+
+    it("fixes the document link of a line that has one", () => {
+        expect(fixedLineParent(link, [{ id: "i1", name: "INV-1" }])).toBe(true);
+        expect(fixedLineParent(link, "i1")).toBe(true);
+    });
+
+    it("leaves it open on a line without one and on any other link", () => {
+        expect(fixedLineParent(link, [])).toBe(false);
+        expect(fixedLineParent(link, "")).toBe(false);
+        expect(fixedLineParent(link, null)).toBe(false);
+        expect(fixedLineParent({ name: "product" }, "p1")).toBe(false);
     });
 });

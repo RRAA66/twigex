@@ -78,8 +78,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 @click="startCellEdit(colIndex, item, {}, $event)"
                                 :class="[
                                     'clickable-area group/cell',
-                                    !canEditCell(header) && 'cursor-not-allowed',
-                                    canEditCell(header) &&
+                                    !canEditItemCell(item, header) && 'cursor-not-allowed',
+                                    canEditItemCell(item, header) &&
                                         colIndex > 1 &&
                                         !isEditing(colIndex, item) &&
                                         'rounded-lg outline outline-1 -outline-offset-4 outline-transparent transition-[outline-color] delay-75 duration-150 hover:outline-gray-300',
@@ -100,6 +100,20 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     />
                                     <span class="sr-only">
                                         {{ t("projects.grid_view.locked_field_hint") }}
+                                    </span>
+                                </span>
+                                <span
+                                    v-else-if="fixedLineParent(header, item[header.name])"
+                                    class="relative flex-shrink-0 mr-1"
+                                    data-line-parent-fixed
+                                    :title="t('projects.grid_view.line_parent_fixed')"
+                                >
+                                    <LockClosedIcon
+                                        class="w-3 h-3 text-red-400"
+                                        aria-hidden="true"
+                                    />
+                                    <span class="sr-only">
+                                        {{ t("projects.grid_view.line_parent_fixed") }}
                                     </span>
                                 </span>
                                 <div
@@ -1212,6 +1226,7 @@ import { isBlank, newFieldColumn, normalizeTaskRow, withoutTask } from "@/utils/
 import {
     keepServedColumns,
     parseViewSort,
+    fixedLineParent,
     pickView,
     readOnlyFieldNames,
     tableDisplayNames,
@@ -1588,6 +1603,8 @@ const canEditRow = computed(() => {
 const readOnlyFields = ref(new Set());
 const isReadOnlyHeader = (header) => !!header?.read_only || readOnlyFields.value.has(header?.name);
 const canEditCell = (header) => canEditRow.value && !isReadOnlyHeader(header);
+const canEditItemCell = (item, header) =>
+    canEditCell(header) && !fixedLineParent(header, item?.[header?.name]);
 // A locked row's field shows its lock before the value, so a kept date shows no second one.
 const showsDateLock = (item, header) =>
     isReadOnlyHeader(header) && !item?.locked_fields?.includes(header?.name);
@@ -2210,6 +2227,17 @@ const explainReadOnly = (header, event) => {
 
 const startCellEdit = (colIndex, item, opts = {}, event = null) => {
     const header = tableHeaders.value[colIndex];
+
+    if (fixedLineParent(header, item?.[header?.name])) {
+        if (event?.currentTarget instanceof Element) {
+            lockWarningRef.value?.show(
+                event.currentTarget,
+                t.value("projects.grid_view.line_parent_fixed"),
+            );
+        }
+
+        return;
+    }
 
     explainReadOnly(header, event);
 

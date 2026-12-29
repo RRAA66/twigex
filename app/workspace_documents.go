@@ -267,6 +267,31 @@ func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map
 	return merged
 }
 
+// markLinesParent marks the link of a lines table's rows to their document,
+// so the grid shows it fixed on a line that has one, as its save refuses to
+// move the line.
+func (a *App) markLinesParent(ctx context.Context, tableID string, headers []model.WorkspaceHeaders) []model.WorkspaceHeaders {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules for its headers", "table_id", tableID, "error", err)
+		return headers
+	}
+
+	i := slices.IndexFunc(rules, func(r model.WorkspaceTableRules) bool {
+		return r.TableID == tableID && r.LinesOfTableID != "" && r.LinesLinkField != ""
+	})
+	if i < 0 {
+		return headers
+	}
+
+	marked := slices.Clone(headers)
+	for j := range marked {
+		marked[j].LinesParent = marked[j].Name == rules[i].LinesLinkField
+	}
+
+	return marked
+}
+
 const (
 	refreshBatch = 500
 	// refreshBudget is how long a request stores values again itself; a

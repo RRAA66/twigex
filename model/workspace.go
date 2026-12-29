@@ -333,6 +333,9 @@ type WorkspaceHeaders struct {
 	StatusType         string          `json:"status_type,omitempty"`
 	// ReadOnly marks a field the user's role lets them see but not change.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// LinesParent marks the link of a lines table's rows to their document,
+	// which a line keeps once it has one.
+	LinesParent bool `json:"lines_parent,omitempty"`
 	// Rollup is how a rollup field is worked out in SQL for the user asking,
 	// so it can be sorted and filtered by; it never leaves the server. An
 	// empty one, on a rollup or a calculation over one, is neither.

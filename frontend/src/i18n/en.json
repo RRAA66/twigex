@@ -1841,6 +1841,7 @@
     "projects.grid_view.add_field": "Add field",
     "projects.grid_view.no_cell_editor": "This field is filled in by the app and can't be edited.",
     "projects.grid_view.read_only_field": "Read-only for your role",
+    "projects.grid_view.line_parent_fixed": "A line stays with its document and can't be moved to another one.",
     "projects.grid_view.edit_field": "Edit field",
     "projects.grid_view.formula": "Formula",
     "projects.grid_view.select_a_formula": "Select a formula",
