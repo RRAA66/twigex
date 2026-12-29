@@ -146,4 +146,48 @@ describe("RoleRowRules", () => {
 
         expect(w.text()).toContain("Order: Order 1, gone");
     });
+
+    it("loads the next records of the search on Load more, and offers it only while more exist", async () => {
+        const all = Array.from({ length: 70 }, (_, i) => ({ id: `c${i}`, name: `Customer ${i}` }));
+
+        workspaceService.getLinkedRecordsLite.mockImplementation((_ws, _table, params) => {
+            const offset = params.offset || 0;
+
+            return Promise.resolve({ data: all.slice(offset, offset + params.limit) });
+        });
+
+        const w = mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Customers" }],
+                modelValue: [],
+            },
+        });
+        const loadMore = () =>
+            w.findAll("button").find((b) => b.text() === t.value("projects.kanban_view.load_more"));
+
+        await flushPromises();
+        await w
+            .findAll("button")
+            .find((b) => b.text().includes(t.value("projects.create_role.row_rules.add")))
+            .trigger("click");
+        await vi.runAllTimersAsync();
+
+        expect(w.findAll("label input[type='checkbox']")).toHaveLength(50);
+
+        await loadMore().trigger("click");
+        await flushPromises();
+
+        const shown = w.findAll("label span").map((s) => s.text());
+
+        expect(shown).toHaveLength(70);
+        expect(new Set(shown).size).toBe(70);
+        expect(shown.at(-1)).toBe("Customer 69");
+        expect(workspaceService.getLinkedRecordsLite).toHaveBeenLastCalledWith(
+            "ws",
+            "t1",
+            expect.objectContaining({ q: "", offset: 50 }),
+        );
+        expect(loadMore()).toBeUndefined();
+    });
 });
