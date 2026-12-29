@@ -94,6 +94,31 @@ func TestAppBuilderFlagFromEnv(t *testing.T) {
 	}
 }
 
+func TestAutomationsFlagFromEnv(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{"empty", "", false},
+		{"true", "true", true},
+		{"false", "false", false},
+		{"anything else", "yes", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TWIGEX_FEATURE_AUTOMATIONS", tc.value)
+
+			flags := featureFlagsFromEnv()
+
+			if *flags.Automations != tc.want {
+				t.Fatalf("want %v, got %v", tc.want, *flags.Automations)
+			}
+		})
+	}
+}
+
 var agentEnvVariables = []string{
 	"TWIGEX_FEATURE_AGENTS",
 	"TWIGEX_AGENTS_PROVIDER_KIND",

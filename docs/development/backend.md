@@ -745,6 +745,7 @@ them with `settingsStore.isFeatureEnabled("<Name>")`.
 | `KnowledgeGraph` | `TWIGEX_FEATURE_KNOWLEDGE_GRAPH` | the knowledge graph                                                                                                                                                                   |
 | `Forms`          | `TWIGEX_FEATURE_FORMS`           | form views and their link pages                                                                                                                                                       |
 | `AppBuilder`     | `TWIGEX_FEATURE_APP_BUILDER`     | grid Advanced calculations and one-record links, the App Builder, app links, the role editor's app access and its role rules (row rules, field access, locked fields, status changes) |
+| `Automations`    | `TWIGEX_FEATURE_AUTOMATIONS`     | automations: their endpoints, the engine (event capture, runs, health check, cleanup, alerts), the Automations tab and menu item and the role permission to manage them               |
 
 App Builder is also Enterprise only. With its flag on, its endpoints and the
 role rule endpoints it added still answer 402 without a licence for workspace
