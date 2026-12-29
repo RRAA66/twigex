@@ -44,6 +44,8 @@ type workspaceRepository struct {
 	totalsTables sync.Map
 
 	documentRules model.DocumentRules
+
+	automationsOff bool
 }
 
 func NewWorkspaceRepository(Db *sql.DB) (*workspaceRepository, error) {
