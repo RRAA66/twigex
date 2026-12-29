@@ -91,6 +91,23 @@ describe("FormViewSubmissions", () => {
         expect(w.text()).not.toContain("secret");
     });
 
+    it("shows the fields the form was saved with, as its export does", async () => {
+        formService.getSubmissions.mockResolvedValue({
+            data: {
+                items: [submission("1", { name: "SINV-0034", status: null })],
+                total: 1,
+                fields: [fields[1]],
+            },
+        });
+        w = await mountList();
+
+        const headers = w.findAll("th").map((th) => th.text());
+
+        expect(headers).toContain("Status");
+        expect(headers).not.toContain("Title");
+        expect(w.text()).not.toContain("SINV-0034");
+    });
+
     it("works a calculation out from the row, as it is never stored", async () => {
         respond([submission("1", { qty: "4", price: "12.5", total: null })]);
         w = await mountList([

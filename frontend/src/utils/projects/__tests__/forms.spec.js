@@ -541,6 +541,26 @@ describe("calculations on a form", () => {
         },
     };
 
+    it("shows a lookup or rollup as the row stores it, since it reads other rows", () => {
+        const region = {
+            header_name: "region",
+            field_type: "calculations",
+            formula: {
+                type: "rollup",
+                args: [
+                    { type: "link", value: "customer" },
+                    { type: "source", value: "city" },
+                    { type: "op", value: "LOOKUP" },
+                ],
+            },
+        };
+
+        expect(calculatedAnswer(region, { customer: [{ id: "c1" }], region: "Helsinki" })).toBe(
+            "Helsinki",
+        );
+        expect(calculatedAnswer(region, { customer: [{ id: "c1" }] })).toBe("");
+    });
+
     it("works a calculation out from the answers as they are typed", () => {
         expect(calculatedAnswer(total, { qty: "3", price: "2.5" })).toBe("7.5");
         expect(calculatedAnswer(total, { qty: "4", price: "2.5" })).toBe("10");
