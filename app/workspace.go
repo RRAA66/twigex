@@ -2074,6 +2074,16 @@ const maxLinkedRecordIDs = 200
 // name, for a picker: those matching search, or the rows with the given ids,
 // so a picker can show the name of a value it has not loaded.
 func (a *App) GetLinkedRecordsLite(ctx context.Context, workspaceID, tableID, search string, ids []string, limit, offset int, user model.User) ([]map[string]interface{}, *model.AppError) {
+	return a.linkedRecordsLite(ctx, workspaceID, tableID, search, ids, limit, offset, user, false)
+}
+
+// GetLinkedRecordsByName lists the rows as GetLinkedRecordsLite does, but by
+// name when browsing too, as a form's own picker lists them.
+func (a *App) GetLinkedRecordsByName(ctx context.Context, workspaceID, tableID, search string, ids []string, limit, offset int, user model.User) ([]map[string]interface{}, *model.AppError) {
+	return a.linkedRecordsLite(ctx, workspaceID, tableID, search, ids, limit, offset, user, true)
+}
+
+func (a *App) linkedRecordsLite(ctx context.Context, workspaceID, tableID, search string, ids []string, limit, offset int, user model.User, byName bool) ([]map[string]interface{}, *model.AppError) {
 	if !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionViewGrid) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
@@ -2095,7 +2105,12 @@ func (a *App) GetLinkedRecordsLite(ctx context.Context, workspaceID, tableID, se
 		return nil, model.NewAppError("workspace.linked_records_failed", http.StatusInternalServerError)
 	}
 
-	items, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, ids, limit, offset, a.rowScope(user, workspaceID, tableID))
+	list := a.Store.Workspace.GetLinkedRecordsLite
+	if byName {
+		list = a.Store.Workspace.GetLinkedRecordsByName
+	}
+
+	items, err := list(ctx, tableName, search, ids, limit, offset, a.rowScope(user, workspaceID, tableID))
 	if err != nil {
 		tlog.Errorw("GetLinkedRecordsLite: failed to get records", "table_id", tableID, "error", err)
 		return nil, model.NewAppError("workspace.linked_records_failed", http.StatusInternalServerError)

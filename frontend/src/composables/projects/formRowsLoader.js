@@ -5,12 +5,14 @@ import workspaceService from "@/services/workspaceService";
 
 // The builder has no form link to list rows through, so it asks the workspace.
 // The rows are not counted, so one row past the page tells there are more.
-export function formRowsLoader(workspaceId, tableId) {
+// Given order "name", they come by name, as a form's own picker lists them.
+export function formRowsLoader(workspaceId, tableId, order) {
     return async ({ page, limit, search }) => {
         const { data } = await workspaceService.getLinkedRecordsLite(workspaceId, tableId, {
             q: search,
             limit: limit + 1,
             offset: (page - 1) * limit,
+            order,
         });
         const rows = (data || []).map((row) => ({
             id: String(row.id),

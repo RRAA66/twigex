@@ -216,7 +216,9 @@ const defaultField = computed(() => ({
 }));
 
 const rowsLoader = computed(() =>
-    props.field.linked_id ? formRowsLoader(props.workspaceId, linkedTableId(props.field)) : null,
+    props.field.linked_id
+        ? formRowsLoader(props.workspaceId, linkedTableId(props.field), "name")
+        : null,
 );
 
 const columnOptions = computed(() => [
