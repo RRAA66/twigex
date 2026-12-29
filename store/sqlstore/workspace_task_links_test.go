@@ -253,6 +253,33 @@ func TestLinkingFromBothEndsAtOnceStoresTheLinkOnce(t *testing.T) {
 	}
 }
 
+func TestLinkedRecordsByNameListsByNameWhenBrowsing(t *testing.T) {
+	requireDB(t)
+	createDynamicTable(t, "zz_lite_named", createTaskTable)
+	for i, r := range []struct{ id, name string }{{"n1", "Zenith"}, {"n2", "Acme"}, {"n3", "Moss"}} {
+		mustExec(t, "INSERT INTO zz_lite_named (id, name, created_at, deleted_at) VALUES (?, ?, ?, 0)", r.id, r.name, i+1)
+	}
+
+	w := &workspaceRepository{Db: testDB}
+	rows, err := w.GetLinkedRecordsByName(context.Background(), "zz_lite_named", "", nil, 2, 0, model.SQLFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := orderedIDs(rows); !slices.Equal(got, []string{"n2", "n3"}) {
+		t.Errorf("first page = %v, want Acme then Moss", got)
+	}
+
+	rows, err = w.GetLinkedRecordsByName(context.Background(), "zz_lite_named", "", nil, 2, 2, model.SQLFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := orderedIDs(rows); !slices.Equal(got, []string{"n1"}) {
+		t.Errorf("second page = %v, want Zenith", got)
+	}
+}
+
 func TestLinkedRecordsLitePagesAndSearchesOnTheServer(t *testing.T) {
 	requireDB(t)
 	createDynamicTable(t, "zz_lite_tasks", createTaskTable)

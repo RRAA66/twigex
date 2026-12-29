@@ -35,6 +35,7 @@ type fakeFormSubmitStore struct {
 	linkedRows        int
 	linkedLimit       int
 	linkedOffset      int
+	linkedByName      bool
 	linkedAccess      model.SQLFilter
 	privateView       bool
 	viewShares        []string
@@ -109,6 +110,11 @@ func (f *fakeFormSubmitStore) GetMemberUserIDs(_ context.Context, _ string, user
 
 func (f *fakeFormSubmitStore) GetLinkableTables(context.Context, string, string) ([]model.FormLinkTable, error) {
 	return []model.FormLinkTable{{ID: tbl2, Name: "t2"}, {ID: "table-4", Name: "t4"}}, nil
+}
+
+func (f *fakeFormSubmitStore) GetLinkedRecordsByName(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter) ([]map[string]any, error) {
+	f.linkedByName = true
+	return f.GetLinkedRecordsLite(ctx, tableName, search, ids, limit, offset, access)
 }
 
 func (f *fakeFormSubmitStore) GetLinkedRecordsLite(_ context.Context, _, _ string, _ []string, limit, offset int, access model.SQLFilter) ([]map[string]any, error) {
@@ -644,6 +650,9 @@ func TestPublicLinkedItemsOnlyForTheFormsFields(t *testing.T) {
 	}
 	if want := (model.FormLinkedItem{ID: "row-1", Name: "Acme", Color: "#dc2626"}); len(items.Items) == 1 && items.Items[0] != want {
 		t.Errorf("item %+v, want %+v", items.Items[0], want)
+	}
+	if !ws.linkedByName {
+		t.Error("listed the rows newest first, want them by name as an app's picker lists them")
 	}
 	if ws.linkedLimit != 51 || len(items.Items) != 1 || items.HasMore {
 		t.Errorf("asked the store for %d, answered %+v, want a page of at most 50 and one more to tell if there are more", ws.linkedLimit, items)

@@ -159,7 +159,7 @@ func (a *App) GetPublicLinkedItems(ctx context.Context, token, tableID, search s
 
 	// One row past the page tells whether another page follows.
 	access := a.rowScope(*user, form.WorkspaceID, tableID)
-	rows, err := a.Store.Workspace.GetLinkedRecordsLite(ctx, tableName, search, nil, limit+1, (page-1)*limit, access)
+	rows, err := a.Store.Workspace.GetLinkedRecordsByName(ctx, tableName, search, nil, limit+1, (page-1)*limit, access)
 	if err != nil {
 		tlog.Errorw("Failed to retrieve linked items for a form",
 			"form_id", form.ID,
