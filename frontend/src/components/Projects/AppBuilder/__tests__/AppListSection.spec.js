@@ -1,6 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { reactive } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
@@ -187,6 +188,41 @@ describe("AppListSection", () => {
 
         expect(w.find("input[type='search']").exists()).toBe(true);
         expect(w.text()).toContain("No results found");
+        w.unmount();
+    });
+
+    it("keeps ticked rows in sight at the top when a search or page change hides them", async () => {
+        const selected = reactive(new Set());
+
+        appService.getPublicAppListSection
+            .mockResolvedValueOnce(page(["Pen", "Ink"]))
+            .mockResolvedValueOnce(page(["Customer 5", "Customer 50"]))
+            .mockResolvedValueOnce(page(["Pen", "Ink"]));
+
+        const w = await mountList({
+            selected,
+            onToggle: (id) => (selected.has(id) ? selected.delete(id) : selected.add(id)),
+        });
+        const rows = () => w.findAll("tbody tr").map((r) => r.text());
+        const search = w.find("input[type='search']");
+
+        await search.setValue("Customer 5");
+        vi.advanceTimersByTime(300);
+        await flushPromises();
+        await w.find("input[aria-label='Customer 5']").trigger("click");
+        await w.find("input[aria-label='Customer 50']").trigger("click");
+
+        await search.setValue("");
+        vi.advanceTimersByTime(300);
+        await flushPromises();
+
+        expect(rows()).toEqual(["Customer 5Open", "Customer 50Open", "PenOpen", "InkOpen"]);
+        expect(w.find("input[aria-label='Customer 5']").element.checked).toBe(true);
+
+        await w.find("input[aria-label='Customer 5']").trigger("click");
+
+        expect(selected.has("id-Customer 5")).toBe(false);
+        expect(rows()).toEqual(["Customer 50Open", "PenOpen", "InkOpen"]);
         w.unmount();
     });
 });

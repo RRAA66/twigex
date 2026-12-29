@@ -58,7 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                         </td>
                     </tr>
                     <tr
-                        v-for="row in data.rows"
+                        v-for="row in shownRows"
                         :key="row.id"
                         class="cursor-pointer"
                         :class="
@@ -128,7 +128,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, useId } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowReactive, useId } from "vue";
 import { t } from "@/i18n/index.js";
 import { appFieldLabel } from "@/utils/projects/appSectionSync";
 import {
@@ -156,12 +156,26 @@ const searchId = useId();
 
 const searchable = computed(() => data.value?.columns?.some((col) => col.key === "name"));
 
+// Ticked rows are only known from the pages they were ticked on, so they are
+// kept here to stay in sight when a search or page change leaves them out.
+const ticked = shallowReactive(new Map());
+
+const shownRows = computed(() => {
+    const listed = new Set(data.value.rows.map((row) => row.id));
+    const hidden = [...ticked.values()].filter((row) => isSelected(row) && !listed.has(row.id));
+
+    return [...hidden, ...data.value.rows];
+});
+
 function isSelected(row) {
     return props.selected?.has(row.id) ?? false;
 }
 
 function toggle(row) {
-    if (!props.disabled) emit("toggle", row.id);
+    if (props.disabled) return;
+
+    ticked.set(row.id, row);
+    emit("toggle", row.id);
 }
 
 function rowLabel(row) {
