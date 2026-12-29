@@ -4171,12 +4171,17 @@ func (a *App) prepareGridQuery(ctx context.Context, workspaceID, tableID, viewID
 	filter := a.Store.Workspace.BuildFilterSQLInline(filters, headers, loc, tableNames)
 	byStatus, onlyStatus := statusOnlyFilter(filters, filter)
 
+	var picks []pickField
+	if filters.PickFor != nil {
+		picks = []pickField{{filters.PickFor.TableID, filters.PickFor.Field}}
+	}
+
 	return &gridQuery{
 		tableName: tableName,
 		headers:   headers,
 		hidden:    hidden,
 		isColumn:  columnSet(colTypes),
-		access:    a.rowScope(user, workspaceID, tableID),
+		access:    a.pickScope(user, workspaceID, tableID, picks),
 		filter:    filter,
 		sort:      filters.Sort,
 
@@ -4456,6 +4461,12 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	if err != nil {
 		tlog.Errorw("Failed to read the link field", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
 		return nil, model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+	}
+
+	if header != nil {
+		if appErr := a.requirePickable(ctx, user, workspaceID, tableID, field, header.ParentTableID, add); appErr != nil {
+			return nil, appErr
+		}
 	}
 
 	if header != nil && header.SingleLink && len(add) > 0 {

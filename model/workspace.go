@@ -570,6 +570,14 @@ type FilterPayload struct {
 	Limit       int           `json:"limit,omitempty"`
 	Sort        []SortParam   `json:"sort,omitempty"`
 	Timezone    string        `json:"timezone,omitempty"`
+	// PickFor names the link field a picker lists the rows for, so it lists
+	// only those the field may link to.
+	PickFor *FilterPick `json:"pick_for,omitempty"`
+}
+
+type FilterPick struct {
+	TableID string `json:"table_id"`
+	Field   string `json:"field"`
 }
 
 type FormulaArg struct {

@@ -5,7 +5,9 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/twigex/twigex/model"
@@ -131,4 +133,79 @@ func TestAFormPickerOffersOnlyTheRecordsTheMembersRowRuleShows(t *testing.T) {
 	if _, appErr := s.a.SubmitForm(ctx, token, req, &s.clerk); appErr != nil {
 		t.Errorf("a form line for the clerk's order gave %v", appErr)
 	}
+}
+
+func TestTheGridLinkPickerOffersOnlyTheRecordsTheMembersRowRuleShows(t *testing.T) {
+	s := newRealtimeScene(t, 3, 0, false)
+	ctx := context.Background()
+	notes := s.table("Notes")
+	noteOrder := s.field(notes, "link", s.orders, "Order", nil)
+	note := s.task(notes, "Note")
+
+	if _, appErr := s.a.ChangeTaskLinks(ctx, s.ws, notes, note, noteOrder, []string{s.orderIDs[0]}, nil, s.boss, false); appErr != nil {
+		t.Fatalf("link the note: %v", appErr)
+	}
+
+	allowed := []string{s.orderIDs[0], s.orderIDs[2]}
+	s.a.WorkspaceRoles = &limitedRoles{linesTable: notes, orderField: noteOrder, orders: allowed}
+	picker := model.FilterPayload{Limit: 50, PickFor: &model.FilterPick{TableID: notes, Field: noteOrder}}
+
+	picked, appErr := s.a.GetFilteredTableData(ctx, s.ws, s.orders, "", picker, s.clerk, true)
+	if appErr != nil {
+		t.Fatalf("picker: %v", appErr)
+	}
+
+	var ids []string
+	for _, row := range picked.DataBase {
+		ids = append(ids, fmt.Sprint(row["id"]))
+	}
+
+	slices.Sort(ids)
+	slices.Sort(allowed)
+	if !slices.Equal(ids, allowed) || picked.Total != 2 {
+		t.Errorf("the clerk is offered %v (total %d), want only %v", ids, picked.Total, allowed)
+	}
+
+	if count, appErr := s.a.GetFilteredTableCount(ctx, s.ws, s.orders, "", picker, s.clerk); appErr != nil || count != 2 {
+		t.Errorf("the clerk's picker counts %d (%v), want 2", count, appErr)
+	}
+
+	if count, appErr := s.a.GetFilteredTableCount(ctx, s.ws, s.orders, "", picker, s.boss); appErr != nil || count != 3 {
+		t.Errorf("the boss's picker counts %d (%v), want all 3 orders", count, appErr)
+	}
+
+	_, appErr = s.a.ChangeTaskLinks(ctx, s.ws, notes, note, noteOrder, []string{s.orderIDs[1]}, []string{s.orderIDs[0]}, s.clerk, false)
+	wantRecordRefused(t, "re-linking the note to another order", appErr)
+	if links := s.noteLinks(notes, noteOrder, note); !slices.Equal(links, []string{s.orderIDs[0]}) {
+		t.Errorf("the note links to %v, want still %s", links, s.orderIDs[0])
+	}
+
+	if _, appErr := s.a.ChangeTaskLinks(ctx, s.ws, notes, note, noteOrder, []string{s.orderIDs[2]}, []string{s.orderIDs[0]}, s.clerk, false); appErr != nil {
+		t.Errorf("re-linking the note to an order the rule allows gave %v", appErr)
+	}
+
+	if _, appErr := s.a.ChangeTaskLinks(ctx, s.ws, notes, note, noteOrder, []string{s.orderIDs[1]}, nil, s.boss, false); appErr != nil {
+		t.Errorf("the boss linking the note to any order gave %v", appErr)
+	}
+}
+
+func (s *realtimeScene) noteLinks(tableID, field, taskID string) []string {
+	s.t.Helper()
+
+	linkTable, err := s.a.Store.Workspace.GetLinkedTableID(tableID, field)
+	if err != nil {
+		s.t.Fatalf("link table: %v", err)
+	}
+
+	linked, err := s.a.Store.Workspace.GetLinkedIDsBatch(context.Background(), linkTable, []string{taskID})
+	if err != nil {
+		s.t.Fatalf("links: %v", err)
+	}
+
+	var ids []string
+	for _, item := range linked[taskID] {
+		ids = append(ids, item.ID)
+	}
+
+	return ids
 }
