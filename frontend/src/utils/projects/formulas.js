@@ -754,7 +754,7 @@ export const columnTotal = (header, rows, allHeaders = []) => {
         if (expressionReturnsText(spec.source)) return "";
 
         // A text that is not wholly a number is no number, so the column is
-        // text; an error code is left out of the sum as before.
+        // text; an error code is left out of the sum.
         const isText = values.some(
             (v) =>
                 typeof v === "string" &&
