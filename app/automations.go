@@ -740,8 +740,9 @@ func (a *App) validateAutomation(ctx context.Context, in *model.Automation, owne
 }
 
 // requireTriggerValues refuses "changes to" values that are not options of
-// the field, for a status or a single select, or records the owner sees of
-// the table it links to. A typed field takes any value.
+// the field, for a status or a single select, people for a person field, or
+// records the owner sees of the table it links to. A typed field takes any
+// value.
 func (a *App) requireTriggerValues(ctx context.Context, owner model.User, workspaceID, tableID string, h model.WorkspaceHeaders, to []string) *model.AppError {
 	invalid := model.NewAppError("automation.invalid_trigger_value", http.StatusBadRequest)
 	failed := model.NewAppError("automation.load_failed", http.StatusInternalServerError)
@@ -754,6 +755,21 @@ func (a *App) requireTriggerValues(ctx context.Context, owner model.User, worksp
 
 		for _, id := range to {
 			if !slices.ContainsFunc(options, func(o map[string]string) bool { return o["id"] == id }) {
+				return invalid
+			}
+		}
+
+		return nil
+	}
+
+	if isUserHeader(h) {
+		users, err := a.Store.User.GetByIDs(slices.Compact(slices.Sorted(slices.Values(to))))
+		if err != nil {
+			return failed
+		}
+
+		for _, id := range to {
+			if !slices.ContainsFunc(users, func(u model.User) bool { return u.ID == id }) {
 				return invalid
 			}
 		}

@@ -53,6 +53,8 @@ func TestAFieldChangeTriggerTakesOnlyValuesOfItsField(t *testing.T) {
 		{"an id of no row", s.order, []string{model.NewID()}, false},
 		{"a typed number", s.qty, []string{"5"}, true},
 		{"a deleted order", s.order, []string{gone}, false},
+		{"a person", "assignee", []string{s.clerk.ID}, true},
+		{"a typed name for a person", "assignee", []string{"Clerk Name"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			appErr := save(tc.field, tc.to...)
