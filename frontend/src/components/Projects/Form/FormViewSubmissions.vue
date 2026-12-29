@@ -52,6 +52,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { t } from "@/i18n/index.js";
 import useDateOperations from "@/composables/useDateOperations.js";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import { useOpenTask } from "@/composables/projects/useOpenTask";
 import { onProjectChange } from "@/js/websocket";
 import formService from "@/services/formService";
@@ -86,7 +87,7 @@ const loadedFields = ref([]);
 const total = ref(0);
 const page = ref(1);
 const loading = ref(true);
-let request = 0;
+const loads = useLatestRequest();
 let reloadTimer = null;
 
 // Without the builder's fields, as for a member who may not open the builder,
@@ -111,7 +112,7 @@ function submitterName(submission) {
 }
 
 async function load(next = page.value) {
-    const current = ++request;
+    const { isCurrent } = loads.start();
 
     loading.value = true;
     try {
@@ -122,7 +123,7 @@ async function load(next = page.value) {
             next,
         );
 
-        if (current !== request) return;
+        if (!isCurrent()) return;
 
         submissions.value = data.items;
         total.value = data.total;
@@ -130,9 +131,9 @@ async function load(next = page.value) {
         loadedFields.value = data.fields || [];
         emit("loaded", data);
     } catch (error) {
-        if (current === request) alertStore.showError(extractErrorMessage(error));
+        if (isCurrent()) alertStore.showError(extractErrorMessage(error));
     } finally {
-        if (current === request) loading.value = false;
+        if (isCurrent()) loading.value = false;
     }
 }
 
