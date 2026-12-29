@@ -72,11 +72,15 @@ func reasonsOf(err error) []model.AutomationReason {
 	return nil
 }
 
+func (a *App) automationsOn() bool {
+	return a.Store.Automations != nil && *a.ConfigStore.Config.FeatureFlags.Automations
+}
+
 // startAutomations runs a dispatcher, which turns events into runs, and a
 // pool of workers, which do the runs, until ctx ends. Every server runs
 // them; each event and run is claimed by one.
 func (a *App) startAutomations(ctx context.Context) {
-	if a.Store.Automations == nil {
+	if !a.automationsOn() {
 		return
 	}
 
@@ -147,7 +151,7 @@ func (a *App) startAutomations(ctx context.Context) {
 // releaseAutomationBatch lets the events of a user action's saves go as
 // one, even when the action failed half way or its request ended.
 func (a *App) releaseAutomationBatch(ctx context.Context, batchID string) {
-	if a.Store.Automations == nil {
+	if !a.automationsOn() {
 		return
 	}
 
@@ -1127,7 +1131,7 @@ func escapeChat(s string) string {
 
 // sweepAutomations deletes old automation events and runs.
 func (a *App) sweepAutomations(ctx context.Context) error {
-	if a.Store.Automations == nil {
+	if !a.automationsOn() {
 		return nil
 	}
 
