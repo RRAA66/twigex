@@ -4,7 +4,7 @@
 // Kept apart from formulas.js, and dependency-free, so expressionParser.js
 // can use it without an import cycle.
 
-const stripQuotes = (s) =>
+export const stripQuotes = (s) =>
     typeof s === "string" &&
     s.length >= 2 &&
     ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))

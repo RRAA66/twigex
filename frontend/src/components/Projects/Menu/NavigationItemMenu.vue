@@ -33,7 +33,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         :open="ruling"
         :workspace-id="rulesTable.workspace_id || route.params.id"
         :table-id="rulesTable.id"
-        :table-name="tableName(rulesTable)"
+        :table-name="tableDisplayName(rulesTable)"
         @close="closeRules"
     />
 </template>
@@ -59,6 +59,7 @@ import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useAlertStore } from "@/store/alerts";
 import { useSettingsStore } from "@/store/settings";
 import { extractErrorMessage } from "@/utils/errors";
+import { tableDisplayName } from "@/utils/projects/gridView";
 import { findTreeNode, isTableNode } from "@/utils/projects/tree";
 
 // The menu of a workspace, folder or table in the project navigation.
@@ -161,12 +162,6 @@ const items = computed(() => {
 
     return list;
 });
-
-function tableName(item) {
-    return item.display_name?.Valid && item.display_name?.String?.trim()
-        ? item.display_name.String
-        : item.name;
-}
 
 function openRules(item) {
     rulesTable.value = item;
