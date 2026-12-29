@@ -758,7 +758,7 @@ func (a *App) getAppForWorkspace(ctx context.Context, appID, workspaceID string)
 	return app, nil
 }
 
-func (a *App) resolveUserFields(ctx context.Context, items []map[string]interface{}, headers []model.WorkspaceHeaders) {
+func (a *App) resolveUserFields(items []map[string]interface{}, headers []model.WorkspaceHeaders) {
 	var userFields []string
 	for _, h := range headers {
 		if h.HeaderUsage == "assignee" || h.HeaderUsage == "default_assignee" || h.HeaderUsage == "user" {
@@ -1041,7 +1041,7 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 			headers := a.buildTableHeaders(section.TableID, colTypes, true, true)
 			a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
 			a.restrictLinkedItems(ctx, rows, headers, *user, section.WorkspaceID)
-			a.resolveUserFields(ctx, rows, headers)
+			a.resolveUserFields(rows, headers)
 		}
 	}
 
@@ -1743,7 +1743,7 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 	r.calculate(ctx, sec, t, rows)
 	if t.headers != nil {
 		r.a.hydrateFileAttachments(ctx, rows, t.headers, sec.TableID)
-		r.a.resolveUserFields(ctx, rows, t.headers)
+		r.a.resolveUserFields(rows, t.headers)
 	}
 
 	stripHiddenValues(rows, r.hidden[sec.ID])
