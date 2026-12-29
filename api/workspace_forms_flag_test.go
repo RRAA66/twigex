@@ -19,7 +19,7 @@ func formRoutes(t *testing.T, formsOn bool) []string {
 
 	a := &API{
 		app: &app.App{ConfigStore: config.ConfigStore{Config: &model.ServerConfig{
-			FeatureFlags: model.FeatureFlags{Forms: model.NewBool(formsOn), AppBuilder: model.NewBool(false)},
+			FeatureFlags: model.FeatureFlags{Forms: model.NewBool(formsOn), AppBuilder: model.NewBool(false), Automations: model.NewBool(false)},
 		}}},
 		BaseRoutes: &Routes{Workspaces: mux.NewRouter(), PublicSharedFiles: mux.NewRouter()},
 	}

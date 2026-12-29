@@ -43,8 +43,9 @@ type autoCapture struct {
 	old     map[string]map[string]map[string]any
 }
 
-func newAutoCapture() *autoCapture {
+func newAutoCapture(off bool) *autoCapture {
 	return &autoCapture{
+		off:     off,
 		tables:  map[string]*autoTable{},
 		added:   map[string]map[string]bool{},
 		written: map[string]map[string]bool{},

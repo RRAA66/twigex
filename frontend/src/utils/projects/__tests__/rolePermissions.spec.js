@@ -55,4 +55,17 @@ describe("shownRolePermissions", () => {
             "edit_locked_fields",
         ]);
     });
+
+    it("leaves out managing automations while automations are off", () => {
+        expect(shownRolePermissions(["update_task", "manage_automations"], true, false)).toEqual([
+            "update_task",
+        ]);
+    });
+
+    it("lists managing automations with automations on", () => {
+        expect(shownRolePermissions(["update_task", "manage_automations"], false, true)).toEqual([
+            "update_task",
+            "manage_automations",
+        ]);
+    });
 });
