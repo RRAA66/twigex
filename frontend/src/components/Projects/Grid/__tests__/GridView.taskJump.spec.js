@@ -148,3 +148,24 @@ it("opens the panel of a task on the page shown without reading another", async 
     expect(pagesRead()).not.toContain(2);
     expect(initErrors(errors)).toEqual([]);
 }, 30000);
+
+it("opens the panel of a task link on the grid's table, so its edits name the table", async () => {
+    const errors = [];
+    const { w, router } = await mountGrid(errors);
+    const { useWorkspaceStore } = await import("@/store/workspaces");
+
+    useWorkspaceStore().setTableID(null);
+    await router.push("/p/w1/grid/t1/view/v1?task=task-60");
+
+    await vi.waitFor(
+        () =>
+            expect(workspaceService.getItemForTableByID).toHaveBeenCalledWith(
+                expect.objectContaining({ task_id: "task-60" }),
+            ),
+        { timeout: 5000 },
+    );
+    await flushPromises();
+    w.unmount();
+
+    expect(useWorkspaceStore().getTableID).toBe("t1");
+}, 30000);

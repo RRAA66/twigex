@@ -1865,6 +1865,7 @@ function handleTaskQuery(taskId) {
         .then((response) => {
             selectedItem.value = response.data.item;
             setFullViewHeaders.value = response.data.headers;
+            setTableID.value = tableId;
             showFullTask.value = true;
         })
         .catch((error) => {
