@@ -694,9 +694,15 @@ function onVsScroll(e) {
     }
 }
 
+// Rows fetched for a search would be all that reopening shows, so they go
+// with the search.
 function selectLinkedOption(option) {
     resolvedNames[option.id] = option.name;
     props.filter.value = option.id;
+    linkedDropdownOpen.value = false;
+
+    if (linkedSearch.value && linkedTableId.value) linkedOptions.value = [];
+    linkedSearch.value = "";
 }
 
 // A linked table can hold a great many rows, so its records are searched
