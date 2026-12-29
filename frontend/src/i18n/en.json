@@ -3474,6 +3474,8 @@
     "projects.automations.then": "Then",
     "projects.automations.field": "Field",
     "projects.automations.changes_to": "Changes to",
+    "projects.automations.ticked": "Ticked",
+    "projects.automations.not_ticked": "Not ticked",
     "projects.automations.changes_to_help": "Runs only when the field becomes one of these values, not on every later edit.",
     "projects.automations.if_help": "Conditions read the row as it is when the automation runs. Leave empty to run for every row.",
     "projects.automations.action_chat": "Post a message to a chat channel",

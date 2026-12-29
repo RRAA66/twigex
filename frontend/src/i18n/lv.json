@@ -3474,6 +3474,8 @@
     "projects.automations.then": "Tad",
     "projects.automations.field": "Lauks",
     "projects.automations.changes_to": "Mainās uz",
+    "projects.automations.ticked": "Atzīmēts",
+    "projects.automations.not_ticked": "Nav atzīmēts",
     "projects.automations.changes_to_help": "Izpildās tikai tad, kad lauks kļūst par kādu no šīm vērtībām, nevis pie katras nākamās labošanas.",
     "projects.automations.if_help": "Nosacījumi pārbauda rindu tādu, kāda tā ir izpildes brīdī. Atstājiet tukšu, lai izpildītu katrai rindai.",
     "projects.automations.action_chat": "Publicēt ziņu tērzēšanas kanālā",

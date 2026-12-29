@@ -34,6 +34,8 @@ const tables = [
             { name: "name", title: "Name" },
             { name: "f_customer", title: "Customer", linked_id: "j1", parent_table_id: "t2" },
             { name: "assignee", display_name: "Assignee", header_usage: "assignee" },
+            { name: "f_flag", display_name: "Flag", header_usage: "bool", header_type: "TINYINT" },
+            { name: "f_when", display_name: "When", header_usage: "date", header_type: "DATE" },
         ],
     },
 ];
@@ -194,6 +196,50 @@ describe("AutomationBuilder", () => {
             to: ["u1", "u9"],
         });
         wrapper.unmount();
+    });
+
+    it("offers ticked or not for a checkbox and a day for a date", async () => {
+        const save = async (wrapper) => {
+            await wrapper
+                .findAll("button")
+                .find((b) => b.text() === "Save draft")
+                .trigger("click");
+            await flushPromises();
+
+            return automationService.save.mock.calls.at(-1)[1].trigger_config;
+        };
+
+        automationService.save.mockResolvedValue({ data: automation() });
+        const flag = mountBuilder({
+            automation: automation({ trigger_config: { field: "f_flag", to: [] } }),
+        });
+
+        await flushPromises();
+
+        const boxes = flag.findAll('input[type="checkbox"]');
+
+        expect(boxes.map((b) => b.element.parentElement.textContent.trim())).toEqual([
+            "Ticked",
+            "Not ticked",
+        ]);
+        await boxes[0].setValue(true);
+        expect(await save(flag)).toEqual({ field: "f_flag", to: ["1"] });
+        flag.unmount();
+
+        const when = mountBuilder({
+            automation: automation({
+                trigger_config: { field: "f_when", to: ["2027-01-15T00:00:00Z"] },
+            }),
+        });
+
+        await flushPromises();
+
+        const day = when.find('input[type="date"]');
+
+        expect(day.element.value).toBe("2027-01-15");
+        await day.setValue("2027-02-01");
+        expect(await save(when)).toEqual({ field: "f_when", to: ["2027-02-01"] });
+        when.unmount();
     });
 
     it("sends a direct message to a person field and picked people, keeping the message", async () => {
