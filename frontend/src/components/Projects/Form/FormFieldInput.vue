@@ -233,10 +233,10 @@ const shownError = computed(() =>
     refusedDecimal.value ? t.value("projects.form_view.error.whole_number_only") : props.error,
 );
 
-// BaseSelect labels its own button.
 // A read-only field is filled by its default, so it asks nothing of the user.
 const asksAnswer = computed(() => props.field.required && !props.field.read_only);
 
+// BaseSelect labels its own button.
 const labelledBySelect = computed(() => type.value === "master-link" && !props.field.read_only);
 
 const aria = computed(() => {
