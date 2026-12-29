@@ -127,6 +127,33 @@ describe("AutomationBuilder", () => {
         wrapper.unmount();
     });
 
+    it("creates one automation when Turn on is clicked twice at once", async () => {
+        let checked;
+
+        automationService.check.mockReturnValue(
+            new Promise((resolve) => {
+                checked = resolve;
+            }),
+        );
+        automationService.save.mockResolvedValue({ data: automation() });
+        automationService.setState.mockResolvedValue({ data: automation({ state: "on" }) });
+        const wrapper = mountBuilder({ automation: automation({ id: undefined }) });
+
+        await flushPromises();
+
+        const button = turnOnButton(wrapper);
+
+        await button.trigger("click");
+        await button.trigger("click");
+        checked({ data: { warnings: [] } });
+        await flushPromises();
+
+        expect(automationService.check).toHaveBeenCalledTimes(1);
+        expect(automationService.save).toHaveBeenCalledTimes(1);
+        expect(automationService.setState).toHaveBeenCalledTimes(1);
+        wrapper.unmount();
+    });
+
     it("picks the linked values with the searching, paging picker and shows the saved ones by name", async () => {
         workspaceService.getLinkedRecordsLite.mockImplementation((ws, table, params) =>
             Promise.resolve({

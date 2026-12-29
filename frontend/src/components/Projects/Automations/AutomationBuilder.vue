@@ -24,14 +24,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <AutomationStateBadge :state="draft.state || 'draft'" />
             </div>
             <div class="flex items-center gap-2">
-                <BaseButton type="button" variant="secondary" :is-disabled="saving" @click="save">
+                <BaseButton
+                    type="button"
+                    variant="secondary"
+                    :is-disabled="saving || turning"
+                    @click="save"
+                >
                     {{
                         draft.state === "on"
                             ? t("projects.automations.save")
                             : t("projects.automations.save_draft")
                     }}
                 </BaseButton>
-                <BaseButton type="button" :is-disabled="saving" @click="toggleState">
+                <BaseButton type="button" :is-disabled="saving || turning" @click="toggleState">
                     {{
                         draft.state === "on"
                             ? t("projects.automations.pause")
@@ -527,6 +532,9 @@ draft.conditions = draft.conditions || { flatFilters: [], groups: [] };
 
 const tab = ref("builder");
 const saving = ref(false);
+// Turning on checks the warnings before it saves, so a second click must
+// wait for the first to finish, or it would create the automation twice.
+const turning = ref(false);
 const message = ref("");
 const messageInput = ref(null);
 const insertOpen = ref(false);
@@ -841,6 +849,18 @@ async function warnedTurnOn() {
 }
 
 async function toggleState() {
+    if (turning.value) return;
+
+    turning.value = true;
+
+    try {
+        await turnOnOrPause();
+    } finally {
+        turning.value = false;
+    }
+}
+
+async function turnOnOrPause() {
     if (draft.state !== "on" && !(await warnedTurnOn())) return;
     if (draft.state !== "on" && !(await save())) return;
 
