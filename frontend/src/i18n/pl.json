@@ -2722,6 +2722,7 @@
     "projects.form_view.error.number": "Wpisz liczbę, np. 12 lub 4.5.",
     "projects.form_view.error.too_large": "Ta liczba jest za duża dla tego pola.",
     "projects.form_view.error.too_long": "Ta odpowiedź jest za długa dla tego pola.",
+    "projects.form_view.error.single_link": "To pole może być powiązane tylko z jednym rekordem.",
     "projects.form_view.error.network": "Nie udało się połączyć z serwerem. Sprawdź połączenie i spróbuj ponownie.",
     "projects.form_view.action.add_files": "Dodaj pliki",
     "projects.form_view.action.remove_file": "Usuń {name}",

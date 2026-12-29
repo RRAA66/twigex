@@ -227,6 +227,8 @@ export function invalidAnswerFields(fields, values) {
             invalid[f.header_name] = "projects.form_view.error.too_large";
         } else if (typeof value === "string" && !fitsTextColumn(f, value)) {
             invalid[f.header_name] = "projects.form_view.error.too_long";
+        } else if (type === "link" && f.single_link && value.length > 1) {
+            invalid[f.header_name] = "projects.form_view.error.single_link";
         }
     }
 

@@ -97,15 +97,15 @@ SPDX-License-Identifier: AGPL-3.0-only
         <FormLinkedPicker
             v-else-if="type === 'single-select' || type === 'link'"
             :id="id"
-            :model-value="modelValue"
+            :model-value="singleLink ? modelValue?.[0] || null : modelValue"
             :token="token"
             :table-id="linkedTableId(field)"
-            :multiple="type === 'link'"
+            :multiple="type === 'link' && !singleLink"
             :loader="rowsLoader"
             :placeholder="
                 field.placeholder ||
                 t(
-                    type === 'link'
+                    type === 'link' && !singleLink
                         ? 'projects.form_view.placeholder.select_options'
                         : 'projects.form_view.placeholder.select_option',
                 )
@@ -113,7 +113,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             :error="Boolean(error)"
             :aria-labelledby="labelId"
             v-bind="aria"
-            @update:model-value="update"
+            @update:model-value="singleLink ? update($event ? [$event] : []) : update($event)"
         />
         <FormPersonPicker
             v-else-if="type === 'assignee'"
@@ -234,6 +234,9 @@ const labelId = `${id}-label`;
 const type = computed(() => formFieldType(props.field));
 
 const label = computed(() => formFieldLabel(props.field, t.value));
+
+// A link kept to one row is picked as one, while its answer stays a list.
+const singleLink = computed(() => type.value === "link" && Boolean(props.field.single_link));
 
 // Set while the last key or paste into a whole number field was refused.
 const refusedDecimal = ref(false);

@@ -43,6 +43,32 @@ describe("FormFieldInput", () => {
         expect(labelFor(w.find(selector).element)).toContain("Agree");
     });
 
+    it("picks one row for a single link and keeps the answer a list", async () => {
+        const picker = mountField(
+            { field_type: "link", linked_id: "j1", parent_table_id: "t-x", single_link: true },
+            { modelValue: [{ id: "r1", name: "Amber" }] },
+        ).findComponent({ name: "FormLinkedPicker" });
+
+        expect(picker.props("multiple")).toBe(false);
+        expect(picker.props("modelValue")).toEqual({ id: "r1", name: "Amber" });
+
+        picker.vm.$emit("update:modelValue", { id: "r2", name: "Zenith" });
+        picker.vm.$emit("update:modelValue", null);
+        await nextTick();
+
+        expect(w.emitted("update:modelValue")).toEqual([[[{ id: "r2", name: "Zenith" }]], [[]]]);
+    });
+
+    it("picks many rows for a link that holds a list", () => {
+        const picker = mountField({
+            field_type: "link",
+            linked_id: "j1",
+            parent_table_id: "t-x",
+        }).findComponent({ name: "FormLinkedPicker" });
+
+        expect(picker.props("multiple")).toBe(true);
+    });
+
     it("labels a colour field with its own label", () => {
         mountField({ header_name: "color" });
 

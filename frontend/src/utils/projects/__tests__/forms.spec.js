@@ -750,6 +750,19 @@ describe("invalidAnswerFields", () => {
         expect(invalidAnswerFields(fields, {})).toEqual({});
     });
 
+    it("names a single link holding more than one row, as the server refuses it", () => {
+        const links = [
+            { header_name: "customer", field_type: "link", linked_id: "j1", single_link: true },
+            { header_name: "contacts", field_type: "link", linked_id: "j2" },
+        ];
+        const rows = [{ id: "r1" }, { id: "r2" }];
+
+        expect(invalidAnswerFields(links, { customer: rows, contacts: rows })).toEqual({
+            customer: "projects.form_view.error.single_link",
+        });
+        expect(invalidAnswerFields(links, { customer: [rows[0]] })).toEqual({});
+    });
+
     it("names numbers too large for their columns", () => {
         expect(
             invalidAnswerFields(fields, { count: "10000000000", price: "1000000000000000000" }),
