@@ -535,7 +535,7 @@ func aggregateRollup(op string, values []any, numeric bool) (string, bool) {
 		slices.SortStableFunc(filled, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
 		joined := []rune(strings.Join(filled, ", "))
 
-		return string(joined[:min(len(joined), rollupJoinLength)]), true
+		return string(joined[:min(len(joined), model.RollupJoinLength)]), true
 	}
 
 	if !numeric {
@@ -595,10 +595,6 @@ func castNumber(text string) float64 {
 
 	return n
 }
-
-// rollupJoinLength is the most characters a JOIN rollup shows, as the store
-// cuts it.
-const rollupJoinLength = 1000
 
 // rollupParentsOf finds, by table, the rows whose rollups read rowIDs of
 // tableID as the links stand now. Ask before a change as well as after, as a

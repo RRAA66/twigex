@@ -403,8 +403,8 @@ func TestAJoinRollupStopsAtItsLongestText(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n := len([]rune(got[0].Values["c3"])); n == 0 || n > rollupJoinLength {
-		t.Errorf("joined text is %d characters, want 1 to %d", n, rollupJoinLength)
+	if n := len([]rune(got[0].Values["c3"])); n == 0 || n > model.RollupJoinLength {
+		t.Errorf("joined text is %d characters, want 1 to %d", n, model.RollupJoinLength)
 	}
 }
 

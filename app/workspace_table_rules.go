@@ -1052,9 +1052,8 @@ func (a *App) BackfillLinePositionDates() {
 }
 
 // convertSavedAppLines converts the tables a saved app adds lines to, as the
-// first start after the update did for the apps it found, where the user who
-// saved it may convert them by hand. The app is saved whatever happens, so a
-// failure is only logged.
+// user who saved it may convert them by hand. The app is saved whatever
+// happens, so a failure is only logged.
 func (a *App) convertSavedAppLines(ctx context.Context, appID string, user model.User) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), linesConversionTimeout)
 	defer cancel()

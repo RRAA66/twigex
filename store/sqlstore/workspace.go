@@ -9190,7 +9190,7 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 		return err
 	}
 
-	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.Sections); err != nil {
 		return err
 	}
 
@@ -9198,7 +9198,7 @@ func (w *workspaceRepository) CreateApp(ctx context.Context, app *model.Workspac
 }
 
 // Runs in the caller's transaction, so a failure rolls back the app row too.
-func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID, workspaceID string, sections []model.WorkspaceAppSection) error {
+func (w *workspaceRepository) upsertAppSectionsTx(ctx context.Context, tx *sql.Tx, appID string, sections []model.WorkspaceAppSection) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM workspace_app_section_fields WHERE section_id IN (SELECT id FROM workspace_app_sections WHERE app_id = ?)`, appID); err != nil {
 		return err
 	}
@@ -10040,7 +10040,7 @@ func (w *workspaceRepository) UpdateApp(ctx context.Context, app *model.Workspac
 		return err
 	}
 
-	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.WorkspaceID, app.Sections); err != nil {
+	if err := w.upsertAppSectionsTx(ctx, tx, app.ID, app.Sections); err != nil {
 		return err
 	}
 
@@ -10131,7 +10131,7 @@ func (w *workspaceRepository) GetAppSectionRow(ctx context.Context, tableName, r
 	return result, nil
 }
 
-// GetAppSectionRows reads rows by id as GetAppSectionRow does, by id.
+// GetAppSectionRows reads many rows as GetAppSectionRow reads one.
 func (w *workspaceRepository) GetAppSectionRows(ctx context.Context, tableName string, ids []string) (map[string]map[string]interface{}, error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {

@@ -34,6 +34,33 @@ describe("RoleRowRules", () => {
         vi.useRealTimers();
     });
 
+    it("names a table by its shown name, its name, or else its id", async () => {
+        const w = mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [
+                    {
+                        id: "t1",
+                        name: "Clients",
+                        display_name: { String: "Customers", Valid: true },
+                    },
+                    { id: "t2", name: "Orders", display_name: { String: "", Valid: false } },
+                ],
+                modelValue: [
+                    { table_id: "t1", field_name: "", record_id: "r1" },
+                    { table_id: "t2", field_name: "", record_id: "r2" },
+                    { table_id: "gone", field_name: "", record_id: "r3" },
+                ],
+            },
+        });
+
+        await flushPromises();
+
+        const shown = w.findAll("span.font-medium.text-gray-900").map((s) => s.text());
+
+        expect(shown).toEqual(["Customers", "Orders", "gone"]);
+    });
+
     it("shows the records of the latest search when an earlier one answers late", async () => {
         const slow = deferred();
 

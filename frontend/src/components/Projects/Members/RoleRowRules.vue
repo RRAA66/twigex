@@ -155,9 +155,11 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, reactive, ref, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import workspaceService from "@/services/workspaceService";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { rulesByTable, setTableRule } from "@/utils/projects/roleRowRules";
+import { tableDisplayNames } from "@/utils/projects/gridView";
 
 const props = defineProps({
     workspaceId: { type: String, required: true },
@@ -181,16 +183,16 @@ const fieldsByTable = reactive({});
 const names = reactive({});
 const editor = ref(null);
 let searchTimer = null;
-let searchRequest = 0;
+const searchRequest = useLatestRequest();
 
 function update(rules) {
     emit("update:modelValue", rules);
 }
 
-function tableName(tableId) {
-    const table = props.tables.find((candidate) => candidate.id === tableId);
+const tableNames = computed(() => tableDisplayNames(props.tables));
 
-    return table ? table.display_name?.String || table.name : tableId;
+function tableName(tableId) {
+    return tableNames.value[tableId] ?? tableId;
 }
 
 function fieldOf(tableId, fieldName) {
@@ -292,7 +294,7 @@ async function onFieldChange() {
 function searchRecords() {
     clearTimeout(searchTimer);
 
-    const request = ++searchRequest;
+    const { isCurrent } = searchRequest.start();
 
     return new Promise((resolve) => {
         searchTimer = setTimeout(async () => {
@@ -305,7 +307,7 @@ function searchRecords() {
                     limit: 50,
                 });
 
-                if (request === searchRequest) current.results = results;
+                if (isCurrent()) current.results = results;
             }
 
             resolve();
