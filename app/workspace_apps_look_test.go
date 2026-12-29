@@ -166,3 +166,21 @@ func TestAnEditorReachesNoAppTheirRoleHides(t *testing.T) {
 		t.Errorf("deleting an app the role opens: %v, deleted %v", appErr, ws.deleted)
 	}
 }
+
+func TestAnAppNeedsAName(t *testing.T) {
+	for _, name := range []string{"", "   "} {
+		a, ws := lookApp()
+		_, appErr := a.UpdateWorkspaceApp(context.Background(), "app1", "ws1", model.WorkspaceApp{Name: name}, model.User{ID: "u1"})
+		if appErr == nil || appErr.Status != http.StatusBadRequest || appErr.ID != "workspace.app_name_required" || ws.saved != nil {
+			t.Errorf("saving the name %q gave %v, saved %v; want workspace.app_name_required and nothing saved", name, appErr, ws.saved != nil)
+		}
+
+		created := &fakeAppCreateStore{fakeAppExportStore: &fakeAppExportStore{}}
+		a = exportAppTestApp(created.fakeAppExportStore)
+		a.Store.Workspace = created
+		_, appErr = a.CreateWorkspaceApp(context.Background(), "ws1", model.WorkspaceApp{Name: name}, model.User{ID: "u1"})
+		if appErr == nil || appErr.ID != "workspace.app_name_required" || created.created {
+			t.Errorf("creating the name %q gave %v; want workspace.app_name_required and no app", name, appErr)
+		}
+	}
+}

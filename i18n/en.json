@@ -2704,6 +2704,10 @@
     "translation": "App not found"
   },
   {
+    "id": "workspace.app_name_required",
+    "translation": "Give the app a name."
+  },
+  {
     "id": "workspace.app_list_failed",
     "translation": "Failed to load apps"
   },

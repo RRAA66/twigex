@@ -60,7 +60,7 @@ func TestCreateWorkspaceAppRefusesATableTheEditorsRoleHides(t *testing.T) {
 	a.WorkspaceRoles = stubAppRoles{stubAppAccess{hiddenTable: "t-secret"}}
 
 	name := model.WorkspaceAppSectionField{HeaderName: "name", Visible: true}
-	req := model.WorkspaceApp{Sections: []model.WorkspaceAppSection{{Name: "Orders", TableID: "t-secret", WorkspaceID: "ws1", Fields: []model.WorkspaceAppSectionField{name}}}}
+	req := model.WorkspaceApp{Name: "Orders", Sections: []model.WorkspaceAppSection{{Name: "Orders", TableID: "t-secret", WorkspaceID: "ws1", Fields: []model.WorkspaceAppSectionField{name}}}}
 	if _, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", req, model.User{ID: "u1"}); appErr == nil || appErr.Status != http.StatusForbidden {
 		t.Fatalf("want 403, got %v", appErr)
 	}
@@ -346,7 +346,7 @@ func TestCreateWorkspaceAppNeedsTheNameFieldUnlessARuleNamesRows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, ws := namesApp(c.rules, nil)
-			_, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", model.WorkspaceApp{Sections: []model.WorkspaceAppSection{c.section}}, model.User{ID: "u1"})
+			_, appErr := a.CreateWorkspaceApp(context.Background(), "ws1", model.WorkspaceApp{Name: "Orders", Sections: []model.WorkspaceAppSection{c.section}}, model.User{ID: "u1"})
 			if c.refused {
 				if appErr == nil || appErr.ID != "workspace.app_section_name_required" || appErr.Status != http.StatusBadRequest || appErr.Values["Section"] != "Orders" {
 					t.Fatalf("got %v, want workspace.app_section_name_required/400 naming the section", appErr)
@@ -371,7 +371,7 @@ func TestUpdateWorkspaceAppKeepsAnOldSectionWithoutNameButRefusesANewOne(t *test
 	old := nameSection("s-old", other)
 	a, ws := namesApp(nil, &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{old}})
 
-	if _, appErr := a.UpdateWorkspaceApp(context.Background(), "app1", "ws1", model.WorkspaceApp{Sections: []model.WorkspaceAppSection{old}}, model.User{ID: "u1"}); appErr != nil {
+	if _, appErr := a.UpdateWorkspaceApp(context.Background(), "app1", "ws1", model.WorkspaceApp{Name: "Orders", Sections: []model.WorkspaceAppSection{old}}, model.User{ID: "u1"}); appErr != nil {
 		t.Fatalf("an app saved before the rule: %v", appErr)
 	}
 
@@ -379,7 +379,7 @@ func TestUpdateWorkspaceAppKeepsAnOldSectionWithoutNameButRefusesANewOne(t *test
 		t.Error("the old app was not saved")
 	}
 
-	_, appErr := a.UpdateWorkspaceApp(context.Background(), "app1", "ws1", model.WorkspaceApp{Sections: []model.WorkspaceAppSection{old, nameSection("s-new", other)}}, model.User{ID: "u1"})
+	_, appErr := a.UpdateWorkspaceApp(context.Background(), "app1", "ws1", model.WorkspaceApp{Name: "Orders", Sections: []model.WorkspaceAppSection{old, nameSection("s-new", other)}}, model.User{ID: "u1"})
 	if appErr == nil || appErr.ID != "workspace.app_section_name_required" {
 		t.Fatalf("got %v, want the new section refused", appErr)
 	}

@@ -2644,6 +2644,10 @@
     "translation": "Қолданба табылмады"
   },
   {
+    "id": "workspace.app_name_required",
+    "translation": "Қолданбаға атау беріңіз."
+  },
+  {
     "id": "workspace.app_list_failed",
     "translation": "Қолданбаларды жүктеу сәтсіз аяқталды"
   },
