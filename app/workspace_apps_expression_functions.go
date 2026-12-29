@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// The functions here are the ones added after the first set, each mirrored in
-// expressionParser.js and covered by the shared vectors.
-
 // exprExtraFunctions is IFERROR to SUBSTITUTE in BUILTIN_FUNCTIONS in
 // expressionParser.js.
 func exprExtraFunctions() map[string]exprFunction {
