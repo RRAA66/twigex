@@ -236,6 +236,9 @@ const move = async () => {
         );
 
         state.value = data;
+        // The grid locks the document's cells from its rows, and the server's
+        // news of the move skips this tab.
+        useWorkspaceStore().bumpGridReloadToken();
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
         await load();
