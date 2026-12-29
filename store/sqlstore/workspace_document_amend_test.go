@@ -138,7 +138,7 @@ func TestAnAmendedDocumentIsADraftCopyWithItsLinesInOrder(t *testing.T) {
 	}
 }
 
-func TestAnAmendedDocumentIsLockedAsTheRowsItCopies(t *testing.T) {
+func TestAnAmendedDocumentIsAnUnlockedDraft(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 	cleanTables(t, "workspace_document_amendments", "workspace_row_locks")
 	var lineID string
@@ -162,8 +162,8 @@ func TestAnAmendedDocumentIsLockedAsTheRowsItCopies(t *testing.T) {
 	}
 
 	locks, err := w.GetLockedFieldsForRows(ctx, "t-inv", []string{amended.ID})
-	if err != nil || !slices.Equal(locks[amended.ID], []string{"due_date", "number"}) {
-		t.Errorf("copy locks %v, %v; want due_date and number, as the old row's", locks[amended.ID], err)
+	if err != nil || len(locks[amended.ID]) > 0 {
+		t.Errorf("copy locks %v, %v; want none", locks[amended.ID], err)
 	}
 
 	var copiedLine string
@@ -172,8 +172,13 @@ func TestAnAmendedDocumentIsLockedAsTheRowsItCopies(t *testing.T) {
 	}
 
 	lineLocks, err := w.GetLockedFieldsForRows(ctx, "t-items", []string{copiedLine})
-	if err != nil || !slices.Equal(lineLocks[copiedLine], []string{"amount"}) {
-		t.Errorf("copied line locks %v, %v; want amount, as the old line's", lineLocks[copiedLine], err)
+	if err != nil || len(lineLocks[copiedLine]) > 0 {
+		t.Errorf("copied line locks %v, %v; want none", lineLocks[copiedLine], err)
+	}
+
+	old, err := w.GetLockedFieldsForRows(ctx, "t-inv", []string{"p1"})
+	if err != nil || !slices.Equal(old["p1"], []string{"due_date", "number"}) {
+		t.Errorf("old document locks %v, %v; want due_date and number kept", old["p1"], err)
 	}
 }
 
