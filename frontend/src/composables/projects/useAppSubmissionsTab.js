@@ -11,6 +11,7 @@ import { useOfficeStore } from "@/store/office";
 import { useMediaStore } from "@/store/media";
 import { useUserStore } from "@/store/user";
 import { extractErrorMessage } from "@/utils/errors";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import { getFileExtension, getFileName, isViewable } from "@/utils/projects/files";
 import { toNumber } from "@/utils/projects/formulas";
 import { columnTotal } from "@/utils/projects/appSectionSync";
@@ -32,8 +33,8 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     const expandedSession = ref(null);
     const sessionDetail = ref(null);
     const sessionDetailLoading = ref(false);
-    let sessionsRequest = 0;
-    let detailRequest = 0;
+    const sessionsRequest = useLatestRequest();
+    const detailRequest = useLatestRequest();
 
     const sessionPage = computed(() => Math.floor(sessionOffset.value / sessionLimit.value) + 1);
 
@@ -72,7 +73,7 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     async function loadSessions() {
         if (!appId.value || !workspaceId.value) return;
 
-        const current = ++sessionsRequest;
+        const current = sessionsRequest.start();
 
         sessionsLoading.value = true;
         try {
@@ -84,14 +85,14 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
 
             const res = await appService.getAppSessions(workspaceId.value, appId.value, params);
 
-            if (current !== sessionsRequest) return;
+            if (!current.isCurrent()) return;
 
             sessions.value = res?.data?.sessions || [];
             sessionsTotal.value = res?.data?.total || 0;
         } catch (err) {
-            if (current === sessionsRequest) alertStore.showError(extractErrorMessage(err));
+            if (current.isCurrent()) alertStore.showError(extractErrorMessage(err));
         } finally {
-            if (current === sessionsRequest) sessionsLoading.value = false;
+            if (current.isCurrent()) sessionsLoading.value = false;
         }
     }
 
@@ -101,7 +102,7 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
     }
 
     async function toggleSessionDetail(sessionId) {
-        const current = ++detailRequest;
+        const current = detailRequest.start();
 
         if (expandedSession.value === sessionId) {
             expandedSession.value = null;
@@ -121,11 +122,11 @@ export function useAppSubmissionsTab(workspaceId, appId, currentApp) {
                 sessionId,
             );
 
-            if (current === detailRequest) sessionDetail.value = res?.data || null;
+            if (current.isCurrent()) sessionDetail.value = res?.data || null;
         } catch (err) {
-            if (current === detailRequest) alertStore.showError(extractErrorMessage(err));
+            if (current.isCurrent()) alertStore.showError(extractErrorMessage(err));
         } finally {
-            if (current === detailRequest) sessionDetailLoading.value = false;
+            if (current.isCurrent()) sessionDetailLoading.value = false;
         }
     }
 
