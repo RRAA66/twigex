@@ -2113,7 +2113,7 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 		return nil, appErr
 	}
 
-	if !a.canReadTable(ctx, user, workspaceID, tableID) || !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) || !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionUpdateTask, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
