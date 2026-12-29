@@ -1530,6 +1530,80 @@ func TestAMembersRollupsOverLinesFollowAReassignedOrderLive(t *testing.T) {
 	}
 }
 
+// statusRoles shows the clerk only the orders in one status.
+type statusRoles struct{ orders, status string }
+
+func (r statusRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	if !slices.ContainsFunc(in.Roles, func(role model.ProjectWorkspaceRole) bool { return role.Name == "clerk" }) {
+		return openAccess{}
+	}
+
+	return statusAccess{roles: r}
+}
+
+type statusAccess struct {
+	openAccess
+	roles statusRoles
+}
+
+func (s statusAccess) RowScopes(tableID string) []model.RowScope {
+	if tableID != s.roles.orders {
+		return nil
+	}
+
+	return []model.RowScope{{Conditions: []model.RowCondition{{Field: "status", RecordIDs: []string{s.roles.status}}}}}
+}
+
+// A member whose role shows the orders in one status sees an order come and
+// go as its status changes, and a customer's rollups count only those orders,
+// so both must follow the change without a reload.
+func TestAMembersRowsAndRollupsFollowAFieldTheirRowRuleReadsLive(t *testing.T) {
+	s := newRealtimeScene(t, 2, 0, false)
+
+	var shown, other string
+	statuses := linkedStatusTable(t, s.db, s.orders)
+	if err := s.db.QueryRow("SELECT id FROM `" + statuses + "` ORDER BY name LIMIT 1").Scan(&shown); err != nil {
+		t.Fatalf("status: %v", err)
+	}
+
+	if err := s.db.QueryRow("SELECT id FROM `" + statuses + "` ORDER BY name LIMIT 1 OFFSET 1").Scan(&other); err != nil {
+		t.Fatalf("other status: %v", err)
+	}
+
+	s.a.WorkspaceRoles = statusRoles{orders: s.orders, status: shown}
+	member := s.onlineClerk("member")
+
+	customers := s.table("Customers")
+	customer := s.field(s.orders, "link", customers, "Customer", nil)
+	back := s.linkBack(customers, s.orders)
+	count := s.field(customers, "calculations", "", "Orders", rollupOver(s.orders, back, "", "COUNT"))
+	s.shown[customers] = []string{"name", count}
+
+	buyer := s.task(customers, "Customer 1")
+	for _, order := range s.orderIDs {
+		if _, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.orders, order, customer, []string{buyer}, nil, s.boss, false); appErr != nil {
+			t.Fatalf("link %s to its customer: %v", order, appErr)
+		}
+
+		s.set(s.boss, s.orders, order, "status", other)
+	}
+
+	s.set(s.boss, s.orders, s.orderIDs[0], "status", shown)
+	held := map[string]grid{customers: s.load(member, customers), s.orders: s.load(member, s.orders)}
+	s.heard(member)
+
+	for _, step := range []struct{ name, order, status string }{
+		{"another order comes into the member's status", s.orderIDs[1], shown},
+		{"the member's first order leaves it", s.orderIDs[0], other},
+	} {
+		s.set(s.boss, s.orders, step.order, "status", step.status)
+		s.apply(member, held, s.heard(member))
+		for tableID, rows := range held {
+			s.compare(step.name, member, tableID, rows, s.load(member, tableID))
+		}
+	}
+}
+
 // onlineClerk is another connected user with the clerk role.
 func (s *realtimeScene) onlineClerk(name string) model.User {
 	s.t.Helper()
