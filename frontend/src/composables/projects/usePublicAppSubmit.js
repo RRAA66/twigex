@@ -131,6 +131,30 @@ export function usePublicAppSubmit(sections) {
         return !isEmpty(val) && safeHref(val) === null;
     }
 
+    const hiddenBefore = new WeakMap();
+
+    // A field is cleared when its rule hides it, so its answer does not come
+    // back when it shows again. Only a field just hidden is: what the page
+    // works out keeps being written to hidden fields, which would never settle.
+    function clearNewlyHidden(section) {
+        const start = makeEmptyRow(section);
+
+        for (const row of formData[section.id] || []) {
+            const before = hiddenBefore.get(row) || new Set();
+            const hidden = new Set(
+                (section.fields || [])
+                    .filter((f) => !isFieldVisible(f, row, section.fields))
+                    .map((f) => f.header_name),
+            );
+
+            for (const name of hidden) {
+                if (!before.has(name)) row[name] = start[name];
+            }
+
+            hiddenBefore.set(row, hidden);
+        }
+    }
+
     function clearFilledErrors() {
         for (const key of Object.keys(fieldErrors)) {
             const [sectionId, rowIdx, name] = key.split(".");
@@ -285,6 +309,7 @@ export function usePublicAppSubmit(sections) {
                     continue;
                 }
 
+                clearNewlyHidden(section);
                 recomputeSectionCalcFields(formData, section.id, section);
             }
 
