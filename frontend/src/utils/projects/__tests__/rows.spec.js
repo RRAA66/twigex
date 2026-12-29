@@ -69,6 +69,13 @@ describe("normalizeTaskRow", () => {
         { name: "status", header_type: "VARCHAR" },
     ];
 
+    it("keeps the state of the closed document a row is or belongs to", () => {
+        expect(normalizeTaskRow({ id: "t1", document_state: "submitted" }, headers)).toMatchObject({
+            document_state: "submitted",
+        });
+        expect(normalizeTaskRow({ id: "t2" }, headers)).not.toHaveProperty("document_state");
+    });
+
     it("shapes a row the way the grid holds it", () => {
         const row = normalizeTaskRow(
             { id: " t1 ", name: "Task", done: "1", parent_task_id: "p1" },
