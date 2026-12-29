@@ -15,6 +15,7 @@ import {
     isComputedCalculations,
     resolveFieldRef,
     roundDecimals,
+    stripQuotes,
 } from "../formulas";
 import { POPULAR_FORMULAS } from "@/constants/formulasCatalog.js";
 
@@ -960,5 +961,18 @@ describe("the four added Simple functions", () => {
 
         expect(columnTotal(moved, rows)).toBe("");
         expect(columnTotal(counted, rows)).toBe(7);
+    });
+});
+
+describe("stripQuotes", () => {
+    it("drops one pair of matching outer quotes and leaves anything else as it is", () => {
+        expect(stripQuotes('"a b"')).toBe("a b");
+        expect(stripQuotes("'x'")).toBe("x");
+        expect(stripQuotes('""')).toBe("");
+        expect(stripQuotes("\"a'")).toBe("\"a'");
+        expect(stripQuotes('"')).toBe('"');
+        expect(stripQuotes("plain")).toBe("plain");
+        expect(stripQuotes(5)).toBe(5);
+        expect(stripQuotes(null)).toBe(null);
     });
 });

@@ -195,6 +195,7 @@ import { LockClosedIcon } from "@heroicons/vue/24/outline";
 import { LinkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useFormBuilder } from "@/composables/projects/useFormBuilder";
+import { useLeaveGuard } from "@/composables/projects/useLeaveGuard";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
@@ -228,6 +229,8 @@ const {
     pickImage,
     removeImage,
 } = useFormBuilder();
+
+const { answerLeave, confirmLeave, warnBeforeUnload } = useLeaveGuard(isDirty);
 
 // A new form has no submissions to list yet.
 const tabs = computed(() =>
@@ -286,7 +289,6 @@ const viewerToken = ref("");
 const dialogMode = ref(null);
 const activeTab = ref("build");
 const shareOpen = ref(false);
-const answerLeave = ref(null);
 
 // An incomplete condition is flagged on the build tab, so that is shown.
 function conditionsReady() {
@@ -315,22 +317,6 @@ watch(
         activeTab.value = "build";
     },
 );
-function confirmLeave() {
-    if (!isDirty.value) return true;
-
-    return new Promise((resolve) => {
-        answerLeave.value = (leave) => {
-            answerLeave.value = null;
-            resolve(leave);
-        };
-    });
-}
-
-function warnBeforeUnload(event) {
-    if (!isDirty.value) return;
-    event.preventDefault();
-    event.returnValue = "";
-}
 
 onBeforeRouteLeave(confirmLeave);
 
