@@ -163,7 +163,7 @@ const resolveArg = (argSpec, row) => {
 
 // A select cell holds its option; an Advanced formula reads the option's name,
 // as the server and the app page do.
-export const optionName = (v) =>
+const optionName = (v) =>
     v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && "name" in v
         ? v.name
         : v;
