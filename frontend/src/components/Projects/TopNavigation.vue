@@ -597,7 +597,7 @@ const rolesStore = useWorkspaceRolesStore();
 const canCreateTask = computed(
     () =>
         ["grid-view", "kanban-view", "calendar-view", "gantt-view"].includes(route.name) &&
-        rolesStore.hasPermissionToCreateTask,
+        rolesStore.canRowAction(route.params.tid, "create_task"),
 );
 const canManageViews = computed(
     () =>

@@ -23,7 +23,6 @@ export const useWorkspaceRolesStore = defineStore("workspaceRoles", {
         roleNames: (state) => (state.user?.role ?? "").split(" ").filter(Boolean),
         isWorkspaceAdmin: (state) => state.roleNames.includes("admin"),
 
-        hasPermissionToCreateTask: (state) => state.hasPermission("create_task"),
         hasPermissionToCreateRoles: (state) => state.hasPermission("create_roles"),
         hasPermissionToUpdateRoles: (state) => state.hasPermission("update_roles"),
         hasPermissionToDeleteRoles: (state) => state.hasPermission("delete_roles"),
