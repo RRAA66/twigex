@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <div v-if="loaded" class="w-full h-[93vh] flex flex-col bg-white">
         <div class="flex-grow overflow-y-auto">
             <div class="flex w-full overflow-y-auto justify-center">
-                <div class="w-1/2 py-4">
+                <div class="w-full max-w-5xl px-4 py-4">
                     <!-- Name & Description -->
                     <div>
                         <label
@@ -225,7 +225,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <th
                                             v-for="action in shownTableActions"
                                             :key="action.value"
-                                            class="px-3 py-2 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider"
+                                            class="px-1.5 py-2 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider"
                                         >
                                             {{ action.label }}
                                         </th>
@@ -238,7 +238,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <td
                                             v-for="action in shownTableActions"
                                             :key="action.value"
-                                            class="px-3 py-1.5 text-center"
+                                            class="px-1.5 py-1.5 text-center"
                                         >
                                             <input
                                                 type="checkbox"
@@ -318,7 +318,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <td
                                             v-for="action in shownTableActions"
                                             :key="action.value"
-                                            class="px-3 py-2 text-center"
+                                            class="px-1.5 py-2 text-center"
                                         >
                                             <input
                                                 type="checkbox"
