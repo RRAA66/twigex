@@ -51,11 +51,12 @@ SPDX-License-Identifier: AGPL-3.0-only
             </slot>
             <ComboboxInput
                 :id="id"
+                ref="input"
                 v-bind="$attrs"
                 class="min-w-[6rem] flex-1 border-0 bg-transparent px-1 py-0.5 text-sm text-gray-900 placeholder:text-gray-400 focus:ring-0"
                 :display-value="(item) => (multiple ? '' : item?.name || '')"
                 :placeholder="chips.length ? '' : placeholder"
-                @change="search = $event.target.value"
+                @change="onType($event.target.value)"
                 @click="open || openList()"
             />
             <button
@@ -150,7 +151,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import {
     Combobox,
     ComboboxButton,
@@ -188,6 +189,7 @@ const props = defineProps({
 const emit = defineEmits(["update:modelValue"]);
 
 const anchor = ref(null);
+const input = ref(null);
 const button = ref(null);
 const { floating, floatingStyles } = useAnchoredPopup({ matchWidth: true, anchor });
 
@@ -246,7 +248,19 @@ function openList() {
     button.value?.$el.click();
 }
 
+// Picking, clearing or closing puts the picked name, or nothing, back in the
+// box, so a list still filtered by the earlier search would hide the others.
 function loadFirstPage() {
+    const shown = input.value?.$el?.value ?? "";
+
+    if (search.value && shown !== search.value) {
+        clearTimeout(searchTimer);
+        search.value = "";
+        fetchPage(1);
+
+        return;
+    }
+
     if (page.value === 0 && !loading.value) fetchPage(1);
 }
 
@@ -257,10 +271,11 @@ function remove(item) {
     );
 }
 
-watch(search, () => {
+function onType(text) {
+    search.value = text;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => fetchPage(1), SEARCH_DELAY_MS);
-});
+}
 
 onBeforeUnmount(() => clearTimeout(searchTimer));
 </script>
