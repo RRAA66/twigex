@@ -242,7 +242,7 @@ func (a *App) dispatchAutomationEvent(ctx context.Context, event *model.Automati
 				Type: auto.Actions[0].Type, Status: model.AutomationRunSkipped, Error: skip.reason, TableID: auto.ScopeID, Reasons: reasonsOf(err),
 			}}
 			runs = append(runs, run)
-			a.alertAutomation(ctx, auto, model.AutomationAlertSkipped, skip.reason)
+			a.alertAutomation(auto, model.AutomationAlertSkipped, skip.reason)
 			continue
 		}
 
@@ -453,7 +453,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 
 	a.saveAutomationRun(ctx, run)
 	if auto != nil && skippedUnseen(run) {
-		a.alertAutomation(ctx, auto, model.AutomationAlertSkipped, run.Error)
+		a.alertAutomation(auto, model.AutomationAlertSkipped, run.Error)
 	}
 
 	if auto == nil || (run.Status != model.AutomationRunDone && run.Status != model.AutomationRunFailed) {
@@ -472,7 +472,7 @@ func (a *App) executeAutomationRun(ctx context.Context, run *model.AutomationRun
 	}
 
 	if run.Status == model.AutomationRunFailed {
-		a.alertAutomation(ctx, auto, model.AutomationAlertFailed, runReason(err))
+		a.alertAutomation(auto, model.AutomationAlertFailed, runReason(err))
 	}
 }
 
