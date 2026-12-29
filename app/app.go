@@ -122,6 +122,7 @@ func NewApp() *App {
 	}
 
 	a.Store.Workspace.SetDocumentRules(documentRules{a})
+	a.Store.Workspace.SetAutomationsOn(*a.ConfigStore.Config.FeatureFlags.Automations)
 
 	engine := newEngineAdapter(a.Store.Collimato, a.decryptConnectionPassword, engineConnector)
 	engine.twigexData = appTwigexData{app: a}
