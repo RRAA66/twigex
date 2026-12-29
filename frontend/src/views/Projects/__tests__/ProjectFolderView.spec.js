@@ -8,6 +8,8 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import ProjectFolderView from "@/views/Projects/ProjectFolderView.vue";
 import appService from "@/services/appService";
 import { useSettingsStore } from "@/store/settings";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
+import { useWorkspaceStore } from "@/store/workspaces";
 
 vi.mock("@/services/appService", () => ({ default: { getWorkspaceApps: vi.fn() } }));
 vi.mock("@/services/workspaceService", () => ({
@@ -117,5 +119,53 @@ describe("ProjectFolderView", () => {
 
         expect(w.text()).toContain("Orders");
         expect(w.text()).not.toContain("Invoices");
+    });
+});
+
+describe("ProjectFolderView table menu", () => {
+    async function canAutomate(automationsOn) {
+        const pinia = createPinia();
+
+        setActivePinia(pinia);
+        useSettingsStore().setConfig({ FeatureFlags: { Automations: automationsOn } });
+        useWorkspaceRolesStore().setUser({
+            permissions: ["update_workspace_table", "manage_automations"],
+        });
+        useWorkspaceStore().setWorkspaces([
+            { id: "w1", name: "Shop", children: [{ id: "t1", name: "Tickets" }] },
+        ]);
+
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [
+                {
+                    path: "/p/:id/project-folder/:fid?",
+                    name: "project-folder",
+                    component: ProjectFolderView,
+                },
+            ],
+        });
+
+        await router.push("/p/w1/project-folder");
+
+        const w = mount(ProjectFolderView, {
+            global: { plugins: [pinia, router], stubs: { ItemActionsMenu: true } },
+        });
+
+        await flushPromises();
+
+        const menu = w.findComponent({ name: "ItemActionsMenu" });
+
+        expect(menu.exists()).toBe(true);
+
+        return menu.props("canAutomate");
+    }
+
+    it("offers a table's automations with the Automations flag on", async () => {
+        expect(await canAutomate(true)).toBe(true);
+    });
+
+    it("hides a table's automations with the Automations flag off", async () => {
+        expect(await canAutomate(false)).toBe(false);
     });
 });

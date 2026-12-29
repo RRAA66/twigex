@@ -519,7 +519,11 @@ const workspaceRoles = ref([]);
 const roleRows = computed(() =>
     workspaceRoles.value.map((role) => ({
         ...role,
-        permissions: shownRolePermissions(role.permissions, settingsStore.isAppBuilderAvailable),
+        permissions: shownRolePermissions(
+            role.permissions,
+            settingsStore.isAppBuilderAvailable,
+            settingsStore.isAutomationsAvailable,
+        ),
         label: roleLabel(role, "projects"),
         about: roleDescription(role, "projects"),
     })),
