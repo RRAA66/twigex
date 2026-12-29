@@ -47,6 +47,9 @@ export const useSettingsStore = defineStore("settings", {
                 state.config?.EnterpriseModule === true
             );
         },
+        isAutomationsAvailable() {
+            return this.isFeatureEnabled("Automations");
+        },
         canUseAgents(state) {
             return state.config?.AgentAccess?.can_use === true;
         },
