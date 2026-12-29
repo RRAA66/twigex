@@ -3226,7 +3226,20 @@ func (a *App) GetTaskPageNumber(ctx context.Context, workspaceID, tableID, taskI
 	}
 
 	sortSQL := a.gridOrder(ctx, tableID, filters.Sort, columnSet(colTypes), calculatedSet(headers), linkedSort, sortOrders(headers))
-	position, err := a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, a.rowScope(user, workspaceID, tableID), filter, sortSQL)
+	access := a.rowScope(user, workspaceID, tableID)
+
+	q := &gridQuery{tableName: tableName, headers: headers, access: access, filter: filter, sort: filters.Sort}
+	roots, _, sortedHere, err := a.rootsSortedHere(a.withRollupViewer(ctx, user, workspaceID), tableID, q, sortSQL)
+
+	position := 0
+	switch {
+	case err != nil:
+	case sortedHere:
+		position = a.branchPlace(roots, tableName, taskID)
+	default:
+		position, err = a.Store.Workspace.GetBranchPosition(ctx, tableName, taskID, access, filter, sortSQL)
+	}
+
 	if err != nil || position <= 0 {
 		return 1, nil
 	}
@@ -3972,23 +3985,10 @@ var maxRowsSortedHere = 5000
 // for each of their rows and sorts them here. It reports false, and reads
 // nothing, when no sorted column needs it or there are too many rows.
 func (a *App) pageSortedHere(ctx context.Context, tableID string, q *gridQuery, sortSQL string, limit, offset int) ([]map[string]any, int, bool, error) {
-	known := headerSet(q.headers)
-	if !slices.ContainsFunc(q.sort, func(s model.SortParam) bool { return known(s.Field) && heldBackSort(q.headers, s.Field) }) {
-		return nil, 0, false, nil
-	}
-
-	count, err := a.Store.Workspace.CountBranches(ctx, q.tableName, q.access, q.filter)
-	if err != nil || count > maxRowsSortedHere {
+	roots, count, sortedHere, err := a.rootsSortedHere(ctx, tableID, q, sortSQL)
+	if err != nil || !sortedHere {
 		return nil, 0, false, err
 	}
-
-	roots, err := a.Store.Workspace.GetBranchRoots(ctx, q.tableName, q.access, q.filter, sortSQL, maxRowsSortedHere)
-	if err != nil {
-		return nil, 0, false, err
-	}
-
-	a.withCalculatedValues(ctx, tableID, q.headers, roots)
-	slices.SortStableFunc(roots, func(x, y map[string]any) int { return compareSortedRows(x, y, q.sort, known) })
 
 	var ids []string
 	for _, row := range roots[min(offset, len(roots)):min(offset+limit, len(roots))] {
@@ -4026,6 +4026,59 @@ func (a *App) pageSortedHere(ctx context.Context, tableID string, q *gridQuery, 
 	})
 
 	return page, count, true, nil
+}
+
+// rootsSortedHere reads every branch root of a grid in the order
+// pageSortedHere shows them, and how many there are. It reports false, and
+// reads nothing, when no sorted column needs it or there are too many rows.
+func (a *App) rootsSortedHere(ctx context.Context, tableID string, q *gridQuery, sortSQL string) ([]map[string]any, int, bool, error) {
+	known := headerSet(q.headers)
+	if !slices.ContainsFunc(q.sort, func(s model.SortParam) bool { return known(s.Field) && heldBackSort(q.headers, s.Field) }) {
+		return nil, 0, false, nil
+	}
+
+	count, err := a.Store.Workspace.CountBranches(ctx, q.tableName, q.access, q.filter)
+	if err != nil || count > maxRowsSortedHere {
+		return nil, 0, false, err
+	}
+
+	roots, err := a.Store.Workspace.GetBranchRoots(ctx, q.tableName, q.access, q.filter, sortSQL, maxRowsSortedHere)
+	if err != nil {
+		return nil, 0, false, err
+	}
+
+	a.withCalculatedValues(ctx, tableID, q.headers, roots)
+	slices.SortStableFunc(roots, func(x, y map[string]any) int { return compareSortedRows(x, y, q.sort, known) })
+
+	return roots, count, true, nil
+}
+
+// branchPlace is the 1-based place among sorted roots of the branch that
+// holds taskID, the root itself or the nearest of its parents that is one,
+// or 0 when none is.
+func (a *App) branchPlace(roots []map[string]any, tableName, taskID string) int {
+	place := make(map[string]int, len(roots))
+	for i, row := range roots {
+		place[fmt.Sprint(row["id"])] = i + 1
+	}
+
+	seen := map[string]bool{}
+	for id := taskID; id != "" && !seen[id]; {
+		if p, ok := place[id]; ok {
+			return p
+		}
+
+		seen[id] = true
+
+		parent, err := a.Store.Workspace.GetTaskParentID(tableName, id)
+		if err != nil {
+			return 0
+		}
+
+		id = parent
+	}
+
+	return 0
 }
 
 // heldBackSort is whether withRollupSQL left a sorted field without the SQL
