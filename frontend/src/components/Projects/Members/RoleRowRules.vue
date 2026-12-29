@@ -110,6 +110,18 @@ SPDX-License-Identifier: AGPL-3.0-only
                         />
                         <span class="truncate text-gray-900">{{ record.name || record.id }}</span>
                     </label>
+                    <div v-if="editor.hasMore" class="px-3 py-1">
+                        <BaseButton
+                            type="button"
+                            size="small"
+                            variant="secondary"
+                            class="w-full"
+                            :is-loading="editor.loadingMore"
+                            @click="loadMoreRecords"
+                        >
+                            {{ t("projects.kanban_view.load_more") }}
+                        </BaseButton>
+                    </div>
                 </div>
             </template>
 
@@ -157,6 +169,7 @@ import { t } from "@/i18n/index.js";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import BaseButton from "@/components/BaseButton.vue";
 import { rulesByTable, setTableRule } from "@/utils/projects/roleRowRules";
 
 const props = defineProps({
@@ -175,6 +188,7 @@ const OWN_RECORDS = "__own_records__";
 
 // The most ids rows-lite takes in one request.
 const MAX_IDS_PER_REQUEST = 200;
+const PAGE_SIZE = 50;
 
 const groups = computed(() => rulesByTable(props.modelValue));
 const fieldsByTable = reactive({});
@@ -270,6 +284,8 @@ async function openEditor(tableId) {
         selected: existing ? [...existing.recordIds] : [],
         search: "",
         results: [],
+        hasMore: false,
+        loadingMore: false,
     };
 
     await loadFields(tableId);
@@ -280,6 +296,7 @@ async function onTableChange() {
     editor.value.field = OWN_RECORDS;
     editor.value.selected = [];
     editor.value.results = [];
+    editor.value.hasMore = false;
     await loadFields(editor.value.tableId);
     await searchRecords();
 }
@@ -300,17 +317,48 @@ function searchRecords() {
             const field = current && fieldOf(current.tableId, current.field);
 
             if (field) {
-                const results = await loadRecords(field.linked_table_id, {
-                    q: current.search,
-                    limit: 50,
-                });
+                const page = await loadPage(current, field, 0);
 
-                if (request === searchRequest) current.results = results;
+                if (request === searchRequest) {
+                    current.results = page.records;
+                    current.hasMore = page.hasMore;
+                }
             }
 
             resolve();
         }, 250);
     });
+}
+
+// One record past the page tells whether a further page exists.
+async function loadPage(current, field, offset) {
+    const records = await loadRecords(field.linked_table_id, {
+        q: current.search,
+        limit: PAGE_SIZE + 1,
+        offset,
+    });
+
+    return { records: records.slice(0, PAGE_SIZE), hasMore: records.length > PAGE_SIZE };
+}
+
+async function loadMoreRecords() {
+    const current = editor.value;
+    const field = fieldOf(current.tableId, current.field);
+    const request = searchRequest;
+
+    if (!field || current.loadingMore) return;
+
+    current.loadingMore = true;
+
+    const page = await loadPage(current, field, current.results.length);
+
+    current.loadingMore = false;
+    if (request !== searchRequest || editor.value !== current) return;
+
+    const shown = new Set(current.results.map((record) => record.id));
+
+    current.results.push(...page.records.filter((record) => !shown.has(record.id)));
+    current.hasMore = page.hasMore;
 }
 
 function toggleRecord(id) {
