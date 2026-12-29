@@ -536,7 +536,7 @@ func aggregateRollup(op string, values []any, numeric bool) (string, bool) {
 		slices.SortStableFunc(filled, func(x, y string) int { return strings.Compare(strings.ToLower(x), strings.ToLower(y)) })
 		joined := []rune(strings.Join(filled, ", "))
 
-		return string(joined[:min(len(joined), rollupJoinLength)]), true
+		return string(joined[:min(len(joined), model.RollupJoinLength)]), true
 	}
 
 	if !numeric {
@@ -597,10 +597,6 @@ func castNumber(text string) float64 {
 	return n
 }
 
-// rollupJoinLength is the most characters a JOIN rollup shows, as the store
-// cuts it.
-const rollupJoinLength = 1000
-
 // maxRollupPushes is how many rows of one table a change sends again for
 // their rollups; a change that reaches more, such as a customer's name read
 // by every invoice, has the table's viewers read its rows again instead.
@@ -625,7 +621,7 @@ func (a *App) rollupParentsOf(ctx context.Context, tableID string, rowIDs []stri
 
 // storedRows reads rows of a table as the database holds them, which is what
 // another table's rollups and lookups of them read.
-func (a *App) storedRows(ctx context.Context, tableID string, rowIDs []string) map[string]map[string]any {
+func (a *App) storedRows(tableID string, rowIDs []string) map[string]map[string]any {
 	if a.Server.NotificationHub == nil || len(rowIDs) == 0 {
 		return nil
 	}
@@ -661,7 +657,7 @@ func (a *App) rollupParentsOfChanged(ctx context.Context, tableID string, before
 
 	ids := slices.Collect(maps.Keys(before))
 	var changed []string
-	for id, now := range a.storedRows(ctx, tableID, ids) {
+	for id, now := range a.storedRows(tableID, ids) {
 		for field, value := range now {
 			if !slices.Contains(changed, field) && !reflect.DeepEqual(before[id][field], value) {
 				changed = append(changed, field)
