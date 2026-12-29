@@ -318,11 +318,15 @@ export function calculatedAnswer(field, values, fields = []) {
             return [name, value];
         }),
     );
-    const result = calculateRowValueForRow(
-        { header_usage: "calculations", formula: field.formula },
-        row,
-        fields,
-    );
+    // A lookup or rollup reads other rows, so only the row's stored value has it.
+    const result =
+        field.formula?.type === "rollup"
+            ? (row[field.header_name] ?? "")
+            : calculateRowValueForRow(
+                  { header_usage: "calculations", formula: field.formula },
+                  row,
+                  fields,
+              );
 
     if (result === "") return "";
 
