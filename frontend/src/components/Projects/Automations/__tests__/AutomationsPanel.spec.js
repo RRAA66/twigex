@@ -6,6 +6,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { createRouter, createMemoryHistory } from "vue-router";
 import AutomationsPanel from "@/components/Projects/Automations/AutomationsPanel.vue";
+import workspaceService from "@/services/workspaceService";
 
 globalThis.ResizeObserver = class {
     observe() {}
@@ -27,7 +28,7 @@ vi.mock("@/services/automationService", () => ({
 }));
 
 vi.mock("@/services/workspaceService", () => ({
-    default: { getWorkspaceTables: () => Promise.resolve({ data: [] }) },
+    default: { getWorkspaceTables: vi.fn(() => Promise.resolve({ data: [] })) },
 }));
 
 // The panel is drawn by a route, as in the workspace settings, so its
@@ -119,6 +120,23 @@ describe("AutomationsPanel", () => {
             "a1",
         );
         reloaded.unmount();
+    });
+
+    it("reopens a new automation on reload with the first table picked", async () => {
+        workspaceService.getWorkspaceTables.mockResolvedValueOnce({
+            data: [{ id: "t1", name: "Tickets" }],
+        });
+        const router = makeRouter();
+
+        await router.push("/?automation=new");
+        const wrapper = mountPanel(router);
+
+        await flushPromises();
+
+        expect(
+            wrapper.findComponent({ name: "AutomationBuilder" }).props("automation"),
+        ).toMatchObject({ scope_id: "t1", state: "draft" });
+        wrapper.unmount();
     });
 
     it("asks before the back link drops unsaved changes", async () => {

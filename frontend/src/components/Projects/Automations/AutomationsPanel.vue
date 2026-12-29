@@ -383,7 +383,6 @@ onBeforeRouteUpdate((to, from) => {
 onMounted(async () => {
     window.addEventListener("beforeunload", warnBeforeUnload);
     load();
-    openFromAddress(route.query.automation);
 
     try {
         const res = await workspaceService.getWorkspaceTables(props.workspaceId, "nav");
@@ -392,6 +391,9 @@ onMounted(async () => {
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     }
+
+    // A new automation starts on the first table, so the tables come first.
+    openFromAddress(route.query.automation);
 });
 
 onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload));
