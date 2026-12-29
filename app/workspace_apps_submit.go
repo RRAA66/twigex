@@ -349,6 +349,10 @@ func (a *App) checkAppSubmission(ctx context.Context, user model.User, app *mode
 				return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
 			}
 
+			if appErr := a.requirePickable(ctx, user, section.WorkspaceID, section.TableID, col, linkedTableID, ids); appErr != nil {
+				return nil, appErr
+			}
+
 			allowed := limits[linkedTableID]
 			if len(allowed) == 0 {
 				continue

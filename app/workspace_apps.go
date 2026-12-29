@@ -1151,11 +1151,13 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	// access, and only that section's fetch-from columns are added to the items.
 	workspaceID := ""
 	var extraCols []string
+	var picks []pickField
 	sections, _ := a.sectionsForUser(ctx, user, app, app.Sections)
 	for _, s := range sections {
 		for _, f := range s.Fields {
 			if f.Visible && (f.LinkedID == linkedTableID || f.ParentTableID == linkedTableID) {
 				workspaceID = s.WorkspaceID
+				picks = append(picks, pickField{s.TableID, f.HeaderName})
 				hidden := a.hiddenFieldsFor(*user, s.WorkspaceID, linkedTableID)
 				extraCols = append(extraCols, fetchFromColsForLinkedField(s, f.HeaderName, hidden)...)
 			}
@@ -1185,7 +1187,7 @@ func (a *App) GetPublicAppLinkedItems(ctx context.Context, token, linkedTableID 
 	extraCols = a.validTableColumns(tableName, extraCols)
 	var scope model.SQLFilter
 	if !singleSelect {
-		scope = a.rowScope(*user, workspaceID, linkedTableID)
+		scope = a.pickScope(*user, workspaceID, linkedTableID, picks)
 	}
 
 	items, total, err := a.Store.Workspace.GetAppLinkedTableRows(ctx, tableName, singleSelect, search, page, limit, extraCols, scope)
