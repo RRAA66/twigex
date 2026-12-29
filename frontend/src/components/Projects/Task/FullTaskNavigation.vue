@@ -828,6 +828,7 @@ import UserAvatarWithText from "@/components/UserAvatarWithText.vue";
 import { useUserStore } from "@/store/user";
 import MasterLinkDialog from "@/components/Projects/Dialogs/MasterLinkDialog.vue";
 import { fileTypeOf } from "@/utils/projects/files";
+import { readOnlyReason } from "@/utils/projects/gridView";
 import { useTaskFiles } from "@/composables/projects/useTaskFiles";
 import { useTaskSubtasks } from "@/composables/projects/useTaskSubtasks";
 import {
@@ -956,11 +957,11 @@ function explainBlockedValue(header, index, event) {
         return;
     }
 
-    const reason = header.read_only
-        ? "projects.grid_view.read_only_field"
-        : "projects.grid_view.locked_field_message";
+    const [reason, values] = header.read_only
+        ? readOnlyReason(header, setFullViewHeaders.value)
+        : ["projects.grid_view.locked_field_message", {}];
 
-    lockWarningRef.value?.show(event.target, t.value(reason));
+    lockWarningRef.value?.show(event.target, t.value(reason, values));
 }
 
 function stopBlockedValue(header, index, event) {

@@ -25,6 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :can-edit-fields="canEditFields"
                 :can-manage-fields="canManageFields"
                 :read-only-fields="readOnlyFields"
+                :served-headers="servedHeaders"
                 :view-id="selectedView?.id ?? null"
                 @reorder="onHeaderDrop"
                 @resize-start="startResize"
@@ -1214,6 +1215,7 @@ import {
     parseViewSort,
     pickView,
     readOnlyFieldNames,
+    readOnlyReason,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -1586,6 +1588,7 @@ const canEditRow = computed(() => {
 });
 // Fields the user's role may see but not change, as the page's rows name them.
 const readOnlyFields = ref(new Set());
+const servedHeaders = ref([]);
 const isReadOnlyHeader = (header) => !!header?.read_only || readOnlyFields.value.has(header?.name);
 const canEditCell = (header) => canEditRow.value && !isReadOnlyHeader(header);
 // A locked row's field shows its lock before the value, so a kept date shows no second one.
@@ -2201,10 +2204,10 @@ const editCellFromMenu = (colIndex, item, element, control) => {
 // A click on a field the user may only read says so where it was made.
 const explainReadOnly = (header, event) => {
     if (isReadOnlyHeader(header) && event?.currentTarget instanceof Element) {
-        lockWarningRef.value?.show(
-            event.currentTarget,
-            t.value("projects.grid_view.read_only_field"),
-        );
+        const served = servedHeaders.value.find((h) => h.name === header.name) || header;
+        const [reason, values] = readOnlyReason(served, servedHeaders.value);
+
+        lockWarningRef.value?.show(event.currentTarget, t.value(reason, values));
     }
 };
 
@@ -2886,6 +2889,7 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
         const base = resp?.data?.data_base || [];
 
         readOnlyFields.value = readOnlyFieldNames(resp?.data?.headers);
+        servedHeaders.value = resp?.data?.headers || [];
 
         if (!props.isDialog) {
             const kept = keepServedColumns(
@@ -3009,7 +3013,11 @@ function showFullView(item, colIndex, type) {
                 useAlertStore().showError(extractErrorMessage(error));
             });
     } else {
-        setFullViewHeaders.value = withReadOnly(tableHeaders.value, readOnlyFields.value);
+        setFullViewHeaders.value = withReadOnly(
+            tableHeaders.value,
+            readOnlyFields.value,
+            servedHeaders.value,
+        );
         setTableID.value = route.params.tid;
         selectedItem.value = item;
         showFullTask.value = true;

@@ -74,8 +74,8 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         v-if="readOnlyFields.has(header.name)"
                                         data-read-only
                                         role="img"
-                                        :aria-label="t('projects.grid_view.read_only_field')"
-                                        :title="t('projects.grid_view.read_only_field')"
+                                        :aria-label="readOnlyText(header)"
+                                        :title="readOnlyText(header)"
                                         class="ml-1 flex shrink-0 items-center"
                                     >
                                         <EyeIcon
@@ -144,6 +144,7 @@ import { EllipsisHorizontalIcon, EyeIcon } from "@heroicons/vue/20/solid";
 import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { readOnlyReason } from "@/utils/projects/gridView";
 
 const headers = defineModel("headers", { type: Array, default: () => [] });
 
@@ -158,6 +159,7 @@ const props = defineProps({
     // The fields the user's role may see but not change, marked so they know
     // before they click.
     readOnlyFields: { type: Set, default: () => new Set() },
+    servedHeaders: { type: Array, default: () => [] },
     viewId: { type: String, default: null },
 });
 
@@ -270,6 +272,13 @@ const DEFAULT_FIELD_TRANSLATION_KEYS = {
     start_date: "projects.grid_view.start_date",
     due_date: "projects.grid_view.due_date",
     created_by: "projects.grid_view.created_by",
+};
+
+const readOnlyText = (header) => {
+    const served = props.servedHeaders.find((h) => h.name === header.name) || header;
+    const [reason, values] = readOnlyReason(served, props.servedHeaders);
+
+    return t.value(reason, values);
 };
 
 const getHeaderDisplayName = (header) => {

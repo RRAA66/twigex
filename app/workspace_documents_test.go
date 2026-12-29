@@ -264,6 +264,28 @@ func TestTheGridShowsTheFieldsADocumentsRulesKeepReadOnly(t *testing.T) {
 	}
 }
 
+func TestTheGridSaysWhichRuleFillsAKeptField(t *testing.T) {
+	a := &App{}
+	rules := markedRules()
+	rules[1].Rules.SetFields = []model.TableSetField{dueRule("[net]")}
+	a.Store.Workspace = &fakeRulesStore{rules: rules}
+
+	headers := []model.WorkspaceHeaders{{Name: "number"}, {Name: "grand"}, {Name: "due_date"}, {Name: "notes"}, {Name: "net"}}
+	got := a.markKeptHeaders(context.Background(), "t-inv", headers, map[string]string{"notes": model.FieldAccessReadOnly})
+
+	want := map[string]string{"number": "numbering", "grand": "calculated", "due_date": "calculated", "notes": "", "net": ""}
+	for _, h := range got {
+		if h.FilledBy != want[h.Name] || h.ReadOnly != (h.Name != "net") {
+			t.Errorf("%s: read-only %v, filled by %q; want filled by %q", h.Name, h.ReadOnly, h.FilledBy, want[h.Name])
+		}
+	}
+
+	lines := a.markKeptHeaders(context.Background(), "t-items", []model.WorkspaceHeaders{{Name: "rate"}, {Name: "qty"}}, nil)
+	if lines[0].FilledBy != "fetch" || lines[0].FilledFrom != "product" || !lines[0].ReadOnly || lines[1].ReadOnly {
+		t.Errorf("lines headers %+v, want rate fetched through product, qty editable", lines)
+	}
+}
+
 type fakeDocumentStateStore struct {
 	*fakeTaskWriteStore
 	err    error

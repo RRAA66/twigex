@@ -89,10 +89,38 @@ export function readOnlyFieldNames(served) {
     return new Set((served || []).filter((h) => h.read_only).map((h) => h.name));
 }
 
-// withReadOnly marks the headers the server named read-only, so the task
-// panel opened from a grid locks the same fields the grid does.
-export function withReadOnly(headers, names) {
-    return headers.map((h) => (names.has(h.name) ? { ...h, read_only: true } : h));
+// withReadOnly marks the headers the server named read-only, with the rule
+// that fills each in, so the task panel opened from a grid locks the same
+// fields the grid does and says why.
+export function withReadOnly(headers, names, served = []) {
+    return headers.map((h) => {
+        if (!names.has(h.name)) return h;
+
+        const own = served.find((s) => s.name === h.name);
+
+        return { ...h, read_only: true, filled_by: own?.filled_by, filled_from: own?.filled_from };
+    });
+}
+
+// readOnlyReason is the message, and its values, that says why a read-only
+// field can't be changed: the table rule that fills it in, or the user's role.
+export function readOnlyReason(header, headers = []) {
+    switch (header?.filled_by) {
+        case "numbering":
+            return ["projects.grid_view.filled_by_numbering", {}];
+        case "calculated":
+            return ["projects.grid_view.filled_by_calculated", {}];
+        case "fetch": {
+            const link = headers.find((h) => h.name === header.filled_from);
+
+            return [
+                "projects.grid_view.filled_by_fetch",
+                { field: link?.display_name || header.filled_from },
+            ];
+        }
+    }
+
+    return ["projects.grid_view.read_only_field", {}];
 }
 
 // tableDisplayNames maps each table's id to the name it is shown by.
