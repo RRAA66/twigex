@@ -3241,6 +3241,16 @@ func (w *workspaceRepository) GetTaskAssignees(ctx context.Context, tableName st
 // GetLinkedRecordsLite lists a table's tasks, by id and name, for a picker
 // that links to them. access limits them to the tasks the user may see.
 func (w *workspaceRepository) GetLinkedRecordsLite(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter) ([]map[string]interface{}, error) {
+	return w.linkedRecordsLite(ctx, tableName, search, ids, limit, offset, access, false)
+}
+
+// GetLinkedRecordsByName lists the rows as GetLinkedRecordsLite does, but by
+// name when browsing too, as a person reads down a picker's list.
+func (w *workspaceRepository) GetLinkedRecordsByName(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter) ([]map[string]interface{}, error) {
+	return w.linkedRecordsLite(ctx, tableName, search, ids, limit, offset, access, true)
+}
+
+func (w *workspaceRepository) linkedRecordsLite(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter, byName bool) ([]map[string]interface{}, error) {
 	table, err := quoteIdent(tableName)
 	if err != nil {
 		return nil, err
@@ -3276,7 +3286,7 @@ func (w *workspaceRepository) GetLinkedRecordsLite(ctx context.Context, tableNam
 	// instead: walking that index for a name that few rows contain reads
 	// every row one by one, far slower than one pass over the table.
 	order := "name, id"
-	if search == "" && slices.Contains(columns, "created_at") {
+	if !byName && search == "" && slices.Contains(columns, "created_at") {
 		order = "created_at DESC, id DESC"
 	}
 
