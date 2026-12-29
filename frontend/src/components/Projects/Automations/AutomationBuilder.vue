@@ -159,6 +159,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             <div v-else-if="linkedTableId" class="mt-2">
                                 <FormLinkedPicker
                                     :id="`${id}-to`"
+                                    :key="linkedTableId"
                                     multiple
                                     :model-value="linkedPicked"
                                     :loader="loadLinkedRows"
@@ -702,7 +703,10 @@ async function loadLinkedPicked() {
         );
         const names = new Map((res.data || []).map((item) => [String(item.id), item.name]));
 
-        linkedPicked.value = ids.map((value) => ({ id: value, name: names.get(value) || value }));
+        linkedPicked.value = ids.map((value) => ({
+            id: value,
+            name: names.get(value) || t.value("projects.automations.value_unavailable"),
+        }));
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     }
