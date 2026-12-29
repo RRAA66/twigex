@@ -771,6 +771,12 @@ func (a *App) requireTriggerValues(ctx context.Context, owner model.User, worksp
 		linkedTableID = h.LinkedID
 	} else {
 		scope = a.rowScope(owner, workspaceID, linkedTableID)
+		alive := "(main.deleted_at IS NULL OR main.deleted_at = 0)"
+		if scope.SQL == "" {
+			scope.SQL = alive
+		} else {
+			scope.SQL = "(" + scope.SQL + ") AND " + alive
+		}
 	}
 
 	tableName, err := a.Store.Workspace.GetTableName(linkedTableID)

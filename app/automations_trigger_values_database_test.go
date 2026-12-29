@@ -23,6 +23,11 @@ func TestAFieldChangeTriggerTakesOnlyValuesOfItsField(t *testing.T) {
 
 	status := statuses[0]["id"]
 	order := s.orderIDs[0]
+	gone := s.task(s.orders, "Gone")
+	if _, appErr := s.a.DeleteWorkspaceTask(ctx, s.ws, s.orders, gone, s.boss); appErr != nil {
+		t.Fatal(appErr)
+	}
+
 	save := func(field string, to ...string) *model.AppError {
 		raw, _ := json.Marshal(model.AutomationFieldChange{Field: field, To: to})
 		post, _ := json.Marshal(model.AutomationChatPost{ChannelID: s.channel, Template: "{{f:name}}"})
@@ -47,6 +52,7 @@ func TestAFieldChangeTriggerTakesOnlyValuesOfItsField(t *testing.T) {
 		{"a status for the order", s.order, []string{order, status}, false},
 		{"an id of no row", s.order, []string{model.NewID()}, false},
 		{"a typed number", s.qty, []string{"5"}, true},
+		{"a deleted order", s.order, []string{gone}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			appErr := save(tc.field, tc.to...)
