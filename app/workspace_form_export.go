@@ -8,7 +8,9 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -172,11 +174,16 @@ func (e *FormSubmissionsExport) WriteCSV(ctx context.Context, w io.Writer, flush
 				record[2+i] = ""
 				switch {
 				case row == nil:
+				case h.HeaderUsage == "calculations" && h.Formula != nil && h.Formula.Type == model.FormulaRollup:
+					record[2+i] = e.cell(h, row, lookups)
 				case h.HeaderUsage == "calculations":
 					if calcRow == nil {
 						calcRow = calculationRow(row)
 					}
 					record[2+i] = formCalculation(h.Formula, calcRow, e.loc, now)
+					if n, err := strconv.ParseFloat(record[2+i], 64); err == nil && lookups.twoDecimals[h.Name] {
+						record[2+i] = strconv.FormatFloat(roundDecimals(n, 2, math.Round), 'f', 2, 64)
+					}
 				default:
 					record[2+i] = e.cell(h, row, lookups)
 				}
@@ -222,6 +229,7 @@ func (e *FormSubmissionsExport) readRows(ctx context.Context, submissions []mode
 
 	e.a.hydrateLinkedAndSingleSelect(ctx, rows, e.table.list)
 	e.a.restrictLinkedItems(ctx, rows, e.table.list, e.user, e.form.WorkspaceID)
+	e.fillRollups(ctx, rows)
 	stripHiddenValues(rows, e.hidden)
 
 	lookups, err := e.lookups(ctx, e.table, rows)
@@ -237,4 +245,23 @@ func (e *FormSubmissionsExport) readRows(ctx context.Context, submissions []mode
 	}
 
 	return byID, lookups, nil
+}
+
+// fillRollups works out the table's rollups and lookups for the user, as the
+// grid does, also those the form leaves out, which its calculations may read.
+func (e *FormSubmissionsExport) fillRollups(ctx context.Context, rows []map[string]any) {
+	var rollups []tableRollup
+	for _, h := range e.table.list {
+		if h.Formula == nil {
+			continue
+		}
+
+		if spec, ok := h.Formula.Rollup(); ok {
+			rollups = append(rollups, tableRollup{name: h.Name, spec: spec})
+		}
+	}
+
+	if len(rollups) > 0 {
+		e.a.fillRollups(e.a.withRollupViewer(ctx, e.user, e.form.WorkspaceID), e.table.table.ID, rollups, rows)
+	}
 }

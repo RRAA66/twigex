@@ -224,3 +224,50 @@ func TestExportFormSubmissionsLeavesACalculationOverAHiddenFieldEmpty(t *testing
 		t.Errorf("CSV %q shows the hidden note through the calculation", out.String())
 	}
 }
+
+type lookupExportStore struct {
+	*fakeFormSubmitStore
+}
+
+func (lookupExportStore) GetRollupValues(_ context.Context, q model.RollupQuery) ([]model.RollupValues, error) {
+	out := make([]model.RollupValues, len(q.Rollups))
+	for i := range q.Rollups {
+		out[i] = model.RollupValues{Values: map[string]string{"task-1": "North"}}
+	}
+
+	return out, nil
+}
+
+func TestExportFormSubmissionsShowsLookupsAndAdvancedCalculationsAsTheGridDoes(t *testing.T) {
+	a, ws, _ := submitApp()
+	ws.submissions = []model.WorkspaceFormSubmission{{ID: "s1", FormID: "form-1", TaskID: "task-1", SubmittedBy: "member-1"}}
+	ws.rows = []map[string]any{{"id": "task-1", "num": "4", "dec": "2.5"}}
+	a.Store.Workspace = lookupExportStore{ws}
+
+	export, appErr := a.PrepareFormSubmissionsExport(context.Background(), wsID, tbl1, "form-1", model.FormSubmissionsFilter{}, "UTC", "24h", nil, workspaceAdmin)
+	if appErr != nil {
+		t.Fatalf("PrepareFormSubmissionsExport: %v", appErr)
+	}
+
+	calc := model.WorkspaceHeaders{Name: "calc", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: "expression", Source: "[num]*[dec]"}}
+	region := model.WorkspaceHeaders{Name: "region", HeaderUsage: "calculations", Formula: &model.FormulaSpec{Type: model.FormulaRollup, Name: "ROLLUP", Args: []model.FormulaArg{
+		{Type: "table", Value: "t-customers"}, {Type: "link", Value: "customer"}, {Type: "source", Value: "region"}, {Type: "op", Value: "LOOKUP"},
+	}}}
+	export.fields = append(export.fields, calc, region)
+	export.table.list = append(export.table.list, calc, region)
+	export.labels = append(export.labels, "Calc", "Region")
+
+	var out bytes.Buffer
+	if err := export.WriteCSV(context.Background(), &out, nil); err != nil {
+		t.Fatalf("WriteCSV: %v", err)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(out.String(), "\xEF\xBB\xBF"))).ReadAll()
+	if err != nil {
+		t.Fatalf("read CSV: %v", err)
+	}
+
+	if got := records[1][2:]; got[0] != "10.00" || got[1] != "North" {
+		t.Errorf("calc and region %q, want 10.00 and North as the grid shows them", got)
+	}
+}
