@@ -213,42 +213,58 @@ func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string,
 	}
 }
 
-// withKeptFields adds to restricted, read-only, the fields a document
-// table's rules keep or fetch, so the grid offers no edit its save would
-// refuse.
-func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map[string]string) map[string]string {
+// keptField is how a document table's rules fill a field in: by numbering,
+// by a calculation, or fetched through a link field.
+type keptField struct {
+	by   string
+	from string
+}
+
+// keptFields are the fields a document table's rules keep or fetch.
+func (a *App) keptFields(ctx context.Context, tableID string) map[string]keptField {
 	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
 	if err != nil {
 		tlog.Warnw("Failed to read a table's rules for its headers", "table_id", tableID, "error", err)
-		return restricted
+		return nil
 	}
 
 	i := slices.IndexFunc(rules, func(r model.WorkspaceTableRules) bool { return r.TableID == tableID })
 	if i < 0 {
-		return restricted
+		return nil
 	}
 
-	var kept []string
+	kept := map[string]keptField{}
 	for _, f := range rules[i].Rules.SetFields {
-		kept = append(kept, f.Field)
+		kept[f.Field] = keptField{by: "calculated"}
 	}
 
 	if n := rules[i].Rules.AutoNumber; n != nil && n.Field != "" {
-		kept = append(kept, n.Field)
+		kept[n.Field] = keptField{by: "numbering"}
 	}
 
 	for _, f := range rules[i].Rules.FetchFrom {
-		kept = append(kept, f.Field)
+		kept[f.Field] = keptField{by: "fetch", from: f.LinkField}
 	}
 
 	for _, t := range rules[i].Rules.Totals {
 		if slices.ContainsFunc(rules, func(r model.WorkspaceTableRules) bool {
 			return r.TableID == t.LinesTableID && r.LinesOfTableID == tableID
 		}) {
-			kept = append(kept, t.TargetField)
+			kept[t.TargetField] = keptField{by: "calculated"}
 		}
 	}
 
+	return kept
+}
+
+// withKeptFields adds to restricted, read-only, the fields a document
+// table's rules keep or fetch, so the grid offers no edit its save would
+// refuse.
+func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map[string]string) map[string]string {
+	return withKept(restricted, a.keptFields(ctx, tableID))
+}
+
+func withKept(restricted map[string]string, kept map[string]keptField) map[string]string {
 	if len(kept) == 0 {
 		return restricted
 	}
@@ -258,13 +274,33 @@ func (a *App) withKeptFields(ctx context.Context, tableID string, restricted map
 		merged = map[string]string{}
 	}
 
-	for _, field := range kept {
+	for field := range kept {
 		if merged[field] != model.FieldAccessHidden {
 			merged[field] = model.FieldAccessReadOnly
 		}
 	}
 
 	return merged
+}
+
+// markKeptHeaders marks headers read-only as markReadOnlyHeaders does, and
+// names the rule that fills each kept field in, so the grid gives that as the
+// reason rather than the user's role.
+func (a *App) markKeptHeaders(ctx context.Context, tableID string, headers []model.WorkspaceHeaders, restricted map[string]string) []model.WorkspaceHeaders {
+	kept := a.keptFields(ctx, tableID)
+	marked := markReadOnlyHeaders(headers, withKept(restricted, kept))
+	if len(kept) == 0 {
+		return marked
+	}
+
+	marked = slices.Clone(marked)
+	for i := range marked {
+		if k, ok := kept[marked[i].Name]; ok && marked[i].ReadOnly {
+			marked[i].FilledBy, marked[i].FilledFrom = k.by, k.from
+		}
+	}
+
+	return marked
 }
 
 const (

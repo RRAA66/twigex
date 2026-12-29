@@ -333,6 +333,11 @@ type WorkspaceHeaders struct {
 	StatusType         string          `json:"status_type,omitempty"`
 	// ReadOnly marks a field the user's role lets them see but not change.
 	ReadOnly bool `json:"read_only,omitempty"`
+	// FilledBy names the table rule that fills a read-only field in:
+	// "numbering", "calculated" or "fetch", with FilledFrom the link field a
+	// fetch takes it through.
+	FilledBy   string `json:"filled_by,omitempty"`
+	FilledFrom string `json:"filled_from,omitempty"`
 	// Rollup is how a rollup field is worked out in SQL for the user asking,
 	// so it can be sorted and filtered by; it never leaves the server. An
 	// empty one, on a rollup or a calculation over one, is neither.

@@ -7,6 +7,7 @@ import {
     parseViewSort,
     pickView,
     readOnlyFieldNames,
+    readOnlyReason,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -177,5 +178,37 @@ describe("parseViewSort", () => {
         expect(parseViewSort(undefined)).toEqual([]);
         expect(parseViewSort("{broken")).toEqual([]);
         expect(parseViewSort('{"field":"name"}')).toEqual([]);
+    });
+});
+
+describe("readOnlyReason", () => {
+    const headers = [
+        { name: "c9", display_name: "Customer" },
+        { name: "city", read_only: true, filled_by: "fetch", filled_from: "c9" },
+        { name: "number", read_only: true, filled_by: "numbering" },
+        { name: "total", read_only: true, filled_by: "calculated" },
+        { name: "cost", read_only: true },
+    ];
+
+    it("names the rule that fills a field in", () => {
+        expect(readOnlyReason(headers[1], headers)).toEqual([
+            "projects.grid_view.filled_by_fetch",
+            { field: "Customer" },
+        ]);
+        expect(readOnlyReason(headers[2], headers)).toEqual([
+            "projects.grid_view.filled_by_numbering",
+            {},
+        ]);
+        expect(readOnlyReason(headers[3], headers)).toEqual([
+            "projects.grid_view.filled_by_calculated",
+            {},
+        ]);
+    });
+
+    it("names the role for a field no rule fills in", () => {
+        expect(readOnlyReason(headers[4], headers)).toEqual([
+            "projects.grid_view.read_only_field",
+            {},
+        ]);
     });
 });
