@@ -74,7 +74,6 @@ func (a *App) countTableRows(ctx context.Context) map[string]int64 {
 	return counts
 }
 
-// keepTableTotalsOnce does one round of KeepTableTotals.
 func (a *App) keepTableTotalsOnce(ctx context.Context, now time.Time) {
 	build, fold, err := a.Store.Workspace.TotalsWork(ctx, totalsMinRows, now.Add(-totalsRebuildAge).Unix())
 	if err != nil {
