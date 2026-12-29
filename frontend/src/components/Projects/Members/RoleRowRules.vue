@@ -158,6 +158,7 @@ import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { rulesByTable, setTableRule } from "@/utils/projects/roleRowRules";
+import { tableDisplayNames } from "@/utils/projects/gridView";
 
 const props = defineProps({
     workspaceId: { type: String, required: true },
@@ -187,10 +188,10 @@ function update(rules) {
     emit("update:modelValue", rules);
 }
 
-function tableName(tableId) {
-    const table = props.tables.find((candidate) => candidate.id === tableId);
+const tableNames = computed(() => tableDisplayNames(props.tables));
 
-    return table ? table.display_name?.String || table.name : tableId;
+function tableName(tableId) {
+    return tableNames.value[tableId] ?? tableId;
 }
 
 function fieldOf(tableId, fieldName) {
