@@ -753,7 +753,7 @@ func exprFieldValue(v interface{}) interface{} {
 	return "[object Object]"
 }
 
-// jsString is String(v) for a value an answer holds.
+// exprString is String(v) for a value an answer holds.
 func exprString(v interface{}) string {
 	switch val := v.(type) {
 	case nil, exprNull:
