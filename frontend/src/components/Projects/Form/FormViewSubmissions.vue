@@ -136,7 +136,7 @@ const id = useId();
 const { openTask } = useOpenTask();
 
 const submissions = ref([]);
-const loadedFields = ref([]);
+const loadedFields = ref(null);
 const total = ref(0);
 const page = ref(1);
 const loading = ref(true);
@@ -169,9 +169,9 @@ const emptyText = computed(() =>
         : t.value("projects.form_view.no_submissions"),
 );
 
-// Without the builder's fields, as for a member who may not open the builder,
-// the form's fields come with the submissions.
-const shownFields = computed(() => fillableFormFields(props.fields ?? loadedFields.value));
+// The builder's fields may hold changes not yet saved, so the columns follow
+// the form as saved, as its export does, once the submissions bring it.
+const shownFields = computed(() => fillableFormFields(loadedFields.value ?? props.fields));
 
 const columns = computed(() => [
     { key: "submitted_by", label: t.value("projects.form_view.submissions.submitted_by") },
@@ -224,7 +224,7 @@ async function load(next = page.value) {
         submissions.value = data.items;
         total.value = data.total;
         page.value = next;
-        loadedFields.value = data.fields || [];
+        loadedFields.value = data.fields ?? null;
         emit("loaded", data);
     } catch (error) {
         if (current === request) alertStore.showError(extractErrorMessage(error));
