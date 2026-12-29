@@ -1154,6 +1154,8 @@ func (a *App) recordAppSubmission(ctx context.Context, user model.User, app *mod
 	switch {
 	case errors.Is(err, model.ErrLinkTargetMissing), errors.Is(err, model.ErrValueRejected):
 		return model.NewAppError("request.invalid", http.StatusBadRequest)
+	case errors.Is(err, model.ErrSingleLink):
+		return model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
 	case errors.Is(err, model.ErrDocumentClosed):
 		return model.NewAppError("workspace.document_closed", http.StatusConflict)
 	case err != nil:

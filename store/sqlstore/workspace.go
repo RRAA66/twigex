@@ -6044,11 +6044,12 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 	}
 
 	var linkTableID string
-	if err := tx.QueryRowContext(ctx, `SELECT linked_table_id FROM workspace_relationships
+	var singleLink bool
+	if err := tx.QueryRowContext(ctx, `SELECT linked_table_id, COALESCE(single_link, 0) FROM workspace_relationships
 		WHERE workspace_id = ? AND table_id = ? AND table_name = ? AND (deleted_at IS NULL OR deleted_at = 0)
 		ORDER BY created_at DESC
 		LIMIT 1`,
-		workspaceID, tableID, field).Scan(&linkTableID); err != nil {
+		workspaceID, tableID, field).Scan(&linkTableID, &singleLink); err != nil {
 		return nil, err
 	}
 
@@ -6186,6 +6187,10 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 		removed = append(removed, id)
 	}
 
+	if singleLink && len(added) > 0 && len(current) > 1 {
+		return nil, model.ErrSingleLink
+	}
+
 	reverseAdded := []map[string]string{}
 	reverseRemoved := []map[string]string{}
 	var reverseField, reverseTable string
@@ -6208,6 +6213,10 @@ func (w *workspaceRepository) changeTaskLinksTx(ctx context.Context, tx *sql.Tx,
 
 			reverseAdded = items
 			reverseField = fieldName
+
+			if err := requireSingleBackLinksTx(ctx, tx, workspaceID, targetTableID, reverseTableID, reverseTable, added); err != nil {
+				return nil, err
+			}
 		}
 
 		for _, id := range removed {
@@ -6297,6 +6306,40 @@ func (w *workspaceRepository) requireLinkTargetsTx(ctx context.Context, tx *sql.
 
 	if found != len(ids) {
 		return model.ErrLinkTargetMissing
+	}
+
+	return nil
+}
+
+// requireSingleBackLinksTx refuses a link both ways that leaves a row of the
+// other table with more than one record in its back-link, when that back-link
+// is a single link.
+func requireSingleBackLinksTx(ctx context.Context, tx *sql.Tx, workspaceID, targetTableID, reverseTableID, reverseTable string, ids []string) error {
+	var single bool
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(single_link, 0) FROM workspace_relationships
+		WHERE workspace_id = ? AND table_id = ? AND linked_table_id = ? AND (deleted_at IS NULL OR deleted_at = 0)
+		ORDER BY created_at DESC
+		LIMIT 1`,
+		workspaceID, targetTableID, reverseTableID).Scan(&single)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+
+	if err != nil || !single {
+		return err
+	}
+
+	var over int
+	args := append([]any{targetTableID, reverseTableID}, toInterfaceSlice(ids)...)
+	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM (SELECT table_item_id FROM `"+reverseTable+"`"+
+		" WHERE table_id = ? AND parent_table_id = ? AND table_item_id IN ("+sqlPlaceholders(len(ids))+")"+
+		" GROUP BY table_item_id HAVING COUNT(*) > 1) AS over_one", args...).Scan(&over)
+	if err != nil {
+		return err
+	}
+
+	if over > 0 {
+		return model.ErrSingleLink
 	}
 
 	return nil
