@@ -326,5 +326,20 @@ describe("usePublicForm", () => {
             expect(showError).toHaveBeenCalledWith("Down");
             expect(state.status.value).toBe("ready");
         });
+
+        it("ignores a reload that fails after the page is gone", async () => {
+            const { wrapper } = await setup({ live: true });
+            const alerts = useAlertStore();
+            const showError = vi.spyOn(alerts, "showError");
+            const failed = deferred();
+
+            formService.getPublicForm.mockReturnValueOnce(failed.promise);
+            deliver({ type: "FORM_CONFIG_CHANGED", form_id: "f1" });
+            wrapper.unmount();
+            failed.resolve(Promise.reject(httpError(500, "Down")));
+            await flushPromises();
+
+            expect(showError).not.toHaveBeenCalled();
+        });
     });
 });

@@ -270,7 +270,7 @@ export function defaultFromAnswer(field, answer) {
 
 export const CONDITION_OPERATORS = ["equals", "not_equals", "contains", "is_empty", "is_not_empty"];
 
-export function conditionNeedsValue(operator) {
+function conditionNeedsValue(operator) {
     return operator !== "is_empty" && operator !== "is_not_empty";
 }
 

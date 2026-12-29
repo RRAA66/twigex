@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { computed, onUnmounted, ref, toValue, watch } from "vue";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import { t } from "@/i18n/index.js";
 import { close, initialize, onProjectChange } from "@/js/websocket";
 import formService from "@/services/formService";
@@ -39,7 +40,7 @@ export function usePublicForm(token, { live = false } = {}) {
     const submitted = ref(false);
     const configChanged = ref(false);
     const closed = ref(false);
-    let reloadRequest = 0;
+    const reloads = useLatestRequest();
 
     const fillable = computed(() => fillableFormFields(form.value?.fields));
     const fields = computed(() => shownFormFields(fillable.value, values.value));
@@ -63,19 +64,19 @@ export function usePublicForm(token, { live = false } = {}) {
     }
 
     async function reloadChanged() {
-        const current = ++reloadRequest;
+        const { isCurrent } = reloads.start();
 
         try {
             const { data } = await formService.getPublicForm(toValue(token));
 
-            if (current !== reloadRequest) return;
+            if (!isCurrent()) return;
 
             form.value = data;
             closed.value = false;
             configChanged.value = true;
             clearFilledErrors();
         } catch (error) {
-            if (current !== reloadRequest) return;
+            if (!isCurrent()) return;
 
             // A form switched off is only closed until it is switched back
             // on, so what was filled in stays to be sent then.
