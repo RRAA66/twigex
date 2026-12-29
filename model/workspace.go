@@ -451,6 +451,7 @@ func (m *TableHeaderMeta) DescribeFormField(tableID string, f *WorkspaceFormFiel
 	f.Formula = field.Formula
 	f.LinkedID = linkedID
 	f.SingleSelect = linked.SingleSelect
+	f.SingleLink = m.SingleLinkFields[f.HeaderName]
 	f.ParentTableID = linked.ParentTableID
 
 	return true
@@ -765,6 +766,7 @@ type WorkspaceFormField struct {
 	FieldType     string `json:"field_type,omitempty"`
 	LinkedID      string `json:"linked_id,omitempty"`
 	SingleSelect  bool   `json:"single_select,omitempty"`
+	SingleLink    bool   `json:"single_link,omitempty"`
 	ParentTableID string `json:"parent_table_id,omitempty"`
 	DisplayName   string `json:"display_name,omitempty"`
 	// The form works a calculation out from the other answers and never sends

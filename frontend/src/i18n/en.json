@@ -2717,6 +2717,7 @@
     "projects.form_view.error.number": "Enter a number, such as 12 or 4.5.",
     "projects.form_view.error.too_large": "This number is too large for this field.",
     "projects.form_view.error.too_long": "This answer is too long for this field.",
+    "projects.form_view.error.single_link": "This field links to one record only.",
     "projects.form_view.error.network": "Could not reach the server. Check your connection and try again.",
     "projects.form_view.action.add_files": "Add files",
     "projects.form_view.action.remove_file": "Remove {name}",
