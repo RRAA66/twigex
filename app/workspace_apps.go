@@ -775,7 +775,6 @@ func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldH
 	return cols
 }
 
-// sectionLookup reads a section field's formula as a lookup.
 func sectionLookup(f model.WorkspaceAppSectionField) (model.RollupSpec, bool) {
 	if f.FieldType != "calculations" || f.Formula == nil {
 		return model.RollupSpec{}, false
