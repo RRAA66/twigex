@@ -109,6 +109,46 @@ describe("usePublicAppSubmit", () => {
         expect(sent).toEqual({ name: "Order" });
     });
 
+    it("clears a field its rule hides, so it does not come back when shown again", async () => {
+        const invoice = {
+            id: "s4",
+            table_id: "t1",
+            section_type: "form",
+            fields: [
+                { header_name: "name", label: "Name", field_type: "text", visible: true },
+                { header_name: "customer", label: "Customer", field_type: "text", visible: true },
+                {
+                    header_name: "contact",
+                    label: "Contact",
+                    field_type: "text",
+                    visible: true,
+                    visibility_rule: { trigger_field: "customer", operator: "is_not_empty" },
+                },
+            ],
+        };
+        const app = usePublicAppSubmit([invoice]);
+
+        appService.submitPublicApp.mockResolvedValue({ data: {} });
+        app.initFormData([invoice]);
+        app.formData.s4[0].name = "Invoice";
+        app.formData.s4[0].customer = "Acme Corp";
+        await nextTick();
+        app.formData.s4[0].contact = "A. Acme 1";
+        await nextTick();
+
+        app.formData.s4[0].customer = "";
+        await nextTick();
+        app.formData.s4[0].customer = "Baltic Foods";
+        await nextTick();
+
+        expect(app.formData.s4[0].contact).toBe("");
+
+        expect(await app.submitApp("tok", [invoice])).not.toBe(false);
+        const sent = appService.submitPublicApp.mock.calls[0][1].sections[0].fields;
+
+        expect(sent.contact).toBe("");
+    });
+
     it("shows an order's rollups of its lines, and what reads them, while the lines are filled", async () => {
         const rollup = (op, source) => ({
             type: "rollup",
