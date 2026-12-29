@@ -910,9 +910,8 @@ func generateAppToken() (string, error) {
 }
 
 func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
-	// Anonymous access is disabled for all apps for now, until public
-	// submission gets its own hardening pass. A guest is refused before the
-	// token is looked up, so the answer does not tell whether it exists.
+	// A guest is refused before the token is looked up, so the answer does
+	// not tell whether it exists.
 	if user == nil {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
