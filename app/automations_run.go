@@ -1129,7 +1129,6 @@ func escapeChat(s string) string {
 	return chatSpecial.Replace(s)
 }
 
-// sweepAutomations deletes old automation events and runs.
 func (a *App) sweepAutomations(ctx context.Context) error {
 	if !a.automationsOn() {
 		return nil
