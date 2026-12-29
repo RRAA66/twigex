@@ -266,6 +266,32 @@ func TestDecimalAmountsCountsASubtractionAndADivision(t *testing.T) {
 	}
 }
 
+// A rollup that sums, averages or picks a number prints with two decimals,
+// as the grid and the app page show it; a count stays whole.
+func TestDecimalAmountsCountsARollupOfNumbers(t *testing.T) {
+	rollup := func(op string) map[string]interface{} {
+		return map[string]interface{}{"type": "rollup", "args": []interface{}{
+			map[string]interface{}{"type": "table", "value": "t-lines"}, map[string]interface{}{"type": "link", "value": "invoice"},
+			map[string]interface{}{"type": "source", "value": "amount"}, map[string]interface{}{"type": "op", "value": op},
+		}}
+	}
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "total", FieldType: "calculations", Formula: rollup("SUM")},
+		{HeaderName: "biggest", FieldType: "calculations", Formula: rollup("MAX")},
+		{HeaderName: "lines", FieldType: "calculations", Formula: rollup("COUNT")},
+		{HeaderName: "region", FieldType: "calculations", Formula: rollup("LOOKUP")},
+	}
+
+	got := decimalAmounts(fields)
+	if !got["total"] || !got["biggest"] || len(got) != 2 {
+		t.Errorf("got %v, want total and biggest", got)
+	}
+
+	if text := csvFieldText(fields[0], "2.5", "02.01.2006", got["total"]); text != "2.50" {
+		t.Errorf("total = %q, want 2.50", text)
+	}
+}
+
 // The vectors are shared with frontend/src/utils/projects/__tests__/simpleCalcVectors.spec.js.
 func TestAppCalculationWorksTheDateAndJoinFunctionsOutAsAdvancedDoes(t *testing.T) {
 	inRiga(t)
