@@ -91,6 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 :dialogTableId="props.tableId"
                                 :dialogSelectedIds="selectedIds"
                                 :dialogSearch="search"
+                                :dialogPickFor="pickFor"
                             />
                         </div>
 
@@ -503,7 +504,14 @@ const loadData = async () => {
                     workspace_id: route.params.id,
                     table_id: props.tableId,
                     view_id: dialogViewId.value,
-                    filters: { groups: [], flatFilters: [], page: 1, limit: 100, sort: [] },
+                    filters: {
+                        groups: [],
+                        flatFilters: [],
+                        page: 1,
+                        limit: 100,
+                        sort: [],
+                        pick_for: pickFor.value,
+                    },
                 });
                 const rawBase = pageRes?.data?.data_base || [];
 
@@ -584,6 +592,12 @@ const setTableID = computed({
         workspaceStore.setTableID(value);
     },
 });
+
+const pickFor = computed(() =>
+    props.singleSelect
+        ? undefined
+        : { table_id: setTableID.value || props.currentLocalTableID, field: props.field },
+);
 
 const singleField = computed({
     get() {

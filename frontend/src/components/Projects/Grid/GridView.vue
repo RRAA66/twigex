@@ -1473,6 +1473,7 @@ const props = defineProps({
     dialogSelectedIds: { type: Array, default: () => [] },
     // Name text the dialog's rows are searched by on the server.
     dialogSearch: { type: String, default: "" },
+    dialogPickFor: { type: Object, default: undefined },
 });
 
 const loaded = computed({
@@ -2911,6 +2912,7 @@ const fetchPage = async (page, { reuseCount = false } = {}) => {
                 limit: itemsPerPage,
                 sort: toRaw(workspaceStore.getSortOptions) || [],
                 timezone: userStore.getTimezone,
+                pick_for: props.isDialog ? props.dialogPickFor : undefined,
             },
         };
 
