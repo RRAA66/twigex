@@ -362,7 +362,8 @@ func (w *workspaceRepository) GetRollupSQL(ctx context.Context, tableID string, 
 	}
 
 	if lookup && slices.Contains([]string{"number", "decimal", "calculations"}, fieldType) {
-		return model.RollupSQL{Expr: expr, Number: "CAST(NULLIF(" + expr + ", '') AS DECIMAL(30,6))"}, nil
+		// Several linked rows show their values joined, which is no one number.
+		return model.RollupSQL{Expr: expr, Number: "CASE WHEN " + expr + " REGEXP " + storedNumberPattern + " THEN CAST(" + expr + " AS DECIMAL(30,6)) END"}, nil
 	}
 
 	return model.RollupSQL{Expr: expr}, nil

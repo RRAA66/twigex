@@ -561,3 +561,21 @@ func TestARollupOfADeletedFieldGivesNothing(t *testing.T) {
 		t.Errorf("sum over the deleted total = %q, want none", got)
 	}
 }
+
+func TestALookupOfSeveralNumbersHasNoNumberToSortOrFilterBy(t *testing.T) {
+	w := setupRollups(t)
+	mustExec(t, "ALTER TABLE zz_roll_c ADD COLUMN score VARCHAR(50)")
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, deleted_at)
+		VALUES ('f3', 'ws', 't-c', 'score', 'Score', 'number', 3, 0)`)
+	mustExec(t, "UPDATE zz_roll_c SET score = CASE id WHEN 'c1' THEN '10.50' WHEN 'c2' THEN '4' ELSE '7' END")
+	mustExec(t, "INSERT INTO zz_roll_ic (id, table_id, table_item_id, parent_table_id, parent_table_item_id) VALUES (UUID(), 't-i', 'i1', 'l-ic', 'c2')")
+	lookup := model.RollupSpec{TableID: "t-c", LinkField: "customer", SourceField: "score", Op: "LOOKUP"}
+
+	if got := rollupRows(t, w, "zz_roll_i", "t-i", lookup, model.Filter{Operator: "greater_than", Value: "5"}, false); !slices.Equal(got, []string{"i2", "i3"}) {
+		t.Errorf("greater than 5: rows = %v, want i2 and i3, as i1 shows 10.50, 4 and no one number", got)
+	}
+
+	if got := rollupRows(t, w, "zz_roll_i", "t-i", lookup, model.Filter{}, false); !slices.Equal(got, []string{"i1", "i4", "i2", "i3"}) {
+		t.Errorf("sorted: rows = %v, want i1 with no number first, then i4 at 4, then i2 and i3 at 10.50", got)
+	}
+}
