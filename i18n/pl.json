@@ -2644,6 +2644,10 @@
     "translation": "Nie znaleziono aplikacji"
   },
   {
+    "id": "workspace.app_name_required",
+    "translation": "Nadaj aplikacji nazwę."
+  },
+  {
     "id": "workspace.app_list_failed",
     "translation": "Nie udało się załadować aplikacji"
   },

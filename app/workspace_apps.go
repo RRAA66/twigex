@@ -39,6 +39,11 @@ func (a *App) CreateWorkspaceApp(ctx context.Context, workspaceID string, req mo
 		return nil, appErr
 	}
 
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return nil, model.NewAppError("workspace.app_name_required", http.StatusBadRequest)
+	}
+
 	if appErr := checkAppLook(req); appErr != nil {
 		return nil, appErr
 	}
@@ -500,6 +505,11 @@ func (a *App) UpdateWorkspaceApp(ctx context.Context, appID, workspaceID string,
 
 	if appErr := a.enforceAppAccess(ctx, current, &user); appErr != nil {
 		return nil, appErr
+	}
+
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		return nil, model.NewAppError("workspace.app_name_required", http.StatusBadRequest)
 	}
 
 	if appErr := checkAppLook(req); appErr != nil {

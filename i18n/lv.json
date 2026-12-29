@@ -2644,6 +2644,10 @@
     "translation": "Lietotne nav atrasta"
   },
   {
+    "id": "workspace.app_name_required",
+    "translation": "Piešķiriet lietotnei nosaukumu."
+  },
+  {
     "id": "workspace.app_list_failed",
     "translation": "Neizdevās ielādēt lietotnes"
   },
