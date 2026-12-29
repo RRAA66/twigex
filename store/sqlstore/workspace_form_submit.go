@@ -141,8 +141,8 @@ func (w *workspaceRepository) insertFormTaskTx(ctx context.Context, tx *sql.Tx, 
 		return err
 	}
 
-	columns := []string{"id", "created_at", "created_by"}
-	args := []any{task.ID, task.CreatedAt, nullableString(task.CreatedBy)}
+	columns := []string{"id", "created_at", "updated_at", "created_by"}
+	args := []any{task.ID, task.CreatedAt, task.CreatedAt, nullableString(task.CreatedBy)}
 
 	for _, column := range slices.Sorted(maps.Keys(task.Values)) {
 		quoted, err := quoteIdent(column)

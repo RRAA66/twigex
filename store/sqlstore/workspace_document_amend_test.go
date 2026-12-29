@@ -97,6 +97,10 @@ func TestAnAmendedDocumentIsADraftCopyWithItsLinesInOrder(t *testing.T) {
 		t.Errorf("net %q, want the totals worked out again: 50", got)
 	}
 
+	if cell(t, "zz_inv", first.ID, "updated_at") == "" {
+		t.Error("the copy has no Updated At, want when it was made")
+	}
+
 	if got := linesInOrder(t, first.ID); !slices.Equal(got, []string{"10.00", "40.00"}) {
 		t.Errorf("copied lines %v, want 10.00 and 40.00 in order", got)
 	}

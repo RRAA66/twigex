@@ -5,6 +5,7 @@ package sqlstore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -51,11 +52,15 @@ func TestCreateFormTaskWritesTheRowLinksAndSubmission(t *testing.T) {
 
 	var createdBy string
 	var createdAt int64
-	if err := testDB.QueryRow("SELECT created_by, created_at FROM zz_links_a WHERE id = 'new-1'").Scan(&createdBy, &createdAt); err != nil {
+	var updatedAt sql.NullInt64
+	if err := testDB.QueryRow("SELECT created_by, created_at, updated_at FROM zz_links_a WHERE id = 'new-1'").Scan(&createdBy, &createdAt, &updatedAt); err != nil {
 		t.Fatal(err)
 	}
 	if createdBy != "u1" || createdAt != 100 {
 		t.Errorf("row created by %q at %d, want u1 at 100", createdBy, createdAt)
+	}
+	if updatedAt.Int64 != 100 {
+		t.Errorf("row updated at %v, want 100, when it was created", updatedAt)
 	}
 
 	if got := linksOf(t, "new-1"); !slices.Equal(got, []string{"b1", "b2"}) {

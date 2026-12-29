@@ -54,6 +54,7 @@ func TestCreateAppSessionWritesRowsLinkedToEachOther(t *testing.T) {
 
 	checks := map[string]string{
 		"rows":        "SELECT COUNT(*) FROM zz_links_a WHERE id = 'new-a' AND created_by = 'u1'",
+		"updated at":  "SELECT COUNT(*) FROM zz_links_a WHERE id = 'new-a' AND updated_at = 100",
 		"locks":       "SELECT COUNT(*) FROM workspace_row_locks WHERE row_id = 'new-a' AND field_name = 'name'",
 		"attachments": "SELECT COUNT(*) FROM workspace_attachments WHERE id = 'file-1' AND task_id = 'new-a'",
 		"session":     "SELECT COUNT(*) FROM workspace_app_sessions WHERE id = 'session-1'",
