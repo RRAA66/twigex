@@ -695,7 +695,13 @@ func (a *App) appFetchedValue(ctx context.Context, user model.User, workspaceID,
 		return "", model.NewAppError("workspace.app_submit_failed", http.StatusInternalServerError)
 	}
 
-	if len(records) == 0 || records[0][col] == nil {
+	if len(records) == 0 {
+		return "", nil
+	}
+
+	a.withViewerCalculations(ctx, user, workspaceID, tableID, records)
+
+	if records[0][col] == nil {
 		return "", nil
 	}
 

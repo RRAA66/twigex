@@ -49,6 +49,10 @@ func (f *fakeTaskWriteStore) IsOptionTableOf(_ context.Context, _, optionTableID
 	return f.options[optionTableID], nil
 }
 
+func (f *fakeTaskWriteStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
+	return &model.TableHeaderMeta{}, nil
+}
+
 func (f *fakeTaskWriteStore) GetTableName(string) (string, error) { return "pre_tasks", nil }
 
 func (f *fakeTaskWriteStore) TableHasColumn(_, column string) (bool, error) {
