@@ -275,7 +275,7 @@ func originalNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, rowID, 
 	return number.String, err
 }
 
-// freeAmendmentNumberTx gives// freeAmendmentNumberTx gives the old number with the first -1, -2... that no
+// freeAmendmentNumberTx gives the old number with the first -1, -2... that no
 // live row of the column has.
 func freeAmendmentNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, old string) (string, error) {
 	table, err := quoteIdent(tableName)
