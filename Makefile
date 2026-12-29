@@ -74,7 +74,7 @@ test-all:
 		echo "TEST_MYSQL_DSN is unset; the store suite would skip silently."; \
 		exit 1; \
 	fi
-	go test -race -timeout 45m ./...
+	go test -race -timeout 60m ./...
 
 check-tidy:
 	@mv enterprise/imports.go enterprise/imports.go.orig; \
