@@ -97,6 +97,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
 import { TableCellsIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import useDateOperations from "@/composables/useDateOperations.js";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import { useOpenTask } from "@/composables/projects/useOpenTask";
 import { onProjectChange } from "@/js/websocket";
 import formService from "@/services/formService";
@@ -137,7 +138,7 @@ const page = ref(1);
 const loading = ref(true);
 const fromDay = ref("");
 const toDay = ref("");
-let request = 0;
+const loads = useLatestRequest();
 let reloadTimer = null;
 
 // The days picked, in the user's timezone, as the server's unix range: from
@@ -186,7 +187,7 @@ function submitterName(submission) {
 }
 
 async function load(next = page.value) {
-    const current = ++request;
+    const { isCurrent } = loads.start();
 
     if (rangeReversed.value) {
         submissions.value = [];
@@ -206,7 +207,7 @@ async function load(next = page.value) {
             { page: next, ...range.value },
         );
 
-        if (current !== request) return;
+        if (!isCurrent()) return;
 
         submissions.value = data.items;
         total.value = data.total;
@@ -214,9 +215,9 @@ async function load(next = page.value) {
         loadedFields.value = data.fields || [];
         emit("loaded", data);
     } catch (error) {
-        if (current === request) alertStore.showError(extractErrorMessage(error));
+        if (isCurrent()) alertStore.showError(extractErrorMessage(error));
     } finally {
-        if (current === request) loading.value = false;
+        if (isCurrent()) loading.value = false;
     }
 }
 
