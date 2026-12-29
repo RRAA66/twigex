@@ -184,12 +184,16 @@ SPDX-License-Identifier: AGPL-3.0-only
                     :title="t('projects.automations.if')"
                     :description="t('projects.automations.if_help')"
                 >
-                    <div class="p-4">
+                    <div
+                        class="p-4"
+                        @pointerdown.capture="filterTouched = true"
+                        @keydown.capture="filterTouched = true"
+                    >
                         <FilterBuilder
                             v-if="filterReady"
                             :key="filterKey"
                             embedded
-                            @change="draft.conditions = $event"
+                            @change="setConditions"
                         />
                     </div>
                 </SectionCard>
@@ -502,7 +506,7 @@ const props = defineProps({
     automation: { type: Object, required: true },
 });
 
-const emit = defineEmits(["close", "saved"]);
+const emit = defineEmits(["close", "saved", "dirty"]);
 const workspaceStore = useWorkspaceStore();
 const userStore = useUserStore();
 const id = useId();
@@ -532,6 +536,13 @@ const testResult = ref(null);
 const testing = ref(false);
 const sending = ref(false);
 const sentTried = ref(false);
+// What was last loaded or saved, taken once the message is shown, so that
+// leaving can tell whether anything would be lost.
+const savedEdits = ref(null);
+// The filter builder reports its conditions on its own as it starts, so only
+// a change after the user has worked in it counts as an edit.
+const filterTouched = ref(false);
+const conditionsEdited = ref(false);
 
 const kept = {
     headers: workspaceStore.getTableHeaders,
@@ -654,6 +665,29 @@ function setTriggerField(field) {
     linkedPicked.value = [];
 }
 
+function setConditions(conditions) {
+    draft.conditions = conditions;
+    if (filterTouched.value) conditionsEdited.value = true;
+}
+
+function edits() {
+    const { template: _template, ...config } = action.value;
+
+    return JSON.stringify({
+        name: draft.name,
+        scope: draft.scope_id,
+        trigger: draft.trigger_type,
+        config: draft.trigger_type === "row.field_changed" ? draft.trigger_config : {},
+        action: draft.actions[0].type,
+        receivers: config,
+        message: message.value,
+    });
+}
+
+const isDirty = computed(
+    () => savedEdits.value !== null && (conditionsEdited.value || edits() !== savedEdits.value),
+);
+
 function setTypedValues(text) {
     draft.trigger_config.to = text
         .split(",")
@@ -669,6 +703,7 @@ async function loadTable() {
     workspaceStore.setSavedFlatFilters(draft.conditions.flatFilters || []);
     workspaceStore.setSavedGroups(draft.conditions.groups || []);
     message.value = templateForEditor(action.value.template, headers.value);
+    if (savedEdits.value === null) savedEdits.value = edits();
 
     try {
         const res = await workspaceService.getTableStatusTypes(props.workspaceId, draft.scope_id);
@@ -787,6 +822,8 @@ async function save() {
 
 function applySaved(saved) {
     Object.assign(draft, { warnings: [] }, saved);
+    savedEdits.value = edits();
+    conditionsEdited.value = false;
 }
 
 async function warnedTurnOn() {
@@ -893,6 +930,7 @@ async function runTest() {
     }
 }
 
+watch(isDirty, (dirty) => emit("dirty", dirty));
 watch(() => draft.scope_id, loadTable);
 watch(linkedTableId, loadLinkedPicked);
 watch(
