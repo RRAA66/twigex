@@ -210,8 +210,8 @@ func (w *workspaceRepository) insertAppRowTx(ctx context.Context, tx *sql.Tx, ro
 		return err
 	}
 
-	columns := []string{"id", "created_at"}
-	args := []any{row.ID, row.CreatedAt}
+	columns := []string{"id", "created_at", "updated_at"}
+	args := []any{row.ID, row.CreatedAt, row.CreatedAt}
 
 	for _, column := range slices.Sorted(maps.Keys(row.Values)) {
 		quoted, err := quoteIdent(column)
