@@ -49,6 +49,10 @@ func (f *fakeReadAccessStore) GetLockedFieldsForRows(context.Context, string, []
 	return map[string][]string{}, nil
 }
 
+func (f *fakeReadAccessStore) ClosedDocumentRows(context.Context, string, []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (f *fakeReadAccessStore) GetTableRowByID(_, itemID string) (map[string]interface{}, error) {
 	if !f.tableRows[itemID] {
 		return nil, nil

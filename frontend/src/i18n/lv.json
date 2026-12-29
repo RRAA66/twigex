@@ -3057,6 +3057,7 @@
     "projects.grid_view.locked_field_confirm_message": "Šis lauks ir bloķēts. Mainiet to tikai tad, ja esat pārliecināts, ka jaunā vērtība ir pareiza.",
     "projects.grid_view.locked_field_confirm_button": "Tomēr rediģēt",
     "projects.grid_view.locked_field_hint": "Šis lauks ir bloķēts",
+    "projects.grid_view.document_closed": "Šis dokuments ir iesniegts vai atcelts, tāpēc to un tā rindas nevar mainīt.",
     "projects.grid_view.locked_field_message": "Šis lauks ir bloķēts, un to šeit nevar rediģēt.",
     "agents.experimental": "Eksperimentāls",
     "agents.experimental_hint": "Aģenti vēl tiek veidoti. Tie var mainīties, un to atbildes var būt kļūdainas.",

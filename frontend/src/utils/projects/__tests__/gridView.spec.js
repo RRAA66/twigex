@@ -9,6 +9,8 @@ import {
     pickView,
     readOnlyFieldNames,
     readOnlyReason,
+    rowLockHint,
+    rowLocksField,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -227,5 +229,26 @@ describe("fixedLineParent", () => {
         expect(fixedLineParent(link, "")).toBe(false);
         expect(fixedLineParent(link, null)).toBe(false);
         expect(fixedLineParent({ name: "product" }, "p1")).toBe(false);
+    });
+});
+
+describe("rowLocksField", () => {
+    it("locks a field the row's rules lock, and every field of a closed document", () => {
+        expect(rowLocksField({ locked_fields: ["total"] }, "total")).toBe(true);
+        expect(rowLocksField({ locked_fields: ["total"] }, "notes")).toBe(false);
+        expect(rowLocksField({ locked_fields: [], document_state: "submitted" }, "notes")).toBe(
+            true,
+        );
+        expect(rowLocksField({ document_state: "cancelled" }, "notes")).toBe(true);
+        expect(rowLocksField(null, "notes")).toBe(false);
+    });
+
+    it("gives a closed document's reason before a locked field's", () => {
+        expect(rowLockHint({ document_state: "submitted", locked_fields: ["notes"] })).toBe(
+            "projects.grid_view.document_closed",
+        );
+        expect(rowLockHint({ locked_fields: ["notes"] })).toBe(
+            "projects.grid_view.locked_field_hint",
+        );
     });
 });

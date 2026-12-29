@@ -36,6 +36,10 @@ func (f *fakeTaskLinkStore) GetLockedFieldsForRows(context.Context, string, []st
 	return f.lockedBack, nil
 }
 
+func (f *fakeTaskLinkStore) ClosedDocumentRows(context.Context, string, []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (f *fakeTaskLinkStore) ChangeTaskLinks(_ context.Context, _, _, _, field string, add, remove []string, _ string) (*map[string]interface{}, error) {
 	f.calls++
 	f.field, f.add, f.remove = field, add, remove

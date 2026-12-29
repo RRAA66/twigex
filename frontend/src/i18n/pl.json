@@ -3057,6 +3057,7 @@
     "projects.grid_view.locked_field_confirm_message": "To pole jest zablokowane. Zmień je tylko wtedy, gdy masz pewność, że nowa wartość jest poprawna.",
     "projects.grid_view.locked_field_confirm_button": "Edytuj mimo to",
     "projects.grid_view.locked_field_hint": "To pole jest zablokowane",
+    "projects.grid_view.document_closed": "Ten dokument jest zatwierdzony lub anulowany, więc nie można zmienić ani jego, ani jego pozycji.",
     "projects.grid_view.locked_field_message": "To pole jest zablokowane i nie można go tutaj edytować.",
     "agents.experimental": "Eksperymentalne",
     "agents.experimental_hint": "Agenci są wciąż rozwijani. Mogą się zmienić, a ich odpowiedzi mogą być błędne.",

@@ -61,11 +61,13 @@ describe("DocumentStateBar", () => {
         appService.moveDocument.mockResolvedValue({
             data: { kind: "document", state: "submitted" },
         });
+        vi.spyOn(useWorkspaceStore(), "bumpGridReloadToken");
         await w.find("[data-test=document-submit]").trigger("click");
         w.findComponent(ConfirmDialog).vm.$emit("confirm");
         await flushPromises();
 
         expect(appService.moveDocument).toHaveBeenCalledWith("w1", "t-inv", "p1", "submit");
+        expect(useWorkspaceStore().bumpGridReloadToken).toHaveBeenCalled();
         expect(w.emitted("update:closed").at(-1)).toEqual([true]);
         expect(w.find("[data-test=document-submit]").exists()).toBe(false);
         expect(w.find("[data-test=document-cancel]").exists()).toBe(true);

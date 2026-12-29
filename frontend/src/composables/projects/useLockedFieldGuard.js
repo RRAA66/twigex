@@ -5,7 +5,7 @@ import { ref } from "vue";
 
 // A role that may edit locked fields confirms before an edit of one starts;
 // any other role is told why it cannot. canOverride is a ref, warn(anchor)
-// shows the reason.
+// shows the reason, and warn(anchor, state) that of a closed document.
 export function useLockedFieldGuard({ canOverride, warn }) {
     const confirmOpen = ref(false);
     const pending = ref(null);
@@ -35,6 +35,13 @@ export function useLockedFieldGuard({ canOverride, warn }) {
 
     function guard(header, item, anchor, onApproved) {
         clearApproval();
+
+        // A submitted or cancelled document changes for no one.
+        if (item?.document_state) {
+            warn(anchor, item.document_state);
+
+            return;
+        }
 
         if (!item?.locked_fields?.includes(header?.name)) {
             onApproved();

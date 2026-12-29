@@ -173,6 +173,10 @@ func (f fakeTaskRowStore) GetLockedFieldsForRows(context.Context, string, []stri
 	return f.locked, nil
 }
 
+func (f fakeTaskRowStore) ClosedDocumentRows(context.Context, string, []string) (map[string]string, error) {
+	return nil, nil
+}
+
 func (f fakeTaskRowStore) GetRollupParents(context.Context, string, []string) (map[string][]string, error) {
 	return nil, nil
 }
