@@ -650,7 +650,6 @@ export function useAppBuilder(workspaceId, appId) {
         updateApp,
         setImage,
         saveApp,
-        isSectionAdded,
         addSection,
         updateSection,
         updateField,
