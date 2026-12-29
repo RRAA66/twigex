@@ -133,6 +133,77 @@ describe("FormLinkedPicker", () => {
         expect(options.map((o) => o.textContent.trim())).toEqual(["Two"]);
     });
 
+    it("lists every row again once a searched pick is cleared", async () => {
+        formService.getPublicLinkedItems
+            .mockResolvedValueOnce(page([one, two]))
+            .mockResolvedValueOnce(page([two]))
+            .mockResolvedValueOnce(page([one, two]));
+        w = mountPicker();
+        await open(w);
+
+        await w.find("input").setValue("tw");
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        document
+            .querySelector("[role=option]")
+            .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue")[0]).toEqual([two]);
+
+        await w.setProps({ modelValue: two });
+        await w.find("button:not([id^='headlessui'])").trigger("click");
+        await w.setProps({ modelValue: null });
+        await open(w);
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(formService.getPublicLinkedItems).toHaveBeenCalledTimes(3);
+        expect(formService.getPublicLinkedItems).toHaveBeenLastCalledWith("tok", "t-x", {
+            page: 1,
+            limit: 50,
+            search: undefined,
+        });
+        const options = [...document.body.querySelectorAll("[role='option']")];
+
+        expect(options.map((o) => o.textContent.trim())).toEqual(["One", "Two"]);
+    });
+
+    it("lists every row again once a searched multiple pick is closed", async () => {
+        formService.getPublicLinkedItems
+            .mockResolvedValueOnce(page([one, two]))
+            .mockResolvedValueOnce(page([two]))
+            .mockResolvedValueOnce(page([one, two]));
+        w = mountPicker({ multiple: true });
+        await open(w);
+
+        await w.find("input").setValue("tw");
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        document
+            .querySelector("[role=option]")
+            .dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        await w.setProps({ modelValue: [two] });
+        await w.find("input").trigger("keydown", { key: "Escape" });
+        await flushPromises();
+
+        await w.setProps({ modelValue: [] });
+        await open(w);
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(formService.getPublicLinkedItems).toHaveBeenLastCalledWith("tok", "t-x", {
+            page: 1,
+            limit: 50,
+            search: undefined,
+        });
+        const options = [...document.body.querySelectorAll("[role='option']")];
+
+        expect(options.map((o) => o.textContent.trim())).toEqual(["One", "Two"]);
+    });
+
     it("lists its options through a given loader", async () => {
         const loader = vi.fn().mockResolvedValue({ items: [one], has_more: true });
 
