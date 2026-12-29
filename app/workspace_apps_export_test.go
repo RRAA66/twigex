@@ -1040,3 +1040,36 @@ func TestASubmissionShowsItsLookupsAndRollupsAndWhatReadsThem(t *testing.T) {
 func (f *fakeAppExportStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return nil, nil
 }
+
+func TestExportAppSessionsCSV_NamesAFieldWithoutALabelAfterItsTableField(t *testing.T) {
+	app := &model.WorkspaceApp{
+		ID: "app1", WorkspaceID: "ws1",
+		Sections: []model.WorkspaceAppSection{
+			{
+				ID: "sec-form", Name: "Invoices", TableID: "t-inv", SectionType: "form",
+				Fields: []model.WorkspaceAppSectionField{
+					{HeaderName: "c_notes", DisplayName: "Notes", Visible: true},
+					{HeaderName: "c_ship", Label: "Ship to", DisplayName: "Ship address", Visible: true},
+				},
+			},
+		},
+	}
+	ws := &fakeAppExportStore{app: app}
+	a := exportAppTestApp(ws)
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+
+	header := records[0][3:]
+	want := []string{"Invoices: Notes", "Invoices: Ship to"}
+	if !slices.Equal(header, want) {
+		t.Errorf("header = %q, want %q", header, want)
+	}
+}

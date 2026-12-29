@@ -2051,7 +2051,7 @@ func (a *App) PrepareAppSessionsExport(ctx context.Context, appID, workspaceID s
 		for _, f := range submissionFields(sec) {
 			if f.Visible {
 				export.columns = append(export.columns, appExportColumn{section: sec.ID, field: f.HeaderName})
-				export.header = append(export.header, inertCell(sec.Name+": "+f.Label))
+				export.header = append(export.header, inertCell(sec.Name+": "+firstNonEmpty(f.Label, f.DisplayName, f.HeaderName)))
 			}
 		}
 	}
