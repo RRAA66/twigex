@@ -4490,7 +4490,7 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 	rollupsBefore := []map[string][]string{a.rollupParentsOf(ctx, tableID, []string{taskID})}
 	var linkedRowsBefore map[string]map[string]any
 	if header != nil && header.LinkBothDirections {
-		linkedRowsBefore = a.storedRows(ctx, header.ParentTableID, append(slices.Clone(add), remove...))
+		linkedRowsBefore = a.storedRows(header.ParentTableID, append(slices.Clone(add), remove...))
 	}
 
 	viewersBefore := a.scopedViewers(ctx, workspaceID, tableID, []string{taskID})[taskID]
@@ -7256,7 +7256,7 @@ func (a *App) hydrateWorkspaceTables(ctx context.Context, workspaceID, userID st
 
 				a.withCalculatedValues(withRollupAccess(context.Background(), va, userID), rt.ID, headers, items)
 				a.hydrateLinkedAndSingleSelect(context.Background(), items, headers)
-				a.hideUnseenLinks(context.Background(), items, headers, userID, func(tableID string) model.SQLFilter {
+				a.hideUnseenLinks(context.Background(), items, headers, func(tableID string) model.SQLFilter {
 					return a.rowScopeFilter(va, userID, tableID)
 				})
 				if items == nil {
