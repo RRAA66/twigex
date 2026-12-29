@@ -613,7 +613,7 @@ func (a *App) oneScopeFilter(access interfaces.WorkspaceAccess, scope model.RowS
 	}
 
 	if len(scope.Conditions) > 0 {
-		filter = filter.And(a.rowRuleFilter(tableID, scope.Conditions))
+		filter = filter.And(a.rowRuleFilter(tableID, userID, scope.Conditions))
 	}
 
 	limits := scope.RecordLimits
@@ -732,8 +732,10 @@ func stringArgs(values []string) []any {
 }
 
 // A rule that no longer resolves, such as one on a deleted field, matches
-// nothing rather than everything.
-func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) model.SQLFilter {
+// nothing rather than everything. A row the user added that has none of the
+// rule's fields filled in yet also matches: otherwise a row added in the grid,
+// which starts empty, would be gone before they could fill it in.
+func (a *App) rowRuleFilter(tableID, userID string, conditions []model.RowCondition) model.SQLFilter {
 	noMatch := model.SQLFilter{SQL: "1 = 0"}
 
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
@@ -759,7 +761,26 @@ func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) mod
 		return noMatch
 	}
 
-	return filter
+	var unfilled []model.Filter
+	for _, c := range conditions {
+		if !slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == c.Field }) {
+			return filter
+		}
+
+		unfilled = append(unfilled, model.Filter{Field: c.Field, Operator: "is_not_set", OperatorBetween: "AND"})
+	}
+
+	empty := a.filterSQLForHeaders(tableID, headers, model.FilterPayload{FlatFilters: unfilled}, time.UTC)
+	if empty.SQL == "" {
+		return filter
+	}
+
+	own := model.SQLFilter{SQL: "`created_by` = ?", Args: []any{userID}}.And(empty)
+
+	return model.SQLFilter{
+		SQL:  "(" + filter.SQL + " OR (" + own.SQL + "))",
+		Args: append(slices.Clone(filter.Args), own.Args...),
+	}
 }
 
 func (a *App) keepVisibleRows(ctx context.Context, items []map[string]interface{}, tableName string, scope model.SQLFilter) []map[string]interface{} {
