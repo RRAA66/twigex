@@ -22,6 +22,10 @@ var ErrLinkTargetMissing = errors.New("a linked row does not exist")
 
 var ErrValueRejected = errors.New("a value does not fit its column")
 
+// ErrSingleLink is returned when a write would give a single link field more
+// than one record.
+var ErrSingleLink = errors.New("a single link holds more than one record")
+
 // NewTaskFields holds what a task may be created with besides its name. A
 // zero value leaves that field empty.
 type NewTaskFields struct {
