@@ -928,6 +928,21 @@ describe("appFieldLabel", () => {
         expect(appFieldLabel({ header_name: "qty", label: "Name" }, translate)).toBe("Name");
         expect(appFieldLabel({ header_name: "qty", label: "" }, translate)).toBe("qty");
     });
+
+    it("names a field with an empty label after its table field, never its column id", () => {
+        expect(
+            appFieldLabel({ header_name: "ca9c7", label: "", display_name: "Notes" }, translate),
+        ).toBe("Notes");
+        expect(appFieldLabel({ name: "ca9c7", label: "", displayName: "Notes" }, translate)).toBe(
+            "Notes",
+        );
+        expect(
+            appFieldLabel(
+                { header_name: "ca9c7", label: "Memo", display_name: "Notes" },
+                translate,
+            ),
+        ).toBe("Memo");
+    });
 });
 
 describe("sectionLacksName", () => {

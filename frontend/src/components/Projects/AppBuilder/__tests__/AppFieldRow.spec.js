@@ -100,6 +100,17 @@ describe("AppFieldRow", () => {
         expect(w.emitted("update")).toEqual([[{ label: "Town" }], [{ required: true }]]);
     });
 
+    it("names a field with an empty label after its table field, not its column id", async () => {
+        const w = mountRow({ ...city, name: "ca9c7", label: "", displayName: "Notes" });
+
+        expect(w.find("button[aria-expanded]").text()).toContain("Notes");
+        expect(w.text()).not.toContain("ca9c7");
+
+        await expand(w);
+
+        expect(w.find("input[type='text']").attributes("placeholder")).toBe("Notes");
+    });
+
     it("opens itself when asked to show a problem", async () => {
         const w = mountRow(name, { props: { expand: false } });
 

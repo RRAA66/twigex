@@ -159,6 +159,31 @@ func TestGetAppReadsAReusedLinkFieldNameOnce(t *testing.T) {
 	}
 }
 
+func TestGetAppNamesEachFieldAfterItsTableField(t *testing.T) {
+	seedAppSectionTable(t)
+	mustExec(t, "ALTER TABLE zz_app_sec_tasks ADD COLUMN `c_notes` TEXT")
+	mustExec(t, `INSERT INTO workspace_fields (id, workspace_id, table_id, field_name, field_display_name, field_type, created_at, updated_at, deleted_at)
+		VALUES ('f-notes', 'w1', 't-sec', 'c_notes', 'Notes', 'text', 1, 0, 0)`)
+
+	app := appWithFields("name", "c_notes")
+	app.Sections[0].Fields[1].Label = ""
+
+	w := &workspaceRepository{Db: testDB}
+	if err := w.CreateApp(context.Background(), app); err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+
+	got, err := w.GetApp(context.Background(), "app-sec", "w1")
+	if err != nil || got == nil {
+		t.Fatalf("GetApp: %v, %+v", err, got)
+	}
+
+	notes := got.Sections[0].Fields[1]
+	if notes.HeaderName != "c_notes" || notes.Label != "" || notes.DisplayName != "Notes" {
+		t.Errorf("notes = %q label %q display %q, want an empty label and the table field's name", notes.HeaderName, notes.Label, notes.DisplayName)
+	}
+}
+
 func TestAppSubmissionTablesAreIndexedBySection(t *testing.T) {
 	requireDB(t)
 

@@ -9681,7 +9681,8 @@ func (w *workspaceRepository) loadAppSections(ctx context.Context, appID string)
 
 func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID string) (map[string][]model.WorkspaceAppSectionField, error) {
 	rows, err := w.Db.QueryContext(ctx, `
-		SELECT f.id, f.section_id, f.header_name, f.label, f.placeholder, COALESCE(f.description,''),
+		SELECT f.id, f.section_id, f.header_name, f.label, COALESCE(wf.field_display_name, ''),
+		       f.placeholder, COALESCE(f.description,''),
 		       f.required, f.visible, f.sort_order, f.column_position,
 		       COALESCE(wf.field_type, 'text') AS field_type,
 		       COALESCE(wr.linked_table_id, '') AS linked_id,
@@ -9712,7 +9713,7 @@ func (w *workspaceRepository) loadSectionFields(ctx context.Context, appID strin
 	for rows.Next() {
 		var f model.WorkspaceAppSectionField
 		var rawFormula, rawVisRule string
-		if err := rows.Scan(&f.ID, &f.SectionID, &f.HeaderName, &f.Label, &f.Placeholder,
+		if err := rows.Scan(&f.ID, &f.SectionID, &f.HeaderName, &f.Label, &f.DisplayName, &f.Placeholder,
 			&f.Description, &f.Required, &f.Visible, &f.SortOrder, &f.ColumnPosition,
 			&f.FieldType, &f.LinkedID, &f.ParentTableID, &f.SingleSelect, &f.WorkspaceFieldID,
 			&rawFormula, &f.TableColumn, &f.ColumnWidth, &rawVisRule, &f.DefaultValue); err != nil {

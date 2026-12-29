@@ -998,6 +998,9 @@ type WorkspaceAppSectionField struct {
 	// SetFormula is the formula the table's rules set the field from, which
 	// the app previews; it is not stored.
 	SetFormula *FormulaSpec `json:"set_formula,omitempty"`
+	// DisplayName is the table field's name, which names the field when its
+	// label is left empty; it is not stored.
+	DisplayName string `json:"display_name,omitempty"`
 }
 
 // AppFieldDefaultToday fills a date field with the day the app is filled in.
