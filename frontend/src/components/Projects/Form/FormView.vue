@@ -117,6 +117,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import { LockClosedIcon } from "@heroicons/vue/24/outline";
 import { t } from "@/i18n/index.js";
 import { useFormBuilder } from "@/composables/projects/useFormBuilder";
+import { useLeaveGuard } from "@/composables/projects/useLeaveGuard";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
@@ -143,6 +144,8 @@ const {
     createForm,
 } = useFormBuilder();
 
+const { answerLeave, confirmLeave, warnBeforeUnload } = useLeaveGuard(isDirty);
+
 // The server also lets a per-table role that manages this table's views
 // build its forms.
 const managesTableViews = computed(() =>
@@ -158,27 +161,9 @@ const canUpdateForm = computed(
 );
 
 const dialogMode = ref(null);
-const answerLeave = ref(null);
 
 async function createWithName(name) {
     if (await createForm(name)) dialogMode.value = null;
-}
-
-function confirmLeave() {
-    if (!isDirty.value) return true;
-
-    return new Promise((resolve) => {
-        answerLeave.value = (leave) => {
-            answerLeave.value = null;
-            resolve(leave);
-        };
-    });
-}
-
-function warnBeforeUnload(event) {
-    if (!isDirty.value) return;
-    event.preventDefault();
-    event.returnValue = "";
 }
 
 onBeforeRouteLeave(confirmLeave);
