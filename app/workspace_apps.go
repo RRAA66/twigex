@@ -1961,7 +1961,8 @@ var amountFunctions = []string{"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "SUBTR
 
 // decimalAmounts names a section's Simple calculations that work an amount
 // out from a decimal field, as withCalcDecimals in appSectionSync.js does,
-// so they print with the decimal field's two decimals.
+// so they print with the decimal field's two decimals, and its rollups that
+// sum, average or pick a number, which the grid shows with two.
 func decimalAmounts(fields []model.WorkspaceAppSectionField) map[string]bool {
 	decimals := map[string]bool{}
 	for _, f := range fields {
@@ -1983,6 +1984,17 @@ func decimalAmounts(fields []model.WorkspaceAppSectionField) map[string]bool {
 
 		var spec appFormula
 		if json.Unmarshal(raw, &spec) != nil || spec.Type == "expression" {
+			continue
+		}
+
+		if spec.Type == model.FormulaRollup {
+			numeric := slices.ContainsFunc(spec.Args, func(arg model.FormulaArg) bool {
+				return arg.Type == "op" && slices.Contains(numericRollupOps, strings.ToUpper(arg.Value))
+			})
+			if numeric {
+				amounts[f.HeaderName] = true
+			}
+
 			continue
 		}
 
