@@ -149,6 +149,10 @@ func (f *fakeTaskWriteStore) GetFieldType(_ context.Context, _, field string) (s
 		return "bool", nil
 	case "when":
 		return "date", nil
+	case "qty":
+		return "number", nil
+	case "price":
+		return "decimal", nil
 	}
 	return "", nil
 }
@@ -160,7 +164,7 @@ func (f *fakeTaskWriteStore) GetTableMeta(string) (string, bool, error) {
 func taskWriteApp() (*App, *fakeTaskWriteStore) {
 	ws := &fakeTaskWriteStore{
 		columns: map[string]bool{"id": true, "name": true, "assignee": true, "created_by": true, "deleted_at": true, "priority": true, "updated_at": true,
-			"status": true, "start_date": true, "due_date": true, "description": true, "reviewer": true, "website": true, "done": true, "owner": true, "when": true},
+			"status": true, "start_date": true, "due_date": true, "description": true, "reviewer": true, "website": true, "done": true, "owner": true, "when": true, "qty": true, "price": true},
 		members: map[string]bool{"member": true},
 		options: map[string]bool{"high": true, "todo": true},
 	}
@@ -631,5 +635,28 @@ func TestAGridIsOrderedByTheFilesOfAFileField(t *testing.T) {
 	got := buildSortSQL([]model.SortParam{{Field: "doc", Direction: "asc"}}, known, nil, linked, nil)
 	if !strings.HasPrefix(got, "ORDER BY "+linked["doc"]+" ASC") {
 		t.Errorf("sort = %q, want it ordered by the files first", got)
+	}
+}
+
+func TestANumberFieldRefusesNaN(t *testing.T) {
+	for _, tc := range []struct {
+		field, value string
+		want         int
+	}{
+		{"qty", "NaN", http.StatusBadRequest},
+		{"price", "nan", http.StatusBadRequest},
+		{"qty", "4", http.StatusOK},
+		{"qty", "", http.StatusOK},
+		{"description", "NaN", http.StatusOK},
+	} {
+		a, ws := taskWriteApp()
+		_, appErr := a.UpdateWorkspaceTask(context.Background(), "ws", "t-a", "task-1", tc.field, tc.value, workspaceAdmin, "", false)
+
+		switch {
+		case tc.want == http.StatusOK && appErr != nil:
+			t.Errorf("%s = %q: %v, want the update", tc.field, tc.value, appErr)
+		case tc.want != http.StatusOK && (appErr == nil || appErr.Status != tc.want || ws.writes != 0):
+			t.Errorf("%s = %q: error %v after %d writes, want a bad request and no write", tc.field, tc.value, appErr, ws.writes)
+		}
 	}
 }

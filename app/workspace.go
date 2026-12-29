@@ -2813,6 +2813,10 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, model.NewAppError("workspace.task_link_value_invalid", http.StatusBadRequest)
 	}
 
+	if (fieldType == "number" || fieldType == "decimal") && strings.EqualFold(value, "NaN") {
+		return nil, model.NewAppError("request.invalid", http.StatusBadRequest)
+	}
+
 	if field == "start_date" || field == "due_date" || fieldType == "date" || fieldType == "default_date" {
 		day, ok := taskDay(value)
 		if !ok {
