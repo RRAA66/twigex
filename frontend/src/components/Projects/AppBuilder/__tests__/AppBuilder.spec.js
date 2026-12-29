@@ -115,6 +115,24 @@ function button(w, label) {
     return w.findAll("button").find((b) => b.text() === label);
 }
 
+function nameDialog(w) {
+    return w.findAllComponents(FormDialog).find((d) => d.props("title") === "New app");
+}
+
+function nameInput() {
+    return document.body.querySelector("input[aria-label='App name']");
+}
+
+async function nameTheApp(w, name) {
+    const input = nameInput();
+
+    input.value = name;
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    nameDialog(w).vm.$emit("confirm");
+    await flushPromises();
+}
+
 describe("AppBuilder", () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -180,9 +198,95 @@ describe("AppBuilder", () => {
 
         await button(w, "Save").trigger("click");
         await flushPromises();
+        await nameTheApp(w, "Orders app");
 
         expect(appService.createWorkspaceApp).toHaveBeenCalledTimes(1);
         expect(w.router.currentRoute.value.params.appId).toBe("a9");
+        w.unmount();
+    });
+
+    it("asks for the name on the first save of a new app, with the current name selected", async () => {
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+
+        const input = nameInput();
+
+        expect(nameDialog(w).props("open")).toBe(true);
+        expect(input.value).toBe("Untitled app");
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe("Untitled app".length);
+        expect(appService.createWorkspaceApp).not.toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it("saves a new app with the name confirmed in the dialog", async () => {
+        appService.createWorkspaceApp.mockResolvedValue({ data: { id: "a9" } });
+        appService.updateWorkspaceApp.mockImplementation((_ws, id, payload) =>
+            Promise.resolve({ data: { ...savedApp, ...payload, id } }),
+        );
+
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+        await nameTheApp(w, "  Orders app ");
+
+        expect(nameDialog(w).props("open")).toBe(false);
+        expect(appService.createWorkspaceApp.mock.calls[0][1].name).toBe("Orders app");
+        expect(appService.updateWorkspaceApp.mock.calls[0][2].name).toBe("Orders app");
+        expect(w.find("span.truncate").text()).toBe("Orders app");
+        w.unmount();
+    });
+
+    it("saves nothing when the name dialog is cancelled", async () => {
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+        nameDialog(w).vm.$emit("close");
+        await flushPromises();
+
+        expect(nameDialog(w).props("open")).toBe(false);
+        expect(appService.createWorkspaceApp).not.toHaveBeenCalled();
+        expect(appService.updateWorkspaceApp).not.toHaveBeenCalled();
+        expect(w.router.currentRoute.value.params.appId).toBe("new");
+        expect(w.find("span.truncate").text()).toBe("Untitled app");
+        w.unmount();
+    });
+
+    it("refuses a blank name in the dialog", async () => {
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+        await nameTheApp(w, "   ");
+
+        expect(nameDialog(w).props("open")).toBe(true);
+        expect(nameDialog(w).props("confirmDisabled")).toBe(true);
+        expect(document.body.textContent).toContain("Give the app a name.");
+        expect(appService.createWorkspaceApp).not.toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it("does not ask for the name again on later saves", async () => {
+        appService.createWorkspaceApp.mockResolvedValue({ data: { id: "a9" } });
+        appService.updateWorkspaceApp.mockImplementation((_ws, id, payload) =>
+            Promise.resolve({ data: { ...savedApp, ...payload, id } }),
+        );
+
+        const w = await mountBuilder({ path: "/p/ws/app-builder/new", appId: "new" });
+
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+        await nameTheApp(w, "Orders app");
+        await button(w, "Save").trigger("click");
+        await flushPromises();
+
+        expect(nameDialog(w).props("open")).toBe(false);
+        expect(appService.createWorkspaceApp).toHaveBeenCalledTimes(1);
+        expect(appService.updateWorkspaceApp).toHaveBeenCalledTimes(2);
         w.unmount();
     });
 
@@ -197,6 +301,11 @@ describe("AppBuilder", () => {
         await button(w, "Settings").trigger("click");
         await w.find("input[placeholder]").setValue("Order entry");
         await button(w, "Save").trigger("click");
+        await flushPromises();
+
+        expect(nameInput().value).toBe("Order entry");
+
+        nameDialog(w).vm.$emit("confirm");
         await flushPromises();
 
         expect(appService.createWorkspaceApp.mock.calls[0][1].name).toBe("Order entry");

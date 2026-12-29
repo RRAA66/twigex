@@ -2903,6 +2903,7 @@
     "projects.app_builder.list_select": "Жолды таңдау",
     "projects.app_builder.list_selected_count": "{count} таңдалды",
     "projects.app_builder.new_app": "Жаңа қолданба",
+    "projects.app_builder.name_required": "Қолданбаға атау беріңіз.",
     "projects.app_builder.no_fields": "Бұл бөлімде өрістер жоқ",
     "projects.app_builder.no_tables": "Қолжетімді кестелер жоқ",
     "projects.app_builder.none_option": "— жоқ —",

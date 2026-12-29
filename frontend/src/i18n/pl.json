@@ -2903,6 +2903,7 @@
     "projects.app_builder.list_select": "Zaznacz wiersz",
     "projects.app_builder.list_selected_count": "one {count} wybrany | few {count} wybrane | many {count} wybranych | other {count} wybranego",
     "projects.app_builder.new_app": "Nowa aplikacja",
+    "projects.app_builder.name_required": "Nadaj aplikacji nazwę.",
     "projects.app_builder.no_fields": "Brak pól w tej sekcji",
     "projects.app_builder.no_tables": "Brak dostępnych tabel",
     "projects.app_builder.none_option": "— brak —",

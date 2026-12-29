@@ -161,6 +161,26 @@
             </p>
         </FormDialog>
 
+        <FormDialog
+            :open="nameOpen"
+            :title="t('projects.app_builder.new_app')"
+            :confirm-disabled="!nameDraft.trim()"
+            @confirm="confirmName"
+            @close="nameOpen = false"
+        >
+            <input
+                ref="nameInput"
+                v-model="nameDraft"
+                type="text"
+                class="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                :aria-label="t('projects.app_builder.settings.name')"
+                :placeholder="t('projects.app_builder.app_name_placeholder')"
+            />
+            <p v-if="!nameDraft.trim()" role="alert" class="mt-2 text-sm text-red-600">
+                {{ t("projects.app_builder.name_required") }}
+            </p>
+        </FormDialog>
+
         <ConfirmDialog
             :open="!!answerLeave"
             :title="t('projects.app_builder.unsaved_title')"
@@ -173,7 +193,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import {
     ArrowLeftIcon,
@@ -260,11 +280,25 @@ const activeTab = ref(allTabs.includes(route.query.tab) ? route.query.tab : "bui
 const shareOpen = ref(false);
 const previewOpened = ref(false);
 const answerLeave = ref(null);
+const nameOpen = ref(false);
+const nameDraft = ref("");
+const nameInput = ref(null);
 
 const canUpdate = computed(() => rolesStore.hasPermission("update_app"));
 
-// A new app moves to its own address once the first save has created it.
+// A new app is named before the first save creates it, and then moves to
+// its own address.
 async function save() {
+    if (!currentApp.value.id) {
+        await askName();
+
+        return;
+    }
+
+    await persist();
+}
+
+async function persist() {
     await saveApp();
 
     if (appId.value === NEW_APP_ID && currentApp.value.id) {
@@ -273,6 +307,24 @@ async function save() {
             params: { id: workspaceId.value, appId: currentApp.value.id },
         });
     }
+}
+
+async function askName() {
+    nameDraft.value = currentApp.value.name;
+    nameOpen.value = true;
+
+    await nextTick();
+    nameInput.value?.select();
+}
+
+function confirmName() {
+    const name = nameDraft.value.trim();
+
+    if (!name) return;
+
+    updateApp({ name });
+    nameOpen.value = false;
+    persist();
 }
 
 function confirmLeave() {
