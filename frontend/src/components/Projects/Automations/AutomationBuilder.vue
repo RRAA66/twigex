@@ -165,6 +165,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     @update:model-value="pickLinked"
                                 />
                             </div>
+                            <div v-else-if="personTrigger" class="mt-2">
+                                <FormPersonPicker
+                                    :id="`${id}-to`"
+                                    v-model="draft.trigger_config.to"
+                                    multiple
+                                    :workspace-id="workspaceId"
+                                />
+                            </div>
                             <input
                                 v-else
                                 :id="`${id}-to`"
@@ -570,6 +578,12 @@ const triggerHeader = computed(() =>
 
 const valueOptions = computed(() =>
     triggerHeader.value?.header_usage === "status" ? statusOptions.value : [],
+);
+
+const personTrigger = computed(
+    () =>
+        ["assignee", "default_assignee"].includes(triggerHeader.value?.header_usage) ||
+        ["assignee", "created_by"].includes(triggerHeader.value?.name),
 );
 
 const linkedTableId = computed(() => {

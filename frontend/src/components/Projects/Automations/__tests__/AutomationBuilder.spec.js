@@ -168,6 +168,34 @@ describe("AutomationBuilder", () => {
         wrapper.unmount();
     });
 
+    it("picks the people a person field changes to, saving their ids", async () => {
+        const wrapper = mountBuilder({
+            automation: automation({ trigger_config: { field: "assignee", to: ["u1"] } }),
+        });
+
+        await flushPromises();
+
+        const picker = wrapper.findComponent(FormPersonPicker);
+
+        expect(picker.exists()).toBe(true);
+        expect(picker.props("modelValue")).toEqual(["u1"]);
+        expect(wrapper.find('input[type="text"][id$="-to"]').exists()).toBe(false);
+
+        picker.vm.$emit("update:modelValue", ["u1", "u9"]);
+        automationService.save.mockResolvedValue({ data: automation() });
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Save draft")
+            .trigger("click");
+        await flushPromises();
+
+        expect(automationService.save.mock.calls[0][1].trigger_config).toEqual({
+            field: "assignee",
+            to: ["u1", "u9"],
+        });
+        wrapper.unmount();
+    });
+
     it("sends a direct message to a person field and picked people, keeping the message", async () => {
         const wrapper = mountBuilder();
 
