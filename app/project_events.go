@@ -683,8 +683,28 @@ func (a *App) publishTaskUpdate(ctx context.Context, workspaceID, tableID, taskI
 	maps.Copy(changedHands, gained)
 	if len(changedHands) > 0 {
 		a.publishLinesFollowing(ctx, workspaceID, tableID, changedHands)
-		a.publishRollupParentsTo(ctx, workspaceID, changedHands, a.rollupParentsOf(ctx, tableID, []string{taskID}))
+
+		parents := []map[string][]string{a.rollupParentsOf(ctx, tableID, []string{taskID})}
+		parents = append(parents, a.rollupParentsOfLines(ctx, tableID, taskID)...)
+		a.publishRollupParentsTo(ctx, workspaceID, changedHands, parents...)
 	}
+}
+
+// rollupParentsOfLines finds the rows whose rollups read the lines of taskID,
+// as the lines a user sees follow the parents they see.
+func (a *App) rollupParentsOfLines(ctx context.Context, tableID, taskID string) []map[string][]string {
+	lines, err := a.Store.Workspace.GetLinesOf(ctx, tableID, []string{taskID})
+	if err != nil {
+		tlog.Warnw("Failed to find the lines of a row that changed hands", "table_id", tableID, "task_id", taskID, "error", err)
+		return nil
+	}
+
+	var parents []map[string][]string
+	for _, l := range lines {
+		parents = append(parents, a.rollupParentsOf(ctx, l.TableID, l.TaskIDs))
+	}
+
+	return parents
 }
 
 // publishLinesFollowing has the users who came to see or stopped seeing a row

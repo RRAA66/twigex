@@ -1505,6 +1505,31 @@ func TestAMembersRollupsFollowAReassignedOrderLive(t *testing.T) {
 	}
 }
 
+// A product's rollups over the lines count, for a member whose lines follow
+// their orders, the lines of the orders assigned to them, so an order's new
+// assignee must reach the member's products without a reload.
+func TestAMembersRollupsOverLinesFollowAReassignedOrderLive(t *testing.T) {
+	s := newRealtimeScene(t, 2, 2, false)
+	s.a.WorkspaceRoles = ownOrdersRoles{orders: s.orders}
+	member := s.onlineClerk("member")
+	s.addProducts("Widget")
+
+	s.set(s.boss, s.orders, s.orderIDs[0], "assignee", member.ID)
+	held := map[string]grid{s.products: s.load(member, s.products), s.lines: s.load(member, s.lines), s.orders: s.load(member, s.orders)}
+	s.heard(member)
+
+	for _, step := range []struct{ name, order, assignee string }{
+		{"another order comes to the member", s.orderIDs[1], member.ID},
+		{"the member's first order goes to the boss", s.orderIDs[0], s.boss.ID},
+	} {
+		s.set(s.boss, s.orders, step.order, "assignee", step.assignee)
+		s.apply(member, held, s.heard(member))
+		for tableID, rows := range held {
+			s.compare(step.name, member, tableID, rows, s.load(member, tableID))
+		}
+	}
+}
+
 // onlineClerk is another connected user with the clerk role.
 func (s *realtimeScene) onlineClerk(name string) model.User {
 	s.t.Helper()
