@@ -273,6 +273,10 @@ function openList() {
 function loadFirstPage() {
     const shown = input.value?.$el?.value ?? "";
 
+    // Tab can move on to the clear button before the search Tab picks from
+    // has answered.
+    if (search.value && search.value === pickOnAnswer) return;
+
     if (search.value && shown !== search.value) {
         clearTimeout(searchTimer);
         search.value = "";
@@ -304,13 +308,13 @@ function pickFirstAnswer(term, rows) {
     const row = rows[0];
 
     if (!props.multiple) {
-        emit("update:modelValue", row);
+        pick(row);
 
         return;
     }
 
     if (!chips.value.some((item) => item.id === row.id)) {
-        emit("update:modelValue", [...chips.value, row]);
+        pick([...chips.value, row]);
     }
 }
 
