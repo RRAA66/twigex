@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { h } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory, createRouter, RouterView } from "vue-router";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import AppFill from "@/components/Projects/AppBuilder/AppFill.vue";
 import MyAppSubmissions from "@/components/Projects/AppBuilder/MyAppSubmissions.vue";
 import appService from "@/services/appService";
@@ -61,6 +64,42 @@ async function mountFill(props = { token: "tok" }) {
     await flushPromises();
 
     return w;
+}
+
+async function mountRoutedFill() {
+    const pinia = createPinia();
+
+    setActivePinia(pinia);
+
+    const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+            {
+                path: "/app/:token",
+                component: { render: () => h(AppFill, { token: "tok", live: true }) },
+            },
+            { path: "/elsewhere", name: "elsewhere", component: { render: () => null } },
+        ],
+    });
+
+    await router.push("/app/tok");
+
+    const w = mount(
+        { render: () => h(RouterView) },
+        { global: { plugins: [pinia, router] }, attachTo: document.body },
+    );
+
+    await flushPromises();
+
+    return { w, router };
+}
+
+function unloadPrevented() {
+    const event = new Event("beforeunload", { cancelable: true });
+
+    window.dispatchEvent(event);
+
+    return event.defaultPrevented;
 }
 
 function titleInput(w) {
@@ -372,6 +411,64 @@ describe("AppFill", () => {
         await flushPromises();
 
         expect(w.find("[aria-readonly='true']").text()).toBe("3.50");
+        w.unmount();
+    });
+
+    it("leaves an app nothing was typed into without asking", async () => {
+        const { w, router } = await mountRoutedFill();
+
+        expect(unloadPrevented()).toBe(false);
+
+        await router.push("/elsewhere");
+        await flushPromises();
+
+        expect(router.currentRoute.value.name).toBe("elsewhere");
+        w.unmount();
+    });
+
+    it("asks before leaving an app with answers not submitted", async () => {
+        const { w, router } = await mountRoutedFill();
+
+        await titleInput(w).setValue("Order");
+
+        expect(unloadPrevented()).toBe(true);
+
+        router.push("/elsewhere");
+        await flushPromises();
+
+        const dialog = w.findComponent(ConfirmDialog);
+
+        expect(dialog.props("open")).toBe(true);
+        expect(router.currentRoute.value.name).not.toBe("elsewhere");
+
+        dialog.vm.$emit("close");
+        await flushPromises();
+        expect(router.currentRoute.value.name).not.toBe("elsewhere");
+        expect(titleInput(w).element.value).toBe("Order");
+
+        router.push("/elsewhere");
+        await flushPromises();
+        w.findComponent(ConfirmDialog).vm.$emit("confirm");
+        await flushPromises();
+        expect(router.currentRoute.value.name).toBe("elsewhere");
+        w.unmount();
+        expect(unloadPrevented()).toBe(false);
+    });
+
+    it("leaves without asking once the answers are submitted", async () => {
+        appService.submitPublicApp.mockResolvedValue({ data: {} });
+        const { w, router } = await mountRoutedFill();
+
+        await titleInput(w).setValue("Order");
+        await w.find("form").trigger("submit");
+        await flushPromises();
+
+        expect(unloadPrevented()).toBe(false);
+
+        await router.push("/elsewhere");
+        await flushPromises();
+
+        expect(router.currentRoute.value.name).toBe("elsewhere");
         w.unmount();
     });
 });

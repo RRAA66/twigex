@@ -124,11 +124,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :totals="computeAggregatedTotals(formData, allSections, section.id)"
                             :summed="summedColumns(allSections, section.id)"
                             @update="
-                                (rowIdx, field, value) => setField(section, rowIdx, field, value)
+                                (rowIdx, field, value) =>
+                                    edit(() => setField(section, rowIdx, field, value))
                             "
-                            @add-row="addRow(section.id, section)"
-                            @remove-row="removeRow(section.id, $event)"
-                            @toggle-link="toggleLink(section.id, $event)"
+                            @add-row="edit(() => addRow(section.id, section))"
+                            @remove-row="edit(() => removeRow(section.id, $event))"
+                            @toggle-link="edit(() => toggleLink(section.id, $event))"
                             @resize="(name, width) => emit('resizeColumn', section.id, name, width)"
                         />
                     </template>
@@ -157,10 +158,21 @@ SPDX-License-Identifier: AGPL-3.0-only
 
         <MyAppSubmissions v-if="!preview && token" :token="token" :accent-color="accentColor" />
     </template>
+
+    <ConfirmDialog
+        v-if="live"
+        :open="!!answerLeave"
+        :title="t('projects.app_builder.unsaved_title')"
+        :message="t('projects.app_builder.unsaved_message')"
+        :confirm-label="t('projects.app_builder.unsaved_leave')"
+        @confirm="answerLeave(true)"
+        @close="answerLeave(false)"
+    />
 </template>
 
 <script setup>
-import { computed, useId, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import {
     CheckCircleIcon,
     DocumentMagnifyingGlassIcon,
@@ -180,6 +192,7 @@ import {
 import { DEFAULT_ACCENT_COLOR } from "@/utils/projects/forms";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSpinner from "@/components/BaseSpinner.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import AppFillSection from "@/components/Projects/AppBuilder/AppFillSection.vue";
 import FormCoverImage from "@/components/Projects/Form/FormCoverImage.vue";
 import { formImageUrl } from "@/utils/projects/forms";
@@ -290,8 +303,42 @@ function submit() {
 }
 
 function startOver() {
+    edited.value = false;
     resetForm(allSections.value);
 }
 
+const edited = ref(false);
+const answerLeave = ref(null);
+
+const unsent = computed(() => props.live && edited.value && !submitted.value);
+
+function edit(change) {
+    edited.value = true;
+    change();
+}
+
+function confirmLeave() {
+    if (!unsent.value) return true;
+
+    return new Promise((resolve) => {
+        answerLeave.value = (leave) => {
+            answerLeave.value = null;
+            resolve(leave);
+        };
+    });
+}
+
+function warnBeforeUnload(event) {
+    if (!unsent.value) return;
+    event.preventDefault();
+    event.returnValue = "";
+}
+
 watch(allSections, ensureRows, { immediate: true });
+
+if (props.live) onBeforeRouteLeave(confirmLeave);
+
+onMounted(() => window.addEventListener("beforeunload", warnBeforeUnload));
+
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload));
 </script>
