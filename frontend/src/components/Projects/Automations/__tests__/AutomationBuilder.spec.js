@@ -225,6 +225,34 @@ describe("AutomationBuilder", () => {
         wrapper.unmount();
     });
 
+    it("tells when it holds an edit not yet saved, and when it no longer does", async () => {
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        expect(wrapper.emitted("dirty")).toBeUndefined();
+
+        const name = wrapper.find("input[type='text']");
+
+        await name.setValue("Renamed");
+        await flushPromises();
+        await name.setValue("Big customer");
+        await flushPromises();
+
+        expect(wrapper.emitted("dirty")).toEqual([[true], [false]]);
+
+        await name.setValue("Renamed");
+        automationService.save.mockResolvedValue({ data: automation({ name: "Renamed" }) });
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Save draft")
+            .trigger("click");
+        await flushPromises();
+
+        expect(wrapper.emitted("dirty").at(-1)).toEqual([false]);
+        wrapper.unmount();
+    });
+
     it("sends a direct message to a person field and picked people, keeping the message", async () => {
         const wrapper = mountBuilder();
 

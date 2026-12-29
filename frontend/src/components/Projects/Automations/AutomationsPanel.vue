@@ -10,8 +10,9 @@ SPDX-License-Identifier: AGPL-3.0-only
             :workspace-id="workspaceId"
             :tables="tables"
             :automation="editing"
-            @close="closeBuilder"
+            @close="leaveBuilder"
             @saved="onSaved"
+            @dirty="builderDirty = $event"
         />
 
         <div v-else class="space-y-4">
@@ -129,16 +130,26 @@ SPDX-License-Identifier: AGPL-3.0-only
                 {{ t("projects.automations.count", { count: total }) }}
             </p>
         </div>
+
+        <ConfirmDialog
+            :open="!!answerLeave"
+            :title="t('projects.automations.unsaved_title')"
+            :message="t('projects.automations.unsaved_message')"
+            :confirm-label="t('projects.automations.unsaved_leave')"
+            @confirm="answerLeave(true)"
+            @close="answerLeave(false)"
+        />
     </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { PlusIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import BaseButton from "@/components/BaseButton.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
+import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import DataTable from "@/components/DataTable.vue";
 import useDateOperations from "@/composables/useDateOperations.js";
 import automationService from "@/services/automationService";
@@ -157,6 +168,7 @@ const route = useRoute();
 const router = useRouter();
 const { getDateAndTime } = useDateOperations();
 const limit = 20;
+const NEW_AUTOMATION = "new";
 
 const tables = ref([]);
 const items = ref([]);
@@ -164,6 +176,8 @@ const total = ref(0);
 const offset = ref(0);
 const loading = ref(false);
 const editing = ref(null);
+const builderDirty = ref(false);
+const answerLeave = ref(null);
 
 const tableFilter = computed(() => route.query.table || "");
 const currentPage = computed(() => Math.floor(offset.value / limit) + 1);
@@ -226,6 +240,10 @@ function goToPage(page) {
 }
 
 function startNew() {
+    router.push({ query: { ...route.query, automation: NEW_AUTOMATION } });
+}
+
+function newDraft() {
     editing.value = {
         name: "",
         scope_type: "table",
@@ -239,16 +257,55 @@ function startNew() {
 }
 
 function open(item) {
-    openLinked(item.id);
+    router.push({ query: { ...route.query, automation: item.id } });
+}
+
+async function leaveBuilder() {
+    if (await confirmLeave()) closeBuilder();
 }
 
 function closeBuilder() {
     editing.value = null;
+    builderDirty.value = false;
     if (route.query.automation) {
         router.replace({ query: { ...route.query, automation: undefined } });
     }
 
     load();
+}
+
+function confirmLeave() {
+    if (!editing.value || !builderDirty.value) return true;
+
+    return new Promise((resolve) => {
+        answerLeave.value = (leave) => {
+            answerLeave.value = null;
+            resolve(leave);
+        };
+    });
+}
+
+function warnBeforeUnload(event) {
+    if (!editing.value || !builderDirty.value) return;
+    event.preventDefault();
+    event.returnValue = "";
+}
+
+// The address names the open automation, so a reload or a link opens it.
+function openFromAddress(id) {
+    if (!id) {
+        if (editing.value) closeBuilder();
+
+        return;
+    }
+
+    if (id === NEW_AUTOMATION) {
+        if (!editing.value || editing.value.id) newDraft();
+
+        return;
+    }
+
+    if (editing.value?.id !== id) openLinked(id);
 }
 
 async function openLinked(id) {
@@ -265,6 +322,9 @@ async function openLinked(id) {
 
 function onSaved(saved) {
     editing.value = saved;
+    if (route.query.automation !== saved.id) {
+        router.replace({ query: { ...route.query, automation: saved.id } });
+    }
 }
 
 async function confirmWarnings(item) {
@@ -305,11 +365,24 @@ async function remove(item) {
 }
 
 watch(tableFilter, load);
-watch(() => route.query.automation, openLinked);
+watch(() => route.query.automation, openFromAddress);
+
+onBeforeRouteLeave(confirmLeave);
+
+// A new automation moving to its own id once saved stays where it is.
+onBeforeRouteUpdate((to, from) => {
+    const shown = editing.value?.id;
+    const stays =
+        to.path === from.path &&
+        (to.query.automation === from.query.automation ||
+            (Boolean(shown) && to.query.automation === shown));
+
+    return stays || confirmLeave();
+});
 
 onMounted(async () => {
+    window.addEventListener("beforeunload", warnBeforeUnload);
     load();
-    openLinked(route.query.automation);
 
     try {
         const res = await workspaceService.getWorkspaceTables(props.workspaceId, "nav");
@@ -318,5 +391,10 @@ onMounted(async () => {
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     }
+
+    // A new automation starts on the first table, so the tables come first.
+    openFromAddress(route.query.automation);
 });
+
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload));
 </script>
