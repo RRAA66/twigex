@@ -2539,6 +2539,7 @@
     "projects.new_task.create_and_open": "Жасау және ашу",
     "projects.new_task.name": "Атауы",
     "projects.new_task.name_placeholder": "Не істеу керек?",
+    "projects.new_task.name_by_rule": "Бос қалдырыңыз: атауын кесте ережесі береді",
     "projects.new_task.column": "{name} бағанына қосылады",
     "projects.new_task.status": "Күйі",
     "projects.new_task.no_status": "Күйі жоқ",

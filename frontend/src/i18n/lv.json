@@ -2539,6 +2539,7 @@
     "projects.new_task.create_and_open": "Izveidot un atvērt",
     "projects.new_task.name": "Nosaukums",
     "projects.new_task.name_placeholder": "Kas jāizdara?",
+    "projects.new_task.name_by_rule": "Atstājiet tukšu: nosaukumu dos tabulas noteikums",
     "projects.new_task.column": "Tiks pievienots kolonnā {name}",
     "projects.new_task.status": "Statuss",
     "projects.new_task.no_status": "Bez statusa",

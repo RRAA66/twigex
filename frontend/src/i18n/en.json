@@ -2539,6 +2539,7 @@
     "projects.new_task.create_and_open": "Create & open",
     "projects.new_task.name": "Name",
     "projects.new_task.name_placeholder": "What needs to be done?",
+    "projects.new_task.name_by_rule": "Leave empty: the table's rule names it",
     "projects.new_task.column": "Added to the {name} column",
     "projects.new_task.status": "Status",
     "projects.new_task.no_status": "No status",

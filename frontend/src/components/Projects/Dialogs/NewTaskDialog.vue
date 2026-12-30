@@ -29,7 +29,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                     v-model="name"
                     type="text"
                     class="mt-1 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
-                    :placeholder="t('projects.new_task.name_placeholder')"
+                    :placeholder="
+                        namedByRule
+                            ? t('projects.new_task.name_by_rule')
+                            : t('projects.new_task.name_placeholder')
+                    "
                 />
             </div>
 
@@ -265,7 +269,12 @@ const selectedStatus = computed(() =>
 const datesReversed = computed(
     () => !!startDate.value && !!dueDate.value && startDate.value > dueDate.value,
 );
-const canCreate = computed(() => name.value.trim() !== "" && !datesReversed.value);
+const namedByRule = computed(
+    () => !!(workspaceStore.getTableHeaders || []).find((h) => h.name === "name")?.named_by_rule,
+);
+const canCreate = computed(
+    () => (name.value.trim() !== "" || namedByRule.value) && !datesReversed.value,
+);
 
 let membersRequest = 0;
 let searchTimer = null;

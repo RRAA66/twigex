@@ -1009,6 +1009,7 @@ func (a *App) buildTableHeaders(tableID string, colTypes []*sql.ColumnType, with
 			h.LinkedName = meta.LinkedFieldNames[linked.ParentTableID+"/"+field.ID]
 		}
 
+		h.NamedByRule = h.Name == "name" && a.rulesNameRows(context.Background(), tableID)
 		headers = append(headers, h)
 	}
 
@@ -4791,7 +4792,7 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	name = strings.TrimSpace(name)
-	if name == "" {
+	if name == "" && !a.rulesNameRows(ctx, tableID) {
 		return nil, model.NewAppError("workspace.task_name_empty", http.StatusBadRequest)
 	}
 

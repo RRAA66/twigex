@@ -2539,6 +2539,7 @@
     "projects.new_task.create_and_open": "Utwórz i otwórz",
     "projects.new_task.name": "Nazwa",
     "projects.new_task.name_placeholder": "Co trzeba zrobić?",
+    "projects.new_task.name_by_rule": "Zostaw puste: nazwę nada reguła tabeli",
     "projects.new_task.column": "Zostanie dodane do kolumny {name}",
     "projects.new_task.status": "Status",
     "projects.new_task.no_status": "Bez statusu",
