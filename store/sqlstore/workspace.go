@@ -9552,7 +9552,7 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 	}
 
 	colStr := strings.Join(cols, ", ")
-	q := fmt.Sprintf("SELECT %s FROM %s AS main WHERE %s ORDER BY main.created_at DESC, main.id DESC LIMIT ? OFFSET ?", colStr, table, baseWhere)
+	q := fmt.Sprintf("SELECT %s FROM %s AS main WHERE %s ORDER BY main.name, main.id LIMIT ? OFFSET ?", colStr, table, baseWhere)
 	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err

@@ -27,7 +27,7 @@ func TestAppListSectionSearchesByName(t *testing.T) {
 		search string
 		want   []string
 	}{
-		{"review", []string{"t3", "t1"}},
+		{"review", []string{"t1", "t3"}},
 		{"100%", []string{"t3"}},
 		{"%", []string{"t3"}},
 	} {
@@ -60,21 +60,30 @@ func TestAppListSectionKeepsToTheAccessFilter(t *testing.T) {
 	}
 }
 
-// Rows made in the same second come in the grid's order: newest first, then
-// by id, the same on every page.
-func TestAppListSectionKeepsTheGridsOrderForRowsMadeTogether(t *testing.T) {
+// A list section reads A to Z by name, as its pickers do, whatever order the
+// rows were added in, and the same on every page.
+func TestAppListSectionListsByNameAToZ(t *testing.T) {
 	requireDB(t)
 	createDynamicTable(t, "zz_app_list_tasks", createTaskTable)
 	mustExec(t, `INSERT INTO zz_app_list_tasks (id, name, created_at, deleted_at) VALUES
-		('t2', 'B', 5, 0), ('t9', 'C', 5, 0), ('t1', 'A', 5, 0), ('t0', 'Old', 1, 0)`)
+		('t1', 'cove', 3, 0), ('t2', 'Acme', 1, 0), ('t4', 'Bolt', 2, 0), ('t3', 'bolt', 2, 0)`)
 
 	w := &workspaceRepository{Db: testDB}
-	rows, _, err := w.GetAppListSectionRows(context.Background(), "zz_app_list_tasks", []string{"name"}, 1, 10, "", model.SQLFilter{})
-	if err != nil {
-		t.Fatalf("GetAppListSectionRows: %v", err)
+	var got []string
+	for page := 1; page <= 2; page++ {
+		rows, total, err := w.GetAppListSectionRows(context.Background(), "zz_app_list_tasks", []string{"name"}, page, 2, "", model.SQLFilter{})
+		if err != nil {
+			t.Fatalf("GetAppListSectionRows: %v", err)
+		}
+
+		if total != 4 {
+			t.Errorf("page %d: total = %d, want 4", page, total)
+		}
+
+		got = append(got, orderedIDs(rows)...)
 	}
 
-	if got := orderedIDs(rows); !slices.Equal(got, []string{"t9", "t2", "t1", "t0"}) {
-		t.Errorf("rows = %v, want t9 t2 t1 t0", got)
+	if want := []string{"t2", "t3", "t4", "t1"}; !slices.Equal(got, want) {
+		t.Errorf("rows = %v, want %v: Acme, bolt and Bolt by id, cove", got, want)
 	}
 }
