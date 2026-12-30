@@ -278,12 +278,12 @@ func (a *App) requireTaskAccess(user model.User, workspaceID, tableID, taskID st
 // sent without its name. A cell whose owners cannot be read is hidden whole.
 func (a *App) restrictLinkedItems(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, user model.User, workspaceID string) {
 	access := a.resolveAccess(a.buildAccessInput(user, workspaceID))
-	a.hideUnseenLinks(ctx, rows, headers, user.ID, func(tableID string) model.SQLFilter {
+	a.hideUnseenLinks(ctx, rows, headers, func(tableID string) model.SQLFilter {
 		return a.rowScopeFilter(access, user.ID, tableID)
 	})
 }
 
-func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, userID string, rowScope func(tableID string) model.SQLFilter) {
+func (a *App) hideUnseenLinks(ctx context.Context, rows []map[string]interface{}, headers []model.WorkspaceHeaders, rowScope func(tableID string) model.SQLFilter) {
 	for _, header := range headers {
 		if header.LinkedID == "" || header.SingleSelect || header.ParentTableID == "" {
 			continue
