@@ -981,6 +981,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <NewTaskInput
                                             v-if="!props.isSingleSelect"
                                             :initial-value="newTaskDraft"
+                                            :allow-empty="nameByRule"
+                                            :placeholder="
+                                                nameByRule
+                                                    ? t('projects.new_task.name_by_rule')
+                                                    : undefined
+                                            "
                                             @submit="(value) => addNewTask(value, header)"
                                             @cancel="cancelTask"
                                         />
@@ -1653,6 +1659,10 @@ const tableHeaders = computed({
         workspaceStore.setTableHeaders(value);
     },
 });
+
+const nameByRule = computed(
+    () => !!(tableHeaders.value || []).find((h) => h.name === "name")?.named_by_rule,
+);
 
 function updateTableHeaders(value) {
     if (!props.isDialog) {

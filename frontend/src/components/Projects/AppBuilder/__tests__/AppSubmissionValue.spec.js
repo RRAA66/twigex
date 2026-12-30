@@ -76,4 +76,17 @@ describe("AppSubmissionValue", () => {
         expect(mountValue("617.5", simple).text()).toBe("617.5");
         expect(mountValue("617.5", { ...simple, decimals: 2 }).text()).toBe("617.50");
     });
+
+    it.each([
+        [0, false],
+        ["0", false],
+        ["", false],
+        [1, true],
+        ["1", true],
+    ])("shows a checkbox stored as %j as the form submissions do", (value, ticked) => {
+        const w = mountValue(value, { header_name: "paid", field_type: "bool" });
+
+        expect(w.find("svg").exists()).toBe(ticked);
+        expect(w.text()).toBe(ticked ? "" : "–");
+    });
 });
