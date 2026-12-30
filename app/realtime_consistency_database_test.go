@@ -1027,6 +1027,8 @@ func TestEveryGridMatchesAReloadAfterAnOrderGoesWithTheLinesItsProductsTotal(t *
 func TestEveryGridMatchesAReloadAsAnOrderIsSubmittedCancelledAndAmended(t *testing.T) {
 	s := newRealtimeScene(t, 2, 2, true)
 	s.a.Store.Storage = noStorages{}
+	s.shown[s.orders] = append(s.shown[s.orders], "document_state")
+	s.shown[s.lines] = append(s.shown[s.lines], "document_state")
 	open := s.open()
 	ctx := context.Background()
 
