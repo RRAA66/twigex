@@ -3499,6 +3499,7 @@
     "projects.automations.message": "Ziņa",
     "projects.automations.insert_field": "Ievietot lauku",
     "projects.automations.deleted_field_token": "Dzēsts lauks",
+    "projects.automations.table_deleted": "Dzēsta tabula",
     "projects.automations.message_help": "Vērtības tiek ievietotas kā vienkāršs teksts, tāpēc rinda nevar pieminēt cilvēkus vai pievienot saites.",
     "projects.automations.public_link_only": "Publisks kanāls: tikai saite — lauku vērtības netiek sūtītas. Ikviens var tam pievienoties un vēlāk izlasīt tā vēsturi.",
     "projects.automations.token_link": "Saite uz rindu",
