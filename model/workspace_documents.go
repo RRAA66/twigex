@@ -126,7 +126,6 @@ type DocumentState struct {
 	AmendedBy   []DocumentRef `json:"amended_by,omitempty"`
 }
 
-// DocumentRef names a document.
 type DocumentRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
