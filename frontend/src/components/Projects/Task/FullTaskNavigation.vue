@@ -1703,7 +1703,7 @@ const openAssignDialog = (item, colIndex) => {
 
         selectedTask.value = item;
 
-        selectedUserID.value = selectedTask.value?.[assignFieldName.value] ?? null;
+        selectedUserID.value = selectedTask.value?.[assignFieldName.value] || null;
 
         shareWorkspaceDialog.value = true;
     } catch (error) {
