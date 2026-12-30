@@ -18,7 +18,9 @@ const sectionGuards = {
 };
 
 import { useUserStore } from "@/store/user";
+import { useWorkspaceStore } from "@/store/workspaces";
 import { hasSessionCookie } from "@/utils/utils";
+import { extractErrorMessage } from "@/utils/errors";
 import MainLayout from "@/views/MainLayout.vue";
 import FilesMainView from "@/views/Files/FilesMainView.vue";
 import FilesView from "@/views/Files/FilesView.vue";
@@ -1010,6 +1012,29 @@ router.beforeEach((to, from, next) => {
     }
 
     next();
+});
+
+const inProjects = (route) => route.matched.some((r) => r.name === "projects");
+
+// A link into a workspace that was deleted opens nothing: the server answers
+// 404, the page would only load pieces of a workspace that is gone.
+router.beforeEach(async (to, from) => {
+    const id = to.params.id;
+
+    if (!id || !inProjects(to) || !hasSessionCookie()) return true;
+    if (inProjects(from) && from.params.id === id) return true;
+
+    try {
+        await useWorkspaceStore().fetchWorkspaceNav(id);
+    } catch (error) {
+        if (error?.response?.status !== 404) return true;
+
+        useAlertStore().showError(extractErrorMessage(error));
+
+        return { name: "projects-home" };
+    }
+
+    return true;
 });
 
 export default router;
