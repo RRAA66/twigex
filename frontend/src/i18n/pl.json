@@ -2579,7 +2579,7 @@
     "projects.form_view.settings.after_submit_then": "Następnie",
     "projects.form_view.settings.success_message": "Wiadomość z podziękowaniem",
     "projects.form_view.settings.redirect_url": "Link",
-    "projects.form_view.settings.redirect_hint": "Opcjonalnie. Pełny adres zaczynający się od https://",
+    "projects.form_view.settings.redirect_hint": "Opcjonalnie. Pełny adres zaczynający się od http:// lub https://",
     "projects.form_view.success.saved": "Formularz zapisany pomyślnie",
     "projects.form_view.view_type": "Formularz",
     "projects.form_view.no_access": "Aby otworzyć ten formularz, potrzebujesz uprawnienia do edycji widoków.",
