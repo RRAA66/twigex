@@ -2005,6 +2005,7 @@
     "projects.top_navigation.enter_grid_view_name": "Ievadiet tabulas skata nosaukumu",
     "projects.top_navigation.please_enter_a_valid_view_name": "Lūdzu, ievadiet derīgu skata nosaukumu.",
     "projects.gantt_view.no_date_fields": "Pievienojiet sākuma datuma vai termiņa lauku, lai izmantotu Ganta skatu — pietiek ar vienu.",
+    "projects.view.no_permission": "Jums nav atļaujas veikt šo darbību.",
     "projects.gantt_view.no_tasks": "Pašreizējā periodā nav atrasts neviens uzdevums ar sākuma datumu vai termiņu. Iestatiet datumus uzdevumiem, lai redzētu tos šeit.",
     "projects.gantt_view.tasks": "uzdevumi",
     "projects.gantt_view.scroll_to_see_all": "Ritiniet ↓, lai redzētu visu",
