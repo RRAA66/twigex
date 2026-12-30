@@ -111,6 +111,14 @@ function titleInput(w) {
 describe("AppFill", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.stubGlobal(
+            "ResizeObserver",
+            class {
+                observe() {}
+                unobserve() {}
+                disconnect() {}
+            },
+        );
         appService.getPublicApp.mockResolvedValue({ data: app });
         appService.getMyAppSubmissions.mockResolvedValue({ data: [] });
     });
