@@ -14,7 +14,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <p class="text-sm text-gray-500">{{ t("common.label.loading") }}</p>
             </div>
         </div>
-        <div class="kanban-wrapper" style="display: inline-flex; align-items: flex-start">
+        <p v-if="noAccess" class="p-6 text-center text-sm text-gray-500">
+            {{ t("projects.view.no_permission") }}
+        </p>
+        <div v-else class="kanban-wrapper" style="display: inline-flex; align-items: flex-start">
             <draggable
                 :list="titles"
                 item-key="id"
@@ -311,7 +314,7 @@ const route = useRoute();
 const workspaceStore = useWorkspaceStore();
 const rolesStore = useWorkspaceRolesStore();
 const canMoveCards = computed(() => rolesStore.canRowAction(route.params.tid, "update_task"));
-const { kanbanLoading, singleSelectValue, subtaskMap, loadMoreTasks } = useKanbanBoard();
+const { kanbanLoading, noAccess, singleSelectValue, subtaskMap, loadMoreTasks } = useKanbanBoard();
 
 const sectionName = ref("");
 const sectionDialog = ref(false);

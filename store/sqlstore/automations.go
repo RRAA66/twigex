@@ -134,7 +134,9 @@ func (r *automationRepository) List(ctx context.Context, workspaceID, tableID st
 
 	day := time.Now().Add(-24 * time.Hour).Unix()
 	rows, err := r.Db.QueryContext(ctx, `SELECT `+automationColumns+`,
-		COALESCE(t.display_name, t.name, ''), COALESCE(TRIM(CONCAT(u.name, ' ', u.lastname)), ''),
+		COALESCE(IF(t.deleted_at = 0, NULLIF(TRIM(t.display_name), ''), NULL), ''),
+		(a.scope_type = 'table' AND (t.id IS NULL OR t.deleted_at <> 0)),
+		COALESCE(TRIM(CONCAT(u.name, ' ', u.lastname)), ''),
 		COALESCE((SELECT x.status FROM workspace_automation_runs x WHERE x.automation_id = a.id ORDER BY x.created_at DESC LIMIT 1), ''),
 		COALESCE((SELECT MAX(x.created_at) FROM workspace_automation_runs x WHERE x.automation_id = a.id), 0),
 		(SELECT COUNT(*) FROM workspace_automation_runs x WHERE x.automation_id = a.id AND x.created_at >= ? AND x.status <> ?),
@@ -153,14 +155,16 @@ func (r *automationRepository) List(ctx context.Context, workspaceID, tableID st
 
 	for rows.Next() {
 		var table, owner, last string
+		var tableDeleted bool
 		var lastAt int64
 		var runs, failed, skipped int
-		a, err := scanAutomation(rows.Scan, &table, &owner, &last, &lastAt, &runs, &failed, &skipped)
+		a, err := scanAutomation(rows.Scan, &table, &tableDeleted, &owner, &last, &lastAt, &runs, &failed, &skipped)
 		if err != nil {
 			return nil, err
 		}
 
-		a.TableName, a.OwnerName, a.LastRunStatus, a.LastRunAt = table, owner, last, lastAt
+		a.TableName, a.TableDeleted = table, tableDeleted
+		a.OwnerName, a.LastRunStatus, a.LastRunAt = owner, last, lastAt
 		a.Runs24h, a.Failed24h, a.Skipped24h = runs, failed, skipped
 		list.Items = append(list.Items, *a)
 	}
