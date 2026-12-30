@@ -8190,6 +8190,10 @@ func (a *App) GetProjectWorkspaceDetails(ctx context.Context, user model.User, w
 	defer cancel()
 
 	workspace, err := a.Store.Workspace.GetRow(workspaceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, model.NewAppError("workspace.workspace_not_found", http.StatusNotFound)
+	}
+
 	if err != nil {
 		tlog.Errorw("Failed to get workspace row", "workspace_id", workspaceID, "error", err)
 		return nil, model.NewAppError("workspace.details_retrieval_failed", http.StatusInternalServerError)
