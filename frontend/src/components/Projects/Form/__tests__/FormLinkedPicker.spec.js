@@ -483,4 +483,48 @@ describe("FormLinkedPicker", () => {
 
         expect(w.emitted("update:modelValue")).toBeUndefined();
     });
+
+    it("lists every row again after Enter picked the search's first row", async () => {
+        formService.getPublicLinkedItems.mockImplementation((token, table, params) =>
+            Promise.resolve(page(params.search ? [three] : [one, two])),
+        );
+        w = mountPicker();
+        await open(w);
+
+        const input = w.find("input");
+
+        await input.setValue("thr");
+        await input.trigger("keydown", { key: "Enter" });
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue")[0]).toEqual([three]);
+        expect(formService.getPublicLinkedItems).toHaveBeenLastCalledWith("tok", "t-x", {
+            page: 1,
+            limit: 50,
+            search: undefined,
+        });
+    });
+
+    it("picks the search's first row when Tab moves on to the clear button", async () => {
+        const answer = deferred();
+
+        formService.getPublicLinkedItems.mockImplementation((token, table, params) =>
+            params.search ? answer.promise : Promise.resolve(page([one, two])),
+        );
+        w = mountPicker({ modelValue: one });
+        await open(w);
+
+        const input = w.find("input");
+
+        await input.setValue("thr");
+        await input.trigger("keydown", { key: "Tab" });
+        input.element.value = "One";
+        await w.find("button:not([id^='headlessui'])").trigger("focusin");
+        vi.advanceTimersByTime(250);
+        answer.resolve(page([three]));
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue")[0]).toEqual([three]);
+    });
 });
