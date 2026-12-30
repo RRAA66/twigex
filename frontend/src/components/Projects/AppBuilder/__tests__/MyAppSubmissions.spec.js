@@ -226,4 +226,46 @@ describe("MyAppSubmissions", () => {
 
         expect(w.findAll("dd").map((d) => d.text())).toEqual(["No", "Yes", "No"]);
     });
+
+    it("names a master link's table and a person in full, never by an id", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
+        appService.getMyAppSubmission.mockResolvedValue({
+            data: {
+                sections: [
+                    {
+                        section_id: "f1",
+                        section_name: "Invoices",
+                        headers: [
+                            { header_name: "src", field_type: "master link", visible: true },
+                            { header_name: "hid", field_type: "master link", visible: true },
+                            { header_name: "rep", field_type: "default_assignee", visible: true },
+                            { header_name: "gone", field_type: "user", visible: true },
+                        ],
+                        tasks: [
+                            {
+                                src: { id: "t1", name: "Customers" },
+                                hid: { id: "t2", name: "", restricted: true },
+                                rep: { id: "u2", name: "Anna", lastname: "Berzina" },
+                                gone: "0123456789abcdefghijklmnop",
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
+
+        await flushPromises();
+        await w.find("button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        expect(w.findAll("dd").map((d) => d.text())).toEqual([
+            "Customers",
+            t.value("projects.full_task_navigation.unknown_table"),
+            "Anna Berzina",
+            t.value("common.label.unknown_user"),
+        ]);
+    });
 });

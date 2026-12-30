@@ -95,6 +95,8 @@ import { appFieldLabel, withCalcDecimals } from "@/utils/projects/appSectionSync
 import { formatCellValue } from "@/utils/projects/formulas";
 import { submissionCellText } from "@/utils/projects/submissionCell";
 
+const PERSON_TYPES = ["assignee", "default_assignee", "user"];
+
 const props = defineProps({
     token: { type: String, required: true },
     accentColor: { type: String, required: true },
@@ -130,6 +132,16 @@ function shownValue(field, value) {
 
     if (["date", "default_date"].includes(field.field_type) && text !== "") {
         return getDate(getTimestampFromDateString(text)) || text;
+    }
+
+    if (field.field_type === "master link" && value) {
+        return value.name && !value.restricted
+            ? value.name
+            : t.value("projects.full_task_navigation.unknown_table");
+    }
+
+    if (PERSON_TYPES.includes(field.field_type) && typeof value === "string" && value) {
+        return t.value("common.label.unknown_user");
     }
 
     return submissionCellText(value);
