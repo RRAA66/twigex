@@ -152,14 +152,14 @@ SPDX-License-Identifier: AGPL-3.0-only
                     <template #permissions="{ item }">
                         <div class="flex max-w-xl flex-wrap gap-1 whitespace-normal">
                             <span
-                                v-for="permission in item.permissions"
+                                v-for="permission in permissionLabels(item)"
                                 :key="permission"
                                 class="inline-flex items-center rounded-md bg-gray-50 px-1.5 py-0.5 text-xs font-medium text-gray-600 ring-1 ring-inset ring-gray-500/10"
                             >
                                 {{ permission }}
                             </span>
                             <span
-                                v-if="item.permissions.length === 0"
+                                v-if="permissionLabels(item).length === 0"
                                 class="text-xs text-gray-400"
                             >
                                 {{ t("projects.workspace_members.no_permissions") }}
@@ -240,7 +240,7 @@ import { PlusIcon } from "@heroicons/vue/20/solid";
 import { UserGroupIcon } from "@heroicons/vue/24/outline";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useSettingsStore } from "@/store/settings";
-import { shownRolePermissions } from "@/utils/projects/rolePermissions";
+import { rolePermissionLabels, shownRolePermissions } from "@/utils/projects/rolePermissions";
 import AddMemberGroupDialog from "@/components/Projects/Members/AddMemberGroupDialog.vue";
 import WorkspaceMemberListPopover from "@/components/Projects/Members/WorkspaceMemberListPopover.vue";
 import MemberRolesDialog from "@/components/Projects/Members/MemberRolesDialog.vue";
@@ -528,6 +528,9 @@ const roleRows = computed(() =>
         about: roleDescription(role, "projects"),
     })),
 );
+
+const permissionLabels = (role) =>
+    rolePermissionLabels(t.value, role.permissions, role.per_table_mode);
 
 const workspaceRoleObject = computed({
     get() {

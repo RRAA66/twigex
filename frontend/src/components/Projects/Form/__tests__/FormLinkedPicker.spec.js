@@ -23,6 +23,7 @@ function deferred() {
 
 const one = { id: "r1", name: "One" };
 const two = { id: "r2", name: "Two" };
+const three = { id: "r3", name: "Three" };
 
 function mountPicker(props = {}) {
     return mount(FormLinkedPicker, {
@@ -272,5 +273,109 @@ describe("FormLinkedPicker", () => {
         await w.find("button[type='button']").trigger("click");
 
         expect(w.emitted("update:modelValue")[0]).toEqual([[two]]);
+    });
+
+    it.each(["Enter", "Tab"])(
+        "picks a row that matches what was typed on %s before the search answers",
+        async (key) => {
+            formService.getPublicLinkedItems.mockImplementation((token, table, params) =>
+                params.search ? new Promise(() => {}) : Promise.resolve(page([one, two])),
+            );
+            w = mountPicker();
+            await open(w);
+
+            const input = w.find("input");
+
+            await input.setValue("tw");
+            vi.advanceTimersByTime(20);
+            await flushPromises();
+            await input.trigger("keydown", { key });
+            await flushPromises();
+
+            expect(w.emitted("update:modelValue")[0]).toEqual([two]);
+        },
+    );
+
+    it.each(["Enter", "Tab"])(
+        "picks the search's first row on %s when no listed row matches what was typed",
+        async (key) => {
+            const answer = deferred();
+
+            formService.getPublicLinkedItems.mockImplementation((token, table, params) =>
+                params.search ? answer.promise : Promise.resolve(page([one, two])),
+            );
+            w = mountPicker();
+            await open(w);
+
+            const input = w.find("input");
+
+            await input.setValue("thr");
+            await input.trigger("keydown", { key });
+            await flushPromises();
+
+            expect(w.emitted("update:modelValue")).toBeUndefined();
+
+            vi.advanceTimersByTime(250);
+            answer.resolve(page([three]));
+            await flushPromises();
+
+            expect(w.emitted("update:modelValue")[0]).toEqual([three]);
+        },
+    );
+
+    it("picks the search's first row on Enter typed while the list first loads", async () => {
+        const first = deferred();
+
+        formService.getPublicLinkedItems.mockImplementation((token, table, params) =>
+            params.search ? Promise.resolve(page([three])) : first.promise,
+        );
+        w = mountPicker();
+        await open(w);
+
+        const input = w.find("input");
+
+        await input.setValue("thr");
+        await input.trigger("keydown", { key: "Enter" });
+        first.resolve(page([one, two]));
+        await flushPromises();
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue")[0]).toEqual([three]);
+    });
+
+    it("picks nothing on Enter when the search finds no row", async () => {
+        formService.getPublicLinkedItems.mockImplementation((token, table, params) =>
+            Promise.resolve(page(params.search ? [] : [one, two])),
+        );
+        w = mountPicker();
+        await open(w);
+
+        const input = w.find("input");
+
+        await input.setValue("zz");
+        await input.trigger("keydown", { key: "Enter" });
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue")).toBeUndefined();
+    });
+
+    it("does not pick an older search's row after more is typed", async () => {
+        formService.getPublicLinkedItems.mockImplementation((token, table, params) =>
+            Promise.resolve(page(params.search ? [three] : [one, two])),
+        );
+        w = mountPicker();
+        await open(w);
+
+        const input = w.find("input");
+
+        await input.setValue("thr");
+        await input.trigger("keydown", { key: "Enter" });
+        await input.setValue("three");
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(w.emitted("update:modelValue")).toBeUndefined();
     });
 });
