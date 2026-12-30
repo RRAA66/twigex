@@ -310,7 +310,12 @@ func TestRowRule_MemberCannotTakeARowOutOfTheirRows(t *testing.T) {
 	}
 
 	wantRuleRefusal(t, "clearing the customer", s.relink(s.clerk, order, nil, []string{s.alpha}))
-	wantRuleRefusal(t, "moving to a customer outside the rule", s.relink(s.clerk, order, []string{s.gamma}, []string{s.alpha}))
+	// Branches that also check the picked record itself refuse Gamma first,
+	// with workspace.record_not_allowed; either refusal keeps the order.
+	if appErr := s.relink(s.clerk, order, []string{s.gamma}, []string{s.alpha}); appErr == nil || appErr.Status != http.StatusForbidden ||
+		(appErr.ID != "workspace.row_rule_value_not_allowed" && appErr.ID != "workspace.record_not_allowed") {
+		t.Fatalf("moving to a customer outside the rule gave %v, want a refusal", appErr)
+	}
 
 	if got := s.customersOf(order); !slices.Equal(got, []string{s.alpha}) {
 		t.Fatalf("after the refusals the order links to %v, want Alpha", got)
