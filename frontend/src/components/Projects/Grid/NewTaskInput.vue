@@ -31,12 +31,19 @@ const props = defineProps({
         type: String,
         default: "",
     },
+    // The table's rule names a task added without a name, so Enter adds one.
+    allowEmpty: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const emit = defineEmits(["submit", "cancel"]);
 
 const inputRef = ref(null);
 const inputValue = ref(props.initialValue);
+// A second Enter while the first task is being added adds no unnamed one.
+let sent = false;
 
 watch(
     () => props.initialValue,
@@ -65,9 +72,10 @@ const handleBlur = () => {
 const handleKeyDown = (event) => {
     if (event.key === "Enter") {
         event.preventDefault();
-        if (inputValue.value.trim() !== "") {
+        if (inputValue.value.trim() !== "" || (props.allowEmpty && !sent)) {
             emit("submit", inputValue.value.trim());
             inputValue.value = "";
+            sent = true;
         }
     } else if (event.key === "Escape") {
         emit("cancel");
