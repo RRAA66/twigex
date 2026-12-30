@@ -2005,6 +2005,7 @@
     "projects.top_navigation.enter_grid_view_name": "Wprowadź nazwę widoku siatki",
     "projects.top_navigation.please_enter_a_valid_view_name": "Wprowadź prawidłową nazwę widoku.",
     "projects.gantt_view.no_date_fields": "Dodaj pole daty rozpoczęcia lub terminu, aby użyć widoku Gantta — wystarczy jedno z nich.",
+    "projects.view.no_permission": "Nie masz uprawnień do wykonania tej czynności.",
     "projects.gantt_view.no_tasks": "Nie znaleziono żadnych zadań z datą rozpoczęcia lub terminem w bieżącym okresie. Ustaw daty dla zadań, aby je tutaj zobaczyć.",
     "projects.gantt_view.tasks": "zadania",
     "projects.gantt_view.scroll_to_see_all": "Przewiń ↓, aby zobaczyć wszystko",
