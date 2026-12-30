@@ -94,7 +94,6 @@ func (a *App) tableHiddenFrom(user model.User, workspaceID, tableID string) bool
 	return len(access.VisibleTables([]model.WorkspaceTable{{ID: tableID}})) == 0
 }
 
-// hiddenTables names the workspace's tables hidden from the user.
 func (a *App) hiddenTables(user model.User, workspaceID string) ([]string, error) {
 	tables, err := a.Store.Workspace.GetAllTablesBasic(workspaceID)
 	if err != nil {
@@ -233,7 +232,6 @@ func (a *App) automationChannelType(auto *model.Automation) string {
 	return ""
 }
 
-// SetAutomationState turns an automation on or pauses it.
 func (a *App) SetAutomationState(ctx context.Context, workspaceID, id, state string, user model.User) (*model.Automation, *model.AppError) {
 	if appErr := a.canManageAutomations(user, workspaceID); appErr != nil {
 		return nil, appErr
@@ -525,7 +523,6 @@ func (a *App) nameRunReasons(ctx context.Context, auto *model.Automation, viewer
 	}
 }
 
-// fieldNamesFor gives the names of a table's fields the viewer may see.
 func (a *App) fieldNamesFor(_ context.Context, viewer model.User, workspaceID, tableID string) map[string]string {
 	headers, appErr := a.automationHeaders(tableID)
 	if appErr != nil {

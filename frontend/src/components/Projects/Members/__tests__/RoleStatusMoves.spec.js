@@ -36,6 +36,35 @@ describe("RoleStatusMoves", () => {
         setActivePinia(createPinia());
     });
 
+    it("names a table by its shown name, its name, or else its id", async () => {
+        workspaceService.getTableStatusesForRoleEditor.mockResolvedValue({ data: [] });
+
+        const w = mount(RoleStatusMoves, {
+            props: {
+                workspaceId: "ws",
+                tables: [
+                    {
+                        id: "t1",
+                        name: "Clients",
+                        display_name: { String: "Customers", Valid: true },
+                    },
+                    { id: "t2", name: "Orders", display_name: { String: "", Valid: false } },
+                ],
+                modelValue: [
+                    { table_id: "t1", from_status: "", to_status: "a", locks_row: false },
+                    { table_id: "t2", from_status: "", to_status: "b", locks_row: false },
+                    { table_id: "gone", from_status: "", to_status: "c", locks_row: false },
+                ],
+            },
+        });
+
+        await flushPromises();
+
+        const shown = w.findAll("span.font-medium.text-gray-900").map((s) => s.text());
+
+        expect(shown).toEqual(["Customers", "Orders", "gone"]);
+    });
+
     it("keeps a new move, which starts out going to the first status", async () => {
         const w = await openEditor([
             { id: "draft", name: "Draft" },

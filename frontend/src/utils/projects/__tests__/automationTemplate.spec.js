@@ -22,6 +22,13 @@ describe("automation templates", () => {
         );
     });
 
+    it("names a field without a display name by its name", () => {
+        const plain = [{ name: "Status" }, { name: "c2", display_name: "" }];
+
+        expect(templateForEditor("{{f:Status}} {{f:c2}}", plain)).toBe("{{Status}} {{c2}}");
+        expect(templateForSave("{{Status}} {{c2}}", plain)).toBe("{{f:Status}} {{f:c2}}");
+    });
+
     it("keeps a field that is gone as it was stored", () => {
         expect(templateForEditor("{{f:gone}}", headers)).toBe("{{f:gone}}");
     });
