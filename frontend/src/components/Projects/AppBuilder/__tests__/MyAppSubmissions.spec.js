@@ -182,4 +182,48 @@ describe("MyAppSubmissions", () => {
         expect(show.element.style.color).toBe("rgb(15, 118, 110)");
         expect(show.classes()).not.toContain("text-indigo-600");
     });
+
+    it("shows a checkbox as Yes or No", async () => {
+        setActivePinia(createPinia());
+        appService.getMyAppSubmissions.mockResolvedValue({ data: [{ id: "s1", submitted_at: 1 }] });
+        appService.getMyAppSubmission.mockResolvedValue({
+            data: {
+                sections: [
+                    {
+                        section_id: "f1",
+                        section_name: "Invoices",
+                        headers: [
+                            {
+                                header_name: "paid",
+                                label: "Paid",
+                                field_type: "bool",
+                                visible: true,
+                            },
+                            {
+                                header_name: "sent",
+                                label: "Sent",
+                                field_type: "bool",
+                                visible: true,
+                            },
+                            {
+                                header_name: "kept",
+                                label: "Kept",
+                                field_type: "bool",
+                                visible: true,
+                            },
+                        ],
+                        tasks: [{ paid: 0, sent: "1", kept: null }],
+                    },
+                ],
+            },
+        });
+
+        const w = mount(MyAppSubmissions, { props: { token: "tok", accentColor: "#0f766e" } });
+
+        await flushPromises();
+        await w.find("button[aria-expanded]").trigger("click");
+        await flushPromises();
+
+        expect(w.findAll("dd").map((d) => d.text())).toEqual(["No", "Yes", "No"]);
+    });
 });
