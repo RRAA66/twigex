@@ -3509,6 +3509,7 @@
     "projects.automations.conditions_not_met": "Жол шарттарға сай келмейді, сондықтан ештеңе жарияланбайды.",
     "projects.automations.preview": "Хабарламаны алдын ала қарау",
     "projects.automations.leak_check": "Арнаны тексеру",
+    "projects.automations.leak_check_dm": "Алушыларды тексеру",
     "projects.automations.leak_ok": "one Барлық {count} мүше бұл жолды көре алады. | other Барлық {count} мүше бұл жолды көре алады.",
     "projects.automations.leak_blocked": "one {count} мүше бұл жолды көре алмайды, сондықтан хабарлама өткізіліп жіберіледі: | other {count} мүше бұл жолды көре алмайды, сондықтан хабарлама өткізіліп жіберіледі:",
     "projects.automations.status": "Күйі",

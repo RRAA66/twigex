@@ -3509,6 +3509,7 @@
     "projects.automations.conditions_not_met": "The row does not meet the conditions, so nothing would be posted.",
     "projects.automations.preview": "Message preview",
     "projects.automations.leak_check": "Channel check",
+    "projects.automations.leak_check_dm": "Receiver check",
     "projects.automations.leak_ok": "one All {count} member can see this row. | other All {count} members can see this row.",
     "projects.automations.leak_blocked": "one {count} member cannot see this row, so the message would be skipped: | other {count} members cannot see this row, so the message would be skipped:",
     "projects.automations.status": "Status",

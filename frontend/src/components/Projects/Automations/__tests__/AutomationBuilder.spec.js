@@ -16,6 +16,7 @@ vi.mock("@/services/automationService", () => ({
         check: vi.fn(),
         save: vi.fn(),
         setState: vi.fn(),
+        test: vi.fn(),
     },
 }));
 
@@ -124,6 +125,40 @@ describe("AutomationBuilder", () => {
 
         expect(automationService.save).toHaveBeenCalledTimes(1);
         expect(automationService.setState).toHaveBeenCalledWith("w1", "a1", "on");
+        wrapper.unmount();
+    });
+
+    it("titles the test's check by receivers for a direct message", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({
+            data: [{ id: "r1", name: "First row" }],
+        });
+        automationService.test.mockResolvedValue({
+            data: { conditions_met: true, message: "Hi", blocked: [], members_checked: 2 },
+        });
+        const wrapper = mountBuilder({
+            automation: automation({
+                actions: [
+                    {
+                        type: "chat.dm",
+                        config: { person_field: "assignee", user_ids: [], template: "Hi" },
+                    },
+                ],
+            }),
+        });
+
+        await flushPromises();
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "First row")
+            .trigger("click");
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Run test")
+            .trigger("click");
+        await flushPromises();
+
+        expect(wrapper.text()).toContain("Receiver check");
+        expect(wrapper.text()).not.toContain("Channel check");
         wrapper.unmount();
     });
 

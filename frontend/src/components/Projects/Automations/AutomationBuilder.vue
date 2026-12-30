@@ -451,7 +451,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 'rounded-md p-3 ring-1',
                             ]"
                         >
-                            <p class="font-medium">{{ t("projects.automations.leak_check") }}</p>
+                            <p class="font-medium">
+                                {{
+                                    isDirect
+                                        ? t("projects.automations.leak_check_dm")
+                                        : t("projects.automations.leak_check")
+                                }}
+                            </p>
                             <p v-if="!testResult.blocked.length">
                                 {{
                                     t("projects.automations.leak_ok", {

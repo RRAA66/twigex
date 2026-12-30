@@ -3509,6 +3509,7 @@
     "projects.automations.conditions_not_met": "Wiersz nie spełnia warunków, więc nic nie zostałoby opublikowane.",
     "projects.automations.preview": "Podgląd wiadomości",
     "projects.automations.leak_check": "Sprawdzenie kanału",
+    "projects.automations.leak_check_dm": "Sprawdzenie odbiorców",
     "projects.automations.leak_ok": "one {count} członek widzi ten wiersz. | few Wszyscy {count} członkowie widzą ten wiersz. | many Wszystkich {count} członków widzi ten wiersz. | other Wszystkich {count} członków widzi ten wiersz.",
     "projects.automations.leak_blocked": "one {count} członek nie widzi tego wiersza, więc wiadomość zostałaby pominięta: | few {count} członków nie widzi tego wiersza, więc wiadomość zostałaby pominięta: | many {count} członków nie widzi tego wiersza, więc wiadomość zostałaby pominięta: | other {count} członków nie widzi tego wiersza, więc wiadomość zostałaby pominięta:",
     "projects.automations.status": "Status",

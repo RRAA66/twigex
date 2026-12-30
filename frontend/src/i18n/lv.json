@@ -3509,6 +3509,7 @@
     "projects.automations.conditions_not_met": "Rinda neatbilst nosacījumiem, tāpēc nekas netiktu publicēts.",
     "projects.automations.preview": "Ziņas priekšskatījums",
     "projects.automations.leak_check": "Kanāla pārbaude",
+    "projects.automations.leak_check_dm": "Saņēmēju pārbaude",
     "projects.automations.leak_ok": "zero Visi {count} dalībnieki redz šo rindu. | one {count} dalībnieks redz šo rindu. | other Visi {count} dalībnieki redz šo rindu.",
     "projects.automations.leak_blocked": "zero {count} dalībnieki neredz šo rindu, tāpēc ziņa tiktu izlaista: | one {count} dalībnieks neredz šo rindu, tāpēc ziņa tiktu izlaista: | other {count} dalībnieki neredz šo rindu, tāpēc ziņa tiktu izlaista:",
     "projects.automations.status": "Statuss",
