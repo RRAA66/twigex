@@ -1753,6 +1753,14 @@ function watchUntil(source, done) {
     };
 }
 
+function withGridLabels(headers, grid) {
+    const labels = new Map(grid.map((h) => [h.name, h.display_name]));
+
+    return headers.map((h) =>
+        labels.get(h.name) ? { ...h, display_name: labels.get(h.name) } : h,
+    );
+}
+
 function handleTaskQuery(taskId) {
     if (!taskId) return;
 
@@ -1878,7 +1886,19 @@ function handleTaskQuery(taskId) {
         .then((response) => {
             selectedItem.value = response.data.item;
             setFullViewHeaders.value = response.data.headers;
+            setTableID.value = tableId;
             showFullTask.value = true;
+
+            // A click on the row labels the panel with the grid's column
+            // names, which may differ from the server's field names.
+            watchUntil(tableHeaders, (grid) => {
+                if (grid.length === 0) return false;
+                if (selectedItem.value?.id == taskId) {
+                    setFullViewHeaders.value = withGridLabels(response.data.headers, grid);
+                }
+
+                return true;
+            });
         })
         .catch((error) => {
             useAlertStore().showError(extractErrorMessage(error));
