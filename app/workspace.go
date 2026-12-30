@@ -4694,6 +4694,8 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		return nil, model.NewAppError("workspace.view_or_field_not_found", http.StatusNotFound)
 	case errors.Is(err, model.ErrLinkTargetMissing):
 		return nil, invalid
+	case errors.Is(err, model.ErrSingleBackLink):
+		return nil, model.NewAppError("workspace.task_back_link_single", http.StatusBadRequest)
 	case errors.Is(err, model.ErrSingleLink):
 		return nil, model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
 	case errors.Is(err, model.ErrLineParentFixed):

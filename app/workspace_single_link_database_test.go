@@ -94,8 +94,14 @@ func (s *singleLinkScene) customersOfContact() []string {
 func (s *singleLinkScene) wantRefusedAndKept(what string, appErr *model.AppError) {
 	s.t.Helper()
 
-	if appErr == nil || appErr.Status != http.StatusBadRequest || appErr.ID != "workspace.task_link_single" {
-		s.t.Errorf("%s gave %v, want workspace.task_link_single", what, appErr)
+	s.wantRefusedWithAndKept(what, "workspace.task_link_single", appErr)
+}
+
+func (s *singleLinkScene) wantRefusedWithAndKept(what, id string, appErr *model.AppError) {
+	s.t.Helper()
+
+	if appErr == nil || appErr.Status != http.StatusBadRequest || appErr.ID != id {
+		s.t.Errorf("%s gave %v, want %s", what, appErr, id)
 	}
 
 	if got := s.customersOfContact(); !slices.Equal(got, []string{s.acme}) {
@@ -107,7 +113,7 @@ func TestTheBackLinkCannotGiveAContactASecondCustomer(t *testing.T) {
 	s := newSingleLinkScene(t)
 
 	_, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.customers, s.other, s.back, []string{s.contact}, nil, s.boss, false)
-	s.wantRefusedAndKept("linking the contact from another customer", appErr)
+	s.wantRefusedWithAndKept("linking the contact from another customer", "workspace.task_back_link_single", appErr)
 }
 
 func TestAnAppListPickCannotGiveAContactASecondCustomer(t *testing.T) {

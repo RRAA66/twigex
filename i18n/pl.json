@@ -1736,6 +1736,10 @@
     "translation": "Nie udało się pobrać przefiltrowanych danych tabeli. Spróbuj ponownie."
   },
   {
+    "id": "workspace.task_back_link_single",
+    "translation": "Wybrany rekord jest już powiązany z innym, a jego pole przyjmuje tylko jedno powiązanie. Najpierw usuń tamto powiązanie, a potem powiąż go tutaj."
+  },
+  {
     "id": "workspace.task_link_single",
     "translation": "To pole może być powiązane tylko z jednym rekordem."
   },

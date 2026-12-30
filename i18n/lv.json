@@ -1736,6 +1736,10 @@
     "translation": "Neizdevās iegūt filtrētos tabulas datus. Lūdzu, mēģiniet vēlreiz."
   },
   {
+    "id": "workspace.task_back_link_single",
+    "translation": "Kāds no izvēlētajiem ierakstiem jau ir piesaistīts citam ierakstam, un tā lauks pieļauj tikai vienu saiti. Vispirms noņemiet to saiti, tad piesaistiet šeit."
+  },
+  {
     "id": "workspace.task_link_single",
     "translation": "Šim laukam var piesaistīt tikai vienu ierakstu."
   },
