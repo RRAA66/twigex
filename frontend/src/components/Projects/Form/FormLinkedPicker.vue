@@ -163,6 +163,7 @@ import {
 import { CheckIcon, ChevronUpDownIcon, XMarkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { useAnchoredPopup } from "@/composables/useAnchoredPopup";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 import formService from "@/services/formService";
 import { getStatusStyle } from "@/utils/projects/cells";
 import BaseButton from "@/components/BaseButton.vue";
@@ -200,7 +201,7 @@ const page = ref(0);
 const loading = ref(false);
 const loadingMore = ref(false);
 const loadFailed = ref(false);
-let request = 0;
+const latestPage = useLatestRequest();
 let searchTimer = null;
 
 const chips = computed(() => (props.multiple ? props.modelValue || [] : []));
@@ -217,7 +218,7 @@ async function requestPage(next) {
 }
 
 async function fetchPage(next) {
-    const current = ++request;
+    const { isCurrent } = latestPage.start();
 
     loadFailed.value = false;
     if (next === 1) loading.value = true;
@@ -227,15 +228,15 @@ async function fetchPage(next) {
         const data = await requestPage(next);
 
         // A slower answer to an older search must not replace a newer one.
-        if (current !== request) return;
+        if (!isCurrent()) return;
 
         items.value = next === 1 ? data.items : [...items.value, ...data.items];
         hasMore.value = data.has_more;
         page.value = next;
     } catch {
-        if (current === request) loadFailed.value = true;
+        if (isCurrent()) loadFailed.value = true;
     } finally {
-        if (current === request) {
+        if (isCurrent()) {
             loading.value = false;
             loadingMore.value = false;
         }
@@ -292,7 +293,7 @@ watch(
     () => [props.tableId, props.token],
     () => {
         clearTimeout(searchTimer);
-        request++;
+        latestPage.cancel();
         search.value = "";
         items.value = [];
         hasMore.value = false;
