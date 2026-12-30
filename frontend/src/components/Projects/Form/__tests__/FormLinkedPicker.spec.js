@@ -284,6 +284,31 @@ describe("FormLinkedPicker", () => {
         expect(options.map((o) => o.textContent.trim())).toEqual(["Two"]);
     });
 
+    it("drops an answer for the old table that comes after the table changed", async () => {
+        const slow = deferred();
+
+        formService.getPublicLinkedItems
+            .mockReturnValueOnce(slow.promise)
+            .mockResolvedValueOnce(page([two]));
+        w = mountPicker();
+        await open(w);
+        await w.find("input").trigger("keydown", { key: "Escape" });
+
+        await w.setProps({ tableId: "t-y" });
+        slow.resolve(page([one]));
+        await flushPromises();
+        await open(w);
+
+        expect(formService.getPublicLinkedItems).toHaveBeenLastCalledWith("tok", "t-y", {
+            page: 1,
+            limit: 50,
+            search: undefined,
+        });
+        const options = [...document.body.querySelectorAll("[role='option']")];
+
+        expect(options.map((o) => o.textContent.trim())).toEqual(["Two"]);
+    });
+
     it("lists its options through a given loader", async () => {
         const loader = vi.fn().mockResolvedValue({ items: [one], has_more: true });
 
