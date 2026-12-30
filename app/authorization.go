@@ -210,6 +210,36 @@ func (a *App) ProjectWorkspaceGrantPermission(user model.User, workspaceId, perm
 	return false
 }
 
+// canOpenViewType mirrors the views menu: a role that names no view types
+// opens every one.
+func (a *App) canOpenViewType(user model.User, workspaceID, viewType string) bool {
+	roleNames, ok := a.effectiveWorkspaceRoleNames(user.ID, workspaceID)
+	if !ok {
+		return false
+	}
+
+	roles, err := a.Store.Workspace.GetRolesByName(roleNames, workspaceID)
+	if err != nil {
+		tlog.Errorw("Failed to get roles from database", "user_id", user.ID, "workspace_id", workspaceID, "error", err)
+		return false
+	}
+
+	namesViewTypes := false
+	for _, role := range roles {
+		for _, permission := range role.Permissions {
+			if permission == "views_"+viewType {
+				return true
+			}
+
+			if strings.HasPrefix(permission, "views_") {
+				namesViewTypes = true
+			}
+		}
+	}
+
+	return !namesViewTypes
+}
+
 func (a *App) ProjectWorkspaceHasPermission(user model.User, workspaceId string, permissionId string) bool {
 	return a.ProjectWorkspaceGrantPermission(user, workspaceId, permissionId)
 }
