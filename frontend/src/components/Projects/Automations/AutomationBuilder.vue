@@ -491,11 +491,8 @@ import {
     automationRunReason,
     automationWarningTexts,
 } from "@/utils/projects/automationTexts.js";
-import {
-    fieldLabel,
-    templateForEditor,
-    templateForSave,
-} from "@/utils/projects/automationTemplate.js";
+import { fieldLabel } from "@/utils/projects/rows";
+import { templateForEditor, templateForSave } from "@/utils/projects/automationTemplate.js";
 import AutomationChanges from "./AutomationChanges.vue";
 import AutomationHistory from "./AutomationHistory.vue";
 import AutomationStateBadge from "./AutomationStateBadge.vue";
