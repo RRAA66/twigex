@@ -96,7 +96,7 @@ func TestATaskOpenedByIDShowsTheRollupsAndLookupsTheGridShows(t *testing.T) {
 func TestEveryOtherReadOfARowShowsTheRollupsTheMembersGridShows(t *testing.T) {
 	s := newCustomersScene(t)
 	ctx := context.Background()
-	if _, err := s.db.Exec("UPDATE workspace_roles SET permissions = CONCAT(permissions, ' ', ?) WHERE workspace_id = ? AND name = 'clerk'", model.PermissionViewGrid, s.ws); err != nil {
+	if _, err := s.db.Exec("UPDATE workspace_roles SET permissions = CONCAT(permissions, ' ', ?, ' ', ?) WHERE workspace_id = ? AND name = 'clerk'", model.PermissionViewGrid, model.PermissionViewKanban, s.ws); err != nil {
 		t.Fatalf("clerk opens apps: %v", err)
 	}
 
