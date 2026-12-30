@@ -187,9 +187,9 @@ const columns = computed(() => [
 // A calculation is never stored, so it is worked out from the row as the
 // form works it out from the answers.
 function answerOf(field, row) {
-    if (formFieldType(field) === "calculated") return calculatedAnswer(field, row, props.fields);
+    if (formFieldType(field) !== "calculated") return row[field.header_name];
 
-    return row[field.header_name];
+    return calculatedAnswer(field, row, props.fields ?? loadedFields.value ?? []);
 }
 
 function submitterName(submission) {

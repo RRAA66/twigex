@@ -120,6 +120,14 @@ function shownValue(field, value) {
         return formatCellValue(Number(text), { formula: field.formula, decimals: field.decimals });
     }
 
+    if (["bool", "checkbox"].includes(field.field_type)) {
+        const ticked = text === "1" || text.toLowerCase() === "true";
+
+        return ticked
+            ? t.value("projects.form_view.field.condition_yes")
+            : t.value("projects.form_view.field.condition_no");
+    }
+
     if (["date", "default_date"].includes(field.field_type) && text !== "") {
         return getDate(getTimestampFromDateString(text)) || text;
     }

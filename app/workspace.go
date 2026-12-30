@@ -148,11 +148,6 @@ func (a *App) UpdateProjectWorkspaceRole(user model.User, workspaceID, roleID st
 		return nil, model.NewAppError("workspace.role_retrieval_failed", http.StatusInternalServerError)
 	}
 
-	if patch.DisplayName != nil {
-		displayName := strings.ReplaceAll(*patch.DisplayName, " ", "_")
-		patch.DisplayName = &displayName
-	}
-
 	role.Patch(&patch)
 
 	if err = a.Store.Workspace.UpdateRole(workspaceID, role); err != nil {
@@ -181,7 +176,6 @@ func (a *App) CreateProjectWorkspaceRole(user model.User, workspaceID string, ro
 	role.ID = model.NewID()
 	role.WorkspaceID = workspaceID
 	role.Name = strings.ReplaceAll(role.Name, " ", "_")
-	role.DisplayName = strings.ReplaceAll(role.DisplayName, " ", "_")
 
 	if appErr := a.checkProjectRoleNameFree(workspaceID, role.Name); appErr != nil {
 		return nil, appErr
@@ -650,7 +644,7 @@ func (a *App) oneScopeFilter(access interfaces.WorkspaceAccess, scope model.RowS
 	}
 
 	if len(scope.Conditions) > 0 {
-		filter = filter.And(a.rowRuleFilter(tableID, scope.Conditions))
+		filter = filter.And(a.rowRuleFilter(tableID, userID, scope.Conditions))
 	}
 
 	limits := scope.RecordLimits
@@ -725,6 +719,65 @@ func (a *App) limitedLinkFields(tableID string, limits map[string][]string) ([]m
 	return fields, nil
 }
 
+// requireRuleFieldKept refuses a change that leaves field holding none of the
+// records the user's row rules allow on it: the row would leave the rows
+// they see. Empty counts as none, also on a row they created. It checks only
+// a field that every row rule of the user on the table is about.
+func (a *App) requireRuleFieldKept(user model.User, workspaceID, tableID, field string, values []string) *model.AppError {
+	allowed, limited := ruleFieldRecords(a.resolveAccess(a.buildAccessInput(user, workspaceID)).RowScopes(tableID), field)
+	if !limited || slices.ContainsFunc(values, func(v string) bool { return slices.Contains(allowed, v) }) {
+		return nil
+	}
+
+	return model.NewAppError("workspace.row_rule_value_not_allowed", http.StatusForbidden)
+}
+
+// requireRuleLinksKept is requireRuleFieldKept for a link field, with the
+// links the field keeps after a change adds and removes some.
+func (a *App) requireRuleLinksKept(ctx context.Context, user model.User, workspaceID, tableID, taskID, junctionID, field string, add, remove []string) *model.AppError {
+	if _, limited := ruleFieldRecords(a.resolveAccess(a.buildAccessInput(user, workspaceID)).RowScopes(tableID), field); !limited {
+		return nil
+	}
+
+	current, err := a.Store.Workspace.GetLinkedIDsBatch(ctx, junctionID, []string{taskID})
+	if err != nil {
+		tlog.Errorw("Failed to read the task's links", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+		return model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+	}
+
+	kept := slices.Clone(add)
+	for _, item := range current[taskID] {
+		if !slices.Contains(remove, item.ID) {
+			kept = append(kept, item.ID)
+		}
+	}
+
+	return a.requireRuleFieldKept(user, workspaceID, tableID, field, kept)
+}
+
+// ruleFieldRecords is the records field must hold for one of the scopes to
+// show a row; limited is false when a scope shows rows whatever it holds.
+func ruleFieldRecords(scopes []model.RowScope, field string) (ids []string, limited bool) {
+	if len(scopes) == 0 {
+		return nil, false
+	}
+
+	for _, scope := range scopes {
+		onField := len(scope.Conditions) > 0 && !slices.ContainsFunc(scope.Conditions, func(c model.RowCondition) bool {
+			return c.Field != field
+		})
+		if !onField {
+			return nil, false
+		}
+
+		for _, c := range scope.Conditions {
+			ids = append(ids, c.RecordIDs...)
+		}
+	}
+
+	return ids, true
+}
+
 func (a *App) requireAllowedRecords(user model.User, workspaceID, tableID, field string, ids []string) *model.AppError {
 	in := a.buildAccessInput(user, workspaceID)
 	if in.Unread {
@@ -773,8 +826,10 @@ func stringArgs(values []string) []any {
 }
 
 // A rule that no longer resolves, such as one on a deleted field, matches
-// nothing rather than everything.
-func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) model.SQLFilter {
+// nothing rather than everything. A row the user added that has none of the
+// rule's fields filled in yet also matches: otherwise a row added in the grid,
+// which starts empty, would be gone before they could fill it in.
+func (a *App) rowRuleFilter(tableID, userID string, conditions []model.RowCondition) model.SQLFilter {
 	noMatch := model.SQLFilter{SQL: "1 = 0"}
 
 	tableName, err := a.Store.Workspace.GetTableName(tableID)
@@ -800,7 +855,26 @@ func (a *App) rowRuleFilter(tableID string, conditions []model.RowCondition) mod
 		return noMatch
 	}
 
-	return filter
+	var unfilled []model.Filter
+	for _, c := range conditions {
+		if !slices.ContainsFunc(headers, func(h model.WorkspaceHeaders) bool { return h.Name == c.Field }) {
+			return filter
+		}
+
+		unfilled = append(unfilled, model.Filter{Field: c.Field, Operator: "is_not_set", OperatorBetween: "AND"})
+	}
+
+	empty := a.filterSQLForHeaders(tableID, headers, model.FilterPayload{FlatFilters: unfilled}, time.UTC)
+	if empty.SQL == "" {
+		return filter
+	}
+
+	own := model.SQLFilter{SQL: "`created_by` = ?", Args: []any{userID}}.And(empty)
+
+	return model.SQLFilter{
+		SQL:  "(" + filter.SQL + " OR (" + own.SQL + "))",
+		Args: append(slices.Clone(filter.Args), own.Args...),
+	}
 }
 
 func (a *App) keepVisibleRows(ctx context.Context, items []map[string]interface{}, tableName string, scope model.SQLFilter) []map[string]interface{} {
@@ -949,6 +1023,7 @@ func (a *App) buildTableHeaders(tableID string, colTypes []*sql.ColumnType, with
 			h.LinkedName = meta.LinkedFieldNames[linked.ParentTableID+"/"+field.ID]
 		}
 
+		h.NamedByRule = h.Name == "name" && a.rulesNameRows(context.Background(), tableID)
 		headers = append(headers, h)
 	}
 
@@ -2077,7 +2152,7 @@ func (a *App) GetKanbanData(ctx context.Context, workspaceID, tableID, viewID, c
 		return nil, appErr
 	}
 
-	if !a.canReadTable(ctx, user, workspaceID, tableID) || !a.ProjectWorkspaceHasPermission(user, workspaceID, model.PermissionUpdateTask) {
+	if !a.canReadTable(ctx, user, workspaceID, tableID) || !a.CanPerformRowAction(user, workspaceID, tableID, model.PermissionUpdateTask, model.PermissionUpdateTask) {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusForbidden)
 	}
 
@@ -2739,6 +2814,12 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 
 	if appErr := a.requireEditableField(user, workspaceID, tableID, field); appErr != nil {
 		return nil, appErr
+	}
+
+	if !isOption {
+		if appErr := a.requireRuleFieldKept(user, workspaceID, tableID, field, []string{value}); appErr != nil {
+			return nil, appErr
+		}
 	}
 
 	locked, lerr := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
@@ -4530,6 +4611,12 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 		}
 	}
 
+	if header != nil {
+		if appErr := a.requireRuleLinksKept(ctx, user, workspaceID, tableID, taskID, header.LinkedID, field, add, remove); appErr != nil {
+			return nil, appErr
+		}
+	}
+
 	if header != nil && header.LinkBothDirections {
 		if appErr := a.requireEditableBackLinks(ctx, user, workspaceID, header, slices.Concat(add, remove), override); appErr != nil {
 			return nil, appErr
@@ -4786,7 +4873,7 @@ func (a *App) CreateWorkspaceTask(ctx context.Context, workspaceID string, table
 	}
 
 	name = strings.TrimSpace(name)
-	if name == "" {
+	if name == "" && !a.rulesNameRows(ctx, tableID) {
 		return nil, model.NewAppError("workspace.task_name_empty", http.StatusBadRequest)
 	}
 
@@ -7910,15 +7997,16 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 		comments = append(comments, comment)
 	}
 
-	a.hideUnseenChanges(ctx, user, workspaceID, tableID, comments)
+	comments = a.hideUnseenChanges(ctx, user, workspaceID, tableID, comments)
 	a.nameChangedFields(ctx, tableID, comments)
 
 	return comments, nil
 }
 
 // hideUnseenChanges leaves out of a row's history the fields the user may
-// not see, and the names of its lines unless they see every line of it.
-func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceID, tableID string, comments []model.TaskComment) {
+// not see, and the names of its lines unless they see every line of it. A
+// change left with nothing the user may see is left out whole.
+func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceID, tableID string, comments []model.TaskComment) []model.TaskComment {
 	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
 	seesLines := a.seesEveryLineOf(ctx, user, workspaceID, tableID)
 
@@ -7933,6 +8021,10 @@ func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceI
 			c.Changes.LinesAdded, c.Changes.LinesRemoved = nil, nil
 		}
 	}
+
+	return slices.DeleteFunc(comments, func(c model.TaskComment) bool {
+		return c.Changes != nil && len(c.Changes.Fields) == 0 && len(c.Changes.LinesAdded) == 0 && len(c.Changes.LinesRemoved) == 0
+	})
 }
 
 // seesEveryLineOf tells whether the user, who sees a row of tableID, sees
