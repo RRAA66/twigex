@@ -11,6 +11,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <p class="text-sm text-gray-500">{{ t("common.label.loading") }}</p>
             </div>
         </div>
+        <div v-else-if="noAccess" class="gv-center">
+            <p class="text-sm text-gray-500">
+                {{ t("projects.view.no_permission") }}
+            </p>
+        </div>
         <div v-else-if="noDateFields" class="gv-center">
             <p class="text-sm text-gray-500">
                 {{ t("projects.gantt_view.no_date_fields") }}
@@ -89,6 +94,7 @@ import "frappe-gantt/dist/frappe-gantt.css";
 import { useRoute } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { useUserStore } from "@/store/user";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import workspaceService from "@/services/workspaceService";
 import { onReconnect } from "@/js/websocket";
 import { useAlertStore } from "@/store/alerts";
@@ -102,11 +108,13 @@ import { useLatestRequest } from "@/composables/useLatestRequest";
 const route = useRoute();
 const workspaceStore = useWorkspaceStore();
 const userStore = useUserStore();
+const rolesStore = useWorkspaceRolesStore();
 const { getSavedFlatFilters, getSavedGroups } = storeToRefs(workspaceStore);
 
 const ganttEl = ref(null);
 const scrollEl = ref(null);
 const isLoading = ref(true);
+const noAccess = ref(false);
 const viewModes = ["Day", "Week", "Month", "Year"];
 const currentMode = ref("Month");
 let ganttInstance = null;
@@ -254,6 +262,14 @@ const rangeLoad = useLatestRequest();
 // Replaces all loaded data with a fresh fetch for [from, to].
 async function loadData(from, to) {
     if (!route.params.id || !route.params.tid || route.params.tid === "undefined") return;
+
+    noAccess.value = !rolesStore.hasViewPermission("gantt");
+    if (noAccess.value) {
+        isLoading.value = false;
+
+        return;
+    }
+
     // Abort any previous in-flight request so it doesn't show a stale error toast.
     const { signal } = rangeLoad.start();
 
@@ -310,6 +326,12 @@ async function loadData(from, to) {
             err?.name === "CanceledError"
         )
             return;
+        if (err?.response?.status === 403) {
+            noAccess.value = true;
+
+            return;
+        }
+
         useAlertStore().showError(extractErrorMessage(err));
     } finally {
         isLoading.value = false;
