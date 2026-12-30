@@ -152,7 +152,7 @@ func (a *App) sendProjectChange(ctx context.Context, hub *Hub, change projectCha
 
 		task := maps.Clone(change.task)
 		if seesOwnOnly := audience.ownTasksOnly[userID]; seesOwnOnly != nil {
-			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, userID, seesOwnOnly)
+			a.hideUnseenLinks(ctx, []map[string]interface{}{task}, change.headers, seesOwnOnly)
 		}
 
 		// The shared copy counts every linked row; this one counts those the

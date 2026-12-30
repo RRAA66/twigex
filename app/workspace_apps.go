@@ -842,7 +842,7 @@ func (a *App) getAppForWorkspace(ctx context.Context, appID, workspaceID string)
 	return app, nil
 }
 
-func (a *App) resolveUserFields(ctx context.Context, items []map[string]interface{}, headers []model.WorkspaceHeaders) {
+func (a *App) resolveUserFields(items []map[string]interface{}, headers []model.WorkspaceHeaders) {
 	var userFields []string
 	for _, h := range headers {
 		if h.HeaderUsage == "assignee" || h.HeaderUsage == "default_assignee" || h.HeaderUsage == "user" {
@@ -920,9 +920,8 @@ func generateAppToken() (string, error) {
 }
 
 func (a *App) loadPublicApp(ctx context.Context, token string, user *model.User) (*model.WorkspaceApp, *model.AppError) {
-	// Anonymous access is disabled for all apps for now, until public
-	// submission gets its own hardening pass. A guest is refused before the
-	// token is looked up, so the answer does not tell whether it exists.
+	// A guest is refused before the token is looked up, so the answer does
+	// not tell whether it exists.
 	if user == nil {
 		return nil, model.NewAppError("workspace.forbidden", http.StatusUnauthorized)
 	}
@@ -1138,7 +1137,7 @@ func (a *App) GetPublicAppListSection(ctx context.Context, token, sectionID stri
 			headers := a.buildTableHeaders(section.TableID, colTypes, true, true)
 			a.hydrateLinkedAndSingleSelect(ctx, rows, headers)
 			a.restrictLinkedItems(ctx, rows, headers, *user, section.WorkspaceID)
-			a.resolveUserFields(ctx, rows, headers)
+			a.resolveUserFields(rows, headers)
 		}
 	}
 
@@ -1239,7 +1238,6 @@ func fetchFromColsForLinkedField(section model.WorkspaceAppSection, linkedFieldH
 	return cols
 }
 
-// sectionLookup reads a section field's formula as a lookup.
 func sectionLookup(f model.WorkspaceAppSectionField) (model.RollupSpec, bool) {
 	if f.FieldType != "calculations" || f.Formula == nil {
 		return model.RollupSpec{}, false
@@ -1289,29 +1287,15 @@ func filterKnownColumns(cols []string, exists map[string]bool) []string {
 	return valid
 }
 
-// Must match the frontend's toNumber: anything unparseable counts as 0.
+// toFloatValue is formulaNumber with 0 for what does not read as a number,
+// as toNumber(v) || 0 is in the browser.
 func toFloatValue(v interface{}) float64 {
-	switch val := v.(type) {
-	case float64:
-		return val
-	case string:
-		cleaned := strings.ReplaceAll(val, ",", ".")
-		var kept []rune
-		for _, r := range cleaned {
-			if (r >= '0' && r <= '9') || r == '.' || r == '-' {
-				kept = append(kept, r)
-			}
-		}
-
-		f, err := strconv.ParseFloat(string(kept), 64)
-		if err != nil {
-			return 0
-		}
-
-		return f
-	default:
+	n, ok := formulaNumber(v)
+	if !ok {
 		return 0
 	}
+
+	return n
 }
 
 // Must match reduceAggregateValues in appSectionSync.js, or the preview and
@@ -1765,8 +1749,6 @@ func appShownFields(sec model.WorkspaceAppSection) []model.WorkspaceAppSectionFi
 	return fields
 }
 
-// keepOnlyFields drops from each row every value but its id and those of
-// fields.
 func keepOnlyFields(rows map[string]map[string]interface{}, fields []model.WorkspaceAppSectionField) {
 	keep := map[string]bool{"id": true}
 	for _, f := range fields {
@@ -1879,7 +1861,7 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 	r.calculate(ctx, sec, t, rows)
 	if t.headers != nil {
 		r.a.hydrateFileAttachments(ctx, rows, t.headers, sec.TableID)
-		r.a.resolveUserFields(ctx, rows, t.headers)
+		r.a.resolveUserFields(rows, t.headers)
 	}
 
 	stripHiddenValues(rows, r.hidden[sec.ID])
