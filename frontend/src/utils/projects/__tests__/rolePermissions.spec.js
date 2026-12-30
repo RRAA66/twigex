@@ -50,6 +50,12 @@ describe("rolePermissionLabels", () => {
         ]);
     });
 
+    it("leaves out a permission the role editor never offers", () => {
+        expect(
+            rolePermissionLabels(english, ["create_task", "create_single_select_field"], false),
+        ).toEqual(["Create Task"]);
+    });
+
     it("keeps a permission it has no name for as it is", () => {
         expect(rolePermissionLabels(english, ["something_new"], false)).toEqual(["something_new"]);
     });

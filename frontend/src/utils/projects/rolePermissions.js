@@ -39,6 +39,9 @@ export function rolePermissionGroups(translate, perTable) {
 
 const VIEW_TYPES = ["grid", "kanban", "calendar", "gantt", "form"];
 
+// Permissions a built-in role holds that the role editor never offers.
+const UNOFFERED_PERMISSIONS = ["create_single_select_field"];
+
 // rolePermissionLabels names a role's permissions as the role editor shows
 // them. The view types it opens make one entry. A role set per table gets
 // its row rights in each table, so its list says that instead of being
@@ -49,6 +52,10 @@ export function rolePermissionLabels(translate, permissions, perTable) {
 
     for (const permission of permissions) {
         const viewType = permission.replace(/^views_/, "");
+
+        if (UNOFFERED_PERMISSIONS.includes(permission)) {
+            continue;
+        }
 
         if (permission.startsWith("views_") && VIEW_TYPES.includes(viewType)) {
             views.push(translate(`projects.create_role.view_types.${viewType}`));
