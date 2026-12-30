@@ -2005,6 +2005,7 @@
     "projects.top_navigation.enter_grid_view_name": "Кесте көрінісінің атауын енгізіңіз",
     "projects.top_navigation.please_enter_a_valid_view_name": "Жарамды көрініс атауын енгізіңіз.",
     "projects.gantt_view.no_date_fields": "Гантт көрінісін қолдану үшін басталу күні немесе мерзімі өрісін қосыңыз — біреуі жеткілікті.",
+    "projects.view.no_permission": "Бұл әрекетті орындауға рұқсатыңыз жоқ.",
     "projects.gantt_view.no_tasks": "Ағымдағы кезеңде басталу күні немесе мерзімі бар тапсырмалар табылмады. Тапсырмаларды осы жерде көру үшін күндерді орнатыңыз.",
     "projects.gantt_view.tasks": "тапсырмалар",
     "projects.gantt_view.scroll_to_see_all": "Барлығын көру үшін ↓ айналдырыңыз",
