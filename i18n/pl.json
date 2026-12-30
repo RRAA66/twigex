@@ -2608,6 +2608,10 @@
     "translation": "Twoja rola nie może przenieść tego wiersza do tego statusu."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "Nie możesz tego ustawić: wiersz zniknąłby z Twoich wierszy."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Nie możesz powiązać z tym rekordem."
   },
@@ -2670,6 +2674,10 @@
   {
     "id": "workspace.app_submit_invalid",
     "translation": "Nieprawidłowe zgłoszenie"
+  },
+  {
+    "id": "workspace.app_submit_empty",
+    "translation": "Nic nie zostało wypełnione. Wypełnij co najmniej jedno pole przed wysłaniem."
   },
   {
     "id": "workspace.app_submit_required_field",
@@ -2798,6 +2806,10 @@
   {
     "id": "automation.invalid_name",
     "translation": "Nadaj automatyzacji nazwę o długości do 255 znaków."
+  },
+  {
+    "id": "automation.changed",
+    "translation": "Ta automatyzacja została zmieniona po jej otwarciu. Odśwież stronę, aby zobaczyć zmiany, i zapisz ponownie."
   },
   {
     "id": "automation.invalid_scope",

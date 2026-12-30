@@ -12,7 +12,7 @@ export function submissionCellText(value) {
     }
 
     if (typeof value === "object") {
-        return value.name ?? "";
+        return [value.name, value.lastname].filter(Boolean).join(" ");
     }
 
     const text = String(value);
