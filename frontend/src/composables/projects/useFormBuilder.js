@@ -272,6 +272,17 @@ export function useFormBuilder() {
         },
     );
 
+    // A tab renamed from its menu changed the saved form. With nothing
+    // unsaved the builder takes it in; otherwise its Update meets the conflict.
+    watch(
+        () => (workspaceStore.getViewTypes || []).find((v) => v.id === formData.value.id)?.name,
+        (name) => {
+            if (!name || name === formData.value.name || isDirty.value) return;
+
+            load();
+        },
+    );
+
     return {
         formData,
         formFields,
