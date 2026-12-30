@@ -24,14 +24,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <AutomationStateBadge :state="draft.state || 'draft'" />
             </div>
             <div class="flex items-center gap-2">
-                <BaseButton type="button" variant="secondary" :is-disabled="saving" @click="save">
+                <BaseButton
+                    type="button"
+                    variant="secondary"
+                    :is-disabled="saving || turning"
+                    @click="save"
+                >
                     {{
                         draft.state === "on"
                             ? t("projects.automations.save")
                             : t("projects.automations.save_draft")
                     }}
                 </BaseButton>
-                <BaseButton type="button" :is-disabled="saving" @click="toggleState">
+                <BaseButton type="button" :is-disabled="saving || turning" @click="toggleState">
                     {{
                         draft.state === "on"
                             ? t("projects.automations.pause")
@@ -166,6 +171,22 @@ SPDX-License-Identifier: AGPL-3.0-only
                                     @update:model-value="pickLinked"
                                 />
                             </div>
+                            <div v-else-if="personTrigger" class="mt-2">
+                                <FormPersonPicker
+                                    :id="`${id}-to`"
+                                    v-model="draft.trigger_config.to"
+                                    multiple
+                                    :workspace-id="workspaceId"
+                                />
+                            </div>
+                            <input
+                                v-else-if="dateTrigger"
+                                :id="`${id}-to`"
+                                :value="(draft.trigger_config.to || [])[0]?.slice(0, 10) || ''"
+                                type="date"
+                                class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                                @change="setTypedValues($event.target.value)"
+                            />
                             <input
                                 v-else
                                 :id="`${id}-to`"
@@ -279,7 +300,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 {{ t("projects.automations.message") }}
                             </label>
-                            <div class="relative">
+                            <div ref="insertMenu" class="relative">
                                 <BaseButton
                                     type="button"
                                     size="small"
@@ -350,6 +371,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </button>
                         </li>
                     </ul>
+                    <p v-else-if="rowsSearched" class="text-sm text-gray-500">
+                        {{ t("common.label.no_results") }}
+                    </p>
                     <BaseButton
                         type="button"
                         variant="secondary"
@@ -435,7 +459,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 'rounded-md p-3 ring-1',
                             ]"
                         >
-                            <p class="font-medium">{{ t("projects.automations.leak_check") }}</p>
+                            <p class="font-medium">
+                                {{
+                                    isDirect
+                                        ? t("projects.automations.leak_check_dm")
+                                        : t("projects.automations.leak_check")
+                                }}
+                            </p>
                             <p v-if="!testResult.blocked.length">
                                 {{
                                     t("projects.automations.leak_ok", {
@@ -516,9 +546,13 @@ draft.conditions = draft.conditions || { flatFilters: [], groups: [] };
 
 const tab = ref("builder");
 const saving = ref(false);
+// Turning on checks the warnings before it saves, so a second click must
+// wait for the first to finish, or it would create the automation twice.
+const turning = ref(false);
 const message = ref("");
 const messageInput = ref(null);
 const insertOpen = ref(false);
+const insertMenu = ref(null);
 const channelQuery = ref("");
 const channelResults = ref([]);
 const channelsOpen = ref(false);
@@ -529,6 +563,7 @@ const filterReady = ref(false);
 const filterKey = ref(0);
 const rowQuery = ref("");
 const rowResults = ref([]);
+const rowsSearched = ref(false);
 const testRow = ref(null);
 const testResult = ref(null);
 const testing = ref(false);
@@ -580,8 +615,29 @@ const triggerHeader = computed(() =>
     headers.value.find((h) => h.name === draft.trigger_config.field),
 );
 
-const valueOptions = computed(() =>
-    triggerHeader.value?.header_usage === "status" ? statusOptions.value : [],
+const valueOptions = computed(() => {
+    const usage = triggerHeader.value?.header_usage;
+
+    if (usage === "status") return statusOptions.value;
+
+    if (usage === "bool") {
+        return [
+            { id: "1", name: t.value("projects.automations.ticked") },
+            { id: "0", name: t.value("projects.automations.not_ticked") },
+        ];
+    }
+
+    return [];
+});
+
+const dateTrigger = computed(
+    () => String(triggerHeader.value?.header_type || "").toUpperCase() === "DATE",
+);
+
+const personTrigger = computed(
+    () =>
+        ["assignee", "default_assignee"].includes(triggerHeader.value?.header_usage) ||
+        ["assignee", "created_by"].includes(triggerHeader.value?.name),
 );
 
 const linkedTableId = computed(() => {
@@ -700,7 +756,11 @@ async function loadTable() {
     workspaceStore.setTableHeaders(table.value.headers || []);
     workspaceStore.setSavedFlatFilters(draft.conditions.flatFilters || []);
     workspaceStore.setSavedGroups(draft.conditions.groups || []);
-    message.value = templateForEditor(action.value.template, headers.value);
+    message.value = templateForEditor(
+        action.value.template,
+        headers.value,
+        t.value("projects.automations.deleted_field_token"),
+    );
     if (savedEdits.value === null) savedEdits.value = edits();
 
     try {
@@ -772,6 +832,12 @@ async function insert(token) {
     el?.setSelectionRange(at + token.length, at + token.length);
 }
 
+function closeInsert(event) {
+    const outside = event.type === "pointerdown" && !insertMenu.value?.contains(event.target);
+
+    if (outside || event.key === "Escape") insertOpen.value = false;
+}
+
 let rowSearch = 0;
 
 async function searchRows() {
@@ -783,7 +849,10 @@ async function searchRows() {
             limit: 10,
         });
 
-        if (seq === rowSearch) rowResults.value = res.data || [];
+        if (seq !== rowSearch) return;
+
+        rowResults.value = res.data || [];
+        rowsSearched.value = true;
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     }
@@ -845,6 +914,18 @@ async function warnedTurnOn() {
 }
 
 async function toggleState() {
+    if (turning.value) return;
+
+    turning.value = true;
+
+    try {
+        await turnOnOrPause();
+    } finally {
+        turning.value = false;
+    }
+}
+
+async function turnOnOrPause() {
     if (draft.state !== "on" && !(await warnedTurnOn())) return;
     if (draft.state !== "on" && !(await save())) return;
 
@@ -942,6 +1023,8 @@ watch(
 );
 
 onMounted(async () => {
+    document.addEventListener("pointerdown", closeInsert);
+    document.addEventListener("keydown", closeInsert);
     loadTable();
     loadLinkedPicked();
     searchRows();
@@ -957,6 +1040,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+    document.removeEventListener("pointerdown", closeInsert);
+    document.removeEventListener("keydown", closeInsert);
     workspaceStore.setTableHeaders(kept.headers);
     workspaceStore.setSavedFlatFilters(kept.flat);
     workspaceStore.setSavedGroups(kept.groups);

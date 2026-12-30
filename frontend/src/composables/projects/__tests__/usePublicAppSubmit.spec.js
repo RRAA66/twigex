@@ -79,6 +79,88 @@ describe("usePublicAppSubmit", () => {
         expect(await app.submitApp("tok", [orders])).toBe(true);
     });
 
+    it("refuses a page nothing was typed in, says so, and sends once something is", async () => {
+        appService.submitPublicApp.mockResolvedValue({ data: {} });
+        const invoices = {
+            id: "s5",
+            table_id: "t1",
+            section_type: "form",
+            name_fill_field: "code",
+            aggregation_rules: [{ target_field: "lines_total" }],
+            fields: [
+                { header_name: "code", label: "Code", field_type: "text", visible: true },
+                { header_name: "paid", label: "Paid", field_type: "bool", visible: true },
+                {
+                    header_name: "day",
+                    label: "Day",
+                    field_type: "date",
+                    visible: true,
+                    default_value: "today",
+                },
+                {
+                    header_name: "lines_total",
+                    label: "Lines",
+                    field_type: "decimal",
+                    visible: true,
+                },
+                {
+                    header_name: "total",
+                    label: "Total",
+                    field_type: "calculations",
+                    visible: true,
+                    formula: { type: "expression", source: "1+1" },
+                },
+            ],
+        };
+        const customers = { id: "c1", table_id: "t2", section_type: "list", fields: [] };
+        const app = usePublicAppSubmit([invoices, customers]);
+
+        app.initFormData([invoices, customers]);
+        app.formData.s5[0].paid = false;
+        app.formData.s5[0].lines_total = "0.00";
+        app.formData.s5[0].total = "2";
+
+        expect(await app.submitApp("tok", [invoices, customers])).toBe(false);
+        expect(appService.submitPublicApp).not.toHaveBeenCalled();
+        expect(app.submitError.value).toBe(
+            "Nothing was filled in. Fill in at least one field before you submit.",
+        );
+
+        app.toggleLink("c1", "r1");
+        expect(await app.submitApp("tok", [invoices, customers])).toBe(true);
+
+        app.toggleLink("c1", "r1");
+        app.formData.s5[0].paid = true;
+        expect(await app.submitApp("tok", [invoices, customers])).toBe(true);
+    });
+
+    it("says on submit to fill in the marked fields when one is missing", async () => {
+        const orders = {
+            id: "s6",
+            table_id: "t1",
+            section_type: "form",
+            name_fill_field: "code",
+            fields: [
+                { header_name: "code", label: "Code", field_type: "text", visible: true },
+                {
+                    header_name: "notes",
+                    label: "Notes",
+                    field_type: "text",
+                    visible: true,
+                    required: true,
+                },
+            ],
+        };
+        const app = usePublicAppSubmit([orders]);
+
+        app.initFormData([orders]);
+        app.formData.s6[0].code = "A1";
+
+        expect(await app.submitApp("tok", [orders])).toBe(false);
+        expect(app.fieldErrors["s6.0.notes"]).toBe("This field is required");
+        expect(app.submitError.value).toBe("Fill in the fields marked in red, then submit again.");
+    });
+
     it("neither asks for nor sends a field the role may only read", async () => {
         const priced = {
             id: "s2",

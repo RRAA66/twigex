@@ -16,6 +16,7 @@ vi.mock("@/services/automationService", () => ({
         check: vi.fn(),
         save: vi.fn(),
         setState: vi.fn(),
+        test: vi.fn(),
     },
 }));
 
@@ -35,6 +36,8 @@ const tables = [
             { name: "f_customer", title: "Customer", linked_id: "j1", parent_table_id: "t2" },
             { name: "f_payment", title: "Payment", linked_id: "o1", single_select: true },
             { name: "assignee", display_name: "Assignee", header_usage: "assignee" },
+            { name: "f_flag", display_name: "Flag", header_usage: "bool", header_type: "TINYINT" },
+            { name: "f_when", display_name: "When", header_usage: "date", header_type: "DATE" },
         ],
     },
 ];
@@ -125,6 +128,101 @@ describe("AutomationBuilder", () => {
 
         expect(automationService.save).toHaveBeenCalledTimes(1);
         expect(automationService.setState).toHaveBeenCalledWith("w1", "a1", "on");
+        wrapper.unmount();
+    });
+
+    it("titles the test's check by receivers for a direct message", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({
+            data: [{ id: "r1", name: "First row" }],
+        });
+        automationService.test.mockResolvedValue({
+            data: { conditions_met: true, message: "Hi", blocked: [], members_checked: 2 },
+        });
+        const wrapper = mountBuilder({
+            automation: automation({
+                actions: [
+                    {
+                        type: "chat.dm",
+                        config: { person_field: "assignee", user_ids: [], template: "Hi" },
+                    },
+                ],
+            }),
+        });
+
+        await flushPromises();
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "First row")
+            .trigger("click");
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Run test")
+            .trigger("click");
+        await flushPromises();
+
+        expect(wrapper.text()).toContain("Receiver check");
+        expect(wrapper.text()).not.toContain("Channel check");
+        wrapper.unmount();
+    });
+
+    it("says so when no row matches the test's search", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: [] });
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+        await wrapper.find('input[placeholder="Search rows"]').setValue("zzz");
+        await flushPromises();
+
+        expect(wrapper.text()).toContain("No results found");
+        wrapper.unmount();
+    });
+
+    it("closes the Insert field menu on a click outside it or Esc", async () => {
+        const wrapper = mountBuilder();
+        const insertButton = () =>
+            wrapper.findAll("button").find((b) => b.text() === "Insert field");
+        const menuOpen = () =>
+            wrapper.findAll("li button").some((b) => b.text() === "Link to the row");
+
+        await flushPromises();
+        await insertButton().trigger("click");
+        expect(menuOpen()).toBe(true);
+
+        document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        await flushPromises();
+        expect(menuOpen()).toBe(false);
+
+        await insertButton().trigger("click");
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        await flushPromises();
+        expect(menuOpen()).toBe(false);
+        wrapper.unmount();
+    });
+
+    it("creates one automation when Turn on is clicked twice at once", async () => {
+        let checked;
+
+        automationService.check.mockReturnValue(
+            new Promise((resolve) => {
+                checked = resolve;
+            }),
+        );
+        automationService.save.mockResolvedValue({ data: automation() });
+        automationService.setState.mockResolvedValue({ data: automation({ state: "on" }) });
+        const wrapper = mountBuilder({ automation: automation({ id: undefined }) });
+
+        await flushPromises();
+
+        const button = turnOnButton(wrapper);
+
+        await button.trigger("click");
+        await button.trigger("click");
+        checked({ data: { warnings: [] } });
+        await flushPromises();
+
+        expect(automationService.check).toHaveBeenCalledTimes(1);
+        expect(automationService.save).toHaveBeenCalledTimes(1);
+        expect(automationService.setState).toHaveBeenCalledTimes(1);
         wrapper.unmount();
     });
 
@@ -251,6 +349,78 @@ describe("AutomationBuilder", () => {
 
         expect(wrapper.emitted("dirty").at(-1)).toEqual([false]);
         wrapper.unmount();
+    });
+
+    it("picks the people a person field changes to, saving their ids", async () => {
+        const wrapper = mountBuilder({
+            automation: automation({ trigger_config: { field: "assignee", to: ["u1"] } }),
+        });
+
+        await flushPromises();
+
+        const picker = wrapper.findComponent(FormPersonPicker);
+
+        expect(picker.exists()).toBe(true);
+        expect(picker.props("modelValue")).toEqual(["u1"]);
+        expect(wrapper.find('input[type="text"][id$="-to"]').exists()).toBe(false);
+
+        picker.vm.$emit("update:modelValue", ["u1", "u9"]);
+        automationService.save.mockResolvedValue({ data: automation() });
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Save draft")
+            .trigger("click");
+        await flushPromises();
+
+        expect(automationService.save.mock.calls[0][1].trigger_config).toEqual({
+            field: "assignee",
+            to: ["u1", "u9"],
+        });
+        wrapper.unmount();
+    });
+
+    it("offers ticked or not for a checkbox and a day for a date", async () => {
+        const save = async (wrapper) => {
+            await wrapper
+                .findAll("button")
+                .find((b) => b.text() === "Save draft")
+                .trigger("click");
+            await flushPromises();
+
+            return automationService.save.mock.calls.at(-1)[1].trigger_config;
+        };
+
+        automationService.save.mockResolvedValue({ data: automation() });
+        const flag = mountBuilder({
+            automation: automation({ trigger_config: { field: "f_flag", to: [] } }),
+        });
+
+        await flushPromises();
+
+        const boxes = flag.findAll('input[type="checkbox"]');
+
+        expect(boxes.map((b) => b.element.parentElement.textContent.trim())).toEqual([
+            "Ticked",
+            "Not ticked",
+        ]);
+        await boxes[0].setValue(true);
+        expect(await save(flag)).toEqual({ field: "f_flag", to: ["1"] });
+        flag.unmount();
+
+        const when = mountBuilder({
+            automation: automation({
+                trigger_config: { field: "f_when", to: ["2027-01-15T00:00:00Z"] },
+            }),
+        });
+
+        await flushPromises();
+
+        const day = when.find('input[type="date"]');
+
+        expect(day.element.value).toBe("2027-01-15");
+        await day.setValue("2027-02-01");
+        expect(await save(when)).toEqual({ field: "f_when", to: ["2027-02-01"] });
+        when.unmount();
     });
 
     it("sends a direct message to a person field and picked people, keeping the message", async () => {

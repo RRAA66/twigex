@@ -1890,6 +1890,10 @@ func csvCellText(v interface{}) string {
 		return val.Name
 	case map[string]interface{}:
 		if name, ok := val["name"].(string); ok {
+			if last, _ := val["lastname"].(string); last != "" {
+				return name + " " + last
+			}
+
 			return name
 		}
 	case []map[string]interface{}:

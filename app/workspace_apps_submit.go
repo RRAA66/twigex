@@ -94,6 +94,10 @@ func (a *App) SubmitPublicApp(ctx context.Context, token string, req model.AppSu
 		return "", model.NewAppError("workspace.app_submit_invalid", http.StatusBadRequest)
 	}
 
+	if !typedAnswers(rows) {
+		return "", model.NewAppError("workspace.app_submit_empty", http.StatusBadRequest)
+	}
+
 	write, appErr := a.appSessionWrite(ctx, *user, app, rows)
 	if appErr != nil {
 		return "", appErr
@@ -135,6 +139,53 @@ func hasAnswers(sections []model.AppSectionSubmit) bool {
 			default:
 				return true
 			}
+		}
+	}
+
+	return false
+}
+
+// typedAnswers reports whether the submitter answered anything: the page
+// fills in a calculation, an unticked box and a date that starts at today by
+// itself.
+func typedAnswers(rows []*appSubmitRow) bool {
+	for _, row := range rows {
+		if len(row.picked) > 0 {
+			return true
+		}
+
+		typed := make(map[string]interface{}, len(row.fields))
+		for name, value := range row.fields {
+			if !row.section.filledByPage(name, value) {
+				typed[name] = value
+			}
+		}
+
+		if hasAnswers([]model.AppSectionSubmit{{Fields: typed}}) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *appSubmitSection) filledByPage(name string, value interface{}) bool {
+	for _, rule := range s.AggregationRules {
+		if rule.TargetField == name {
+			return true
+		}
+	}
+
+	for _, f := range s.Fields {
+		if f.HeaderName != name {
+			continue
+		}
+
+		switch {
+		case f.FieldType == "calculations", f.DefaultValue == model.AppFieldDefaultToday:
+			return true
+		case f.FieldType == "bool" || f.FieldType == "checkbox":
+			return value == false || value == "false"
 		}
 	}
 

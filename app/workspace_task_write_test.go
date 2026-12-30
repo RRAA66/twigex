@@ -26,6 +26,11 @@ type fakeTaskWriteStore struct {
 	created map[string]any
 	field   *model.CreateFieldParams
 	tables  []createdTable
+	rules   []model.WorkspaceTableRules
+}
+
+func (f *fakeTaskWriteStore) GetTableRules(context.Context, []string) ([]model.WorkspaceTableRules, error) {
+	return f.rules, nil
 }
 
 type createdTable struct{ id, name, physical string }
@@ -328,6 +333,34 @@ func TestCreatingATaskChecksItsParentAndSection(t *testing.T) {
 			}
 			if !tc.ok && (appErr == nil || appErr.Status != http.StatusBadRequest || ws.writes != 0) {
 				t.Fatalf("error = %v after %d writes, want a bad request and no write", appErr, ws.writes)
+			}
+		})
+	}
+}
+
+func TestATaskWithoutANameNeedsARuleThatNamesIt(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		rules *model.TableRules
+		ok    bool
+	}{
+		{"a table without rules", nil, false},
+		{"a table that numbers another field", &model.TableRules{AutoNumber: &model.TableAutoNumber{Field: "number"}}, false},
+		{"a table named from a field", &model.TableRules{NameFrom: &model.TableNameFrom{Field: "number"}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ws := taskWriteApp()
+			if tc.rules != nil {
+				ws.rules = []model.WorkspaceTableRules{{TableID: "t-a", WorkspaceID: "ws", Rules: *tc.rules}}
+			}
+
+			_, appErr := a.CreateWorkspaceTask(context.Background(), "ws", "t-a", "  ", "", "", model.NewTaskFields{}, workspaceAdmin, "")
+
+			if tc.ok && ws.writes != 1 {
+				t.Fatalf("error = %v after %d writes, want the task created for the rule to name", appErr, ws.writes)
+			}
+			if !tc.ok && (appErr == nil || appErr.ID != "workspace.task_name_empty" || ws.writes != 0) {
+				t.Fatalf("error = %v after %d writes, want workspace.task_name_empty and no write", appErr, ws.writes)
 			}
 		})
 	}

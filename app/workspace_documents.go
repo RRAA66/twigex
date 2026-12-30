@@ -213,6 +213,20 @@ func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string,
 	}
 }
 
+// rulesNameRows tells whether the table's rules name a row saved without a
+// name, so that one may be added without it.
+func (a *App) rulesNameRows(ctx context.Context, tableID string) bool {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules for its names", "table_id", tableID, "error", err)
+		return false
+	}
+
+	return slices.ContainsFunc(rules, func(r model.WorkspaceTableRules) bool {
+		return r.TableID == tableID && r.Rules.NameFrom != nil && r.Rules.NameFrom.Field != ""
+	})
+}
+
 // keptField is how a document table's rules fill a field in: by numbering,
 // by a calculation, or fetched through a link field.
 type keptField struct {

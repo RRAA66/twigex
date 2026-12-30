@@ -58,6 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :placeholder="chips.length ? '' : placeholder"
                 @change="onType($event.target.value)"
                 @click="open || openList()"
+                @keydown="onKeydown"
             />
             <button
                 v-if="picked"
@@ -83,7 +84,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :style="floatingStyles"
                 class="z-[60] max-h-60 overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black/5 focus:outline-none"
             >
-                <li v-if="loading" class="flex justify-center px-3 py-2">
+                <li v-if="loading || awaitingSearch" class="flex justify-center px-3 py-2">
                     <BaseSpinner
                         size="sm"
                         class="text-indigo-600"
@@ -93,11 +94,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                 <li v-else-if="loadFailed" class="px-3 py-2 text-red-600">
                     {{ t("projects.form_view.error.linked_options_load_failed") }}
                 </li>
-                <li v-else-if="items.length === 0" class="px-3 py-2 text-gray-500">
+                <li v-else-if="shownItems.length === 0" class="px-3 py-2 text-gray-500">
                     {{ t("projects.form_view.no_options") }}
                 </li>
                 <ComboboxOption
-                    v-for="item in items"
+                    v-for="item in shownItems"
                     v-slot="{ active, selected }"
                     :key="item.id"
                     :value="item"
@@ -202,10 +203,26 @@ const loading = ref(false);
 const loadingMore = ref(false);
 const loadFailed = ref(false);
 const latestPage = useLatestRequest();
+const listedSearch = ref("");
 let searchTimer = null;
+let pickOnAnswer = null;
 
 const chips = computed(() => (props.multiple ? props.modelValue || [] : []));
 const picked = computed(() => (props.multiple ? null : props.modelValue));
+
+// Until the search answers, Enter or Tab must not pick a row listed for an
+// earlier search, so only the listed rows that match the typed text are shown.
+const shownItems = computed(() => {
+    if (search.value === listedSearch.value) return items.value;
+
+    const typed = search.value.toLowerCase();
+
+    return items.value.filter((item) => (item.name || "").toLowerCase().includes(typed));
+});
+
+const awaitingSearch = computed(
+    () => search.value !== listedSearch.value && !loadFailed.value && shownItems.value.length === 0,
+);
 
 async function requestPage(next) {
     const params = { page: next, limit: PAGE_SIZE, search: search.value || undefined };
@@ -219,6 +236,7 @@ async function requestPage(next) {
 
 async function fetchPage(next) {
     const { isCurrent } = latestPage.start();
+    const term = search.value;
 
     loadFailed.value = false;
     if (next === 1) loading.value = true;
@@ -231,6 +249,8 @@ async function fetchPage(next) {
         if (!isCurrent()) return;
 
         items.value = next === 1 ? data.items : [...items.value, ...data.items];
+        listedSearch.value = term;
+        if (next === 1) pickFirstAnswer(term, data.items);
         hasMore.value = data.has_more;
         page.value = next;
     } catch {
@@ -254,6 +274,10 @@ function openList() {
 function loadFirstPage() {
     const shown = input.value?.$el?.value ?? "";
 
+    // Tab can move on to the clear button before the search Tab picks from
+    // has answered.
+    if (search.value && search.value === pickOnAnswer) return;
+
     if (search.value && shown !== search.value) {
         clearTimeout(searchTimer);
         search.value = "";
@@ -263,6 +287,36 @@ function loadFirstPage() {
     }
 
     if (page.value === 0 && !loading.value) fetchPage(1);
+}
+
+// Enter or Tab on text that matches no listed row picks the search's first
+// row once it answers, as it would have had the user waited for the list.
+function onKeydown(event) {
+    if (event.key !== "Enter" && event.key !== "Tab") return;
+
+    if (search.value && awaitingSearch.value) pickOnAnswer = search.value;
+}
+
+// The first page, asked for before the typing, can answer first.
+function pickFirstAnswer(term, rows) {
+    if (!term) return;
+
+    const wanted = pickOnAnswer;
+
+    pickOnAnswer = null;
+    if (wanted !== term || rows.length === 0) return;
+
+    const row = rows[0];
+
+    if (!props.multiple) {
+        pick(row);
+
+        return;
+    }
+
+    if (!chips.value.some((item) => item.id === row.id)) {
+        pick([...chips.value, row]);
+    }
 }
 
 function remove(item) {

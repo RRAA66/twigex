@@ -2668,6 +2668,10 @@
     "translation": "Your role cannot move this row to that status."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "You can't set this: the row would leave your rows."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "You cannot link to that record."
   },
@@ -2730,6 +2734,10 @@
   {
     "id": "workspace.app_submit_invalid",
     "translation": "Invalid submission"
+  },
+  {
+    "id": "workspace.app_submit_empty",
+    "translation": "Nothing was filled in. Fill in at least one field before you submit."
   },
   {
     "id": "workspace.app_submit_required_field",
@@ -2858,6 +2866,10 @@
   {
     "id": "automation.invalid_name",
     "translation": "Give the automation a name of up to 255 characters."
+  },
+  {
+    "id": "automation.changed",
+    "translation": "This automation was changed after you opened it. Reload the page to see the changes, then save again."
   },
   {
     "id": "automation.invalid_scope",
