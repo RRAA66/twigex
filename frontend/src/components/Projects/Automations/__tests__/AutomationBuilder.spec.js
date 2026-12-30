@@ -472,4 +472,173 @@ describe("AutomationBuilder", () => {
         expect(wrapper.findAll("p").filter((p) => p.text().startsWith(hint))).toHaveLength(1);
         wrapper.unmount();
     });
+
+    it("says under the test buttons what they wait for", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({
+            data: [{ id: "r1", name: "First row" }],
+        });
+        automationService.channels.mockResolvedValue({ data: [] });
+        const wrapper = mountBuilder({
+            automation: automation({
+                actions: [{ type: "chat.post", config: { channel_id: "", template: "Hi" } }],
+            }),
+        });
+        const hint = (text) => wrapper.findAll("p").some((p) => p.text() === text);
+
+        await flushPromises();
+        expect(hint("Pick a sample row from the list.")).toBe(true);
+
+        await wrapper.find('input[placeholder="Search rows"]').setValue("First");
+        await flushPromises();
+        expect(hint("Pick a sample row from the list.")).toBe(true);
+
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "First row")
+            .trigger("click");
+        expect(hint("Pick a sample row from the list.")).toBe(false);
+        expect(hint("Choose a channel first.")).toBe(true);
+
+        const select = wrapper
+            .findAllComponents(BaseSelect)
+            .find((c) => c.props("label") === "Action");
+
+        select.vm.$emit("update:modelValue", "chat.dm");
+        await flushPromises();
+        expect(hint("Choose a channel first.")).toBe(false);
+        expect(hint("Choose who gets the message first.")).toBe(true);
+
+        wrapper.findComponent(FormPersonPicker).vm.$emit("update:modelValue", ["u9"]);
+        await flushPromises();
+        expect(hint("Choose who gets the message first.")).toBe(false);
+        wrapper.unmount();
+    });
+
+    it("marks the empty message red after a refused save until it is changed", async () => {
+        const refusal = "Write the message to post.";
+
+        automationService.save.mockRejectedValue({
+            response: { status: 400, data: { id: "automation.invalid_template", error: refusal } },
+        });
+        const wrapper = mountBuilder({
+            automation: automation({
+                actions: [{ type: "chat.post", config: { channel_id: "ch1", template: "" } }],
+            }),
+        });
+        const textarea = () => wrapper.find("textarea");
+
+        await flushPromises();
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Save draft")
+            .trigger("click");
+        await flushPromises();
+
+        expect(textarea().classes()).toContain("ring-red-600");
+        expect(textarea().attributes("aria-invalid")).toBe("true");
+        expect(wrapper.findAll("p").some((p) => p.text() === refusal)).toBe(true);
+
+        await textarea().setValue("Hi");
+
+        expect(textarea().classes()).not.toContain("ring-red-600");
+        expect(wrapper.findAll("p").some((p) => p.text() === refusal)).toBe(false);
+        wrapper.unmount();
+    });
+
+    it("marks the channel red when Turn on is refused for it", async () => {
+        const refusal = "Choose a channel that is open for posting.";
+
+        automationService.channels.mockResolvedValue({ data: [] });
+        automationService.check.mockRejectedValue({
+            response: { status: 400, data: { id: "automation.invalid_channel", error: refusal } },
+        });
+        const wrapper = mountBuilder({
+            automation: automation({
+                actions: [{ type: "chat.post", config: { channel_id: "", template: "Hi" } }],
+            }),
+        });
+        const channel = () => wrapper.find("input[id$='-channel']");
+
+        await flushPromises();
+        await turnOnButton(wrapper).trigger("click");
+        await flushPromises();
+
+        expect(channel().classes()).toContain("ring-red-600");
+        expect(wrapper.findAll("p").some((p) => p.text() === refusal)).toBe(true);
+
+        await channel().setValue("gen");
+
+        expect(channel().classes()).not.toContain("ring-red-600");
+        wrapper.unmount();
+    });
+
+    it("marks who gets a direct message red when nobody is chosen", async () => {
+        const refusal = "Choose who gets the direct message: a person field, people, or both.";
+
+        automationService.save.mockRejectedValue({
+            response: { status: 400, data: { id: "automation.no_receivers", error: refusal } },
+        });
+        const wrapper = mountBuilder({
+            automation: automation({
+                actions: [
+                    {
+                        type: "chat.dm",
+                        config: { person_field: "", user_ids: [], template: "Hi" },
+                    },
+                ],
+            }),
+        });
+        const personField = () =>
+            wrapper
+                .findAllComponents(BaseSelect)
+                .find((c) => c.props("label") === "Person field on the row");
+
+        await flushPromises();
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Save draft")
+            .trigger("click");
+        await flushPromises();
+
+        expect(personField().props("error")).toBe(true);
+        expect(wrapper.findAll("p").some((p) => p.text() === refusal)).toBe(true);
+
+        personField().vm.$emit("update:modelValue", "assignee");
+        await flushPromises();
+
+        expect(personField().props("error")).toBe(false);
+        expect(wrapper.findAll("p").some((p) => p.text() === refusal)).toBe(false);
+        wrapper.unmount();
+    });
+
+    it("marks the trigger red when its values are refused", async () => {
+        const refusal =
+            "Choose a trigger, and for a field change the field and at least one value.";
+
+        automationService.save.mockRejectedValue({
+            response: { status: 400, data: { id: "automation.invalid_trigger", error: refusal } },
+        });
+        const wrapper = mountBuilder({
+            automation: automation({ trigger_config: { field: "", to: [] } }),
+        });
+        const field = () =>
+            wrapper.findAllComponents(BaseSelect).find((c) => c.props("label") === "Field");
+
+        await flushPromises();
+        await wrapper
+            .findAll("button")
+            .find((b) => b.text() === "Save draft")
+            .trigger("click");
+        await flushPromises();
+
+        expect(field().props("error")).toBe(true);
+        expect(wrapper.findAll("p").some((p) => p.text() === refusal)).toBe(true);
+
+        field().vm.$emit("update:modelValue", "name");
+        await flushPromises();
+
+        expect(field().props("error")).toBe(false);
+        expect(wrapper.findAll("p").some((p) => p.text() === refusal)).toBe(false);
+        wrapper.unmount();
+    });
 });
