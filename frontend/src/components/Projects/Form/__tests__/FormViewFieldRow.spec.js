@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import FormViewFieldRow from "@/components/Projects/Form/FormViewFieldRow.vue";
+import workspaceService from "@/services/workspaceService";
 
 vi.mock("@/services/workspaceService", () => ({
     default: { getLinkedRecordsLite: vi.fn(), getTableStatusTypes: vi.fn() },
@@ -78,6 +79,23 @@ describe("FormViewFieldRow", () => {
 
         expect(w.text()).not.toContain("Default value");
         expect(w.text()).not.toContain("Read-only");
+    });
+
+    it("lists a link's default rows by name, as the form's picker does", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: [] });
+        await mountRow({ field_type: "link", linked_id: "t-clients" });
+
+        await w.findComponent({ name: "FormFieldInput" }).props("rowsLoader")({
+            page: 1,
+            limit: 50,
+            search: "",
+        });
+
+        expect(workspaceService.getLinkedRecordsLite).toHaveBeenLastCalledWith(
+            "w1",
+            "t-clients",
+            expect.objectContaining({ order: "name" }),
+        );
     });
 
     it("picks a master link's default from the tables it may name", async () => {

@@ -45,7 +45,7 @@ describe("FormConditionValueInput", () => {
         vi.clearAllMocks();
     });
 
-    it("pages a linked table's rows through the workspace", async () => {
+    it("pages a linked table's rows by name through the workspace", async () => {
         const rows = Array.from({ length: 51 }, (_, i) => ({ id: i, name: `Row ${i}` }));
 
         workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: rows });
@@ -57,6 +57,7 @@ describe("FormConditionValueInput", () => {
             q: "ro",
             limit: 51,
             offset: 50,
+            order: "name",
         });
         expect(page.items).toHaveLength(50);
         expect(page.items[0]).toEqual({ id: "0", name: "Row 0" });

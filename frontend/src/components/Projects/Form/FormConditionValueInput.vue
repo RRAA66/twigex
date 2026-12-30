@@ -112,7 +112,9 @@ function pick(item) {
     update(item ? (props.byName ? item.name : item.id) : "");
 }
 
-const loadRows = computed(() => formRowsLoader(props.workspaceId, linkedTableId(props.field)));
+const loadRows = computed(() =>
+    formRowsLoader(props.workspaceId, linkedTableId(props.field), "name"),
+);
 
 async function loadStatusOptions() {
     const { data } = await workspaceService.getTableStatusTypes(props.workspaceId, props.tableId);

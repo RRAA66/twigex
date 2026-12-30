@@ -215,7 +215,7 @@ const rowsLoaders = computed(() =>
                   .filter((f) => f.linked_id)
                   .map((f) => [
                       f.header_name,
-                      formRowsLoader(form.value.workspace_id, linkedTableId(f)),
+                      formRowsLoader(form.value.workspace_id, linkedTableId(f), "name"),
                   ]),
           )
         : {},

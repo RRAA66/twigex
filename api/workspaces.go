@@ -1917,7 +1917,12 @@ func (a *API) getLinkedRecordsLite(w http.ResponseWriter, r *http.Request) {
 		limit = max(limit, len(ids))
 	}
 
-	items, appErr := a.app.GetLinkedRecordsLite(r.Context(), params["id"], params["tid"], q.Get("q"), ids, limit, offset, *user)
+	list := a.app.GetLinkedRecordsLite
+	if q.Get("order") == "name" {
+		list = a.app.GetLinkedRecordsByName
+	}
+
+	items, appErr := list(r.Context(), params["id"], params["tid"], q.Get("q"), ids, limit, offset, *user)
 	if appErr != nil {
 		respondAppError(w, r, appErr)
 		return

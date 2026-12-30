@@ -245,11 +245,17 @@ type rowsLiteStore struct {
 	*fakeTaskWriteStore
 	read     []string
 	noParent bool
+	byName   bool
 }
 
 func (r *rowsLiteStore) GetLinkedRecordsLite(_ context.Context, tableName, _ string, _ []string, _, _ int, _ model.SQLFilter) ([]map[string]any, error) {
 	r.read = append(r.read, tableName)
 	return []map[string]any{{"id": "r1", "name": "Secret"}}, nil
+}
+
+func (r *rowsLiteStore) GetLinkedRecordsByName(ctx context.Context, tableName, search string, ids []string, limit, offset int, access model.SQLFilter) ([]map[string]any, error) {
+	r.byName = true
+	return r.GetLinkedRecordsLite(ctx, tableName, search, ids, limit, offset, access)
 }
 
 func (r *rowsLiteStore) GetTableParentID(string) string {
@@ -294,5 +300,28 @@ func TestRowsLiteNamesOnlyRowsOfATableTheUserSees(t *testing.T) {
 				t.Fatalf("got %v after reading %v, want 403 and nothing read", appErr, fake.read)
 			}
 		})
+	}
+}
+
+func TestRowsByNameListByNameOnlyForATableTheUserSees(t *testing.T) {
+	a, ws := taskWriteApp()
+	fake := &rowsLiteStore{fakeTaskWriteStore: ws}
+	a.Store.Workspace = fake
+	a.WorkspaceRoles = fixedRoles{stubAppAccess{}}
+
+	if _, appErr := a.GetLinkedRecordsByName(context.Background(), "ws", "t-a", "", nil, 50, 0, workspaceAdmin); appErr != nil {
+		t.Fatalf("got %v, want the rows", appErr)
+	}
+	if !fake.byName {
+		t.Error("listed the rows newest first, want them by name")
+	}
+
+	hidden := &rowsLiteStore{fakeTaskWriteStore: ws}
+	a.Store.Workspace = hidden
+	a.WorkspaceRoles = fixedRoles{stubAppAccess{hiddenTable: "t-secret"}}
+
+	_, appErr := a.GetLinkedRecordsByName(context.Background(), "ws", "t-secret", "", nil, 50, 0, workspaceAdmin)
+	if appErr == nil || appErr.Status != http.StatusForbidden || len(hidden.read) != 0 {
+		t.Fatalf("got %v after reading %v, want 403 and nothing read", appErr, hidden.read)
 	}
 }
