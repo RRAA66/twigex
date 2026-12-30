@@ -585,59 +585,6 @@ func parseExprDate(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// jsNumberString writes a number as JavaScript's Number#toString does.
-func jsNumberString(n float64) string {
-	switch {
-	case math.IsNaN(n):
-		return "NaN"
-	case math.IsInf(n, 1):
-		return "Infinity"
-	case math.IsInf(n, -1):
-		return "-Infinity"
-	case n == 0:
-		return "0"
-	}
-
-	sign := ""
-	if n < 0 {
-		sign = "-"
-		n = -n
-	}
-
-	mantissa, exp, _ := strings.Cut(strconv.FormatFloat(n, 'e', -1, 64), "e")
-	digits := strings.Replace(mantissa, ".", "", 1)
-	e, _ := strconv.Atoi(exp)
-	k, point := len(digits), e+1
-
-	switch {
-	case k <= point && point <= 21:
-		return sign + digits + strings.Repeat("0", point-k)
-	case 0 < point && point <= 21:
-		return sign + digits[:point] + "." + digits[point:]
-	case -6 < point && point <= 0:
-		return sign + "0." + strings.Repeat("0", -point) + digits
-	}
-
-	expSign := "+"
-	if point-1 < 0 {
-		expSign = "-"
-	}
-
-	if k == 1 {
-		return sign + digits + "e" + expSign + strconv.Itoa(abs(point-1))
-	}
-
-	return sign + digits[:1] + "." + digits[1:] + "e" + expSign + strconv.Itoa(abs(point-1))
-}
-
-func abs(n int) int {
-	if n < 0 {
-		return -n
-	}
-
-	return n
-}
-
 func isFinite(n float64) bool {
 	return !math.IsNaN(n) && !math.IsInf(n, 0)
 }
@@ -806,7 +753,7 @@ func exprFieldValue(v interface{}) interface{} {
 	return "[object Object]"
 }
 
-// jsString is String(v) for a value an answer holds.
+// exprString is String(v) for a value an answer holds.
 func exprString(v interface{}) string {
 	switch val := v.(type) {
 	case nil, exprNull:
@@ -814,7 +761,7 @@ func exprString(v interface{}) string {
 	case string:
 		return val
 	case float64:
-		return jsNumberString(val)
+		return jsNumber(val)
 	case bool:
 		return strconv.FormatBool(val)
 	case []interface{}:
@@ -1031,7 +978,7 @@ func exprToText(v interface{}) (string, exprError) {
 
 		return "FALSE", ""
 	case float64:
-		return jsNumberString(exprPrecision15(val)), ""
+		return jsNumber(exprPrecision15(val)), ""
 	case time.Time:
 		return exprDateText(val), ""
 	case string:
