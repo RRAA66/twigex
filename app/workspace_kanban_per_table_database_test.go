@@ -6,7 +6,9 @@ package app
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -53,7 +55,7 @@ func (p perTableAccess) CanPerformRowAction(tableID, _, action string) bool {
 	return false
 }
 
-func TestGetKanbanData_PerTableRoleWithEditRightsReadsTheBoard(t *testing.T) {
+func TestGetKanbanData_PerTableRolesWithEditOrViewRightsReadTheBoard(t *testing.T) {
 	database := openMigratedDatabase(t)
 	a := realTaskApp(t, database)
 	a.Server.License = &model.License{
@@ -129,7 +131,7 @@ func TestGetKanbanData_PerTableRoleWithEditRightsReadsTheBoard(t *testing.T) {
 		return cards, nil
 	}
 
-	for _, user := range []model.User{boss, editor} {
+	for _, user := range []model.User{boss, editor, looker} {
 		cards, appErr := board(user)
 		if appErr != nil {
 			t.Fatalf("%s cannot read the board: %v", user.Username, appErr)
@@ -140,9 +142,6 @@ func TestGetKanbanData_PerTableRoleWithEditRightsReadsTheBoard(t *testing.T) {
 		}
 	}
 
-	if _, appErr := board(looker); appErr == nil || appErr.Status != http.StatusForbidden {
-		t.Fatalf("a role without edit rights read the board: %v", appErr)
-	}
 }
 
 type kanbanFixture struct {
@@ -255,4 +254,121 @@ func TestGetKanbanData_RefusesARoleThatDoesNotShowKanbanViews(t *testing.T) {
 			t.Fatalf("%s, whose role shows no Kanban views, read the board: %v", user.Username, appErr)
 		}
 	}
+}
+
+type kanbanRoleAccess struct {
+	openAccess
+	orders     string
+	actions    []string
+	ownRows    bool
+	hiddenDate bool
+}
+
+func (k kanbanRoleAccess) CanPerformRowAction(tableID, _, action string) bool {
+	return tableID == k.orders && slices.Contains(k.actions, action)
+}
+
+func (k kanbanRoleAccess) TableHasPermission(tableID, action string) bool {
+	return k.CanPerformRowAction(tableID, action, action)
+}
+
+func (k kanbanRoleAccess) RowScopes(tableID string) []model.RowScope {
+	if !k.ownRows || tableID != k.orders {
+		return nil
+	}
+
+	return []model.RowScope{{OwnerColumn: "created_by"}}
+}
+
+func (k kanbanRoleAccess) RestrictedFields(tableID string) map[string]string {
+	if !k.hiddenDate || tableID != k.orders {
+		return nil
+	}
+
+	return map[string]string{"due_date": "hidden"}
+}
+
+type kanbanRoles map[string]kanbanRoleAccess
+
+func (r kanbanRoles) Resolve(in interfaces.AccessInput) interfaces.WorkspaceAccess {
+	for _, role := range in.Roles {
+		if access, ok := r[role.Name]; ok {
+			return access
+		}
+	}
+
+	return openAccess{}
+}
+
+func TestGetKanbanData_AViewOnlyRoleReadsTheBoardButCannotChangeIt(t *testing.T) {
+	b := newKanbanFixture(t)
+	ctx := context.Background()
+	edit := []string{"view", model.PermissionCreateTask, model.PermissionUpdateTask}
+	b.a.WorkspaceRoles = kanbanRoles{
+		"looker":     {orders: b.orders.ID, actions: []string{"view"}, hiddenDate: true},
+		"ownlooker":  {orders: b.orders.ID, actions: []string{"view"}, ownRows: true},
+		"owneditor":  {orders: b.orders.ID, actions: edit, ownRows: true},
+		"gridlooker": {orders: b.orders.ID, actions: []string{"view"}},
+	}
+
+	looker := b.addMember(t, "looker", "looker", "views_kanban", true)
+	ownLooker := b.addMember(t, "ownlooker", "ownlooker", "views_grid views_kanban", true)
+	ownEditor := b.addMember(t, "owneditor", "owneditor", "views_kanban", true)
+	gridLooker := b.addMember(t, "gridlooker", "gridlooker", "views_grid", true)
+
+	mine, appErr := b.a.CreateWorkspaceTask(ctx, b.workspace.ID, b.orders.ID, "SO-2", "", "", model.NewTaskFields{}, ownEditor, "")
+	if appErr != nil {
+		t.Fatalf("owneditor's order: %v", appErr)
+	}
+
+	if cards, appErr := b.cards(b.boss); appErr != nil || len(cards) != 2 {
+		t.Fatalf("admin sees %d cards (%v), want 2", len(cards), appErr)
+	} else if _, ok := cards[0]["due_date"]; !ok {
+		t.Fatalf("admin's cards have no due date: %v", cards[0])
+	}
+
+	cards, appErr := b.cards(looker)
+	if appErr != nil || len(cards) != 2 {
+		t.Fatalf("a view-only role sees %d cards (%v), want 2", len(cards), appErr)
+	}
+
+	for _, card := range cards {
+		if _, ok := card["due_date"]; ok {
+			t.Fatalf("a view-only role sees the hidden due date: %v", card)
+		}
+	}
+
+	if cards, appErr := b.cards(ownEditor); appErr != nil || len(cards) != 1 || fmt.Sprint(cards[0]["id"]) != fmt.Sprint((*mine)["id"]) {
+		t.Fatalf("owneditor sees %v (%v), want only their own order %v", cards, appErr, (*mine)["id"])
+	}
+
+	if cards, appErr := b.cards(ownLooker); appErr != nil || len(cards) != 0 {
+		t.Fatalf("a view-only role that sees only its own rows sees %v (%v), want none", cards, appErr)
+	}
+
+	if _, appErr := b.cards(gridLooker); appErr == nil || appErr.Status != http.StatusForbidden {
+		t.Fatalf("a view-only role without Kanban views read the board: %v", appErr)
+	}
+
+	forbidden := func(what string, appErr *model.AppError) {
+		t.Helper()
+		if appErr == nil || appErr.Status != http.StatusForbidden {
+			t.Errorf("a view-only role could %s: %v", what, appErr)
+		}
+	}
+
+	cardID := fmt.Sprint(cards[0]["id"])
+	forbidden("move a card", b.a.MoveKanbanCard(ctx, b.workspace.ID, b.orders.ID, b.view.ID, cardID, "Unassigned", "", looker))
+
+	_, appErr = b.a.UpdateWorkspaceTask(ctx, b.workspace.ID, b.orders.ID, cardID, "name", "SO-9", looker, "", false)
+	forbidden("edit a card", appErr)
+
+	_, appErr = b.a.CreateWorkspaceTask(ctx, b.workspace.ID, b.orders.ID, "SO-3", "", "", model.NewTaskFields{}, looker, "")
+	forbidden("add a card", appErr)
+
+	_, appErr = b.a.AddFieldValue(ctx, b.workspace.ID, b.orders.ID, "Waiting", "status", looker)
+	forbidden("add a column", appErr)
+
+	_, appErr = b.a.UpdateView(ctx, b.view.ID, b.workspace.ID, b.orders.ID, b.view.TaskOrder, b.view.Name, looker)
+	forbidden("save the board's columns", appErr)
 }
