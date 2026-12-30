@@ -8,7 +8,7 @@ import { evaluateFormulaForRow } from "./formulas";
 // ruleDay is the day a set-field rule stores, as ruleDay on the server: a
 // date, or text that starts as a date field's value does, as YYYY-MM-DD;
 // anything else is no day, "".
-export function ruleDay(value) {
+function ruleDay(value) {
     let d = null;
 
     if (value instanceof Date) d = value;
