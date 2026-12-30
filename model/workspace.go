@@ -26,6 +26,10 @@ var ErrValueRejected = errors.New("a value does not fit its column")
 // than one record.
 var ErrSingleLink = errors.New("a single link holds more than one record")
 
+// ErrSingleBackLink is ErrSingleLink met on the other side of a link both
+// ways: a record picked already holds the one record its own link takes.
+var ErrSingleBackLink = fmt.Errorf("a picked record's single link is taken: %w", ErrSingleLink)
+
 // NewTaskFields holds what a task may be created with besides its name. A
 // zero value leaves that field empty.
 type NewTaskFields struct {

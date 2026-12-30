@@ -6359,7 +6359,7 @@ func requireSingleBackLinksTx(ctx context.Context, tx *sql.Tx, workspaceID, targ
 	}
 
 	if over > 0 {
-		return model.ErrSingleLink
+		return model.ErrSingleBackLink
 	}
 
 	return nil

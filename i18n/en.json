@@ -1796,6 +1796,10 @@
     "translation": "Failed to retrieve filtered table data. Please try again."
   },
   {
+    "id": "workspace.task_back_link_single",
+    "translation": "A record you picked is already linked to another one, and its field takes only one link. Remove that link first, then link it here."
+  },
+  {
     "id": "workspace.task_link_single",
     "translation": "This field links to one record only."
   },
