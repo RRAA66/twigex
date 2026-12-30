@@ -116,8 +116,11 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 	}
 
 	values[number] = newNumber
-	if fmt.Sprint(amendedValue(old, "name")) == oldNumber {
+	switch {
+	case fmt.Sprint(amendedValue(old, "name")) == oldNumber:
 		values["name"] = newNumber
+	case t.rules.NameFrom != nil && t.rules.NameFrom.Field != "":
+		delete(values, "name")
 	}
 
 	values["created_by"] = userID
