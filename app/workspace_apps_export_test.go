@@ -44,6 +44,12 @@ type fakeAppExportStore struct {
 	pages [][2]int
 	// reads counts the calls of each method reading a session's rows.
 	reads map[string]int
+	// linkTables are the tables a master link may pick.
+	linkTables []model.FormLinkTable
+}
+
+func (f *fakeAppExportStore) GetAppLinkTables(context.Context, string) ([]model.FormLinkTable, error) {
+	return f.linkTables, nil
 }
 
 func (f *fakeAppExportStore) read(method string) {
@@ -1039,4 +1045,97 @@ func TestASubmissionShowsItsLookupsAndRollupsAndWhatReadsThem(t *testing.T) {
 
 func (f *fakeAppExportStore) GetTableHeaderMeta(context.Context, string) (*model.TableHeaderMeta, error) {
 	return nil, nil
+}
+
+// A master link names its table as the app page's picker lists it; a table
+// the viewer may not see, or one deleted, prints nothing, never its id.
+func TestSubmissions_NameTheTableAMasterLinkPicks(t *testing.T) {
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "shown", Label: "Shown", Visible: true, FieldType: "master link"},
+		{HeaderName: "hidden", Label: "Hidden", Visible: true, FieldType: "master link"},
+		{HeaderName: "gone", Label: "Gone", Visible: true, FieldType: "master link"},
+		{HeaderName: "unnamed", Label: "Unnamed", Visible: true, FieldType: "master link"},
+	}
+	ws := &fakeAppExportStore{
+		app: &model.WorkspaceApp{ID: "app1", WorkspaceID: "ws1", Sections: []model.WorkspaceAppSection{
+			{ID: "sec-form", Name: "Order", WorkspaceID: "ws1", TableID: "t-order", SectionType: "form", Fields: fields},
+		}},
+		sessions:    []model.WorkspaceAppSession{{ID: "sess1", AppID: "app1"}},
+		submissions: []model.WorkspaceAppSubmission{{ID: "sub1", SessionID: "sess1", SectionID: "sec-form", TaskID: "order-1"}},
+		linkTables: []model.FormLinkTable{
+			{ID: "t-cust", Name: "pZSx_t1", DisplayName: "Customers"},
+			{ID: "t-secret", Name: "pZSx_t2", DisplayName: "Salaries"},
+			{ID: "t-plain", Name: "pZSx_Items"},
+		},
+	}
+	reset := func() {
+		ws.rows = map[string]map[string]interface{}{"order-1": {
+			"id": "order-1", "shown": "t-cust", "hidden": "t-secret", "gone": "t-deleted", "unnamed": []byte("t-plain"),
+		}}
+	}
+	a := exportAppTestApp(ws)
+	a.WorkspaceRoles = fixedRoles{hiddenTablesAccess{hidden: map[string]bool{"t-secret": true}}}
+
+	reset()
+	records := exportSingleOrderRecords(t, a)
+	want := []string{"Customers", "", "", "Items"}
+	if got := records[1][len(records[1])-4:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("CSV cells = %q, want %q", got, want)
+	}
+
+	reset()
+	detail, appErr := a.GetSessionDetail(context.Background(), "sess1", "app1", "ws1", model.User{ID: "u1"})
+	if appErr != nil {
+		t.Fatalf("GetSessionDetail: %v", appErr)
+	}
+	row := detail.Sections[0].Tasks[0]
+	wantRow := map[string]model.LinkedItem{
+		"shown":   {ID: "t-cust", Name: "Customers"},
+		"hidden":  {ID: "t-secret", Restricted: true},
+		"gone":    {ID: "t-deleted", Restricted: true},
+		"unnamed": {ID: "t-plain", Name: "Items"},
+	}
+	for field, want := range wantRow {
+		if got := row[field]; got != want {
+			t.Errorf("%s = %#v, want %#v", field, got, want)
+		}
+	}
+}
+
+func exportSingleOrderRecords(t *testing.T, a *App) [][]string {
+	t.Helper()
+
+	data, appErr := exportAppCSV(a, model.User{ID: "u1"}, 0, 0, "UTC", "")
+	if appErr != nil {
+		t.Fatalf("unexpected error: %+v", appErr)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\xEF\xBB\xBF"))).ReadAll()
+	if err != nil {
+		t.Fatalf("failed to parse CSV output: %v", err)
+	}
+
+	return records
+}
+
+// A person the server could not find, a deleted user, prints nothing rather
+// than their id.
+func TestExportAppSessionsCSV_LeavesOutAPersonNotFound(t *testing.T) {
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "rep", Label: "Rep", Visible: true, FieldType: "default_assignee"},
+		{HeaderName: "by", Label: "By", Visible: true, FieldType: "user"},
+		{HeaderName: "owner", Label: "Owner", Visible: true, FieldType: "assignee"},
+	}
+
+	records := exportSingleOrder(t, fields, map[string]any{
+		"id":    "order-1",
+		"rep":   map[string]any{"id": "u2", "name": "Anna", "lastname": "Berzina"},
+		"by":    "0123456789abcdefghijklmnop",
+		"owner": []byte("0123456789abcdefghijklmnop"),
+	})
+
+	want := []string{"Anna Berzina", "", ""}
+	if got := records[1][len(records[1])-3:]; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("cells = %q, want %q", got, want)
+	}
 }

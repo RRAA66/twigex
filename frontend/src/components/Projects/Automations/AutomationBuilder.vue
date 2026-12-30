@@ -309,6 +309,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                         <p v-if="marked.field === 'channel'" class="mt-1 text-xs text-red-600">
                             {{ marked.text }}
                         </p>
+                        <p v-if="channelUnavailable" class="mt-1 text-xs text-amber-700">
+                            {{ t("projects.automations.channel_unavailable") }}
+                        </p>
                         <p v-if="linkOnly" class="mt-1 text-xs text-amber-700">
                             {{ t("projects.automations.public_link_only") }}
                         </p>
@@ -586,6 +589,7 @@ const channelQuery = ref("");
 const channelResults = ref([]);
 const channelsOpen = ref(false);
 const channelType = ref("");
+const channelUnavailable = ref(false);
 const statusOptions = ref([]);
 const linkedPicked = ref([]);
 const filterReady = ref(false);
@@ -846,6 +850,7 @@ function pickChannel(ch) {
     action.value.channel_id = ch.id;
     channelType.value = ch.type;
     channelQuery.value = ch.name;
+    channelUnavailable.value = false;
     channelsOpen.value = false;
 }
 
@@ -1074,11 +1079,30 @@ onMounted(async () => {
 
     channelResults.value = res?.data || [];
 
-    const picked = channelResults.value.find((ch) => ch.id === action.value.channel_id);
+    const picked =
+        channelResults.value.find((ch) => ch.id === action.value.channel_id) ||
+        (await savedChannel(action.value.channel_id));
 
     channelQuery.value = picked?.name || "";
     channelType.value = picked?.type || props.automation.channel_type || "";
 });
+
+// The channel list stops at its first few channels, and an admin is not a
+// member of another owner's channel, so the saved one is asked for by id.
+async function savedChannel(channelId) {
+    if (!channelId) return null;
+
+    const res = await automationService.channel(channelId).catch(() => null);
+    const channel = res?.data;
+
+    if (!channel || channel.deleted) {
+        channelUnavailable.value = true;
+
+        return null;
+    }
+
+    return { id: channel.id, name: channel.displayname || channel.name, type: channel.type };
+}
 
 onBeforeUnmount(() => {
     document.removeEventListener("pointerdown", closeInsert);
