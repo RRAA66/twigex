@@ -51,7 +51,6 @@ type automationDelivery struct {
 	linkOnly bool
 }
 
-// actionTemplate gives the message template every kind of action has.
 func actionTemplate(raw json.RawMessage) string {
 	var cfg struct {
 		Template string `json:"template"`
