@@ -9,10 +9,12 @@ import workspaceService from "@/services/workspaceService";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useUserStore } from "@/store/user";
 import KanbanView from "@/components/Projects/Kanban/KanbanView.vue";
+import GanttView from "@/components/Projects/GanttView.vue";
 
 vi.mock("@/services/workspaceService", () => ({
     default: {
         getKanbanData: vi.fn(() => new Promise(() => {})),
+        getTasksByDateRange: vi.fn(() => new Promise(() => {})),
         getWorkspaceTables: vi.fn(() => Promise.resolve({ data: [] })),
         getTableStatusTypes: vi.fn(() => Promise.resolve({ data: { options: [] } })),
         getWorkspace: vi.fn(() => new Promise(() => {})),
@@ -39,6 +41,7 @@ async function mountView(component, path, permissions) {
         history: createMemoryHistory(),
         routes: [
             { path: "/projects/:id/kanban/:tid/view/:fid", component: { template: "<div/>" } },
+            { path: "/projects/:id/gantt/:tid/view/:fid", component: { template: "<div/>" } },
             { path: "/:pathMatch(.*)*", component: { template: "<div/>" } },
         ],
     });
@@ -80,6 +83,31 @@ describe("a view the role does not show", () => {
 
         expect(workspaceService.getKanbanData).toHaveBeenCalled();
         expect(wrapper.text()).not.toContain(NO_PERMISSION);
+        wrapper.unmount();
+    });
+
+    it("says only that the user may not open a Gantt view, and loads no tasks", async () => {
+        const wrapper = await mountView(GanttView, "/projects/w1/gantt/t1/view/g1", ["views_grid"]);
+
+        expect(workspaceService.getTasksByDateRange).not.toHaveBeenCalled();
+        expect(wrapper.text()).toContain(NO_PERMISSION);
+        expect(wrapper.text()).not.toContain("Add a start date");
+        wrapper.unmount();
+    });
+
+    it("says only that the user may not open a Gantt view the server refuses", async () => {
+        workspaceService.getTasksByDateRange.mockRejectedValueOnce({
+            response: { status: 403, data: { error: NO_PERMISSION } },
+        });
+
+        const wrapper = await mountView(GanttView, "/projects/w1/gantt/t1/view/g1", [
+            "views_grid",
+            "views_gantt",
+        ]);
+
+        expect(workspaceService.getTasksByDateRange).toHaveBeenCalled();
+        expect(wrapper.text()).toContain(NO_PERMISSION);
+        expect(wrapper.text()).not.toContain("Add a start date");
         wrapper.unmount();
     });
 });
