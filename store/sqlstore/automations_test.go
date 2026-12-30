@@ -536,3 +536,47 @@ func TestAnUpdateSavesTheDefinitionWithItsOwnerButNotItsState(t *testing.T) {
 		t.Errorf("saved %q owned by %s in state %s, want the new name and owner and the state kept", got.Name, got.OwnerID, got.State)
 	}
 }
+
+func TestTheAutomationListNamesATableByItsDisplayNameAndADeletedOneAsDeleted(t *testing.T) {
+	_, r := setupAutomations(t)
+	mustExec(t, `INSERT INTO workspace_tables
+		(id, workspace_id, name, display_name, linked, single_select, parent_table_id, both_direction_link, second_table_id, folder_id, deleted_at)
+		VALUES ('t-null', 'ws', 'pZSx_tnull', NULL, 0, 0, '', 0, '', '', 0),
+		       ('t-blank', 'ws', 'pZSx_tblank', '', 0, 0, '', 0, '', '', 0),
+		       ('t-gone', 'ws', 'pZSx_tgone', 'Gone', 0, 0, '', 0, '', '', 5)`)
+
+	ids := map[string]string{}
+	for _, scope := range []string{"t-sup", "t-null", "t-blank", "t-gone", "t-missing"} {
+		a := addAutomation(t, r, model.AutomationTriggerRowCreated, map[string]any{}, model.AutomationStateDraft)
+		mustExec(t, "UPDATE workspace_automations SET scope_id = ? WHERE id = ?", scope, a.ID)
+		ids[a.ID] = scope
+	}
+
+	list, err := r.List(context.Background(), "ws", "", nil, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type shown struct {
+		name    string
+		deleted bool
+	}
+	want := map[string]shown{
+		"t-sup":     {"Support", false},
+		"t-null":    {"", false},
+		"t-blank":   {"", false},
+		"t-gone":    {"", true},
+		"t-missing": {"", true},
+	}
+
+	if len(list.Items) != len(want) {
+		t.Fatalf("listed %d automations, want %d", len(list.Items), len(want))
+	}
+
+	for _, a := range list.Items {
+		scope := ids[a.ID]
+		if got := (shown{a.TableName, a.TableDeleted}); got != want[scope] {
+			t.Errorf("table %s: listed as %+v, want %+v", scope, got, want[scope])
+		}
+	}
+}
