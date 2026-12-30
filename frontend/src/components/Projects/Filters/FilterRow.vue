@@ -143,6 +143,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :display-value="userName"
                             :placeholder="t('projects.filter_row.select_user')"
                             @change="searchPeople($event.target.value)"
+                            @keydown="onPeopleKeydown"
                         />
                         <ComboboxButton class="absolute inset-y-0 right-0 flex items-center pr-2">
                             <ChevronUpDownIcon class="h-5 w-5 text-gray-400" aria-hidden="true" />
@@ -478,7 +479,9 @@ defineEmits(["remove"]);
 
 const peopleQuery = ref("");
 const searchedUsers = ref(null);
+const searchedFor = ref("");
 let peopleSearch = null;
+let pickOnAnswer = null;
 
 function searchPeople(query) {
     peopleQuery.value = query;
@@ -505,14 +508,47 @@ function searchPeople(query) {
         try {
             const found = await props.searchUsers(text);
 
-            if (peopleQuery.value === query) searchedUsers.value = found;
+            if (peopleQuery.value === query) answerPeople(text, found);
         } catch {
-            if (peopleQuery.value === query) searchedUsers.value = [];
+            if (peopleQuery.value === query) answerPeople(text, []);
         }
     }, 250);
 }
 
-const shownUsers = computed(() => searchedUsers.value ?? props.users);
+function answerPeople(text, found) {
+    searchedUsers.value = found;
+    searchedFor.value = text;
+
+    const wanted = pickOnAnswer;
+
+    pickOnAnswer = null;
+    if (wanted === text && found.length) props.filter.value = found[0].id;
+}
+
+// Until the search answers, Enter or Tab must not pick a person listed for an
+// earlier search, so only the listed people matching the typed text are shown.
+const shownUsers = computed(() => {
+    const listed = searchedUsers.value ?? props.users;
+    const text = peopleQuery.value.trim();
+
+    if (!props.searchUsers || !text || searchedFor.value === text) return listed;
+
+    const needle = text.toLowerCase();
+
+    return listed.filter((u) => `${u.name} ${u.lastname}`.toLowerCase().includes(needle));
+});
+
+// Enter or Tab on text that matches no listed person picks the search's first
+// person once it answers.
+function onPeopleKeydown(event) {
+    if (event.key !== "Enter" && event.key !== "Tab") return;
+
+    const text = peopleQuery.value.trim();
+
+    if (props.searchUsers && text && searchedFor.value !== text && !shownUsers.value.length) {
+        pickOnAnswer = text;
+    }
+}
 
 function userName(id) {
     if (!id) return "";
@@ -529,6 +565,7 @@ watch(
     () => {
         peopleQuery.value = "";
         searchedUsers.value = null;
+        searchedFor.value = "";
     },
 );
 

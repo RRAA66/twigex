@@ -84,3 +84,63 @@ describe("FilterRow linked value", () => {
         expect(optionNames()).toEqual(["Acme", "Zenith"]);
     });
 });
+
+describe("FilterRow person value", () => {
+    const anna = { id: "u1", name: "Anna", lastname: "Berg" };
+    const bob = { id: "u2", name: "Bob", lastname: "Agent" };
+    const cara = { id: "u3", name: "Cara", lastname: "Dune" };
+    let w;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        setActivePinia(createPinia());
+        useWorkspaceStore().setTableHeaders([
+            { name: "assignee", display_name: "Assignee", header_usage: "default_assignee" },
+        ]);
+    });
+
+    afterEach(() => {
+        w?.unmount();
+        vi.useRealTimers();
+    });
+
+    async function typeAndPress(text, key, searchUsers) {
+        const filter = reactive({ field: "assignee", operator: "is", value: "" });
+
+        w = mount(FilterRow, {
+            props: { filter, users: [anna, bob], searchUsers },
+            attachTo: document.body,
+        });
+        await flushPromises();
+
+        const input = w.find("input.fr-select");
+
+        await w.find("button[id^='headlessui-combobox-button']").trigger("click");
+        await flushPromises();
+        await input.setValue(text);
+        await input.trigger("keydown", { key });
+        await flushPromises();
+
+        return filter;
+    }
+
+    it.each(["Enter", "Tab"])(
+        "picks the person matching what was typed on %s before the search answers",
+        async (key) => {
+            const filter = await typeAndPress("bo", key, () => new Promise(() => {}));
+
+            expect(filter.value).toBe("u2");
+        },
+    );
+
+    it("picks the search's first person when no listed person matches", async () => {
+        const filter = await typeAndPress("car", "Enter", async () => [cara]);
+
+        expect(filter.value).toBe("");
+
+        vi.advanceTimersByTime(250);
+        await flushPromises();
+
+        expect(filter.value).toBe("u3");
+    });
+});
