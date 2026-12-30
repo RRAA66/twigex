@@ -542,10 +542,30 @@ func (w *workspaceRepository) UpdateView(itemID string, workspaceID string, tabl
 	}, nil
 }
 
+// A form's builder saves with the version it read, so a new name for a
+// form's tab counts as a change to the form: a builder opened before it
+// cannot write the old name back.
 func (w *workspaceRepository) UpdateViewName(itemID string, workspaceID string, tableID string, name string) error {
-	_, err := w.Db.Exec(`UPDATE workspace_view SET name = ?, updated_at = UNIX_TIMESTAMP()
+	tx, err := w.Db.Begin()
+	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback()
+
+	_, err = tx.Exec(`UPDATE workspace_view SET name = ?, updated_at = UNIX_TIMESTAMP()
 		WHERE id = ? AND workspace_id = ? AND table_id = ?`, name, itemID, workspaceID, tableID)
-	return err
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.Exec(`UPDATE workspace_forms SET name = ?, updated_at = GREATEST(UNIX_TIMESTAMP(), updated_at + 1)
+		WHERE id = ? AND workspace_id = ? AND table_id = ? AND BINARY name <> BINARY ?`, name, itemID, workspaceID, tableID, name)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 // ChangeViewOrder rewrites a view's item_order with change, holding the
@@ -9843,7 +9863,7 @@ func (w *workspaceRepository) GetAppListSectionRows(ctx context.Context, tableNa
 	}
 
 	colStr := strings.Join(cols, ", ")
-	q := fmt.Sprintf("SELECT %s FROM %s AS main WHERE %s ORDER BY main.created_at DESC, main.id DESC LIMIT ? OFFSET ?", colStr, table, baseWhere)
+	q := fmt.Sprintf("SELECT %s FROM %s AS main WHERE %s ORDER BY main.name, main.id LIMIT ? OFFSET ?", colStr, table, baseWhere)
 	rows, err := w.Db.QueryContext(ctx, q, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
