@@ -29,7 +29,6 @@ const (
 	taskExportAge = 24 * time.Hour
 )
 
-// RowCount counts the rows the export writes.
 func (e *TaskExport) RowCount(ctx context.Context) (int, error) {
 	total := 0
 	for _, t := range e.tables {
