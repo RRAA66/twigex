@@ -2864,6 +2864,10 @@
     "translation": "Give the automation a name of up to 255 characters."
   },
   {
+    "id": "automation.changed",
+    "translation": "This automation was changed after you opened it. Reload the page to see the changes, then save again."
+  },
+  {
     "id": "automation.invalid_scope",
     "translation": "Automations can only run on a table for now."
   },

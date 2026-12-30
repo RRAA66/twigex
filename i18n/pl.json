@@ -2804,6 +2804,10 @@
     "translation": "Nadaj automatyzacji nazwę o długości do 255 znaków."
   },
   {
+    "id": "automation.changed",
+    "translation": "Ta automatyzacja została zmieniona po jej otwarciu. Odśwież stronę, aby zobaczyć zmiany, i zapisz ponownie."
+  },
+  {
     "id": "automation.invalid_scope",
     "translation": "Na razie automatyzacje działają tylko na tabeli."
   },

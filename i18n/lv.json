@@ -2804,6 +2804,10 @@
     "translation": "Norādiet automatizācijas nosaukumu līdz 255 rakstzīmēm."
   },
   {
+    "id": "automation.changed",
+    "translation": "Šī automatizācija tika mainīta pēc tam, kad to atvērāt. Pārlādējiet lapu, lai redzētu izmaiņas, un saglabājiet vēlreiz."
+  },
+  {
     "id": "automation.invalid_scope",
     "translation": "Automatizācijas pagaidām var darboties tikai tabulā."
   },
