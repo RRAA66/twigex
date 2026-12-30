@@ -5,6 +5,7 @@ import { ref, watch } from "vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 
 export function useAppList(workspaceId) {
     const alertStore = useAlertStore();
@@ -13,26 +14,26 @@ export function useAppList(workspaceId) {
     const loading = ref(false);
     const forbidden = ref(false);
 
-    let loadRequest = 0;
+    const loadRequest = useLatestRequest();
 
     async function loadApps() {
-        const request = ++loadRequest;
+        const request = loadRequest.start();
 
         loading.value = true;
         try {
             const { data } = await appService.getWorkspaceApps(workspaceId.value);
 
-            if (request !== loadRequest) return;
+            if (!request.isCurrent()) return;
 
             apps.value = data || [];
             forbidden.value = false;
         } catch (err) {
-            if (request !== loadRequest) return;
+            if (!request.isCurrent()) return;
 
             forbidden.value = err?.response?.status === 403;
             if (!forbidden.value) alertStore.showError(extractErrorMessage(err));
         } finally {
-            if (request === loadRequest) loading.value = false;
+            if (request.isCurrent()) loading.value = false;
         }
     }
 

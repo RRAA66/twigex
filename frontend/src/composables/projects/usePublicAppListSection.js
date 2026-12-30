@@ -5,6 +5,7 @@ import { ref, toValue } from "vue";
 import appService from "@/services/appService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
+import { useLatestRequest } from "@/composables/useLatestRequest";
 
 const PAGE_SIZE = 15;
 const SEARCH_DELAY_MS = 300;
@@ -17,7 +18,7 @@ export function usePublicAppListSection(token, sectionId) {
     const data = ref(null);
     const search = ref("");
     const loading = ref(false);
-    let request = 0;
+    const request = useLatestRequest();
     let searchTimer = null;
 
     async function fetchPage(page, limit) {
@@ -33,14 +34,14 @@ export function usePublicAppListSection(token, sectionId) {
     }
 
     async function load() {
-        const current = ++request;
+        const current = request.start();
 
         try {
             const page = await fetchPage(1, PAGE_SIZE);
 
-            if (current === request) data.value = page;
+            if (current.isCurrent()) data.value = page;
         } catch (err) {
-            if (current !== request) return;
+            if (!current.isCurrent()) return;
 
             data.value = emptyPage();
             alertStore.showError(extractErrorMessage(err));
@@ -52,36 +53,36 @@ export function usePublicAppListSection(token, sectionId) {
 
         if (!loaded || loading.value) return;
 
-        const current = ++request;
+        const current = request.start();
 
         loading.value = true;
         try {
             const next = await fetchPage((loaded.page || 1) + 1, loaded.limit || PAGE_SIZE);
 
-            if (current !== request) return;
+            if (!current.isCurrent()) return;
 
             data.value = { ...next, rows: [...(loaded.rows || []), ...(next.rows || [])] };
         } catch (err) {
-            if (current === request) alertStore.showError(extractErrorMessage(err));
+            if (current.isCurrent()) alertStore.showError(extractErrorMessage(err));
         } finally {
-            if (current === request) loading.value = false;
+            if (current.isCurrent()) loading.value = false;
         }
     }
 
     function onSearch() {
         clearTimeout(searchTimer);
         searchTimer = setTimeout(async () => {
-            const current = ++request;
+            const current = request.start();
 
             loading.value = true;
             try {
                 const page = await fetchPage(1, PAGE_SIZE);
 
-                if (current === request) data.value = page;
+                if (current.isCurrent()) data.value = page;
             } catch (err) {
-                if (current === request) alertStore.showError(extractErrorMessage(err));
+                if (current.isCurrent()) alertStore.showError(extractErrorMessage(err));
             } finally {
-                if (current === request) loading.value = false;
+                if (current.isCurrent()) loading.value = false;
             }
         }, SEARCH_DELAY_MS);
     }

@@ -22,6 +22,37 @@ describe("RoleFieldAccess", () => {
         setActivePinia(createPinia());
     });
 
+    it("names a table by its shown name, its name, or else its id", async () => {
+        workspaceService.getTableFieldsForRoleEditor.mockResolvedValue({
+            data: [{ name: "total", display_name: "Total" }],
+        });
+
+        const w = mount(RoleFieldAccess, {
+            props: {
+                workspaceId: "ws",
+                tables: [
+                    {
+                        id: "t1",
+                        name: "Clients",
+                        display_name: { String: "Customers", Valid: true },
+                    },
+                    { id: "t2", name: "Orders", display_name: { String: "", Valid: false } },
+                ],
+                modelValue: [
+                    { table_id: "t1", field_name: "total", access: "hidden" },
+                    { table_id: "t2", field_name: "total", access: "hidden" },
+                    { table_id: "gone", field_name: "total", access: "hidden" },
+                ],
+            },
+        });
+
+        await flushPromises();
+
+        const shown = w.findAll("span.font-medium.text-gray-900").map((s) => s.text());
+
+        expect(shown).toEqual(["Customers", "Orders", "gone"]);
+    });
+
     it("keeps a table's limits when its fields fail to load", async () => {
         workspaceService.getTableFieldsForRoleEditor.mockRejectedValue(new Error("offline"));
 
