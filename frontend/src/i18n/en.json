@@ -3496,6 +3496,7 @@
     "projects.automations.receiver_hidden": "Hidden person",
     "projects.automations.message": "Message",
     "projects.automations.insert_field": "Insert field",
+    "projects.automations.deleted_field_token": "Deleted field",
     "projects.automations.message_help": "Values are inserted as plain text, so a row cannot mention people or add links.",
     "projects.automations.public_link_only": "Public channel: link only — field values are not sent. Anyone can join it and read its history later.",
     "projects.automations.token_link": "Link to the row",

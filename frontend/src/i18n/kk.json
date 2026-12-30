@@ -3496,6 +3496,7 @@
     "projects.automations.receiver_hidden": "Жасырын адам",
     "projects.automations.message": "Хабарлама",
     "projects.automations.insert_field": "Өрісті кірістіру",
+    "projects.automations.deleted_field_token": "Жойылған өріс",
     "projects.automations.message_help": "Мәндер қарапайым мәтін ретінде кірістіріледі, сондықтан жол адамдарды атай немесе сілтеме қоса алмайды.",
     "projects.automations.public_link_only": "Ашық арна: тек сілтеме — өріс мәндері жіберілмейді. Кез келген адам оған қосылып, кейін оның тарихын оқи алады.",
     "projects.automations.token_link": "Жолға сілтеме",

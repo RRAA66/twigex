@@ -3496,6 +3496,7 @@
     "projects.automations.receiver_hidden": "Ukryta osoba",
     "projects.automations.message": "Wiadomość",
     "projects.automations.insert_field": "Wstaw pole",
+    "projects.automations.deleted_field_token": "Usunięte pole",
     "projects.automations.message_help": "Wartości są wstawiane jako zwykły tekst, więc wiersz nie może nikogo wspomnieć ani dodać linków.",
     "projects.automations.public_link_only": "Kanał publiczny: tylko link — wartości pól nie są wysyłane. Każdy może do niego dołączyć i później przeczytać jego historię.",
     "projects.automations.token_link": "Link do wiersza",

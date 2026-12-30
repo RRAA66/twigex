@@ -717,7 +717,11 @@ async function loadTable() {
     workspaceStore.setTableHeaders(table.value.headers || []);
     workspaceStore.setSavedFlatFilters(draft.conditions.flatFilters || []);
     workspaceStore.setSavedGroups(draft.conditions.groups || []);
-    message.value = templateForEditor(action.value.template, headers.value);
+    message.value = templateForEditor(
+        action.value.template,
+        headers.value,
+        t.value("projects.automations.deleted_field_token"),
+    );
 
     try {
         const res = await workspaceService.getTableStatusTypes(props.workspaceId, draft.scope_id);
