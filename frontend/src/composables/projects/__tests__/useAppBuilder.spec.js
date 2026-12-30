@@ -440,6 +440,52 @@ describe("useAppBuilder", () => {
 
         expect(builder.previewMembers.value).toEqual([{ id: "u2" }]);
     });
+
+    it("names a table with an empty display name by its name", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        appService.getAllTablesForUser.mockResolvedValueOnce({
+            data: [
+                { id: "t1", name: "Ads", display_name: { String: "", Valid: true }, headers: [] },
+                { id: "t2", name: "ads_t2", display_name: { String: "Customers", Valid: true } },
+                { id: "t3", name: "Notes", display_name: { String: "", Valid: false } },
+            ],
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+
+        expect(builder.availableTables.value.map((t) => t.displayName)).toEqual([
+            "Ads",
+            "Customers",
+            "Notes",
+        ]);
+    });
+
+    it("offers the preview's master link only the tables the app page offers", async () => {
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        appService.getAllTablesForUser.mockResolvedValueOnce({
+            data: [
+                { id: "t1", name: "Ads", display_name: { String: "Ads", Valid: true } },
+                {
+                    id: "t2",
+                    name: "link_t2",
+                    display_name: { String: "", Valid: true },
+                    linked: true,
+                },
+                { id: "t3", name: "Status", single_select: true },
+                { id: "t4", name: "Subtasks", parent_table_id: "t1" },
+            ],
+        });
+
+        const { builder } = setup();
+
+        await flushPromises();
+
+        const draft = appDraft(builder.currentApp.value, "ws", [], builder.availableTables.value);
+
+        expect(draft.link_tables).toEqual([{ id: "t1", name: "Ads", display_name: "Ads" }]);
+    });
 });
 
 describe("appDraft", () => {
