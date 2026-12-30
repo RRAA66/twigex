@@ -18,6 +18,8 @@ const items = [
     { id: "a1", name: "Quiet", state: "on", runs_24h: 4, failed_24h: 0 },
     { id: "a2", name: "Failing", state: "on", runs_24h: 4, failed_24h: 1 },
     { id: "a3", name: "Skipping", state: "on", runs_24h: 4, failed_24h: 1, skipped_24h: 2 },
+    { id: "a4", name: "On a gone table", state: "paused", table_deleted: true, table_name: "" },
+    { id: "a5", name: "On tickets", state: "on", table_name: "Tickets" },
 ];
 
 vi.mock("@/services/automationService", () => ({
@@ -225,6 +227,24 @@ describe("AutomationsPanel", () => {
         expect(rows[1].find("span.text-red-600").text().replace(/\s+/g, " ")).toBe("· 1 failed");
         expect(cells(rows[2])).toContain("4 · 1 failed · 2 skipped");
         expect(rows[1].find("span.text-amber-700").exists()).toBe(false);
+        wrapper.unmount();
+    });
+
+    it("names an automation's table, and a deleted table as deleted", async () => {
+        const wrapper = mountPanel();
+
+        await flushPromises();
+
+        const row = (name) =>
+            wrapper
+                .findAll("tbody tr")
+                .find((tr) => tr.text().includes(name))
+                .findAll("td")
+                .map((td) => td.text());
+
+        expect(row("On a gone table")).toContain("Deleted table");
+        expect(row("On tickets")).toContain("Tickets");
+        expect(row("On tickets")).not.toContain("Deleted table");
         wrapper.unmount();
     });
 });
