@@ -1,12 +1,10 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { fieldLabel } from "./rows";
+
 const TOKEN = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const FIXED = new Set(["link", "automation", "table"]);
-
-export function fieldLabel(header) {
-    return header.display_name || header.name;
-}
 
 // Templates keep fields by id, so a rename does not break them; the editor
 // shows their names.
