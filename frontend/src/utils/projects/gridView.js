@@ -108,15 +108,17 @@ export function rowLockHint(item) {
         : "projects.grid_view.locked_field_hint";
 }
 
+export function tableDisplayName(table) {
+    const display = table.display_name?.String;
+
+    return table.display_name?.Valid && display?.trim() ? display : table.name;
+}
+
 // tableDisplayNames maps each table's id to the name it is shown by.
 export function tableDisplayNames(tables) {
     const names = {};
 
-    for (const t of tables) {
-        const display = t.display_name?.String;
-
-        names[t.id] = t.display_name?.Valid && display?.trim() ? display : t.name;
-    }
+    for (const t of tables) names[t.id] = tableDisplayName(t);
 
     return names;
 }

@@ -51,7 +51,7 @@ func (a *App) turnOffAutomation(ctx context.Context, auto *model.Automation, rea
 
 	tlog.Infow("Turned off an automation", "automation_id", auto.ID, "reason", reason)
 	a.recordAutomation(ctx, auto, model.AutomationDidTurnOff, "", map[string]string{"reason": reason})
-	a.alertAutomation(ctx, auto, model.AutomationAlertTurnedOff, reason)
+	a.alertAutomation(auto, model.AutomationAlertTurnedOff, reason)
 }
 
 // turnOffTableAutomations turns off the automations of a deleted table,
@@ -86,7 +86,7 @@ var automationAlertLimits = map[string]struct {
 // at most once an hour per automation; runs skipped as someone may not see
 // what they show its owner, at most once a day; one turned off its owner
 // and every member who may manage automations.
-func (a *App) alertAutomation(ctx context.Context, auto *model.Automation, kind, detail string) {
+func (a *App) alertAutomation(auto *model.Automation, kind, detail string) {
 	owner, err := a.Store.User.Get(auto.OwnerID)
 	if err != nil {
 		owner = nil

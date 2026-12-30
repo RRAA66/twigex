@@ -9,6 +9,7 @@ import {
     readOnlyFieldNames,
     rowLockHint,
     rowLocksField,
+    tableDisplayName,
     tableDisplayNames,
     viewFilterState,
     viewHeaders,
@@ -140,6 +141,21 @@ describe("tableDisplayNames", () => {
         ]);
 
         expect(names).toEqual({ t1: "Tasks", t2: "Bugs", t3: "Ideas" });
+    });
+});
+
+describe("tableDisplayName", () => {
+    it("is the display name, or the name when the display name is empty", () => {
+        expect(
+            tableDisplayName({ name: "t1abc", display_name: { Valid: true, String: "Tasks" } }),
+        ).toBe("Tasks");
+        expect(
+            tableDisplayName({ name: "Bugs", display_name: { Valid: true, String: "  " } }),
+        ).toBe("Bugs");
+        expect(tableDisplayName({ name: "Old", display_name: { Valid: false, String: "X" } })).toBe(
+            "Old",
+        );
+        expect(tableDisplayName({ name: "Ideas" })).toBe("Ideas");
     });
 });
 

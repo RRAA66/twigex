@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
 import { NEW_APP_ID, appDraft, useAppBuilder } from "@/composables/projects/useAppBuilder";
 import appService from "@/services/appService";
+import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 
 vi.mock("@/services/appService", () => ({
@@ -420,6 +421,24 @@ describe("useAppBuilder", () => {
         await flushPromises();
 
         expect(builder.availableTables.value).toEqual([]);
+    });
+
+    it("keeps the preview members of the workspace it moved to", async () => {
+        const members = deferred();
+
+        appService.getWorkspaceApp.mockResolvedValue({ data: app("a1", "App") });
+        workspaceService.searchWorkspaceMembers.mockReturnValueOnce(members.promise);
+        workspaceService.searchWorkspaceMembers.mockResolvedValueOnce({ data: [{ id: "u2" }] });
+
+        const workspaceId = ref("ws");
+        const builder = useAppBuilder(workspaceId, ref("a1"));
+
+        workspaceId.value = "ws2";
+        await flushPromises();
+        members.resolve({ data: [{ id: "u1" }] });
+        await flushPromises();
+
+        expect(builder.previewMembers.value).toEqual([{ id: "u2" }]);
     });
 });
 
