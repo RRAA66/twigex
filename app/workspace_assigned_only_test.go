@@ -95,7 +95,7 @@ func assignedOnlyApp(tables map[string]bool) (*App, *fakeAssignedOnlyStore) {
 			fakeAccessWorkspaceStore: fakeAccessWorkspaceStore{
 				memberRoleName: "member",
 				roles: []model.ProjectWorkspaceRole{{Name: "member", Permissions: []string{
-					model.PermissionUpdateTask, model.PermissionViewGantt, model.PermissionViewCalendar,
+					model.PermissionUpdateTask, model.PermissionViewKanban, model.PermissionViewGantt, model.PermissionViewCalendar,
 				}}},
 			},
 			tableOwner: map[string]string{"t-mine": "ws-a", "t-open": "ws-a"},
