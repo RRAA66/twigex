@@ -2909,6 +2909,7 @@
     "projects.app_builder.list_select": "Atlasīt rindu",
     "projects.app_builder.list_selected_count": "zero {count} izvēlētu | one {count} izvēlēts | other {count} izvēlēti",
     "projects.app_builder.new_app": "Jauna lietotne",
+    "projects.app_builder.name_required": "Piešķiriet lietotnei nosaukumu.",
     "projects.app_builder.no_fields": "Šajā sadaļā nav lauku",
     "projects.app_builder.no_tables": "Nav pieejamu tabulu",
     "projects.app_builder.none_option": "— nav —",

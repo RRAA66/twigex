@@ -2909,6 +2909,7 @@
     "projects.app_builder.list_select": "Select row",
     "projects.app_builder.list_selected_count": "one {count} selected | other {count} selected",
     "projects.app_builder.new_app": "New app",
+    "projects.app_builder.name_required": "Give the app a name.",
     "projects.app_builder.no_fields": "No fields in this section",
     "projects.app_builder.no_tables": "No tables available",
     "projects.app_builder.none_option": "— none —",
