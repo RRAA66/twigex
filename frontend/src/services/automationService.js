@@ -48,6 +48,10 @@ const automationService = {
         return axios.get(`/workspaces/${workspaceId}/automations/channels`, { params: { q } });
     },
 
+    channel(id) {
+        return axios.get(`/channels/${id}`);
+    },
+
     check(workspaceId, automation) {
         return axios.post(`/workspaces/${workspaceId}/automations/check`, automation);
     },
