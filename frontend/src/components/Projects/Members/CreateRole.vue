@@ -623,7 +623,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </button>
             <button
                 @click="createWorkspaceRole"
-                :disabled="!hasChanges"
+                :disabled="!hasChanges || saving"
                 class="rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 bg-indigo-600 hover:bg-indigo-500 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
                 {{
@@ -1002,7 +1002,22 @@ function toggleFolderVisibility(folder, checked) {
     }
 }
 
+// A second click while a save runs would add the role twice.
+const saving = ref(false);
+
 async function createWorkspaceRole() {
+    if (saving.value) return;
+
+    saving.value = true;
+
+    try {
+        await saveRole();
+    } finally {
+        saving.value = false;
+    }
+}
+
+async function saveRole() {
     const isValid = await v$.value.$validate();
 
     if (!isValid) {
