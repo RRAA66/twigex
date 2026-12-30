@@ -137,6 +137,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             :model-value="draft.trigger_config.field"
                             :options="fieldOptions"
                             :label="t('projects.automations.field')"
+                            :error="marked.field === 'trigger' && !draft.trigger_config.field"
                             @update:model-value="setTriggerField"
                         />
                         <div>
@@ -184,7 +185,10 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 :id="`${id}-to`"
                                 :value="(draft.trigger_config.to || [])[0]?.slice(0, 10) || ''"
                                 type="date"
-                                class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                                class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                                :class="
+                                    marked.field === 'trigger' ? 'ring-red-600' : 'ring-gray-300'
+                                "
                                 @change="setTypedValues($event.target.value)"
                             />
                             <input
@@ -192,10 +196,19 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 :id="`${id}-to`"
                                 :value="(draft.trigger_config.to || []).join(', ')"
                                 type="text"
-                                class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                                class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                                :class="
+                                    marked.field === 'trigger' ? 'ring-red-600' : 'ring-gray-300'
+                                "
                                 @change="setTypedValues($event.target.value)"
                             />
                         </div>
+                        <p
+                            v-if="marked.field === 'trigger'"
+                            class="text-xs text-red-600 sm:col-span-2"
+                        >
+                            {{ marked.text }}
+                        </p>
                         <p class="text-xs text-gray-500 sm:col-span-2">
                             {{ t("projects.automations.changes_to_help") }}
                         </p>
@@ -241,6 +254,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             v-model="action.person_field"
                             :options="personFieldOptions"
                             :label="t('projects.automations.person_field')"
+                            :error="marked.field === 'receivers'"
                         />
                         <div>
                             <span class="block text-sm font-medium leading-6 text-gray-900">
@@ -254,6 +268,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 />
                             </div>
                         </div>
+                        <p
+                            v-if="marked.field === 'receivers'"
+                            class="text-xs text-red-600 sm:col-span-2"
+                        >
+                            {{ marked.text }}
+                        </p>
                         <p class="text-xs text-gray-500 sm:col-span-2">
                             {{ t("projects.automations.dm_help") }}
                         </p>
@@ -270,7 +290,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                             v-model="channelQuery"
                             type="text"
                             :placeholder="t('projects.automations.channel_search')"
-                            class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                            :aria-invalid="marked.field === 'channel' ? 'true' : undefined"
+                            class="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                            :class="marked.field === 'channel' ? 'ring-red-600' : 'ring-gray-300'"
                             @focus="channelsOpen = true"
                             @input="searchChannels"
                         />
@@ -288,6 +310,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 </button>
                             </li>
                         </ul>
+                        <p v-if="marked.field === 'channel'" class="mt-1 text-xs text-red-600">
+                            {{ marked.text }}
+                        </p>
                         <p v-if="linkOnly" class="mt-1 text-xs text-amber-700">
                             {{ t("projects.automations.public_link_only") }}
                         </p>
@@ -331,8 +356,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                             ref="messageInput"
                             v-model="message"
                             rows="4"
-                            class="mt-2 font-mono block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                            :aria-invalid="marked.field === 'message' ? 'true' : undefined"
+                            class="mt-2 font-mono block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
+                            :class="marked.field === 'message' ? 'ring-red-600' : 'ring-gray-300'"
                         />
+                        <p v-if="marked.field === 'message'" class="mt-1 text-xs text-red-600">
+                            {{ marked.text }}
+                        </p>
                         <p class="mt-1 text-xs text-gray-500">
                             {{ t("projects.automations.message_help") }}
                         </p>
@@ -394,6 +424,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                     >
                         {{ t("projects.automations.send_test") }}
                     </BaseButton>
+                    <p v-if="testWaitsFor" class="text-xs text-gray-500">
+                        {{ testWaitsFor }}
+                    </p>
                     <div v-if="testResult" class="space-y-3 text-sm">
                         <p v-if="testResult.sent" class="text-green-700">
                             {{
@@ -576,6 +609,14 @@ const savedEdits = ref(null);
 // a change after the user has worked in it counts as an edit.
 const filterTouched = ref(false);
 const conditionsEdited = ref(false);
+const marked = ref({ field: "", text: "" });
+
+const markedFields = {
+    "automation.invalid_channel": "channel",
+    "automation.invalid_template": "message",
+    "automation.invalid_trigger": "trigger",
+    "automation.no_receivers": "receivers",
+};
 
 const kept = {
     headers: workspaceStore.getTableHeaders,
@@ -674,6 +715,16 @@ const hasReceivers = computed(() =>
         : Boolean(action.value.channel_id),
 );
 
+const testWaitsFor = computed(() => {
+    if (!testRow.value) return t.value("projects.automations.test_needs_row");
+
+    if (hasReceivers.value) return "";
+
+    return isDirect.value
+        ? t.value("projects.automations.test_needs_receivers")
+        : t.value("projects.automations.test_needs_channel");
+});
+
 const linkOnly = computed(() => !isDirect.value && channelType.value === "O");
 
 const insertItems = computed(() => {
@@ -695,6 +746,18 @@ function tableTitle(tbl) {
     return tbl.display_name?.Valid && tbl.display_name.String?.trim()
         ? tbl.display_name.String
         : tbl.name;
+}
+
+function showError(error) {
+    const text = extractErrorMessage(error);
+    const field = markedFields[error?.response?.data?.id];
+
+    useAlertStore().showError(text);
+    if (field) marked.value = { field, text };
+}
+
+function unmark(...fields) {
+    if (fields.includes(marked.value.field)) marked.value = { field: "", text: "" };
 }
 
 function setActionType(type) {
@@ -882,7 +945,7 @@ async function save() {
 
         return true;
     } catch (error) {
-        useAlertStore().showError(extractErrorMessage(error));
+        showError(error);
 
         return false;
     } finally {
@@ -907,7 +970,7 @@ async function warnedTurnOn() {
             [...texts, t.value("projects.automations.turn_on_confirm")].join("\n\n"),
         );
     } catch (error) {
-        useAlertStore().showError(extractErrorMessage(error));
+        showError(error);
 
         return false;
     }
@@ -990,7 +1053,7 @@ async function sendTest() {
 
         testResult.value = res.data;
     } catch (error) {
-        useAlertStore().showError(extractErrorMessage(error));
+        showError(error);
     } finally {
         sending.value = false;
     }
@@ -1006,13 +1069,29 @@ async function runTest() {
 
         testResult.value = res.data;
     } catch (error) {
-        useAlertStore().showError(extractErrorMessage(error));
+        showError(error);
     } finally {
         testing.value = false;
     }
 }
 
 watch(isDirty, (dirty) => emit("dirty", dirty));
+watch(message, () => unmark("message"));
+watch([channelQuery, () => action.value.channel_id], () => unmark("channel"));
+watch(
+    () => draft.trigger_config,
+    () => unmark("trigger"),
+    { deep: true },
+);
+watch(
+    () => [action.value.person_field, action.value.user_ids],
+    () => unmark("receivers"),
+    { deep: true },
+);
+watch(
+    () => draft.actions[0].type,
+    () => unmark("channel", "receivers"),
+);
 watch(() => draft.scope_id, loadTable);
 watch(linkedTableId, loadLinkedPicked);
 watch(
