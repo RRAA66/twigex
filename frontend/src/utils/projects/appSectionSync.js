@@ -139,15 +139,21 @@ export function withNewRowStatuses(sections) {
 }
 
 // The submitter must give the Name of a row no rule of its table names, so
-// the page marks it as it marks a required field.
+// the page shows it and marks it as it marks a required field, also in an
+// app saved hiding it before the server asked for a Name.
 export function withNameRequired(sections) {
     return sections.map((s) => {
         const named = nameFillField(s) || !["form", "repeating"].includes(sectionType(s));
-        const asked = (f) => headerKey(f) === "name" && f.visible && !f.read_only;
+        const asked = (f) => headerKey(f) === "name" && !f.read_only;
 
         if (named || !(s.fields || []).some(asked)) return s;
 
-        return { ...s, fields: s.fields.map((f) => (asked(f) ? { ...f, required: true } : f)) };
+        const shown = (f) =>
+            f.visible
+                ? { ...f, required: true }
+                : { ...f, visible: true, required: true, table_column: true };
+
+        return { ...s, fields: s.fields.map((f) => (asked(f) ? shown(f) : f)) };
     });
 }
 
