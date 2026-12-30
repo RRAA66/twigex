@@ -124,11 +124,13 @@ export function appDraft(app, workspaceId, members, tables, savedSectionIds = []
         logo: app.logo || "",
         workspace_id: workspaceId,
         members: members.map((user) => ({ user_info: user })),
-        link_tables: tables.map((table) => ({
-            id: table.id,
-            name: table.name,
-            display_name: table.displayName,
-        })),
+        link_tables: tables
+            .filter((table) => !table.linked && !table.singleSelect && !table.parentTableId)
+            .map((table) => ({
+                id: table.id,
+                name: table.name,
+                display_name: table.displayName,
+            })),
         sections: app.sections.map((s) => ({
             id: s.id,
             unsaved: !savedSectionIds.includes(s.id),
@@ -202,6 +204,13 @@ function appPayload(app, workspaceId) {
             })),
         })),
     };
+}
+
+// The server sends a table's display name as a nullable SQL string.
+function displayNameText(value) {
+    if (typeof value === "string") return value;
+
+    return value?.String || "";
 }
 
 function viewOrder(order) {
@@ -409,11 +418,12 @@ export function useAppBuilder(workspaceId, appId) {
                 .map((tbl) => ({
                     id: tbl.id,
                     name: tbl.name,
-                    displayName: tbl.display_name?.String || tbl.display_name || tbl.name,
+                    displayName: displayNameText(tbl.display_name) || tbl.name,
                     workspaceId: tbl.workspace_id,
                     workspaceName: tbl.workspace_name || "",
                     linked: !!tbl.linked,
                     singleSelect: !!tbl.single_select,
+                    parentTableId: tbl.parent_table_id || "",
                     headers: (tbl.headers || []).filter(
                         (h) =>
                             ![
@@ -487,7 +497,7 @@ export function useAppBuilder(workspaceId, appId) {
             fields: table.headers.map((h) => ({
                 headerId: h.id || h.name,
                 name: h.name,
-                label: h.display_name?.String || h.display_name || h.name,
+                label: displayNameText(h.display_name) || h.name,
                 placeholder: "",
                 required: h.name === "name",
                 columnWidth: "full",
