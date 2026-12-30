@@ -2608,6 +2608,10 @@
     "translation": "Рөліңіз бұл жолды осы күйге ауыстыра алмайды."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "Мұны орнату мүмкін емес: жол сіздің жолдарыңыздан шығып кетеді."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Бұл жазбаға байланыстыра алмайсыз."
   },
@@ -2666,6 +2670,10 @@
   {
     "id": "workspace.app_submit_invalid",
     "translation": "Жарамсыз жіберілім"
+  },
+  {
+    "id": "workspace.app_submit_empty",
+    "translation": "Ештеңе толтырылмады. Жібермес бұрын кемінде бір өрісті толтырыңыз."
   },
   {
     "id": "workspace.app_submit_required_field",
