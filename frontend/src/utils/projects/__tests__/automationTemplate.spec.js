@@ -32,4 +32,10 @@ describe("automation templates", () => {
     it("keeps a field that is gone as it was stored", () => {
         expect(templateForEditor("{{f:gone}}", headers)).toBe("{{f:gone}}");
     });
+
+    it("names a field that is gone when told how", () => {
+        expect(templateForEditor("{{f:gone}} {{f:name}}", headers, "Deleted field")).toBe(
+            "{{Deleted field}} {{Name}}",
+        );
+    });
 });

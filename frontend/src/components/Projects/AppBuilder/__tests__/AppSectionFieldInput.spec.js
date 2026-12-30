@@ -134,6 +134,39 @@ describe("AppSectionFieldInput", () => {
         expect(w.emitted("update:modelValue")).toEqual([["3"]]);
     });
 
+    it("refuses a decimal typed into a whole-number cell, as the form fields do", async () => {
+        mountInput({
+            field: { header_name: "qty", label: "Qty", field_type: "number" },
+            cell: true,
+            modelValue: "2",
+        });
+
+        const input = w.find("input[type='number']");
+
+        Object.defineProperty(input.element, "validity", {
+            value: { badInput: true },
+            configurable: true,
+        });
+        await input.setValue("");
+
+        expect(w.emitted("update:modelValue")).toBeUndefined();
+
+        Object.defineProperty(input.element, "validity", {
+            value: { badInput: false },
+            configurable: true,
+        });
+        await input.setValue("2.5");
+
+        expect(w.emitted("update:modelValue")).toBeUndefined();
+        expect(input.element.value).toBe("2");
+        expect(w.text()).toContain("Whole numbers only");
+
+        await input.setValue("3");
+
+        expect(w.emitted("update:modelValue")).toEqual([["3"]]);
+        expect(w.text()).not.toContain("Whole numbers only");
+    });
+
     it("uploads a file field's files through the app link when picked", async () => {
         const uploaded = { id: "f1", name: "a.pdf" };
 

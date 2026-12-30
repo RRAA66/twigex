@@ -352,7 +352,7 @@ func TestARoleLeavingPerTableModeKeepsItsTableRules(t *testing.T) {
 	}
 }
 
-func TestProjectRoleNamesGetUnderscoresOnCreateAndEdit(t *testing.T) {
+func TestProjectRoleNamesGetUnderscoresAndDisplayNamesKeepTheirSpaces(t *testing.T) {
 	a, ws := projectRoleGuardApp()
 
 	created, appErr := a.CreateProjectWorkspaceRole(projectBoss, "w1", model.ProjectWorkspaceRole{Name: "Order taker", DisplayName: "Order taker"})
@@ -360,7 +360,7 @@ func TestProjectRoleNamesGetUnderscoresOnCreateAndEdit(t *testing.T) {
 		t.Fatalf("create: %v", appErr)
 	}
 
-	if created.Name != "Order_taker" || created.DisplayName != "Order_taker" {
+	if created.Name != "Order_taker" || created.DisplayName != "Order taker" {
 		t.Errorf("create: got name %q, display name %q", created.Name, created.DisplayName)
 	}
 
@@ -376,7 +376,7 @@ func TestProjectRoleNamesGetUnderscoresOnCreateAndEdit(t *testing.T) {
 		t.Fatalf("update: %v", appErr)
 	}
 
-	if ws.saved.DisplayName != "Order_taker_2" {
+	if ws.saved.DisplayName != "Order taker 2" {
 		t.Errorf("update: got display name %q", ws.saved.DisplayName)
 	}
 }

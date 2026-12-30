@@ -7,14 +7,16 @@ const TOKEN = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const FIXED = new Set(["link", "automation", "table"]);
 
 // Templates keep fields by id, so a rename does not break them; the editor
-// shows their names.
-export function templateForEditor(stored, headers) {
+// shows their names, and gone, when given, for a field deleted since.
+export function templateForEditor(stored, headers, gone) {
     return (stored || "").replace(TOKEN, (token, key) => {
         if (!key.startsWith("f:")) return token;
 
         const header = headers.find((h) => h.name === key.slice(2));
 
-        return header ? `{{${fieldLabel(header)}}}` : token;
+        if (header) return `{{${fieldLabel(header)}}}`;
+
+        return gone ? `{{${gone}}}` : token;
     });
 }
 
