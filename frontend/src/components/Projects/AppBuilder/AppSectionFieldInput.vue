@@ -18,15 +18,15 @@ SPDX-License-Identifier: AGPL-3.0-only
             :type="inputType"
             :inputmode="type === 'decimal' ? 'decimal' : undefined"
             :aria-label="formField.label"
-            :aria-invalid="error ? 'true' : undefined"
-            :aria-describedby="error ? errorId : undefined"
+            :aria-invalid="shownError ? 'true' : undefined"
+            :aria-describedby="shownError ? errorId : undefined"
             :aria-required="formField.required ? 'true' : undefined"
             class="block w-full min-w-[60px] rounded-md border-0 px-2 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6"
-            :class="error ? 'ring-red-600' : 'ring-gray-300'"
+            :class="shownError ? 'ring-red-600' : 'ring-gray-300'"
             :placeholder="formField.placeholder"
             @input="onInput"
         />
-        <p v-if="error" :id="errorId" class="mt-1 text-xs text-red-600">{{ error }}</p>
+        <p v-if="shownError" :id="errorId" class="mt-1 text-xs text-red-600">{{ shownError }}</p>
     </div>
     <FormFieldInput
         v-else
@@ -45,12 +45,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script setup>
-import { computed, useId } from "vue";
+import { computed, ref, useId } from "vue";
 import appService from "@/services/appService";
 import { t } from "@/i18n/index.js";
 import { appRowsLoader } from "@/composables/projects/appRowsLoader";
 import { appFieldLabel, appFormField, storedNumber } from "@/utils/projects/appSectionSync";
-import { formFieldType, linkedTableId } from "@/utils/projects/forms";
+import { formFieldType, isWholeNumberText, linkedTableId } from "@/utils/projects/forms";
 import { formatCellValue } from "@/utils/projects/formulas";
 import useDateOperations from "@/composables/useDateOperations.js";
 import FormFieldInput from "@/components/Projects/Form/FormFieldInput.vue";
@@ -89,7 +89,28 @@ const inputType = computed(() => (type.value === "decimal" ? "text" : type.value
 
 const { getDate, getTimestampFromDateString } = useDateOperations();
 
+// Set while the last key or paste into a whole number cell was refused, as
+// a form's whole number field refuses it.
+const refusedDecimal = ref(false);
+
+const shownError = computed(() =>
+    refusedDecimal.value ? t.value("projects.form_view.error.whole_number_only") : props.error,
+);
+
 function onInput(event) {
+    if (type.value === "number") {
+        // A number input reads a half-typed "2." as empty: keep the 2.
+        if (event.target.validity?.badInput) return;
+
+        refusedDecimal.value = !isWholeNumberText(event.target.value);
+
+        if (refusedDecimal.value) {
+            event.target.value = value.value ?? "";
+
+            return;
+        }
+    }
+
     if (type.value !== "decimal") {
         emit("update:modelValue", event.target.value);
 

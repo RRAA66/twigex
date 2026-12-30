@@ -58,6 +58,21 @@ describe("FormViewFieldRow", () => {
         expect(w.emitted("update").at(-1)).toEqual([{ read_only: true }]);
     });
 
+    it("says a lookup shows empty on the form until it is sent", async () => {
+        await mountRow({ field_type: "calculations", formula: { type: "rollup", name: "ROLLUP" } });
+
+        expect(w.text()).toContain("so the form shows it empty");
+    });
+
+    it("says nothing of linked rows for a calculation the form works out", async () => {
+        await mountRow({
+            field_type: "calculations",
+            formula: { type: "expression", source: "1" },
+        });
+
+        expect(w.text()).not.toContain("so the form shows it empty");
+    });
+
     it("offers no default for a file field", async () => {
         await mountRow({ field_type: "file" });
 
