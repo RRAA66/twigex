@@ -276,11 +276,16 @@ export function taskChanges(ctx) {
     // panel may show a record of a linked table, and a calculation over a
     // calculation there is only right once the server has worked it out.
     function applyOwnCalculations(tableId, task) {
-        const calculationsOf = (headers) =>
+        // A name is the rule's only while the row has none of its own.
+        const calculationsOf = (headers, shown) =>
             Object.fromEntries(
                 (headers || [])
                     .filter(
-                        (h) => (h.header_usage === "calculations" || h.read_only) && h.name in task,
+                        (h) =>
+                            (h.header_usage === "calculations" ||
+                                h.read_only ||
+                                (h.named_by_rule && !shown?.[h.name])) &&
+                            h.name in task,
                     )
                     .map((h) => [h.name, task[h.name]]),
             );
@@ -293,7 +298,7 @@ export function taskChanges(ctx) {
             // In place: the grid's save still holds this row and writes the typed
             // value into it when the save answers, which may be after this event.
             if (row) {
-                Object.assign(row, calculationsOf(tableHeaders.value));
+                Object.assign(row, calculationsOf(tableHeaders.value, row));
                 workspaceStore.markRowPatched(row.id);
             }
         }
@@ -305,6 +310,7 @@ export function taskChanges(ctx) {
         if (!shownHere && String(panelTableId) !== String(tableId)) return;
         const patch = calculationsOf(
             shownHere ? tableHeaders.value : workspaceStore.getFullViewHeaders,
+            selected,
         );
 
         if (Object.keys(patch).length) workspaceStore.setSelectedItem({ ...selected, ...patch });

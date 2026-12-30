@@ -124,6 +124,7 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 	}
 
 	now := time.Now().Unix()
+	seen := in.UpdatedAt
 	in.WorkspaceID = workspaceID
 	in.UpdatedBy = user.ID
 	in.UpdatedAt = now
@@ -133,6 +134,11 @@ func (a *App) SaveAutomation(ctx context.Context, workspaceID string, in model.A
 		found, appErr := a.loadAutomationWarned(ctx, workspaceID, in.ID, user)
 		if appErr != nil {
 			return nil, appErr
+		}
+
+		// A save from a page opened before another save would undo it.
+		if seen != 0 && seen != found.UpdatedAt {
+			return nil, model.NewAppError("automation.changed", http.StatusConflict)
 		}
 
 		old = found

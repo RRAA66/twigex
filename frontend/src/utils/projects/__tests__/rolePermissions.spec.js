@@ -6,7 +6,11 @@ import en from "@/i18n/en.json";
 import lv from "@/i18n/lv.json";
 import kk from "@/i18n/kk.json";
 import pl from "@/i18n/pl.json";
-import { rolePermissionGroups, shownRolePermissions } from "../rolePermissions";
+import {
+    rolePermissionGroups,
+    rolePermissionLabels,
+    shownRolePermissions,
+} from "../rolePermissions";
 
 const keysOf = (perTable) => {
     const keys = [];
@@ -67,5 +71,54 @@ describe("shownRolePermissions", () => {
             "update_task",
             "manage_automations",
         ]);
+    });
+});
+
+describe("rolePermissionLabels", () => {
+    const english = (key) => en[key] ?? key;
+
+    it("names the permissions as the role editor does, the view types as one entry", () => {
+        expect(
+            rolePermissionLabels(english, ["create_task", "views_grid", "views_kanban"], false),
+        ).toEqual(["Create Task", "View Types: Grid, Kanban"]);
+    });
+
+    it("says that a role set per table has its row rights per table", () => {
+        expect(rolePermissionLabels(english, ["views_grid"], true)).toEqual([
+            "Rows: Per table",
+            "View Types: Grid",
+        ]);
+    });
+
+    it("leaves out a permission the role editor never offers", () => {
+        expect(
+            rolePermissionLabels(english, ["create_task", "create_single_select_field"], false),
+        ).toEqual(["Create Task"]);
+    });
+
+    it("keeps a permission it has no name for as it is", () => {
+        expect(rolePermissionLabels(english, ["something_new"], false)).toEqual(["something_new"]);
+    });
+
+    it("asks only for keys every locale has", () => {
+        const keys = [];
+        const permissions = [
+            "create_task",
+            "edit_locked_fields",
+            "views_grid",
+            "views_kanban",
+            "views_calendar",
+            "views_gantt",
+            "views_form",
+        ];
+
+        rolePermissionLabels((key) => (keys.push(key), key), permissions, true);
+
+        for (const [locale, messages] of Object.entries({ en, lv, kk, pl })) {
+            expect(
+                keys.filter((key) => !(key in messages)),
+                locale,
+            ).toEqual([]);
+        }
     });
 });

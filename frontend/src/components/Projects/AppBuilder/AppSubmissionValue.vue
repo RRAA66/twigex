@@ -44,6 +44,8 @@ SPDX-License-Identifier: AGPL-3.0-only
         </component>
     </span>
 
+    <FormSubmissionValue v-else-if="header.field_type === 'bool'" :field="header" :value="value" />
+
     <FormSubmissionValue
         v-else-if="header.field_type === 'assignee'"
         :field="header"
