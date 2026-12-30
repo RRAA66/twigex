@@ -354,6 +354,84 @@ func TestUpdateFormLeavesAFormSavedSinceItWasRead(t *testing.T) {
 	}
 }
 
+func TestUpdateFormLeavesAFormRenamedFromItsTabSinceItWasRead(t *testing.T) {
+	requireDB(t)
+	resetFormTables(t)
+	seedFormTable(t)
+	w := &workspaceRepository{Db: testDB}
+	ctx := context.Background()
+
+	form := model.WorkspaceForm{ID: "form-1", WorkspaceID: "w1", TableID: "t1", Name: "Intake", PublicToken: "token-1", Active: true, CreatedBy: "u1", CreatedAt: 100, UpdatedAt: 100}
+	if err := w.CreateForm(ctx, form, nil); err != nil {
+		t.Fatalf("CreateForm: %v", err)
+	}
+
+	if err := w.UpdateViewName("form-1", "w1", "t1", "From the tab menu"); err != nil {
+		t.Fatalf("UpdateViewName: %v", err)
+	}
+
+	stale := form
+	stale.Description = "Changed in the builder"
+	if err := w.UpdateForm(ctx, stale, nil); !errors.Is(err, model.ErrFormChanged) {
+		t.Fatalf("UpdateForm: got %v, want ErrFormChanged", err)
+	}
+
+	got, err := w.GetForm(ctx, "form-1")
+	if err != nil {
+		t.Fatalf("GetForm: %v", err)
+	}
+	if got.Name != "From the tab menu" {
+		t.Errorf("form named %q, want the tab's name kept", got.Name)
+	}
+}
+
+func TestRenamingAFormTabToItsOwnNameKeepsTheBuilderVersion(t *testing.T) {
+	requireDB(t)
+	resetFormTables(t)
+	seedFormTable(t)
+	w := &workspaceRepository{Db: testDB}
+	ctx := context.Background()
+
+	form := model.WorkspaceForm{ID: "form-1", WorkspaceID: "w1", TableID: "t1", Name: "Intake", PublicToken: "token-1", Active: true, CreatedBy: "u1", CreatedAt: 100, UpdatedAt: 100}
+	if err := w.CreateForm(ctx, form, nil); err != nil {
+		t.Fatalf("CreateForm: %v", err)
+	}
+
+	if err := w.UpdateViewName("form-1", "w1", "t1", "Intake"); err != nil {
+		t.Fatalf("UpdateViewName: %v", err)
+	}
+
+	same := form
+	same.Description = "Changed in the builder"
+	if err := w.UpdateForm(ctx, same, nil); err != nil {
+		t.Fatalf("UpdateForm: %v", err)
+	}
+}
+
+func TestRenamingAGridViewChangesNoForm(t *testing.T) {
+	requireDB(t)
+	resetFormTables(t)
+	seedFormTable(t)
+	w := &workspaceRepository{Db: testDB}
+	ctx := context.Background()
+
+	form := model.WorkspaceForm{ID: "form-1", WorkspaceID: "w1", TableID: "t1", Name: "Intake", PublicToken: "token-1", Active: true, CreatedBy: "u1", CreatedAt: 100, UpdatedAt: 100}
+	if err := w.CreateForm(ctx, form, nil); err != nil {
+		t.Fatalf("CreateForm: %v", err)
+	}
+
+	mustExec(t, `INSERT INTO workspace_view (id, workspace_id, table_id, view_type, name, item_order, created_by, created_at, updated_at)
+		VALUES ('grid-1', 'w1', 't1', 'grid', 'Grid', '', 'u1', 100, 100)`)
+
+	if err := w.UpdateViewName("grid-1", "w1", "t1", "Renamed grid"); err != nil {
+		t.Fatalf("UpdateViewName: %v", err)
+	}
+
+	if n := countRows(t, testDB, `SELECT COUNT(*) FROM workspace_forms WHERE id = 'form-1' AND updated_at = 100`); n != 1 {
+		t.Errorf("found %d unchanged forms, want 1", n)
+	}
+}
+
 func TestDeleteFormRemovesItsFieldsAndView(t *testing.T) {
 	requireDB(t)
 	resetFormTables(t)
