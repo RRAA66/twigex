@@ -138,7 +138,7 @@ func TestAnAmendedDocumentIsADraftCopyWithItsLinesInOrder(t *testing.T) {
 	}
 }
 
-func TestAnAmendedDocumentIsLockedAsTheRowsItCopies(t *testing.T) {
+func TestAnAmendedDocumentIsAnUnlockedDraft(t *testing.T) {
 	w, _ := setupDocuments(t, true)
 	cleanTables(t, "workspace_document_amendments", "workspace_row_locks")
 	var lineID string
@@ -162,8 +162,8 @@ func TestAnAmendedDocumentIsLockedAsTheRowsItCopies(t *testing.T) {
 	}
 
 	locks, err := w.GetLockedFieldsForRows(ctx, "t-inv", []string{amended.ID})
-	if err != nil || !slices.Equal(locks[amended.ID], []string{"due_date", "number"}) {
-		t.Errorf("copy locks %v, %v; want due_date and number, as the old row's", locks[amended.ID], err)
+	if err != nil || len(locks[amended.ID]) > 0 {
+		t.Errorf("copy locks %v, %v; want none", locks[amended.ID], err)
 	}
 
 	var copiedLine string
@@ -172,8 +172,13 @@ func TestAnAmendedDocumentIsLockedAsTheRowsItCopies(t *testing.T) {
 	}
 
 	lineLocks, err := w.GetLockedFieldsForRows(ctx, "t-items", []string{copiedLine})
-	if err != nil || !slices.Equal(lineLocks[copiedLine], []string{"amount"}) {
-		t.Errorf("copied line locks %v, %v; want amount, as the old line's", lineLocks[copiedLine], err)
+	if err != nil || len(lineLocks[copiedLine]) > 0 {
+		t.Errorf("copied line locks %v, %v; want none", lineLocks[copiedLine], err)
+	}
+
+	old, err := w.GetLockedFieldsForRows(ctx, "t-inv", []string{"p1"})
+	if err != nil || !slices.Equal(old["p1"], []string{"due_date", "number"}) {
+		t.Errorf("old document locks %v, %v; want due_date and number kept", old["p1"], err)
 	}
 }
 
@@ -318,5 +323,33 @@ func TestTwoAmendmentsOfOneChainAtOnceGetTwoNumbers(t *testing.T) {
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"INV-0001-2", "INV-0001-3"}) {
 		t.Errorf("amendments %v, want INV-0001-2 and INV-0001-3", got)
+	}
+}
+
+func TestAnAmendmentOfATableNamedFromItsNumberIsNamedByTheRule(t *testing.T) {
+	w, _ := setupDocuments(t, true)
+	cleanTables(t, "workspace_document_amendments")
+	err := w.SaveTableRules(context.Background(), model.WorkspaceTableRules{TableID: "t-inv", WorkspaceID: "ws", Rules: model.TableRules{
+		Totals:     []model.TableTotalRule{{TargetField: "net", LinesTableID: "t-items", SourceField: "amount", Op: "SUM"}},
+		AutoNumber: &model.TableAutoNumber{Field: "number", Prefix: "INV-", Padding: 4},
+		NameFrom:   &model.TableNameFrom{Field: "number"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mustExec(t, "UPDATE zz_inv SET number = 'INV-0007', name = 'typed in the grid' WHERE id = 'p1'")
+	cancelled(t, w, "p1")
+	amended, err := w.AmendDocument(context.Background(), "ws", "t-inv", "p1", "u1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cell(t, "zz_inv", amended.ID, "name"); got != "INV-0007-1" {
+		t.Errorf("amendment named %q, want INV-0007-1 as its name rule gives", got)
+	}
+
+	if got := cell(t, "zz_inv", "p1", "name"); got != "typed in the grid" {
+		t.Errorf("old document renamed to %q", got)
 	}
 }
