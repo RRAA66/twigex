@@ -233,14 +233,15 @@ func (f *fakeDocumentStateStore) SetDocumentState(_ context.Context, _, _, to, _
 	return &model.DocumentState{Kind: "document", State: to}, nil
 }
 
-func TestALockedDocumentMovesOnlyForWhoMayEditLockedFields(t *testing.T) {
+func TestALockedDocumentMovesForWhoMayEditTheRow(t *testing.T) {
 	member := model.User{ID: "member", Role: model.SystemUserRoleId}
 	for _, tc := range []struct {
 		name        string
 		permissions []string
 		ok          bool
 	}{
-		{"update rights alone", []string{model.PermissionUpdateTask}, false},
+		{"no update rights", []string{model.PermissionViewGrid}, false},
+		{"update rights alone", []string{model.PermissionUpdateTask}, true},
 		{"the grant to edit locked fields", []string{model.PermissionUpdateTask, model.PermissionEditLockedFields}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -257,8 +258,8 @@ func TestALockedDocumentMovesOnlyForWhoMayEditLockedFields(t *testing.T) {
 				t.Fatalf("got %v, store asked %q; want the document cancelled", appErr, ws.to)
 			}
 
-			if !tc.ok && (appErr == nil || appErr.ID != "workspace.row_locked" || ws.to != "") {
-				t.Fatalf("got %v, store asked %q; want workspace.row_locked before the store", appErr, ws.to)
+			if !tc.ok && (appErr == nil || appErr.ID != "workspace.forbidden" || ws.to != "") {
+				t.Fatalf("got %v, store asked %q; want workspace.forbidden before the store", appErr, ws.to)
 			}
 		})
 	}
