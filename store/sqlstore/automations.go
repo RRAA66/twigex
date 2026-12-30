@@ -199,7 +199,6 @@ func (r *automationRepository) TableAlive(ctx context.Context, workspaceID, tabl
 	return n > 0, err
 }
 
-// RowsCreatedSince counts a table's rows created since a time.
 func (r *automationRepository) RowsCreatedSince(ctx context.Context, tableID string, since int64) (int, error) {
 	var name string
 	if err := r.Db.QueryRowContext(ctx, `SELECT name FROM workspace_tables WHERE id = ?`, tableID).Scan(&name); err != nil {
