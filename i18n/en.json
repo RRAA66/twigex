@@ -2652,6 +2652,10 @@
     "translation": "Your role cannot move this row to that status."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "You can't set this: the row would leave your rows."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "You cannot link to that record."
   },

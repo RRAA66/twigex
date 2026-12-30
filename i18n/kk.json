@@ -2592,6 +2592,10 @@
     "translation": "Рөліңіз бұл жолды осы күйге ауыстыра алмайды."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "Мұны орнату мүмкін емес: жол сіздің жолдарыңыздан шығып кетеді."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Бұл жазбаға байланыстыра алмайсыз."
   },
