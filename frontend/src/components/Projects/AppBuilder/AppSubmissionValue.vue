@@ -21,8 +21,12 @@ SPDX-License-Identifier: AGPL-3.0-only
         </button>
     </span>
 
+    <span v-else-if="isMasterLink && value" class="block max-w-xs truncate text-gray-900">
+        {{ masterLinkText }}
+    </span>
+
     <FormSubmissionValue
-        v-else-if="value?.color"
+        v-else-if="value?.color || (isOption && value?.id)"
         :field="{
             ...header,
             linked_id: header.linked_id || header.header_name,
@@ -33,12 +37,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <span v-else-if="Array.isArray(value)" class="flex flex-wrap gap-1">
         <component
-            :is="opensLinked(item) ? 'button' : 'span'"
+            :is="opensLinked(item, linkTable) ? 'button' : 'span'"
             v-for="item in value"
             :key="item.id || item"
-            :type="opensLinked(item) ? 'button' : undefined"
-            :class="[CHIP, opensLinked(item) ? CHIP_LINK : 'bg-gray-100 text-gray-700']"
-            @click.stop="opensLinked(item) && emit('openLinked', item, linkTable)"
+            :type="opensLinked(item, linkTable) ? 'button' : undefined"
+            :class="[CHIP, opensLinked(item, linkTable) ? CHIP_LINK : 'bg-gray-100 text-gray-700']"
+            @click.stop="opensLinked(item, linkTable) && emit('openLinked', item, linkTable)"
         >
             {{ chipLabel(item) }}
         </component>
@@ -46,20 +50,24 @@ SPDX-License-Identifier: AGPL-3.0-only
 
     <FormSubmissionValue v-else-if="header.field_type === 'bool'" :field="header" :value="value" />
 
-    <FormSubmissionValue
-        v-else-if="header.field_type === 'assignee'"
-        :field="header"
-        :value="value?.id ?? value"
-    />
+    <span v-else-if="isPerson && value?.id" class="flex min-w-0 items-center gap-x-2">
+        <span class="size-6 shrink-0"><UserAvatar :user-id="value.id" /></span>
+        <span class="truncate text-gray-900">{{ personName }}</span>
+    </span>
 
-    <button
+    <span v-else-if="isPerson && value" class="text-gray-900">
+        {{ t("common.label.unknown_user") }}
+    </span>
+
+    <component
+        :is="opensLinked(value, singleTable) ? 'button' : 'span'"
         v-else-if="value?.id"
-        type="button"
-        :class="[CHIP, CHIP_LINK]"
-        @click.stop="emit('openLinked', value, header.parent_table_id || header.linked_id)"
+        :type="opensLinked(value, singleTable) ? 'button' : undefined"
+        :class="[CHIP, opensLinked(value, singleTable) ? CHIP_LINK : 'bg-gray-100 text-gray-700']"
+        @click.stop="opensLinked(value, singleTable) && emit('openLinked', value, singleTable)"
     >
-        {{ value.name }}
-    </button>
+        {{ chipLabel(value) }}
+    </component>
 
     <span
         v-else-if="(header.linked_id || header.parent_table_id) && value"
@@ -81,11 +89,13 @@ import useDateOperations from "@/composables/useDateOperations.js";
 import { fileTypeOf, getFileName } from "@/utils/projects/files";
 import { formatCellValue } from "@/utils/projects/formulas";
 import FormSubmissionValue from "@/components/Projects/Form/FormSubmissionValue.vue";
+import UserAvatar from "@/components/UserAvatar.vue";
 import { t } from "@/i18n/index.js";
 
 const CHIP = "inline-flex max-w-xs truncate rounded-md px-2 py-0.5 text-xs font-medium";
 const CHIP_LINK = "bg-indigo-50 text-indigo-700 hover:bg-indigo-100";
 const NUMBER_TYPES = ["decimal", "number", "calculations"];
+const PERSON_TYPES = ["assignee", "default_assignee", "user"];
 
 const props = defineProps({
     header: { type: Object, required: true },
@@ -100,8 +110,27 @@ const isFiles = computed(() => props.header.field_type === "file" && Array.isArr
 
 const linkTable = computed(() => props.header.linked_id);
 
+const singleTable = computed(() => props.header.parent_table_id || props.header.linked_id);
+
 // A linked task the viewer may not see comes without its name, as in Grid.
-const opensLinked = (item) => Boolean(linkTable.value && item?.id && !item.restricted);
+const opensLinked = (item, table) => Boolean(table && item?.id && !item.restricted);
+
+const isMasterLink = computed(() => props.header.field_type === "master link");
+
+// A table the viewer may not see, or one deleted, comes without its name.
+const masterLinkText = computed(() =>
+    props.value?.name && !props.value.restricted
+        ? props.value.name
+        : t.value("projects.full_task_navigation.unknown_table"),
+);
+
+const isOption = computed(() => ["single select", "status"].includes(props.header.field_type));
+
+const isPerson = computed(() => PERSON_TYPES.includes(props.header.field_type));
+
+const personName = computed(() =>
+    [props.value?.name, props.value?.lastname].filter(Boolean).join(" "),
+);
 
 const chipLabel = (item) => {
     if (item?.restricted) return t.value("projects.grid_view.restricted_record");
