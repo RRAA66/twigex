@@ -1026,12 +1026,27 @@ describe("withNameRequired", () => {
         const left = [
             section({ name_fill_field: "code" }),
             section({ section_type: "list" }),
-            section({}, { visible: false }),
             section({}, { read_only: true }),
+            section({ name_fill_field: "code" }, { visible: false }),
         ];
 
         for (const s of withNameRequired(left)) {
             expect(s.fields[0].required).toBeUndefined();
+        }
+    });
+
+    it("shows a hidden Name as required where no rule of the table names the row", () => {
+        for (const type of ["form", "repeating"]) {
+            const [s] = withNameRequired([
+                section({ section_type: type }, { visible: false, table_column: false }),
+            ]);
+
+            expect(s.fields[0]).toMatchObject({
+                visible: true,
+                required: true,
+                table_column: true,
+            });
+            expect(s.fields[1]).toEqual({ header_name: "notes" });
         }
     });
 });
