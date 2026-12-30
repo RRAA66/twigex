@@ -80,6 +80,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                 :options="columnOptions"
                 @update:model-value="emit('update', { column_position: $event })"
             />
+            <p v-if="readsLinkedRows" class="col-span-2 text-xs text-amber-700">
+                {{ t("projects.form_view.field.linked_rows_empty") }}
+            </p>
             <div v-if="!isNameField && !isCalculation" class="flex items-end pb-1.5">
                 <BaseCheckbox
                     :model-value="field.required"
@@ -198,6 +201,9 @@ const isNameField = computed(() => props.field.header_name === "name");
 const takesDefault = computed(() => !["file", "calculated"].includes(formFieldType(props.field)));
 
 const isCalculation = computed(() => formFieldType(props.field) === "calculated");
+const readsLinkedRows = computed(
+    () => isCalculation.value && props.field.formula?.type === "rollup",
+);
 
 const defaultField = computed(() => ({
     ...props.field,
