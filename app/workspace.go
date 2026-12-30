@@ -7791,15 +7791,16 @@ func (a *App) GetTaskComments(ctx context.Context, workspaceID string, tableID s
 		comments = append(comments, comment)
 	}
 
-	a.hideUnseenChanges(ctx, user, workspaceID, tableID, comments)
+	comments = a.hideUnseenChanges(ctx, user, workspaceID, tableID, comments)
 	a.nameChangedFields(ctx, tableID, comments)
 
 	return comments, nil
 }
 
 // hideUnseenChanges leaves out of a row's history the fields the user may
-// not see, and the names of its lines unless they see every line of it.
-func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceID, tableID string, comments []model.TaskComment) {
+// not see, and the names of its lines unless they see every line of it. A
+// change left with nothing the user may see is left out whole.
+func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceID, tableID string, comments []model.TaskComment) []model.TaskComment {
 	hidden := a.hiddenFieldsFor(user, workspaceID, tableID)
 	seesLines := a.seesEveryLineOf(ctx, user, workspaceID, tableID)
 
@@ -7814,6 +7815,10 @@ func (a *App) hideUnseenChanges(ctx context.Context, user model.User, workspaceI
 			c.Changes.LinesAdded, c.Changes.LinesRemoved = nil, nil
 		}
 	}
+
+	return slices.DeleteFunc(comments, func(c model.TaskComment) bool {
+		return c.Changes != nil && len(c.Changes.Fields) == 0 && len(c.Changes.LinesAdded) == 0 && len(c.Changes.LinesRemoved) == 0
+	})
 }
 
 // seesEveryLineOf tells whether the user, who sees a row of tableID, sees
