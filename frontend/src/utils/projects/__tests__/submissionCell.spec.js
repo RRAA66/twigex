@@ -21,4 +21,10 @@ describe("submissionCellText", () => {
         expect(submissionCellText(12.5)).toBe("12.5");
         expect(submissionCellText(null)).toBe("");
     });
+
+    it("names a person in full", () => {
+        expect(submissionCellText({ id: "u2", name: "Anna", lastname: "Berzina" })).toBe(
+            "Anna Berzina",
+        );
+    });
 });

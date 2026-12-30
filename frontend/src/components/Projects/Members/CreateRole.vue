@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <div v-if="loaded" class="w-full h-[93vh] flex flex-col bg-white">
         <div class="flex-grow overflow-y-auto">
             <div class="flex w-full overflow-y-auto justify-center">
-                <div class="w-1/2 py-4">
+                <div class="w-full max-w-5xl px-4 py-4">
                     <!-- Name & Description -->
                     <div>
                         <label
@@ -225,7 +225,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <th
                                             v-for="action in shownTableActions"
                                             :key="action.value"
-                                            class="px-3 py-2 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider"
+                                            class="px-1.5 py-2 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider"
                                         >
                                             {{ action.label }}
                                         </th>
@@ -238,7 +238,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <td
                                             v-for="action in shownTableActions"
                                             :key="action.value"
-                                            class="px-3 py-1.5 text-center"
+                                            class="px-1.5 py-1.5 text-center"
                                         >
                                             <input
                                                 type="checkbox"
@@ -318,7 +318,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                                         <td
                                             v-for="action in shownTableActions"
                                             :key="action.value"
-                                            class="px-3 py-2 text-center"
+                                            class="px-1.5 py-2 text-center"
                                         >
                                             <input
                                                 type="checkbox"
@@ -630,7 +630,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             </button>
             <button
                 @click="createWorkspaceRole"
-                :disabled="!hasChanges"
+                :disabled="!hasChanges || saving"
                 class="rounded-md px-3 py-2 text-sm font-semibold text-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 bg-indigo-600 hover:bg-indigo-500 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
                 {{
@@ -1024,7 +1024,22 @@ function toggleFolderVisibility(folder, checked) {
     }
 }
 
+// A second click while a save runs would add the role twice.
+const saving = ref(false);
+
 async function createWorkspaceRole() {
+    if (saving.value) return;
+
+    saving.value = true;
+
+    try {
+        await saveRole();
+    } finally {
+        saving.value = false;
+    }
+}
+
+async function saveRole() {
     const isValid = await v$.value.$validate();
 
     if (!isValid) {
@@ -1238,7 +1253,7 @@ onMounted(async () => {
                 isBuiltIn.value = isBuiltInRole(roleData.name, "projects");
                 name.value = isBuiltIn.value
                     ? roleLabel(roleData, "projects")
-                    : roleData.name || roleData.display_name || "";
+                    : roleData.display_name || roleData.name || "";
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
