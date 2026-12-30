@@ -689,6 +689,19 @@ func TestExportAppSessionsCSV_PrintsNumbersAsTheSubmissionShowsThem(t *testing.T
 	}
 }
 
+func TestExportAppSessionsCSV_NamesAPersonInFull(t *testing.T) {
+	person := map[string]interface{}{"id": "u2", "name": "Anna", "lastname": "Berzina"}
+	option := map[string]interface{}{"id": "o1", "name": "Ship", "color": "#16a34a"}
+
+	if got := csvCellText(person); got != "Anna Berzina" {
+		t.Errorf("person = %q, want %q", got, "Anna Berzina")
+	}
+
+	if got := csvCellText(option); got != "Ship" {
+		t.Errorf("option = %q, want %q", got, "Ship")
+	}
+}
+
 func TestExportAppSessionsCSV_PrintsCheckboxesAsCalculationsDo(t *testing.T) {
 	records := exportSingleOrder(t,
 		[]model.WorkspaceAppSectionField{
