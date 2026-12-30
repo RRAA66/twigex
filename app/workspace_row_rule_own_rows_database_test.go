@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -61,6 +62,7 @@ type ownRowsScene struct {
 	customers string
 	customer  string
 	alpha     string
+	beta      string
 	gamma     string
 }
 
@@ -115,9 +117,10 @@ func newOwnRowsScene(t *testing.T) *ownRowsScene {
 
 	s.customer = header.Name
 	s.alpha = s.task(s.boss, s.customers, "Alpha")
+	s.beta = s.task(s.boss, s.customers, "Beta")
 	s.gamma = s.task(s.boss, s.customers, "Gamma")
 
-	a.WorkspaceRoles = &customerRule{orders: s.orders, customer: s.customer, allowed: []string{s.alpha}}
+	a.WorkspaceRoles = &customerRule{orders: s.orders, customer: s.customer, allowed: []string{s.alpha, s.beta}}
 
 	for _, m := range []struct {
 		user model.User
@@ -154,6 +157,41 @@ func (s *ownRowsScene) link(user model.User, order, customer string) *model.AppE
 	_, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.orders, order, s.customer, []string{customer}, nil, user, false)
 
 	return appErr
+}
+
+func (s *ownRowsScene) relink(user model.User, order string, add, remove []string) *model.AppError {
+	_, appErr := s.a.ChangeTaskLinks(context.Background(), s.ws, s.orders, order, s.customer, add, remove, user, false)
+
+	return appErr
+}
+
+func (s *ownRowsScene) customersOf(order string) []string {
+	s.t.Helper()
+
+	header, err := s.a.linkFieldHeader(s.orders, s.customer)
+	if err != nil || header == nil {
+		s.t.Fatalf("customer field: %v", err)
+	}
+
+	linked, err := s.a.Store.Workspace.GetLinkedIDsBatch(context.Background(), header.LinkedID, []string{order})
+	if err != nil {
+		s.t.Fatalf("links: %v", err)
+	}
+
+	var ids []string
+	for _, item := range linked[order] {
+		ids = append(ids, item.ID)
+	}
+
+	return ids
+}
+
+func wantRuleRefusal(t *testing.T, what string, appErr *model.AppError) {
+	t.Helper()
+
+	if appErr == nil || appErr.Status != http.StatusForbidden || appErr.ID != "workspace.row_rule_value_not_allowed" {
+		t.Fatalf("%s gave %v, want workspace.row_rule_value_not_allowed", what, appErr)
+	}
 }
 
 // sees reports whether the orders grid shows user the order, and whether
@@ -260,5 +298,48 @@ func TestRowRule_MemberWithoutCreateRightCannotAddOrSeeOthersNewRows(t *testing.
 
 	if !s.sees(s.clerk, added) {
 		t.Fatal("the clerk lost the order they added")
+	}
+}
+
+func TestRowRule_MemberCannotTakeARowOutOfTheirRows(t *testing.T) {
+	s := newOwnRowsScene(t)
+
+	order := s.task(s.boss, s.orders, "SO-A1")
+	if appErr := s.link(s.boss, order, s.alpha); appErr != nil {
+		t.Fatalf("admin link: %v", appErr)
+	}
+
+	wantRuleRefusal(t, "clearing the customer", s.relink(s.clerk, order, nil, []string{s.alpha}))
+	wantRuleRefusal(t, "moving to a customer outside the rule", s.relink(s.clerk, order, []string{s.gamma}, []string{s.alpha}))
+
+	if got := s.customersOf(order); !slices.Equal(got, []string{s.alpha}) {
+		t.Fatalf("after the refusals the order links to %v, want Alpha", got)
+	}
+
+	if appErr := s.relink(s.clerk, order, []string{s.beta}, []string{s.alpha}); appErr != nil {
+		t.Fatalf("the clerk cannot move the order to another allowed customer: %v", appErr)
+	}
+
+	if !s.sees(s.clerk, order) {
+		t.Fatal("the clerk lost the order moved to an allowed customer")
+	}
+
+	if appErr := s.relink(s.boss, order, nil, []string{s.beta}); appErr != nil {
+		t.Fatalf("the admin cannot clear the customer: %v", appErr)
+	}
+}
+
+func TestRowRule_MemberCannotClearTheRuleFieldOfARowTheyAdded(t *testing.T) {
+	s := newOwnRowsScene(t)
+
+	added := s.task(s.clerk, s.orders, "SO-M4")
+	if appErr := s.link(s.clerk, added, s.alpha); appErr != nil {
+		t.Fatalf("clerk link: %v", appErr)
+	}
+
+	wantRuleRefusal(t, "clearing the customer of an own order", s.relink(s.clerk, added, nil, []string{s.alpha}))
+
+	if !s.sees(s.clerk, added) || !slices.Equal(s.customersOf(added), []string{s.alpha}) {
+		t.Fatal("the clerk's own order changed or went out of sight after a refused clear")
 	}
 }

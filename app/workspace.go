@@ -684,6 +684,65 @@ func (a *App) limitedLinkFields(tableID string, limits map[string][]string) ([]m
 	return fields, nil
 }
 
+// requireRuleFieldKept refuses a change that leaves field holding none of the
+// records the user's row rules allow on it: the row would leave the rows
+// they see. Empty counts as none, also on a row they created. It checks only
+// a field that every row rule of the user on the table is about.
+func (a *App) requireRuleFieldKept(user model.User, workspaceID, tableID, field string, values []string) *model.AppError {
+	allowed, limited := ruleFieldRecords(a.resolveAccess(a.buildAccessInput(user, workspaceID)).RowScopes(tableID), field)
+	if !limited || slices.ContainsFunc(values, func(v string) bool { return slices.Contains(allowed, v) }) {
+		return nil
+	}
+
+	return model.NewAppError("workspace.row_rule_value_not_allowed", http.StatusForbidden)
+}
+
+// requireRuleLinksKept is requireRuleFieldKept for a link field, with the
+// links the field keeps after a change adds and removes some.
+func (a *App) requireRuleLinksKept(ctx context.Context, user model.User, workspaceID, tableID, taskID, junctionID, field string, add, remove []string) *model.AppError {
+	if _, limited := ruleFieldRecords(a.resolveAccess(a.buildAccessInput(user, workspaceID)).RowScopes(tableID), field); !limited {
+		return nil
+	}
+
+	current, err := a.Store.Workspace.GetLinkedIDsBatch(ctx, junctionID, []string{taskID})
+	if err != nil {
+		tlog.Errorw("Failed to read the task's links", "workspace_id", workspaceID, "table_id", tableID, "field", field, "error", err)
+		return model.NewAppError("workspace.task_link_update_failed", http.StatusInternalServerError)
+	}
+
+	kept := slices.Clone(add)
+	for _, item := range current[taskID] {
+		if !slices.Contains(remove, item.ID) {
+			kept = append(kept, item.ID)
+		}
+	}
+
+	return a.requireRuleFieldKept(user, workspaceID, tableID, field, kept)
+}
+
+// ruleFieldRecords is the records field must hold for one of the scopes to
+// show a row; limited is false when a scope shows rows whatever it holds.
+func ruleFieldRecords(scopes []model.RowScope, field string) (ids []string, limited bool) {
+	if len(scopes) == 0 {
+		return nil, false
+	}
+
+	for _, scope := range scopes {
+		onField := len(scope.Conditions) > 0 && !slices.ContainsFunc(scope.Conditions, func(c model.RowCondition) bool {
+			return c.Field != field
+		})
+		if !onField {
+			return nil, false
+		}
+
+		for _, c := range scope.Conditions {
+			ids = append(ids, c.RecordIDs...)
+		}
+	}
+
+	return ids, true
+}
+
 func (a *App) requireAllowedRecords(user model.User, workspaceID, tableID, field string, ids []string) *model.AppError {
 	in := a.buildAccessInput(user, workspaceID)
 	if in.Unread {
@@ -2712,6 +2771,12 @@ func (a *App) UpdateWorkspaceTask(ctx context.Context, workspaceID string, table
 		return nil, appErr
 	}
 
+	if !isOption {
+		if appErr := a.requireRuleFieldKept(user, workspaceID, tableID, field, []string{value}); appErr != nil {
+			return nil, appErr
+		}
+	}
+
 	locked, lerr := a.Store.Workspace.IsFieldLocked(ctx, tableID, taskID, field)
 	if lerr != nil {
 		tlog.Errorw("Failed to check field lock", "table_id", tableID, "task_id", taskID, "field", field, "error", lerr)
@@ -4139,6 +4204,12 @@ func (a *App) ChangeTaskLinks(ctx context.Context, workspaceID, tableID, taskID,
 
 		if len(linked) > 1 {
 			return nil, model.NewAppError("workspace.task_link_single", http.StatusBadRequest)
+		}
+	}
+
+	if header != nil {
+		if appErr := a.requireRuleLinksKept(ctx, user, workspaceID, tableID, taskID, header.LinkedID, field, add, remove); appErr != nil {
+			return nil, appErr
 		}
 	}
 

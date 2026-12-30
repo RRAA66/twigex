@@ -2456,6 +2456,10 @@
     "translation": "Twoja rola nie może przenieść tego wiersza do tego statusu."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "Nie możesz tego ustawić: wiersz zniknąłby z Twoich wierszy."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Nie możesz powiązać z tym rekordem."
   },
