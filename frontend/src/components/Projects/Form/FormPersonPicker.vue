@@ -44,11 +44,14 @@ function memberName(member) {
 }
 
 // The members are searched on the server, as a workspace can have thousands.
-// One past the page tells whether another follows.
+// One past the page tells whether another follows. The server matches one
+// name at a time, so a full name is searched by its first word and the
+// others are matched here.
 async function loadMembers({ page, limit, search }) {
+    const words = (search || "").toLowerCase().split(/\s+/).filter(Boolean);
     const { data } = await workspaceService.searchWorkspaceMembers(
         props.workspaceId,
-        search || "",
+        words[0] || "",
         limit + 1,
         (page - 1) * limit,
     );
@@ -56,8 +59,18 @@ async function loadMembers({ page, limit, search }) {
 
     userStore.addUsers(users);
 
+    const found = users
+        .slice(0, limit)
+        .filter((u) =>
+            words.every((word) =>
+                [memberName(u), u.email, u.username].some((text) =>
+                    (text || "").toLowerCase().includes(word),
+                ),
+            ),
+        );
+
     return {
-        items: users.slice(0, limit).map((u) => ({ id: u.id, name: memberName(u) })),
+        items: found.map((u) => ({ id: u.id, name: memberName(u) })),
         has_more: users.length > limit,
     };
 }
