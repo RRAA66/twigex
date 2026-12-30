@@ -26,9 +26,10 @@ const NUMBER_TYPES = [
 ];
 const TEXT_TYPES = ["TEXT", "VARCHAR", "CHAR", "LONGTEXT", "MEDIUMTEXT", "TINYTEXT"];
 
-export const TEXT_OPERATORS = ["contains", "not_contains", "starts_with", "ends_with"];
+const TEXT_OPERATORS = ["contains", "not_contains", "starts_with", "ends_with"];
+
 export const NUMBER_OPERATORS = ["greater_than", "greater_or_equal", "less_than", "less_or_equal"];
-export const DATE_OPERATORS = ["before", "after", "on_or_before", "on_or_after"];
+const DATE_OPERATORS = ["before", "after", "on_or_before", "on_or_after"];
 
 const BASIC = ["is", "is_not", "is_set", "is_not_set"];
 
