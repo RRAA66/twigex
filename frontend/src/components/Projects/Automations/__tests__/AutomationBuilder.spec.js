@@ -127,6 +127,28 @@ describe("AutomationBuilder", () => {
         wrapper.unmount();
     });
 
+    it("closes the Insert field menu on a click outside it or Esc", async () => {
+        const wrapper = mountBuilder();
+        const insertButton = () =>
+            wrapper.findAll("button").find((b) => b.text() === "Insert field");
+        const menuOpen = () =>
+            wrapper.findAll("li button").some((b) => b.text() === "Link to the row");
+
+        await flushPromises();
+        await insertButton().trigger("click");
+        expect(menuOpen()).toBe(true);
+
+        document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        await flushPromises();
+        expect(menuOpen()).toBe(false);
+
+        await insertButton().trigger("click");
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        await flushPromises();
+        expect(menuOpen()).toBe(false);
+        wrapper.unmount();
+    });
+
     it("creates one automation when Turn on is clicked twice at once", async () => {
         let checked;
 

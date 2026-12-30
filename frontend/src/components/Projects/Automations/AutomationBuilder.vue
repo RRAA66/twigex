@@ -295,7 +295,7 @@ SPDX-License-Identifier: AGPL-3.0-only
                             >
                                 {{ t("projects.automations.message") }}
                             </label>
-                            <div class="relative">
+                            <div ref="insertMenu" class="relative">
                                 <BaseButton
                                     type="button"
                                     size="small"
@@ -538,6 +538,7 @@ const turning = ref(false);
 const message = ref("");
 const messageInput = ref(null);
 const insertOpen = ref(false);
+const insertMenu = ref(null);
 const channelQuery = ref("");
 const channelResults = ref([]);
 const channelsOpen = ref(false);
@@ -778,6 +779,12 @@ async function insert(token) {
     el?.setSelectionRange(at + token.length, at + token.length);
 }
 
+function closeInsert(event) {
+    const outside = event.type === "pointerdown" && !insertMenu.value?.contains(event.target);
+
+    if (outside || event.key === "Escape") insertOpen.value = false;
+}
+
 let rowSearch = 0;
 
 async function searchRows() {
@@ -957,6 +964,8 @@ watch(
 );
 
 onMounted(async () => {
+    document.addEventListener("pointerdown", closeInsert);
+    document.addEventListener("keydown", closeInsert);
     loadTable();
     loadLinkedPicked();
     searchRows();
@@ -972,6 +981,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+    document.removeEventListener("pointerdown", closeInsert);
+    document.removeEventListener("keydown", closeInsert);
     workspaceStore.setTableHeaders(kept.headers);
     workspaceStore.setSavedFlatFilters(kept.flat);
     workspaceStore.setSavedGroups(kept.groups);
