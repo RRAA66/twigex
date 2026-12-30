@@ -169,3 +169,61 @@ it("opens the panel of a task link on the grid's table, so its edits name the ta
 
     expect(useWorkspaceStore().getTableID).toBe("t1");
 }, 30000);
+
+const serverHeaders = [
+    { name: "name", display_name: "Name" },
+    { name: "start_date", display_name: "Start date" },
+    { name: "due_date", display_name: "Due date" },
+];
+const gridHeaders = [
+    { name: "name", display_name: "Name", visible: true },
+    { name: "start_date", display_name: "Start Date", visible: false },
+    { name: "due_date", display_name: "Due Date", visible: true },
+];
+
+async function openLinkedPanel(router, taskId) {
+    workspaceService.getItemForTableByID.mockImplementationOnce((req) =>
+        Promise.resolve({
+            data: { item: { id: req.task_id, name: "Task" }, headers: serverHeaders },
+        }),
+    );
+    await router.push(`/p/w1/grid/t1/view/v1?task=${taskId}`);
+    await vi.waitFor(
+        () =>
+            expect(workspaceService.getItemForTableByID).toHaveBeenCalledWith(
+                expect.objectContaining({ task_id: taskId }),
+            ),
+        { timeout: 5000 },
+    );
+    await flushPromises();
+}
+
+const panelLabels = (store) => store.getFullViewHeaders.map((h) => h.display_name);
+
+it("labels the panel a task link opens as a click on the row does", async () => {
+    const errors = [];
+    const { w, router } = await mountGrid(errors);
+    const { useWorkspaceStore } = await import("@/store/workspaces");
+    const store = useWorkspaceStore();
+
+    store.setTableHeaders(gridHeaders);
+    await openLinkedPanel(router, "task-61");
+
+    expect(panelLabels(store)).toEqual(["Name", "Start Date", "Due Date"]);
+    w.unmount();
+}, 30000);
+
+it("labels the panel a task link opens once the grid's columns arrive after it", async () => {
+    const errors = [];
+    const { w, router } = await mountGrid(errors);
+    const { useWorkspaceStore } = await import("@/store/workspaces");
+    const store = useWorkspaceStore();
+
+    store.setTableHeaders([]);
+    await openLinkedPanel(router, "task-62");
+    store.setTableHeaders(gridHeaders);
+    await flushPromises();
+
+    expect(panelLabels(store)).toEqual(["Name", "Start Date", "Due Date"]);
+    w.unmount();
+}, 30000);
