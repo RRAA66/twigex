@@ -3482,6 +3482,7 @@
     "projects.automations.action_chat": "Чат арнасына хабарлама жариялау",
     "projects.automations.channel": "Арна",
     "projects.automations.channel_search": "Арналарыңызды іздеу",
+    "projects.automations.channel_unavailable": "Сақталған арна сізге көрінбейді. Басқа арнаны таңдаңыз.",
     "projects.automations.action": "Әрекет",
     "projects.automations.action_channel": "Арнаға жариялау",
     "projects.automations.action_dm": "Жеке хабар жіберу",

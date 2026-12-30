@@ -3482,6 +3482,7 @@
     "projects.automations.action_chat": "Post a message to a chat channel",
     "projects.automations.channel": "Channel",
     "projects.automations.channel_search": "Search your channels",
+    "projects.automations.channel_unavailable": "You cannot see the saved channel. Pick another channel.",
     "projects.automations.action": "Action",
     "projects.automations.action_channel": "Post to a channel",
     "projects.automations.action_dm": "Send a direct message",

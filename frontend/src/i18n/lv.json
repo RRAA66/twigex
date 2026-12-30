@@ -3482,6 +3482,7 @@
     "projects.automations.action_chat": "Publicēt ziņu tērzēšanas kanālā",
     "projects.automations.channel": "Kanāls",
     "projects.automations.channel_search": "Meklēt savus kanālus",
+    "projects.automations.channel_unavailable": "Saglabātais kanāls jums nav redzams. Izvēlieties citu kanālu.",
     "projects.automations.action": "Darbība",
     "projects.automations.action_channel": "Publicēt kanālā",
     "projects.automations.action_dm": "Sūtīt tiešo ziņu",

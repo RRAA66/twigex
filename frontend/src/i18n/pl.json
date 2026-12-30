@@ -3482,6 +3482,7 @@
     "projects.automations.action_chat": "Opublikuj wiadomość na kanale czatu",
     "projects.automations.channel": "Kanał",
     "projects.automations.channel_search": "Szukaj swoich kanałów",
+    "projects.automations.channel_unavailable": "Nie widzisz zapisanego kanału. Wybierz inny kanał.",
     "projects.automations.action": "Akcja",
     "projects.automations.action_channel": "Opublikuj na kanale",
     "projects.automations.action_dm": "Wyślij wiadomość bezpośrednią",
