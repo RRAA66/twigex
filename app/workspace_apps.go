@@ -1520,6 +1520,7 @@ type appSessionReader struct {
 	loc      *time.Location
 	now      time.Time
 	tables   map[string]*appSectionTable
+	masters  map[string]map[string]string
 }
 
 // appSectionTable is a section's table, looked up once per reader; headers
@@ -1812,8 +1813,74 @@ func (r *appSessionReader) sectionRows(ctx context.Context, sec model.WorkspaceA
 		r.a.resolveUserFields(rows, t.headers)
 	}
 
+	r.nameMasterLinks(ctx, sec, rows)
 	stripHiddenValues(rows, r.hidden[sec.ID])
 	return byID
+}
+
+// nameMasterLinks names the table each master link picks, as the app page's
+// picker lists it. A table the user may not see, or one deleted since, is
+// sent as restricted, without its name.
+func (r *appSessionReader) nameMasterLinks(ctx context.Context, sec model.WorkspaceAppSection, rows []map[string]interface{}) {
+	var fields []string
+	for _, f := range sec.Fields {
+		if f.FieldType == "master link" {
+			fields = append(fields, f.HeaderName)
+		}
+	}
+
+	if len(fields) == 0 || len(rows) == 0 {
+		return
+	}
+
+	names := r.linkTableNames(ctx, sec)
+	for _, row := range rows {
+		for _, field := range fields {
+			var id string
+			switch v := row[field].(type) {
+			case string:
+				id = v
+			case []byte:
+				id = string(v)
+			}
+
+			if id == "" {
+				continue
+			}
+
+			if name, ok := names[id]; ok {
+				row[field] = model.LinkedItem{ID: id, Name: name}
+			} else {
+				row[field] = model.LinkedItem{ID: id, Restricted: true}
+			}
+		}
+	}
+}
+
+func (r *appSessionReader) linkTableNames(ctx context.Context, sec model.WorkspaceAppSection) map[string]string {
+	if names, ok := r.masters[sec.WorkspaceID]; ok {
+		return names
+	}
+
+	names := map[string]string{}
+	tables, appErr := r.a.appMasterLinkTables(ctx, r.user, []model.WorkspaceAppSection{sec})
+	if appErr != nil {
+		tlog.Warnw("Failed to name the tables of an app's master links", "workspace_id", sec.WorkspaceID, "error", appErr)
+	}
+
+	for _, t := range tables {
+		names[t.ID] = t.DisplayName
+		if t.DisplayName == "" {
+			names[t.ID] = exportTableName(model.WorkspaceTable{Name: t.Name})
+		}
+	}
+
+	if r.masters == nil {
+		r.masters = map[string]map[string]string{}
+	}
+
+	r.masters[sec.WorkspaceID] = names
+	return names
 }
 
 // Linked fields and files arrive as linked items, {id, name} maps, or slices
@@ -1832,6 +1899,12 @@ func csvCellText(v interface{}) string {
 		return strings.Join(names, ", ")
 	case *model.TaskOrderField:
 		if val == nil {
+			return ""
+		}
+
+		return val.Name
+	case model.LinkedItem:
+		if val.Restricted {
 			return ""
 		}
 
@@ -1877,6 +1950,11 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}, dateLayout st
 		return d.Format(dateLayout)
 	}
 
+	// A person is sent as a map once found; one still an id was not found.
+	if _, found := v.(map[string]interface{}); !found && isAppPersonField(f) {
+		return ""
+	}
+
 	text := csvCellText(v)
 
 	switch f.FieldType {
@@ -1909,6 +1987,10 @@ func csvFieldText(f model.WorkspaceAppSectionField, v interface{}, dateLayout st
 	}
 
 	return text
+}
+
+func isAppPersonField(f model.WorkspaceAppSectionField) bool {
+	return f.FieldType == "assignee" || f.FieldType == "default_assignee" || f.FieldType == "user"
 }
 
 func isExpressionFormula(formula interface{}) bool {
