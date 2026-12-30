@@ -220,6 +220,15 @@ func TestManagedProjectWorkspaceNotFound(t *testing.T) {
 	}
 }
 
+func TestProjectWorkspaceDetailsOfADeletedWorkspaceAreNotFound(t *testing.T) {
+	a := managedProjectApp(projectWithMembers())
+
+	_, appErr := a.GetProjectWorkspaceDetails(context.Background(), admin(), "gone")
+	if appErr == nil || appErr.Status != http.StatusNotFound || appErr.ID != "workspace.workspace_not_found" {
+		t.Fatalf("want 404 workspace.workspace_not_found, got %+v", appErr)
+	}
+}
+
 func TestManagedProjectWorkspaceKeepsAnAdmin(t *testing.T) {
 	ws := projectWithMembers(
 		model.WorkspaceMember{UserID: "anna", Role: model.ProjectWorkspaceAdminRoleID},
