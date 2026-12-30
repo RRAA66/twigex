@@ -13,6 +13,7 @@ import FormPersonPicker from "@/components/Projects/Form/FormPersonPicker.vue";
 vi.mock("@/services/automationService", () => ({
     default: {
         channels: vi.fn(() => Promise.resolve({ data: [] })),
+        channel: vi.fn(() => Promise.reject(new Error("not found"))),
         check: vi.fn(),
         save: vi.fn(),
         setState: vi.fn(),
@@ -498,6 +499,64 @@ describe("AutomationBuilder", () => {
         const hint = "Public channel: link only — field values are not sent.";
 
         expect(wrapper.findAll("p").filter((p) => p.text().startsWith(hint))).toHaveLength(1);
+        wrapper.unmount();
+    });
+
+    it("names the saved channel when the channel list does not reach it", async () => {
+        automationService.channels.mockResolvedValue({
+            data: [{ id: "ch2", name: "team", type: "P" }],
+        });
+        automationService.channel.mockResolvedValue({
+            data: { id: "ch1", displayname: "", name: "late-channel", type: "P", deleted: 0 },
+        });
+
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        expect(automationService.channel).toHaveBeenCalledWith("ch1");
+        expect(wrapper.find("input[id$='-channel']").element.value).toBe("late-channel");
+        expect(wrapper.text()).not.toContain("You cannot see the saved channel");
+        wrapper.unmount();
+    });
+
+    it("says so when the saved channel is not one the user can see", async () => {
+        automationService.channels.mockResolvedValue({ data: [] });
+        automationService.channel.mockRejectedValue({ response: { status: 403 } });
+
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        expect(wrapper.find("input[id$='-channel']").element.value).toBe("");
+        expect(wrapper.text()).toContain("You cannot see the saved channel. Pick another channel.");
+
+        await wrapper.find("input[id$='-channel']").trigger("focus");
+        automationService.channels.mockResolvedValue({
+            data: [{ id: "ch2", name: "team", type: "P" }],
+        });
+        await wrapper.find("input[id$='-channel']").trigger("input");
+        await flushPromises();
+        await wrapper
+            .findAll("li button")
+            .find((b) => b.text() === "# team")
+            .trigger("click");
+
+        expect(wrapper.text()).not.toContain("You cannot see the saved channel");
+        wrapper.unmount();
+    });
+
+    it("asks for no channel by id when the channel list has the saved one", async () => {
+        automationService.channels.mockResolvedValue({
+            data: [{ id: "ch1", name: "general", type: "P" }],
+        });
+
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+
+        expect(wrapper.find("input[id$='-channel']").element.value).toBe("general");
+        expect(automationService.channel).not.toHaveBeenCalled();
         wrapper.unmount();
     });
 

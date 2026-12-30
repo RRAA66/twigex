@@ -65,6 +65,13 @@ SPDX-License-Identifier: AGPL-3.0-only
                     </button>
                 </template>
 
+                <template #table_name="{ item }">
+                    <span v-if="item.table_deleted" class="text-gray-500">
+                        {{ t("projects.automations.table_deleted") }}
+                    </span>
+                    <template v-else>{{ item.table_name }}</template>
+                </template>
+
                 <template #trigger="{ item }">
                     {{ triggerLabel(item) }}
                 </template>
