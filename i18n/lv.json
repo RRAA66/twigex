@@ -2656,6 +2656,10 @@
     "translation": "Nederīgs iesniegums"
   },
   {
+    "id": "workspace.app_submit_empty",
+    "translation": "Nekas nav aizpildīts. Pirms iesniegšanas aizpildiet vismaz vienu lauku."
+  },
+  {
     "id": "workspace.app_submit_required_field",
     "translation": "Šis lauks ir obligāts"
   },

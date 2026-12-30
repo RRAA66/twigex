@@ -2716,6 +2716,10 @@
     "translation": "Invalid submission"
   },
   {
+    "id": "workspace.app_submit_empty",
+    "translation": "Nothing was filled in. Fill in at least one field before you submit."
+  },
+  {
     "id": "workspace.app_submit_required_field",
     "translation": "This field is required"
   },

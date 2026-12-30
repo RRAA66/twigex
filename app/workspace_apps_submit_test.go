@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -1219,7 +1220,7 @@ func TestSubmitPublicApp_CheckboxFieldCoercedToZeroOrOne(t *testing.T) {
 
 	req := model.AppSubmitRequest{
 		Sections: []model.AppSectionSubmit{
-			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"is_paid": "false"}},
+			{SectionID: "sec-form", TableID: "t-order", WorkspaceID: "ws1", Fields: map[string]interface{}{"name": "Order 1", "is_paid": "false"}},
 		},
 	}
 	if _, appErr := a.SubmitPublicApp(context.Background(), "tok", req, testAppUser, "1.2.3.4"); appErr != nil {
@@ -2391,6 +2392,40 @@ func TestSubmitPublicApp_EmptySubmissionIsRefused(t *testing.T) {
 				t.Errorf("got %d rows and %d sessions, want none", len(fake.rows), len(fake.sessions))
 			}
 		})
+	}
+}
+
+// What the page fills in by itself is not an answer: the totals a
+// calculation sends, an unticked box and a date left at today. Submit on an
+// untouched page is refused, and saying so tells the submitter why.
+func TestSubmitPublicApp_RefusesAPageNothingWasFilledIn(t *testing.T) {
+	fields := []model.WorkspaceAppSectionField{
+		{HeaderName: "name", Visible: true},
+		{HeaderName: "total", Visible: true, FieldType: "calculations"},
+		{HeaderName: "paid", Visible: true, FieldType: "bool"},
+		{HeaderName: "day", Visible: true, FieldType: "date", DefaultValue: model.AppFieldDefaultToday},
+	}
+	untouched := map[string]interface{}{"name": "", "total": "0", "paid": false, "day": "2026-12-30"}
+
+	a, ws := ruleApp(fields...)
+	appErr := submitForm(a, untouched)
+	if appErr == nil || appErr.ID != "workspace.app_submit_empty" || appErr.Status != http.StatusBadRequest {
+		t.Fatalf("got %+v, want 400 workspace.app_submit_empty", appErr)
+	}
+	if len(ws.rows) != 0 || len(ws.sessions) != 0 {
+		t.Errorf("got %d rows and %d sessions, want none", len(ws.rows), len(ws.sessions))
+	}
+
+	for name, answer := range map[string]interface{}{"name": "Order 1", "paid": true} {
+		a, ws := ruleApp(fields...)
+		filled := maps.Clone(untouched)
+		filled[name] = answer
+		if appErr := submitForm(a, filled); appErr != nil {
+			t.Errorf("%s answered: unexpected error %+v", name, appErr)
+		}
+		if len(ws.sessions) != 1 {
+			t.Errorf("%s answered: got %d sessions, want 1", name, len(ws.sessions))
+		}
 	}
 }
 

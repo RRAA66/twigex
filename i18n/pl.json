@@ -2656,6 +2656,10 @@
     "translation": "Nieprawidłowe zgłoszenie"
   },
   {
+    "id": "workspace.app_submit_empty",
+    "translation": "Nic nie zostało wypełnione. Wypełnij co najmniej jedno pole przed wysłaniem."
+  },
+  {
     "id": "workspace.app_submit_required_field",
     "translation": "To pole jest wymagane"
   },

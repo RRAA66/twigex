@@ -2656,6 +2656,10 @@
     "translation": "Жарамсыз жіберілім"
   },
   {
+    "id": "workspace.app_submit_empty",
+    "translation": "Ештеңе толтырылмады. Жібермес бұрын кемінде бір өрісті толтырыңыз."
+  },
+  {
     "id": "workspace.app_submit_required_field",
     "translation": "Бұл өріс міндетті"
   },
