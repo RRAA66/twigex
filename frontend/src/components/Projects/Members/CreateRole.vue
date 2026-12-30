@@ -1174,7 +1174,7 @@ onMounted(async () => {
                 isBuiltIn.value = isBuiltInRole(roleData.name, "projects");
                 name.value = isBuiltIn.value
                     ? roleLabel(roleData, "projects")
-                    : roleData.name || roleData.display_name || "";
+                    : roleData.display_name || roleData.name || "";
                 description.value = roleDescription(roleData, "projects");
                 permissions.value = roleData.permissions || [];
                 tablePerms.value = tablePermsRes.data || [];
