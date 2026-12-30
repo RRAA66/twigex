@@ -151,6 +151,7 @@ import BaseButton from "@/components/BaseButton.vue";
 import BaseSelect from "@/components/BaseSelect.vue";
 import ConfirmDialog from "@/components/ConfirmDialog.vue";
 import DataTable from "@/components/DataTable.vue";
+import { useLeaveGuard } from "@/composables/projects/useLeaveGuard";
 import useDateOperations from "@/composables/useDateOperations.js";
 import automationService from "@/services/automationService";
 import workspaceService from "@/services/workspaceService";
@@ -177,7 +178,10 @@ const offset = ref(0);
 const loading = ref(false);
 const editing = ref(null);
 const builderDirty = ref(false);
-const answerLeave = ref(null);
+
+const { answerLeave, confirmLeave, warnBeforeUnload } = useLeaveGuard(
+    computed(() => Boolean(editing.value) && builderDirty.value),
+);
 
 const tableFilter = computed(() => route.query.table || "");
 const currentPage = computed(() => Math.floor(offset.value / limit) + 1);
@@ -272,23 +276,6 @@ function closeBuilder() {
     }
 
     load();
-}
-
-function confirmLeave() {
-    if (!editing.value || !builderDirty.value) return true;
-
-    return new Promise((resolve) => {
-        answerLeave.value = (leave) => {
-            answerLeave.value = null;
-            resolve(leave);
-        };
-    });
-}
-
-function warnBeforeUnload(event) {
-    if (!editing.value || !builderDirty.value) return;
-    event.preventDefault();
-    event.returnValue = "";
 }
 
 // The address names the open automation, so a reload or a link opens it.
