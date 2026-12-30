@@ -137,15 +137,15 @@ func TestAppCalculation_Expression(t *testing.T) {
 	}
 }
 
-func TestJSNumberString(t *testing.T) {
+func TestJSNumber(t *testing.T) {
 	cases := map[float64]string{
 		24.5: "24.5", 1e21: "1e+21", 123456789012345680000: "123456789012345680000",
 		0.000001: "0.000001", 1e-7: "1e-7", -1.5e-10: "-1.5e-10", 100: "100", 0.30000000000000004: "0.30000000000000004",
 	}
 
 	for n, want := range cases {
-		if got := jsNumberString(n); got != want {
-			t.Errorf("jsNumberString(%v) = %q, want %q", n, got, want)
+		if got := jsNumber(n); got != want {
+			t.Errorf("jsNumber(%v) = %q, want %q", n, got, want)
 		}
 	}
 }

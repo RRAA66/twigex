@@ -203,6 +203,7 @@ import {
 import { LinkIcon } from "@heroicons/vue/20/solid";
 import { t } from "@/i18n/index.js";
 import { NEW_APP_ID, useAppBuilder } from "@/composables/projects/useAppBuilder";
+import { useLeaveGuard } from "@/composables/projects/useLeaveGuard";
 import { useAppSubmissionsTab } from "@/composables/projects/useAppSubmissionsTab";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import BaseButton from "@/components/BaseButton.vue";
@@ -279,10 +280,11 @@ const tabs = computed(() => (submissionsOnly.value ? ["submissions"] : allTabs))
 const activeTab = ref(allTabs.includes(route.query.tab) ? route.query.tab : "build");
 const shareOpen = ref(false);
 const previewOpened = ref(false);
-const answerLeave = ref(null);
 const nameOpen = ref(false);
 const nameDraft = ref("");
 const nameInput = ref(null);
+
+const { answerLeave, confirmLeave, warnBeforeUnload } = useLeaveGuard(isDirty);
 
 const canUpdate = computed(() => rolesStore.hasPermission("update_app"));
 
@@ -325,23 +327,6 @@ function confirmName() {
     updateApp({ name });
     nameOpen.value = false;
     persist();
-}
-
-function confirmLeave() {
-    if (!isDirty.value) return true;
-
-    return new Promise((resolve) => {
-        answerLeave.value = (leave) => {
-            answerLeave.value = null;
-            resolve(leave);
-        };
-    });
-}
-
-function warnBeforeUnload(event) {
-    if (!isDirty.value) return;
-    event.preventDefault();
-    event.returnValue = "";
 }
 
 watch(submissionsOnly, (only) => {
