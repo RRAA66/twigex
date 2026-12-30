@@ -137,6 +137,19 @@ export function withNewRowStatuses(sections) {
     );
 }
 
+// The submitter must give the Name of a row no rule of its table names, so
+// the page marks it as it marks a required field.
+export function withNameRequired(sections) {
+    return sections.map((s) => {
+        const named = nameFillField(s) || !["form", "repeating"].includes(sectionType(s));
+        const asked = (f) => headerKey(f) === "name" && f.visible && !f.read_only;
+
+        if (named || !(s.fields || []).some(asked)) return s;
+
+        return { ...s, fields: s.fields.map((f) => (asked(f) ? { ...f, required: true } : f)) };
+    });
+}
+
 // Shared by the header, every row and the resize handler so they stay in
 // step.
 export function tableColumns(section) {

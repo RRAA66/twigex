@@ -185,6 +185,28 @@ describe("AppFill", () => {
         w.unmount();
     });
 
+    it("marks the Name required when no rule names the row, and says why Submit did nothing", async () => {
+        const unmarked = {
+            ...formSection,
+            fields: formSection.fields.map((f) => ({ ...f, required: false })),
+        };
+
+        appService.getPublicApp.mockResolvedValue({ data: { ...app, sections: [unmarked] } });
+        const w = await mountFill();
+        const label = w.findAll("label").find((l) => l.text().startsWith("Title"));
+
+        expect(label.text()).toBe("Title *");
+
+        await w.find("form").trigger("submit");
+        await flushPromises();
+
+        expect(appService.submitPublicApp).not.toHaveBeenCalled();
+        expect(w.find("[role='alert']").text()).toBe(
+            "Fill in the fields marked in red, then submit again.",
+        );
+        w.unmount();
+    });
+
     it("counts a required answer of only spaces as empty", async () => {
         const w = await mountFill();
 

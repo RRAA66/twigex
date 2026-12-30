@@ -24,6 +24,7 @@ import {
     syncNameFill,
     tableColumnWidth,
     withCalcDecimals,
+    withNameRequired,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "../appSectionSync";
@@ -1001,5 +1002,36 @@ describe("line totals of whole numbers", () => {
         syncCrossSectionAggregation(store, [form, lines]);
 
         expect(store.form1[0].qty_total).toBe("7");
+    });
+});
+
+describe("withNameRequired", () => {
+    const section = (extra, name = {}) => ({
+        id: "s",
+        section_type: "form",
+        fields: [{ header_name: "name", visible: true, ...name }, { header_name: "notes" }],
+        ...extra,
+    });
+
+    it("marks the Name required where no rule of the table names the row", () => {
+        for (const type of ["form", "repeating"]) {
+            const [s] = withNameRequired([section({ section_type: type })]);
+
+            expect(s.fields[0].required).toBe(true);
+            expect(s.fields[1].required).toBeUndefined();
+        }
+    });
+
+    it("leaves the Name as it is where a rule names the row or the submitter cannot fill it", () => {
+        const left = [
+            section({ name_fill_field: "code" }),
+            section({ section_type: "list" }),
+            section({}, { visible: false }),
+            section({}, { read_only: true }),
+        ];
+
+        for (const s of withNameRequired(left)) {
+            expect(s.fields[0].required).toBeUndefined();
+        }
     });
 });

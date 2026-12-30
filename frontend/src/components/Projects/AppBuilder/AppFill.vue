@@ -186,6 +186,7 @@ import {
     computeAggregatedTotals,
     summedColumns,
     withCalcDecimals,
+    withNameRequired,
     withNewRowStatuses,
     withoutServerFilledLinks,
 } from "@/utils/projects/appSectionSync";
@@ -215,10 +216,12 @@ const { status, loadError, app, configChanged, load } = usePublicApp(() => props
 });
 
 const allSections = computed(() =>
-    withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || [])).map((s) => ({
-        ...s,
-        fields: withCalcDecimals(s.fields || []),
-    })),
+    withNameRequired(withNewRowStatuses(withoutServerFilledLinks(app.value?.sections || []))).map(
+        (s) => ({
+            ...s,
+            fields: withCalcDecimals(s.fields || []),
+        }),
+    ),
 );
 
 const {
