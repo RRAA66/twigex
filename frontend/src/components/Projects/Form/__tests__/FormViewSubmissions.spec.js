@@ -112,6 +112,33 @@ describe("FormViewSubmissions", () => {
         expect(w.find("tbody").text()).toContain("50");
     });
 
+    it("works a calculation out from the saved form for a viewer who gets no fields", async () => {
+        formService.getSubmissions.mockResolvedValue({
+            data: {
+                items: [submission("1", { qty: "4", price: "12.5", total: null })],
+                total: 1,
+                fields: [
+                    {
+                        header_name: "total",
+                        label: "Total",
+                        field_type: "calculations",
+                        visible: true,
+                        formula: {
+                            name: "PRODUCT",
+                            args: [
+                                { type: "field", value: "qty" },
+                                { type: "field", value: "price" },
+                            ],
+                        },
+                    },
+                ],
+            },
+        });
+        w = await mountList(null);
+
+        expect(w.find("tbody").text()).toContain("50");
+    });
+
     it("names the table a master link points to", async () => {
         workspaceService.getWorkspaceTables.mockResolvedValue({
             data: [{ id: "t9", name: "clients", display_name: { Valid: true, String: "Clients" } }],

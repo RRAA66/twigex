@@ -2604,6 +2604,10 @@
     "translation": "Jūsu loma nevar pārvietot šo rindu uz šo statusu."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "To nevar iestatīt: rinda pazustu no jūsu rindām."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
   },
@@ -2662,6 +2666,10 @@
   {
     "id": "workspace.app_submit_invalid",
     "translation": "Nederīgs iesniegums"
+  },
+  {
+    "id": "workspace.app_submit_empty",
+    "translation": "Nekas nav aizpildīts. Pirms iesniegšanas aizpildiet vismaz vienu lauku."
   },
   {
     "id": "workspace.app_submit_required_field",
