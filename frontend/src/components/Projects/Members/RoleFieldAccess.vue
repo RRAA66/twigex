@@ -130,6 +130,7 @@ import workspaceService from "@/services/workspaceService";
 import { useAlertStore } from "@/store/alerts";
 import { extractErrorMessage } from "@/utils/errors";
 import { fieldAccessByTable, setTableFieldAccess } from "@/utils/projects/roleFieldAccess";
+import { tableDisplayNames } from "@/utils/projects/gridView";
 
 const props = defineProps({
     workspaceId: { type: String, required: true },
@@ -150,10 +151,10 @@ function update(perms) {
     emit("update:modelValue", perms);
 }
 
-function tableName(tableId) {
-    const table = props.tables.find((candidate) => candidate.id === tableId);
+const tableNames = computed(() => tableDisplayNames(props.tables));
 
-    return table ? table.display_name?.String || table.name : tableId;
+function tableName(tableId) {
+    return tableNames.value[tableId] ?? tableId;
 }
 
 function fieldLabel(tableId, fieldName) {
