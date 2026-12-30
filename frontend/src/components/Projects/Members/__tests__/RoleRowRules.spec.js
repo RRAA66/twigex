@@ -217,4 +217,47 @@ describe("RoleRowRules", () => {
         );
         expect(loadMore()).toBeUndefined();
     });
+
+    it("drops the next records of a search once a newer search has started", async () => {
+        const all = Array.from({ length: 70 }, (_, i) => ({ id: `c${i}`, name: `Customer ${i}` }));
+        const slow = deferred();
+
+        workspaceService.getLinkedRecordsLite.mockImplementation((_ws, _table, params) => {
+            if (params.offset === 50) return slow.promise;
+
+            const found = all.filter((record) => record.name.includes(params.q));
+
+            return Promise.resolve({ data: found.slice(0, params.limit) });
+        });
+
+        const w = mount(RoleRowRules, {
+            props: {
+                workspaceId: "ws",
+                tables: [{ id: "t1", name: "Customers" }],
+                modelValue: [],
+            },
+        });
+
+        await flushPromises();
+        await w
+            .findAll("button")
+            .find((b) => b.text().includes(t.value("projects.create_role.row_rules.add")))
+            .trigger("click");
+        await vi.runAllTimersAsync();
+
+        await w
+            .findAll("button")
+            .find((b) => b.text() === t.value("projects.kanban_view.load_more"))
+            .trigger("click");
+        await w.find("input[type='search']").setValue("Customer 6");
+        await vi.advanceTimersByTimeAsync(250);
+        await flushPromises();
+
+        slow.resolve({ data: all.slice(50, 70) });
+        await flushPromises();
+
+        const shown = w.findAll("label span").map((s) => s.text());
+
+        expect(shown).toEqual(["Customer 6", ...all.slice(60, 70).map((record) => record.name)]);
+    });
 });
