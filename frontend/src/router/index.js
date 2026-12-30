@@ -6,6 +6,9 @@ import { usePermissionsStore } from "@/store/permissions";
 import { useSettingsStore } from "@/store/settings";
 import configService from "@/services/configService";
 import settingsService from "@/services/settingsService";
+import workspaceService from "@/services/workspaceService";
+import { useAlertStore } from "@/store/alerts";
+import { t } from "@/i18n/index.js";
 
 const sectionGuards = {
     files: "view_files",
@@ -132,6 +135,20 @@ async function requireAppBuilder() {
 }
 
 const requireForms = () => requireFeature("Forms");
+
+// The role editor's form shows only to a member who may create roles; the
+// server refuses the others' save, as it refuses them a role to edit.
+async function requireRoleCreate(to) {
+    await loadLicense();
+
+    const res = await workspaceService.me(to.params.id).catch(() => null);
+
+    if (res?.data?.permissions?.includes("create_roles")) return true;
+
+    useAlertStore().showError(t.value("settings.access_restricted.roles"));
+
+    return { name: "workspace-members", params: { workspaceId: to.params.id } };
+}
 
 const routes = [
     {
@@ -797,7 +814,7 @@ const routes = [
                         meta: {
                             requireAuth: true,
                         },
-                        beforeEnter: loadLicense,
+                        beforeEnter: requireRoleCreate,
                         component: CreateRole,
                     },
                     {
