@@ -810,7 +810,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <script setup>
 import { t } from "@/i18n/index.js";
-import { computed, reactive, watch, ref, onMounted, nextTick } from "vue";
+import { computed, reactive, watch, ref, onMounted, onBeforeUnmount, nextTick } from "vue";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import workspaceService from "@/services/workspaceService";
@@ -1280,6 +1280,24 @@ const closeModal = () => {
     showFullTask.value = false;
 };
 
+// Esc closes the panel, but not while it is meant for a field being typed
+// in or for a dialog, list or menu open over the page.
+const closeOnEscape = (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+
+    const typing = event.target?.closest?.("input, textarea, select, [contenteditable='true']");
+    const open = document.querySelector(
+        "[role='dialog'], [role='listbox'], [role='menu'], [id^='headlessui-popover-panel']",
+    );
+
+    if (typing || open) return;
+
+    closeModal();
+};
+
+onMounted(() => document.addEventListener("keydown", closeOnEscape));
+onBeforeUnmount(() => document.removeEventListener("keydown", closeOnEscape));
+
 const showFullTask = computed({
     get() {
         return workspaceStore.getFullTask;
@@ -1703,7 +1721,7 @@ const openAssignDialog = (item, colIndex) => {
 
         selectedTask.value = item;
 
-        selectedUserID.value = selectedTask.value?.[assignFieldName.value] ?? null;
+        selectedUserID.value = selectedTask.value?.[assignFieldName.value] || null;
 
         shareWorkspaceDialog.value = true;
     } catch (error) {
