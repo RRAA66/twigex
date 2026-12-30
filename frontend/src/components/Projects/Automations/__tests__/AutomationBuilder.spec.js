@@ -162,6 +162,18 @@ describe("AutomationBuilder", () => {
         wrapper.unmount();
     });
 
+    it("says so when no row matches the test's search", async () => {
+        workspaceService.getLinkedRecordsLite.mockResolvedValue({ data: [] });
+        const wrapper = mountBuilder();
+
+        await flushPromises();
+        await wrapper.find('input[placeholder="Search rows"]').setValue("zzz");
+        await flushPromises();
+
+        expect(wrapper.text()).toContain("No results found");
+        wrapper.unmount();
+    });
+
     it("closes the Insert field menu on a click outside it or Esc", async () => {
         const wrapper = mountBuilder();
         const insertButton = () =>

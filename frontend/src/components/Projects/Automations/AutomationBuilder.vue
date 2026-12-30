@@ -366,6 +366,9 @@ SPDX-License-Identifier: AGPL-3.0-only
                             </button>
                         </li>
                     </ul>
+                    <p v-else-if="rowsSearched" class="text-sm text-gray-500">
+                        {{ t("common.label.no_results") }}
+                    </p>
                     <BaseButton
                         type="button"
                         variant="secondary"
@@ -555,6 +558,7 @@ const filterReady = ref(false);
 const filterKey = ref(0);
 const rowQuery = ref("");
 const rowResults = ref([]);
+const rowsSearched = ref(false);
 const testRow = ref(null);
 const testResult = ref(null);
 const testing = ref(false);
@@ -806,7 +810,10 @@ async function searchRows() {
             limit: 10,
         });
 
-        if (seq === rowSearch) rowResults.value = res.data || [];
+        if (seq !== rowSearch) return;
+
+        rowResults.value = res.data || [];
+        rowsSearched.value = true;
     } catch (error) {
         useAlertStore().showError(extractErrorMessage(error));
     }
