@@ -689,6 +689,44 @@ func TestSavingAnothersAutomationMakesTheEditorItsOwner(t *testing.T) {
 	}
 }
 
+func TestASaveFromAPageOpenedBeforeAnotherSaveIsRefused(t *testing.T) {
+	s := newAutomationScene(t)
+	ctx := context.Background()
+	opened := *s.automation(model.AutomationTriggerRowCreated, map[string]any{}, "New {{f:name}}")
+
+	renamed := opened
+	renamed.Name = "Renamed in the first tab"
+	if _, appErr := s.a.SaveAutomation(ctx, s.ws, renamed, s.boss); appErr != nil {
+		t.Fatalf("first save: %v", appErr)
+	}
+
+	if _, err := s.db.Exec(`UPDATE workspace_automations SET updated_at = updated_at + 1 WHERE id = ?`, opened.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	stale := opened
+	stale.Actions = []model.AutomationAction{{Type: model.AutomationActionChatPost, Config: json.RawMessage(`{"channel_id":"` + s.channel + `","template":"Other"}`)}}
+	if _, appErr := s.a.SaveAutomation(ctx, s.ws, stale, s.boss); appErr == nil || appErr.ID != "automation.changed" || appErr.Status != http.StatusConflict {
+		t.Fatalf("a save from the page opened before got %v, want automation.changed 409", appErr)
+	}
+
+	current, appErr := s.a.GetAutomation(ctx, s.ws, opened.ID, s.boss)
+	if appErr != nil || current.Name != renamed.Name {
+		t.Fatalf("kept %+v %v, want the first tab's name", current, appErr)
+	}
+
+	current.Name = "Saved again after a reload"
+	if _, appErr := s.a.SaveAutomation(ctx, s.ws, *current, s.boss); appErr != nil {
+		t.Errorf("a save from the reloaded page: %v", appErr)
+	}
+
+	unseen := *current
+	unseen.UpdatedAt = 0
+	if _, appErr := s.a.SaveAutomation(ctx, s.ws, unseen, s.boss); appErr != nil {
+		t.Errorf("a save that names no time it was read at: %v", appErr)
+	}
+}
+
 func TestRunHistoryHidesWhatTheViewerMayNotSee(t *testing.T) {
 	s := newAutomationScene(t)
 	ctx := context.Background()
