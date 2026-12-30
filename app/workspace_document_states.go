@@ -204,6 +204,19 @@ func (a *App) MoveDocument(ctx context.Context, workspaceID, tableID, taskID, to
 	}
 
 	a.publishTaskRow(ctx, "task_updated", workspaceID, tableID, taskID)
+
+	// The lines close with their document.
+	lines, err := a.Store.Workspace.GetLinesOf(dbCtx, tableID, []string{taskID})
+	if err != nil {
+		tlog.Warnw("Failed to read a document's lines to send them", "table_id", tableID, "task_id", taskID, "error", err)
+	}
+
+	for _, l := range lines {
+		for _, id := range l.TaskIDs {
+			a.publishTaskRow(ctx, "task_updated", workspaceID, l.TableID, id)
+		}
+	}
+
 	return state, nil
 }
 
