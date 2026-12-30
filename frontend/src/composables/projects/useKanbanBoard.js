@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, ref, toRaw, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useWorkspaceStore } from "@/store/workspaces";
 import { useUserStore } from "@/store/user";
+import { useWorkspaceRolesStore } from "@/store/workspaceRoles";
 import { useAlertStore } from "@/store/alerts";
 import workspaceService from "@/services/workspaceService";
 import { extractErrorMessage } from "@/utils/errors";
@@ -22,8 +23,10 @@ export function useKanbanBoard() {
     const route = useRoute();
     const workspaceStore = useWorkspaceStore();
     const userStore = useUserStore();
+    const rolesStore = useWorkspaceRolesStore();
 
     const kanbanLoading = ref(false);
+    const noAccess = ref(false);
     const singleSelectValue = ref(null);
     const subtaskMap = ref({});
 
@@ -225,6 +228,9 @@ export function useKanbanBoard() {
 
             boardRequest.abort();
             boardRequest = new AbortController();
+            noAccess.value = !rolesStore.hasViewPermission("kanban");
+            if (noAccess.value) return;
+
             kanbanLoading.value = true;
             try {
                 const [navRes, kanbanRes] = await Promise.all([
@@ -359,11 +365,17 @@ export function useKanbanBoard() {
             } catch (error) {
                 if (!kanbanActive || load !== boardLoad) return;
                 kanbanLoading.value = false;
+                if (error?.response?.status === 403) {
+                    noAccess.value = true;
+
+                    return;
+                }
+
                 useAlertStore().showError(extractErrorMessage(error));
             }
         },
         { immediate: true },
     );
 
-    return { kanbanLoading, singleSelectValue, subtaskMap, loadMoreTasks };
+    return { kanbanLoading, noAccess, singleSelectValue, subtaskMap, loadMoreTasks };
 }
