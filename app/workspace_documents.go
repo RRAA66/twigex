@@ -213,6 +213,20 @@ func (a *App) publishDocuments(ctx context.Context, workspaceID, tableID string,
 	}
 }
 
+// rulesNameRows tells whether the table's rules name a row saved without a
+// name, so that one may be added without it.
+func (a *App) rulesNameRows(ctx context.Context, tableID string) bool {
+	rules, err := a.Store.Workspace.GetTableRules(ctx, []string{tableID})
+	if err != nil {
+		tlog.Warnw("Failed to read a table's rules for its names", "table_id", tableID, "error", err)
+		return false
+	}
+
+	return slices.ContainsFunc(rules, func(r model.WorkspaceTableRules) bool {
+		return r.TableID == tableID && r.Rules.NameFrom != nil && r.Rules.NameFrom.Field != ""
+	})
+}
+
 // withKeptFields adds to restricted, read-only, the fields a document
 // table's rules keep or fetch, so the grid offers no edit its save would
 // refuse.
