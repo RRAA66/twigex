@@ -167,7 +167,6 @@ export function tableColumnWidth(field) {
     return columnWidthOf(field) || DEFAULT_TABLE_COLUMN_WIDTHS[appFieldType(field)] || 180;
 }
 
-// A field in either shape, as the form's inputs read one.
 // The labels the built-in columns get when they are added to a section, as
 // the server or the builder names them.
 const BUILT_IN_LABELS = {
@@ -200,6 +199,7 @@ export function appFieldLabel(field, translate) {
     return label || displayNameOf(field) || name;
 }
 
+// A field in either shape, as the form's inputs read one.
 export function appFormField(field) {
     const name = headerKey(field);
 
