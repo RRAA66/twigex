@@ -586,7 +586,6 @@ func (d *docSave) remember(ctx context.Context, tx *sql.Tx, tableID, rowID strin
 	return nil
 }
 
-// add records a row the save adds.
 func (d *docSave) add(ctx context.Context, q querier, tableID, rowID string, fields ...string) error {
 	d.added[tableID+"/"+rowID] = true
 	return d.touch(ctx, q, tableID, rowID, fields...)
@@ -1527,7 +1526,6 @@ func (w *workspaceRepository) storeAgainTx(ctx context.Context, tx *sql.Tx, tabl
 	return d.storeReadersTx(ctx, tx)
 }
 
-// GetCalculatedTableIDs lists the live tables that have a calculated field.
 func (w *workspaceRepository) GetCalculatedTableIDs(ctx context.Context) ([]string, error) {
 	return queryIDsTx(ctx, w.Db, `SELECT DISTINCT f.table_id FROM workspace_fields f
 		JOIN workspace_tables t ON t.id = f.table_id AND (t.deleted_at IS NULL OR t.deleted_at = 0)
