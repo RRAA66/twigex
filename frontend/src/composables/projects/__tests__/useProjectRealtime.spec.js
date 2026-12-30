@@ -605,6 +605,34 @@ describe("useProjectRealtime", () => {
         expect(store.getTableData[0].note).toBe("typed");
     });
 
+    it("shows on this tab the name its own change had the table's rule give an unnamed row", () => {
+        store.setConnectionID("tab-1");
+        store.setTableHeaders([
+            { name: "name", header_usage: "text", named_by_rule: true },
+            { name: "product", header_usage: "link" },
+        ]);
+        store.setTableData([
+            { id: "a", name: "", product: [] },
+            { id: "b", name: "typed", product: [] },
+        ]);
+        store.setSelectedItem({ id: "a", name: "", product: [] });
+
+        for (const id of ["a", "b"]) {
+            deliver(
+                change({
+                    type: "task_updated",
+                    table_id: "t1",
+                    origin_client_id: "tab-1",
+                    task: { id, name: "Item 04", product: ["p4"] },
+                }),
+            );
+        }
+
+        expect(store.getTableData[0].name).toBe("Item 04");
+        expect(store.getSelectedItem.name).toBe("Item 04");
+        expect(store.getTableData[1].name).toBe("typed");
+    });
+
     it("reads a sorted grid again for this tab's own change even when the save has already put the value in the row", () => {
         vi.useFakeTimers();
         store.setConnectionID("tab-1");
