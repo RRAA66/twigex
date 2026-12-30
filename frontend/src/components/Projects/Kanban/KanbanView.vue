@@ -61,10 +61,12 @@ SPDX-License-Identifier: AGPL-3.0-only
                                             class="column-title flex items-center text-1xl font-medium tracking-tight text-gray-900 ellipsis-title"
                                             :title="title.title"
                                             @dblclick="
+                                                canMoveCards &&
                                                 !(
                                                     singleSelectValue === 'status' &&
                                                     ['Completed', 'Cancelled'].includes(title.title)
-                                                ) && editTitle(index, title.title)
+                                                ) &&
+                                                editTitle(index, title.title)
                                             "
                                         >
                                             <div v-if="title.display_name == ''">
@@ -206,7 +208,11 @@ SPDX-License-Identifier: AGPL-3.0-only
                                 {{ t("projects.kanban_view.remaining") }})
                             </button>
                         </div>
-                        <div style="margin-top: 6px; margin-bottom: 10px" class="mx-3">
+                        <div
+                            v-if="canAddCards"
+                            style="margin-top: 6px; margin-bottom: 10px"
+                            class="mx-3"
+                        >
                             <button
                                 @click="openTaskDialog(title)"
                                 type="button"
@@ -311,6 +317,7 @@ const route = useRoute();
 const workspaceStore = useWorkspaceStore();
 const rolesStore = useWorkspaceRolesStore();
 const canMoveCards = computed(() => rolesStore.canRowAction(route.params.tid, "update_task"));
+const canAddCards = computed(() => rolesStore.canRowAction(route.params.tid, "create_task"));
 const { kanbanLoading, singleSelectValue, subtaskMap, loadMoreTasks } = useKanbanBoard();
 
 const sectionName = ref("");
@@ -351,6 +358,8 @@ const assignCard = ref(null);
 const assignField = ref("assignee");
 
 function openAssignDialog(card, fieldName = "assignee") {
+    if (!canMoveCards.value) return;
+
     assignCard.value = card;
     assignField.value = fieldName;
     assignDialogOpen.value = true;
