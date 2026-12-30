@@ -2608,6 +2608,10 @@
     "translation": "Jūsu loma nevar pārvietot šo rindu uz šo statusu."
   },
   {
+    "id": "workspace.row_rule_value_not_allowed",
+    "translation": "To nevar iestatīt: rinda pazustu no jūsu rindām."
+  },
+  {
     "id": "workspace.record_not_allowed",
     "translation": "Jūs nevarat sasaistīt ar šo ierakstu."
   },
@@ -2666,6 +2670,10 @@
   {
     "id": "workspace.app_submit_invalid",
     "translation": "Nederīgs iesniegums"
+  },
+  {
+    "id": "workspace.app_submit_empty",
+    "translation": "Nekas nav aizpildīts. Pirms iesniegšanas aizpildiet vismaz vienu lauku."
   },
   {
     "id": "workspace.app_submit_required_field",
@@ -2794,6 +2802,10 @@
   {
     "id": "automation.invalid_name",
     "translation": "Norādiet automatizācijas nosaukumu līdz 255 rakstzīmēm."
+  },
+  {
+    "id": "automation.changed",
+    "translation": "Šī automatizācija tika mainīta pēc tam, kad to atvērāt. Pārlādējiet lapu, lai redzētu izmaiņas, un saglabājiet vēlreiz."
   },
   {
     "id": "automation.invalid_scope",
