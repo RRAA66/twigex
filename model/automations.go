@@ -103,6 +103,7 @@ type Automation struct {
 	Warnings []AutomationWarning `json:"warnings,omitempty"`
 
 	TableName     string `json:"table_name,omitempty"`
+	TableDeleted  bool   `json:"table_deleted,omitempty"`
 	OwnerName     string `json:"owner_name,omitempty"`
 	ChannelType   string `json:"channel_type,omitempty"`
 	LastRunStatus string `json:"last_run_status,omitempty"`
