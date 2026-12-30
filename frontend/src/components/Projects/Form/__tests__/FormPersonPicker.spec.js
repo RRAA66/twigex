@@ -48,6 +48,22 @@ describe("FormPersonPicker", () => {
         expect(document.body.textContent).toContain("Ben");
     });
 
+    it("finds a member by their full name", async () => {
+        const annSmith = { id: "u3", name: "Ann", lastname: "Smith" };
+
+        workspaceService.searchWorkspaceMembers.mockResolvedValue({ data: [ann, annSmith] });
+        w = mountPicker();
+
+        const page = await w.findComponent({ name: "FormLinkedPicker" }).props("loader")({
+            page: 1,
+            limit: 50,
+            search: " Ann  Lee ",
+        });
+
+        expect(workspaceService.searchWorkspaceMembers).toHaveBeenCalledWith("w1", "ann", 51, 0);
+        expect(page.items).toEqual([{ id: "u1", name: "Ann Lee" }]);
+    });
+
     it("shows each member and the picked one with their avatar", async () => {
         useUserStore().addUsers([ann]);
         workspaceService.searchWorkspaceMembers.mockResolvedValue({ data: [ann, ben] });
