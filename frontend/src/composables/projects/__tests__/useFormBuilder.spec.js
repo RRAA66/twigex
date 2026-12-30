@@ -111,6 +111,37 @@ describe("useFormBuilder", () => {
         expect(builder.formData.value.name).toBe("New");
     });
 
+    it("reloads the form when its tab is renamed and nothing is unsaved", async () => {
+        formService.getForm
+            .mockResolvedValueOnce({ data: { id: "f1", name: "Old", fields: [] } })
+            .mockResolvedValueOnce({ data: { id: "f1", name: "Renamed", fields: [] } });
+        const { builder } = await mountBuilder("/p/w1/form/t1/view/f1");
+        const workspaceStore = useWorkspaceStore();
+
+        workspaceStore.setViewTypes([{ id: "f1", name: "Old" }]);
+        await flushPromises();
+        workspaceStore.setViewTypes([{ id: "f1", name: "Renamed" }]);
+        await flushPromises();
+
+        expect(formService.getForm).toHaveBeenCalledTimes(2);
+        expect(builder.formData.value.name).toBe("Renamed");
+    });
+
+    it("keeps unsaved changes when the form's tab is renamed", async () => {
+        formService.getForm.mockResolvedValue({ data: { id: "f1", name: "Old", fields: [] } });
+        const { builder } = await mountBuilder("/p/w1/form/t1/view/f1");
+        const workspaceStore = useWorkspaceStore();
+
+        workspaceStore.setViewTypes([{ id: "f1", name: "Old" }]);
+        await flushPromises();
+        builder.updateSettings({ title: "Signup" });
+        workspaceStore.setViewTypes([{ id: "f1", name: "Renamed" }]);
+        await flushPromises();
+
+        expect(formService.getForm).toHaveBeenCalledTimes(1);
+        expect(builder.formData.value.title).toBe("Signup");
+    });
+
     it("keeps the form of the latest route when an earlier load answers last", async () => {
         const first = deferred();
         const second = deferred();
