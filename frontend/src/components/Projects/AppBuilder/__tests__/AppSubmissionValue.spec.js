@@ -89,4 +89,49 @@ describe("AppSubmissionValue", () => {
         expect(w.find("svg").exists()).toBe(ticked);
         expect(w.text()).toBe(ticked ? "" : "–");
     });
+
+    it("names a master link's table as plain text, and one the viewer may not see as unknown", () => {
+        const field = { header_name: "src", field_type: "master link" };
+        const shown = mountValue({ id: "t1", name: "Customers" }, field);
+        const hidden = mountValue({ id: "t2", name: "", restricted: true }, field);
+
+        expect(shown.text()).toBe("Customers");
+        expect(shown.find("button").exists()).toBe(false);
+        expect(hidden.text()).toBe("Unknown Table");
+        expect(hidden.text()).not.toContain("t2");
+    });
+
+    it("shows an option without a colour as an option, not as a record to open", () => {
+        const field = {
+            header_name: "stage",
+            field_type: "single select",
+            linked_id: "opt-stage",
+            single_select: true,
+        };
+        const w = mountValue({ id: "o1", name: "Pickup" }, field);
+
+        expect(w.text()).toBe("Pickup");
+        expect(w.find("button").exists()).toBe(false);
+    });
+
+    it("does not open a single record the viewer may not see", () => {
+        const field = { header_name: "owner", field_type: "link", linked_id: "rel-owner" };
+        const w = mountValue({ id: "r1", name: "", restricted: true }, field);
+
+        expect(w.text()).toBe("Restricted task");
+        expect(w.find("button").exists()).toBe(false);
+    });
+
+    it.each(["default_assignee", "user", "assignee"])(
+        "names a %s person in full as plain text, and an unknown one as unknown",
+        (field_type) => {
+            const field = { header_name: "rep", field_type };
+            const known = mountValue({ id: "u2", name: "Anna", lastname: "Berzina" }, field);
+            const unknown = mountValue("0123456789abcdefghijklmnop", field);
+
+            expect(known.text()).toBe("Anna Berzina");
+            expect(known.find("button").exists()).toBe(false);
+            expect(unknown.text()).toBe("Unknown user");
+        },
+    );
 });
