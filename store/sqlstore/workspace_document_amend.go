@@ -110,7 +110,7 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 		return nil, err
 	}
 
-	values, err := w.copiedValuesTx(ctx, tx, d, t, *old)
+	values, err := w.copiedValuesTx(ctx, tx, t, *old)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (w *workspaceRepository) AmendDocument(ctx context.Context, workspaceID, ta
 	}
 
 	values["created_by"] = userID
-	links, err := w.copiedLinksTx(ctx, tx, d, t, rowID, "")
+	links, err := w.copiedLinksTx(ctx, tx, t, rowID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +275,7 @@ func originalNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, rowID, 
 	return number.String, err
 }
 
-// freeAmendmentNumberTx gives// freeAmendmentNumberTx gives the old number with the first -1, -2... that no
+// freeAmendmentNumberTx gives the old number with the first -1, -2... that no
 // live row of the column has.
 func freeAmendmentNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, old string) (string, error) {
 	table, err := quoteIdent(tableName)
@@ -324,7 +324,7 @@ func freeAmendmentNumberTx(ctx context.Context, tx *sql.Tx, tableName, field, ol
 
 // copiedValuesTx is the values of a row an amendment keeps: its own columns,
 // not its links, calculations or files, nor what the table's rules keep.
-func (w *workspaceRepository) copiedValuesTx(ctx context.Context, tx *sql.Tx, d *docSave, t *docTable, row map[string]any) (map[string]any, error) {
+func (w *workspaceRepository) copiedValuesTx(ctx context.Context, tx *sql.Tx, t *docTable, row map[string]any) (map[string]any, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT field_name FROM workspace_fields WHERE table_id = ? AND deleted_at = 0
 		AND field_type IN ('link', 'master link', 'calculations', 'file')`, t.id)
 	if err != nil {
@@ -371,7 +371,7 @@ func rowLocksTx(ctx context.Context, tx *sql.Tx, tableID, rowID string) ([]strin
 // copiedLinksTx lists what a row links to, by link field. The field that
 // links a line to its parent, and a parent's field that links back to its
 // lines, are left out: the copy gets its own.
-func (w *workspaceRepository) copiedLinksTx(ctx context.Context, tx *sql.Tx, d *docSave, t *docTable, rowID, parentField string) (map[string][]string, error) {
+func (w *workspaceRepository) copiedLinksTx(ctx context.Context, tx *sql.Tx, t *docTable, rowID, parentField string) (map[string][]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT r.table_name, l.name, l.id, COALESCE(l.parent_table_id, '') FROM workspace_relationships r
 		JOIN workspace_tables l ON l.id = r.linked_table_id AND l.single_select = 0
 		WHERE r.table_id = ? AND r.deleted_at = 0 ORDER BY r.created_at DESC`, t.id)
@@ -448,12 +448,12 @@ func (w *workspaceRepository) copyLinesTx(ctx context.Context, tx *sql.Tx, d *do
 			continue
 		}
 
-		values, err := w.copiedValuesTx(ctx, tx, d, lines, *row)
+		values, err := w.copiedValuesTx(ctx, tx, lines, *row)
 		if err != nil {
 			return err
 		}
 
-		links, err := w.copiedLinksTx(ctx, tx, d, lines, id, lines.linkField)
+		links, err := w.copiedLinksTx(ctx, tx, lines, id, lines.linkField)
 		if err != nil {
 			return err
 		}
