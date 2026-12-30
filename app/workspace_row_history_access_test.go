@@ -109,3 +109,29 @@ func TestARowsHistoryShowsOnlyWhatTheViewerMaySee(t *testing.T) {
 		})
 	}
 }
+
+func TestARowsHistoryLeavesOutAChangeOfHiddenFieldsOnly(t *testing.T) {
+	member := model.User{ID: "u1", Role: model.SystemUserRoleId}
+	ws := &fakeReadAccessStore{
+		fakeAccessWorkspaceStore: fakeAccessWorkspaceStore{memberRoleName: "member"},
+		tableOwner:               map[string]string{"t-a": "ws-a", "t-lines": "ws-a"},
+		tableRows:                map[string]bool{"doc-1": true},
+	}
+	a := readAccessApp(ws)
+	a.Store.Workspace = rowHistoryStore{ws}
+	a.WorkspaceRoles = rowHistoryAccess{
+		hidden: map[string]map[string]string{"t-a": {"cost": model.FieldAccessHidden, "net": model.FieldAccessHidden}},
+		own:    map[string]bool{"t-lines": true},
+	}
+
+	comments, appErr := a.GetTaskComments(context.Background(), "ws-a", "t-a", "doc-1", member)
+	if appErr != nil {
+		t.Fatalf("GetTaskComments: %v", appErr)
+	}
+
+	for _, c := range comments {
+		if c.Changes != nil {
+			t.Errorf("history shows %+v, a change of fields the member may not see", c.Changes)
+		}
+	}
+}
