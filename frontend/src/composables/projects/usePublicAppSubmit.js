@@ -1,7 +1,7 @@
 // Copyright (c) 2022 Twigex, SIA.
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { reactive, ref, toValue, watch } from "vue";
+import { nextTick, reactive, ref, toValue, watch } from "vue";
 import { t } from "@/i18n/index.js";
 import appService from "@/services/appService";
 import { extractErrorMessage } from "@/utils/errors";
@@ -112,19 +112,37 @@ export function usePublicAppSubmit(sections) {
         );
     }
 
-    // A repeating row nothing was typed in: a field left at its starting
-    // value, an unticked box and what a calculation gave do not count.
-    function isBlankLine(section, row) {
-        if (section.section_type !== "repeating") return false;
+    // A row nothing was typed in: a field left at its starting value, an
+    // unticked box and what a calculation or a total gave do not count.
+    function isUntouched(section, row) {
         const start = makeEmptyRow(section);
+        const totals = (section.aggregation_rules || []).map((r) => r.target_field);
 
         return section.fields
-            .filter((f) => f.visible && !f.read_only && appFieldType(f) !== "calculated")
+            .filter(
+                (f) =>
+                    f.visible &&
+                    !f.read_only &&
+                    appFieldType(f) !== "calculated" &&
+                    !totals.includes(f.header_name),
+            )
             .every((f) => {
                 const val = row[f.header_name];
 
                 return isEmpty(val) || val === false || val === start[f.header_name];
             });
+    }
+
+    function isBlankLine(section, row) {
+        return section.section_type === "repeating" && isUntouched(section, row);
+    }
+
+    function nothingTyped(visibleSections) {
+        return visibleSections.every((s) =>
+            s.section_type === "list"
+                ? !selectedLinks[s.id]?.size
+                : (formData[s.id] || []).every((row) => isUntouched(s, row)),
+        );
     }
 
     function isUnsafeLink(val) {
@@ -248,17 +266,32 @@ export function usePublicAppSubmit(sections) {
     // visibleSections are the sections the page draws. preview checks the
     // answers and shows the thank-you screen without sending anything.
     async function submitApp(token, visibleSections, { preview = false } = {}) {
-        submitError.value = "";
-        if (!validate(visibleSections)) return false;
-
-        if (preview) {
-            submitted.value = true;
-
-            return true;
-        }
+        if (isSubmitting.value) return false;
 
         isSubmitting.value = true;
         try {
+            // An answer typed just before Submit is worked out first, so its
+            // totals are checked and the message below is not cleared by it.
+            await nextTick();
+            submitError.value = "";
+            if (!validate(visibleSections)) {
+                submitError.value = t.value("projects.app_builder.public.check_fields");
+
+                return false;
+            }
+
+            if (nothingTyped(visibleSections)) {
+                submitError.value = t.value("projects.app_builder.public.nothing_filled");
+
+                return false;
+            }
+
+            if (preview) {
+                submitted.value = true;
+
+                return true;
+            }
+
             await appService.submitPublicApp(token, {
                 sections: payloadSections(visibleSections),
                 honeypot: honeypot.value,

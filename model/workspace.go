@@ -336,6 +336,9 @@ type WorkspaceHeaders struct {
 	// LinesParent marks the link of a lines table's rows to their document,
 	// which a line keeps once it has one.
 	LinesParent bool `json:"lines_parent,omitempty"`
+	// NamedByRule marks the name of a table whose rules name a row added
+	// without one.
+	NamedByRule bool `json:"named_by_rule,omitempty"`
 	// Rollup is how a rollup field is worked out in SQL for the user asking,
 	// so it can be sorted and filtered by; it never leaves the server. An
 	// empty one, on a rollup or a calculation over one, is neither.
