@@ -20,6 +20,7 @@ import {
     rowFields,
     storedNumber,
     syncCrossSectionAggregation,
+    syncLineRollups,
     syncNameFill,
     tableColumnWidth,
     withCalcDecimals,
@@ -949,5 +950,56 @@ describe("sectionLacksName", () => {
                 fields: [{ header_name: "name", visible: false }],
             }),
         ).toBe(true);
+    });
+});
+
+describe("line totals of whole numbers", () => {
+    const lines = {
+        id: "rep1",
+        section_type: "repeating",
+        table_id: "t-lines",
+        fields: [{ header_name: "qty", field_type: "number", visible: true }],
+    };
+
+    it("adds up a whole-number column as its cells will be saved", () => {
+        const form = {
+            id: "form1",
+            section_type: "form",
+            fields: [
+                {
+                    header_name: "qty_total",
+                    field_type: "calculations",
+                    formula: {
+                        type: "rollup",
+                        args: [
+                            { type: "table", value: "t-lines" },
+                            { type: "link", value: "invoice" },
+                            { type: "source", value: "qty" },
+                            { type: "op", value: "SUM" },
+                        ],
+                    },
+                },
+            ],
+        };
+        const store = { form1: [{ qty_total: "" }], rep1: [{ qty: "2.5" }, { qty: "4" }] };
+
+        syncLineRollups(store, [form, lines]);
+
+        expect(store.form1[0].qty_total).toBe("7");
+    });
+
+    it("totals a whole-number column as its cells will be saved", () => {
+        const form = {
+            id: "form1",
+            section_type: "form",
+            aggregation_rules: [
+                { target_field: "qty_total", source_section_id: "rep1", source_field: "qty" },
+            ],
+        };
+        const store = { form1: [{ qty_total: "" }], rep1: [{ qty: "2.5" }, { qty: "4" }] };
+
+        syncCrossSectionAggregation(store, [form, lines]);
+
+        expect(store.form1[0].qty_total).toBe("7");
     });
 });

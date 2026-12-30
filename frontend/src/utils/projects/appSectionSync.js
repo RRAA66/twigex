@@ -313,6 +313,13 @@ export function reduceAggregateValues(op, values) {
     return values.reduce((a, b) => a + b, 0);
 }
 
+// A whole number or decimal answer adds up as its column will keep it.
+function savedNumber(value, field) {
+    const type = field ? fieldTypeOf(field) : "";
+
+    return toNumber(type === "number" || type === "decimal" ? storedNumber(value, type) : value);
+}
+
 export function syncCrossSectionAggregation(dataStore, sections, keepRow = () => true) {
     for (const section of sections) {
         const rules = aggregationRules(section);
@@ -326,7 +333,10 @@ export function syncCrossSectionAggregation(dataStore, sections, keepRow = () =>
             const srcRows = (dataStore[rule.source_section_id] || []).filter(
                 (row) => !srcSection || keepRow(srcSection, row),
             );
-            const values = srcRows.map((row) => toNumber(row[rule.source_field]) || 0);
+            const source = (srcSection?.fields || []).find(
+                (f) => headerKey(f) === rule.source_field,
+            );
+            const values = srcRows.map((row) => savedNumber(row[rule.source_field], source) || 0);
             const result = reduceAggregateValues(rule.op, values);
 
             formRow[rule.target_field] = String(Math.round(result * 100) / 100);
@@ -367,7 +377,7 @@ function lineRollupOf(field, sections, dataStore, keepRow) {
     if (op === "COUNTA") return String(values.length);
     if (!["SUM", "AVERAGE", "MIN", "MAX"].includes(op)) return null;
     if (!NUMERIC_TYPES.includes(fieldTypeOf(source))) return null;
-    const numbers = values.map(toNumber).filter(Number.isFinite);
+    const numbers = values.map((v) => savedNumber(v, source)).filter(Number.isFinite);
 
     if (!numbers.length) return op === "SUM" ? "0" : "";
 
